@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
-import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, CircleHelp } from 'lucide-react';
+import { useRouter, usePathname } from 'next/navigation';
+import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, LogOut } from 'lucide-react';
+import { logoutAdmin } from '@/app/actions';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
 
   const navItems = [
     { label: 'Dashboard', href: '/admin', icon: LayoutDashboard },
@@ -13,6 +15,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { label: 'Categories', href: '/admin/categories', icon: Tags },
     { label: 'Settings', href: '/admin/settings', icon: Settings2 },
   ];
+
+  const isLoginPage = pathname === '/admin/login';
+
+  if (isLoginPage) {
+    return (
+      <div className="min-h-screen bg-background">
+        {children}
+      </div>
+    );
+  }
 
   return (
     <div className="flex min-h-screen bg-white text-[#0a0a0a]">
@@ -46,10 +58,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </nav>
 
         <div className="mt-auto">
-          <Link href="/admin/help" className="flex items-center gap-3 px-3 py-2 rounded-sm text-sm text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground transition-colors">
-            <CircleHelp className="w-4 h-4" />
-            Help
-          </Link>
+          <button 
+            onClick={async () => {
+              await logoutAdmin();
+              router.push('/admin/login');
+              router.refresh();
+            }} 
+            className="w-full flex items-center gap-3 px-3 py-2 rounded-sm text-sm text-sidebar-foreground hover:bg-destructive/10 hover:text-destructive transition-colors text-left"
+          >
+            <LogOut className="w-4 h-4" />
+            Log Out
+          </button>
         </div>
       </aside>
 

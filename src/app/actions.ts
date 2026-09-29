@@ -3,6 +3,7 @@
 import fs from 'fs/promises';
 import path from 'path';
 import { revalidatePath } from 'next/cache';
+import { cookies } from 'next/headers';
 
 const DB_PATH = path.join(process.cwd(), 'data.json');
 
@@ -49,7 +50,6 @@ export async function addCategory(name: string) {
 export async function deleteCategory(id: number) {
   const db = await getDb();
   db.categories = db.categories.filter((c: any) => c.id !== id);
-  // Optional: Also delete or update items belonging to this category
   await saveDb(db);
   revalidatePath('/');
   revalidatePath('/menu');
@@ -129,4 +129,24 @@ export async function uploadImage(formData: FormData) {
   await fs.writeFile(filepath, buffer);
 
   return `/uploads/${filename}`;
+}
+
+export async function loginAdmin(user: string, pass: string) {
+  const envUser = process.env.ADMIN_USER;
+  const envPass = process.env.ADMIN_PASS;
+
+  if (user === envUser && pass === envPass) {
+    (await cookies()).set('admin_session', 'authenticated', {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === 'production',
+      maxAge: 60 * 60 * 2, // 2 hours
+      path: '/',
+    });
+    return { success: true };
+  }
+  return { success: false, error: 'Invalid credentials' };
+}
+
+export async function logoutAdmin() {
+  (await cookies()).delete('admin_session');
 }

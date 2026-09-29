@@ -11,6 +11,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [address, setAddress] = useState(settings.address || '');
   const [phone, setPhone] = useState(settings.phone || '');
   const [showDietary, setShowDietary] = useState(settings.showDietary ?? true);
+  const [showTodaySpecial, setShowTodaySpecial] = useState(settings.showTodaySpecial ?? false);
   const [acceptOrders, setAcceptOrders] = useState(settings.acceptOrders ?? false);
 
   const handleSave = async () => {
@@ -19,6 +20,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       address,
       phone,
       showDietary,
+      showTodaySpecial,
       acceptOrders
     };
     await updateSettings(payload);
@@ -80,6 +82,16 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               </div>
               <input type="checkbox" checked={showDietary} onChange={e => setShowDietary(e.target.checked)} className="accent-primary w-5 h-5" />
             </label>
+            
+            <div className="border-t border-border pt-5">
+              <label className="flex items-center justify-between cursor-pointer">
+                <div>
+                  <span className="text-sm font-medium block">Show 'Today's Special' Section</span>
+                  <span className="text-xs text-muted-foreground">Highlight special items at the top of the menu</span>
+                </div>
+                <input type="checkbox" checked={showTodaySpecial} onChange={e => setShowTodaySpecial(e.target.checked)} className="accent-primary w-5 h-5" />
+              </label>
+            </div>
             
             <div className="border-t border-border pt-5">
               <label className="flex items-center justify-between cursor-pointer">

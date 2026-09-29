@@ -10,6 +10,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<any>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   
   // Form State
   const [name, setName] = useState('');
@@ -19,6 +20,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   const [status, setStatus] = useState('Available');
   const [image, setImage] = useState('');
   const [description, setDescription] = useState('');
+  const [isSpecial, setIsSpecial] = useState(false);
 
   const openAddModal = () => {
     setEditingItem(null);
@@ -29,6 +31,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     setStatus('Available');
     setImage('');
     setDescription('');
+    setIsSpecial(false);
     setIsModalOpen(true);
   };
 
@@ -41,6 +44,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     setStatus(item.status);
     setImage(item.image);
     setDescription(item.description);
+    setIsSpecial(item.isSpecial || false);
     setIsModalOpen(true);
   };
 
@@ -53,7 +57,8 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
       dietary,
       status,
       image,
-      description
+      description,
+      isSpecial
     };
 
     if (editingItem) {
@@ -75,26 +80,49 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     }
   };
 
+  const toggleSpecial = async (item: any) => {
+    const updatedStatus = !item.isSpecial;
+    await updateItem(item.id, { isSpecial: updatedStatus });
+    setItems(items.map(i => i.id === item.id ? { ...i, isSpecial: updatedStatus } : i));
+  };
+
   const getCategoryName = (id: number) => {
     return categories.find(c => c.id === id)?.name || 'Unknown';
   };
 
+  const filteredItems = items.filter(item => 
+    item.name.toLowerCase().includes(searchQuery.toLowerCase())
+  );
+
   return (
     <div className="flex flex-col gap-8 w-full max-w-[1400px] pb-10">
-      <header className="flex items-center justify-between">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Menu Items</h1>
           <p className="text-sm text-muted-foreground mt-1">Manage your restaurant's food inventory</p>
         </div>
-        <button onClick={openAddModal} className="flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2.5 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors shadow-sm">
-          <Plus className="w-4 h-4" />
-          Add New Item
-        </button>
+        <div className="flex items-center gap-3 w-full sm:w-auto">
+          <div className="relative flex-1 sm:w-64">
+            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <input 
+              type="text" 
+              placeholder="Search items..." 
+              value={searchQuery}
+              onChange={e => setSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-3 py-2 bg-card border border-border rounded-md text-sm outline-none focus:border-primary"
+            />
+          </div>
+          <button onClick={openAddModal} className="flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors shadow-sm shrink-0">
+            <Plus className="w-4 h-4" />
+            <span className="hidden sm:inline">Add Item</span>
+            <span className="sm:hidden">Add</span>
+          </button>
+        </div>
       </header>
 
       {/* Grid of Items */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
-        {items.map((item) => (
+        {filteredItems.map((item) => (
           <div key={item.id} className="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col group">
             <div className="h-48 w-full bg-accent/30 relative flex items-center justify-center overflow-hidden">
               {item.image ? (
@@ -110,7 +138,10 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
             </div>
             <div className="p-5 flex flex-col flex-1">
               <div className="flex items-start justify-between gap-2">
-                <h3 className="font-semibold text-lg leading-tight">{item.name}</h3>
+                <h3 className="font-semibold text-lg leading-tight flex items-center gap-2">
+                  {item.name}
+                  {item.isSpecial && <span className="text-amber-500 flex shrink-0" title="Today's Special"><svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></span>}
+                </h3>
                 <span className="font-bold text-primary">₹{item.price}</span>
               </div>
               
@@ -127,6 +158,9 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                   <span className="text-xs text-muted-foreground">{item.status}</span>
                 </div>
                 <div className="flex items-center gap-2">
+                  <button onClick={() => toggleSpecial(item)} className={`p-1.5 transition-colors rounded-md ${item.isSpecial ? 'text-amber-500 bg-amber-50 hover:bg-amber-100' : 'text-muted-foreground hover:text-amber-500 hover:bg-amber-50'}`} title={item.isSpecial ? "Remove from Today's Special" : "Mark as Today's Special"}>
+                    <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                  </button>
                   <button onClick={() => openEditModal(item)} className="p-1.5 text-muted-foreground hover:text-primary transition-colors hover:bg-muted rounded-md" title="Edit">
                     <Edit className="w-4 h-4" />
                   </button>
@@ -219,6 +253,11 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
               <div className="grid gap-2">
                 <label className="text-sm font-medium">Description</label>
                 <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary resize-none" />
+              </div>
+
+              <div className="flex items-center gap-3 py-2">
+                <input type="checkbox" id="isSpecial" checked={isSpecial} onChange={e => setIsSpecial(e.target.checked)} className="w-4 h-4 accent-amber-500" />
+                <label htmlFor="isSpecial" className="text-sm font-medium cursor-pointer">Mark as "Today's Special"</label>
               </div>
 
               <div className="pt-4 flex justify-end gap-3">

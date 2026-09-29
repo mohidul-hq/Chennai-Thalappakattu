@@ -11,6 +11,9 @@ const poppins = Poppins({
 export const metadata: Metadata = {
   title: "Shifa Hotel",
   description: "Digital Menu for Shifa Hotel",
+  icons: {
+    icon: "/icon.jpg",
+  },
 };
 
 export default function RootLayout({

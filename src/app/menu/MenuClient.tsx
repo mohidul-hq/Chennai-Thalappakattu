@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import Image from 'next/image';
-import { Search, Sparkles } from 'lucide-react';
+import { Search, Sparkles, Phone } from 'lucide-react';
 
 export default function MenuClient({ items, categories, settings }: { items: any[], categories: any[], settings: any }) {
   const [query, setQuery] = useState('');
@@ -24,26 +24,27 @@ export default function MenuClient({ items, categories, settings }: { items: any
     return true;
   });
 
+  const specialItems = items.filter(item => item.status === 'Available' && item.isSpecial);
+
   return (
     <div className="w-full bg-white text-[#0a0a0a] min-h-screen">
       <main className="flex flex-col mx-auto max-w-[402px] min-h-screen overflow-x-hidden relative">
         
         {/* Header */}
-        <header className="flex items-center justify-between py-5 px-4 border-b border-border">
+        <header className="flex items-center justify-between py-4 px-4 border-b border-border">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-accent/30 border border-accent text-primary font-bold text-sm">
-              SH
-            </div>
-            <div>
-              <h1 className="text-[17px] font-bold tracking-[0.2em] text-primary leading-none">{settings.restaurantName || 'SHIFA HOTEL'}</h1>
-              <p className="text-[11px] text-muted-foreground mt-1">Digital Menu</p>
+            <div className="flex flex-col justify-center">
+              <h1 className="text-[16px] font-bold tracking-[0.15em] text-primary leading-none mb-1">{settings.restaurantName || 'SHIFA HOTEL'}</h1>
+              <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-[0.2em]">Digital Menu</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
-            <button className="bg-primary text-primary-foreground rounded-2xl text-xs font-semibold px-3 py-2.5 leading-snug">
-              Call Hotel
-            </button>
-          </div>
+          <a 
+            href={`tel:${settings.phone?.replace(/\s+/g, '') || '+919933205840'}`}
+            className="flex items-center gap-1.5 bg-primary text-primary-foreground rounded-full text-[11px] font-bold px-3.5 py-2 hover:opacity-90 active:scale-95 transition-all shadow-sm shrink-0"
+          >
+            <Phone className="w-3 h-3" />
+            <span>Call</span>
+          </a>
         </header>
 
         {/* Sticky Filter Panel */}
@@ -67,19 +68,31 @@ export default function MenuClient({ items, categories, settings }: { items: any
             ))}
           </div>
 
-          <div className="flex items-center gap-2 mt-3 flex-wrap">
+          <div className="flex items-center gap-2 mt-3 flex-nowrap w-full">
             {dietaries.map((diet) => (
               <button 
                 key={diet}
                 onClick={() => setActiveDietary(diet)}
-                className={`rounded-full px-3 py-2 text-[11px] ${activeDietary === diet ? 'bg-primary text-primary-foreground font-semibold' : 'border border-border bg-card text-muted-foreground'}`}
+                className={`shrink-0 rounded-full px-3 py-2 text-[11px] transition-colors ${activeDietary === diet ? 'bg-primary text-primary-foreground font-semibold' : 'border border-border bg-card text-muted-foreground hover:bg-muted/50'}`}
               >
                 {diet}
               </button>
             ))}
+            
+            <div className="relative flex-1 min-w-0">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input 
+                type="text"
+                placeholder="Search..."
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                className="w-full pl-8 pr-3 py-2 bg-card border border-border rounded-full text-[12px] outline-none focus:border-primary transition-colors placeholder:text-muted-foreground"
+              />
+            </div>
+
             <button 
               onClick={() => { setActiveCategory('All'); setActiveDietary('All'); setQuery(''); }}
-              className="ml-auto rounded-full border border-primary text-primary px-3 py-2 text-[11px] font-semibold"
+              className="shrink-0 rounded-full border border-primary text-primary px-3 py-2 text-[11px] font-semibold hover:bg-primary/5 transition-colors"
             >
               Clear
             </button>
@@ -90,6 +103,38 @@ export default function MenuClient({ items, categories, settings }: { items: any
         <div className="flex-1 overflow-y-auto px-4 pb-8">
           
           <section className="pt-4">
+            
+            {settings.showTodaySpecial && specialItems.length > 0 && !query && activeCategory === 'All' && activeDietary === 'All' && (
+              <div className="mb-8">
+                <div className="flex items-center gap-2 mb-4">
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  <h2 className="text-lg font-bold text-primary">Today's Special</h2>
+                </div>
+                
+                <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x -mx-4 px-4">
+                  {specialItems.map((item) => (
+                    <button key={`special-${item.id}`} onClick={() => setSelectedItem(item)} className="snap-center shrink-0 w-[160px] flex flex-col text-left group">
+                      <div className="h-[140px] w-full rounded-2xl overflow-hidden relative shadow-sm mb-3 border border-border/50 bg-accent/20 flex items-center justify-center font-medium text-accent-foreground text-sm p-2 text-center">
+                        {item.image ? (
+                          <Image src={item.image} alt={item.name} fill className="object-cover group-hover:scale-110 transition-transform duration-500" />
+                        ) : (
+                          item.name
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-60"></div>
+                        <div className="absolute bottom-2 left-3">
+                          <p className="text-white font-bold text-sm tracking-tight drop-shadow-md">₹{item.price}</p>
+                        </div>
+                      </div>
+                      <p className="font-semibold text-[13px] leading-tight text-foreground line-clamp-1">{item.name}</p>
+                      {settings.showDietary && (
+                        <p className={`text-[10px] font-semibold mt-1 ${item.dietary === 'Veg' ? 'text-green-700' : 'text-red-600'}`}>{item.dietary}</p>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
             <div className="flex items-center justify-between mb-4">
               <h2 className="text-2xl font-bold text-primary">Menu</h2>
               <p className="text-xs text-muted-foreground">Tap a dish for details</p>
@@ -141,33 +186,39 @@ export default function MenuClient({ items, categories, settings }: { items: any
 
         {/* Bottom Sheet overlay */}
         {selectedItem && (
-          <div className="absolute inset-0 z-50 flex flex-col pointer-events-none">
-            <div className="flex-1 bg-black/40 pointer-events-auto transition-opacity" onClick={() => setSelectedItem(null)}></div>
-            <div className="bg-card border-t border-border rounded-t-[2rem] p-4 pb-8 shadow-[0_-12px_35px_rgba(65,45,25,0.2)] pointer-events-auto mt-auto">
-              <div className="h-1 w-12 bg-border rounded-full mx-auto mb-4"></div>
+          <div className="fixed inset-0 z-50 flex flex-col items-center justify-end pointer-events-none">
+            <div className="absolute inset-0 bg-black/50 backdrop-blur-sm pointer-events-auto transition-opacity" onClick={() => setSelectedItem(null)}></div>
+            <div className="relative w-full max-w-[402px] bg-card border-t border-border rounded-t-[2rem] p-5 pb-8 shadow-[0_-12px_35px_rgba(0,0,0,0.25)] pointer-events-auto animate-[slideUp_0.3s_ease-out]">
+              <div className="h-1.5 w-12 bg-border rounded-full mx-auto mb-5"></div>
               
-              <div className="h-40 w-full rounded-2xl overflow-hidden relative shadow-sm bg-accent/40 flex items-center justify-center text-accent-foreground font-medium">
+              <div className="h-[160px] w-full rounded-2xl overflow-hidden relative shadow-sm bg-accent/20 flex items-center justify-center text-accent-foreground font-medium">
                 {selectedItem.image ? (
-                  <Image src={selectedItem.image} alt={selectedItem.name} fill className="object-cover" />
+                  <>
+                    <Image src={selectedItem.image} alt={selectedItem.name} fill className="object-cover object-center" />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent"></div>
+                  </>
                 ) : (
                   selectedItem.name
                 )}
               </div>
 
-              <div className="flex justify-between items-start mt-4 gap-3">
-                <h2 className="text-xl font-bold text-primary">{selectedItem.name}</h2>
-                <p className="text-lg font-bold text-primary">₹{selectedItem.price}</p>
+              <div className="flex justify-between items-start mt-5 gap-3">
+                <h2 className="text-[22px] font-bold text-primary leading-tight">{selectedItem.name}</h2>
+                <p className="text-xl font-bold text-primary shrink-0">₹{selectedItem.price}</p>
               </div>
 
-              <p className="text-sm text-muted-foreground mt-2 leading-5">{selectedItem.description}</p>
+              <p className="text-[15px] text-muted-foreground mt-3 leading-relaxed">{selectedItem.description}</p>
               
               {settings.showDietary && (
-                <p className={`text-xs font-semibold mt-3 ${selectedItem.dietary === 'Veg' ? 'text-green-700' : 'text-red-600'}`}>{selectedItem.dietary}</p>
+                <div className="mt-4 flex items-center gap-1.5">
+                  <span className={`w-2.5 h-2.5 rounded-full ${selectedItem.dietary === 'Veg' ? 'bg-green-500' : 'bg-red-500'}`}></span>
+                  <p className={`text-xs font-semibold ${selectedItem.dietary === 'Veg' ? 'text-green-700' : 'text-red-600'}`}>{selectedItem.dietary}</p>
+                </div>
               )}
 
               <button 
                 onClick={() => setSelectedItem(null)}
-                className="mt-5 w-full bg-primary text-primary-foreground font-semibold text-sm rounded-2xl py-3 shadow-sm hover:opacity-90 transition-opacity"
+                className="mt-6 w-full bg-primary text-primary-foreground font-bold text-[15px] rounded-xl py-4 shadow-md hover:opacity-90 active:scale-[0.98] transition-all"
               >
                 Close
               </button>
@@ -176,6 +227,13 @@ export default function MenuClient({ items, categories, settings }: { items: any
         )}
 
       </main>
+
+      <style dangerouslySetInnerHTML={{__html: `
+        @keyframes slideUp {
+          from { transform: translateY(100%); }
+          to { transform: translateY(0); }
+        }
+      `}} />
     </div>
   );
 }

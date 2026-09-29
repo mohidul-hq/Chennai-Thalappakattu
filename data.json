@@ -2,112 +2,1146 @@
   "categories": [
     {
       "id": 1,
-      "name": "Breakfast",
+      "name": "NON-VEG STARTERS",
       "status": "Active"
     },
     {
       "id": 2,
-      "name": "Starters",
+      "name": "CHICKEN GRAVY",
       "status": "Active"
     },
     {
       "id": 3,
-      "name": "Soups",
+      "name": "NON-VEG RICE",
       "status": "Active"
     },
     {
       "id": 4,
-      "name": "Veg",
+      "name": "BIRYANI",
       "status": "Active"
     },
     {
       "id": 5,
-      "name": "Chicken",
+      "name": "NON-VEG ROLL & NOODLES",
       "status": "Active"
     },
     {
       "id": 6,
-      "name": "Mutton",
+      "name": "TANDOOR SNACKS",
       "status": "Active"
     },
     {
       "id": 7,
-      "name": "Fish",
+      "name": "EGG",
       "status": "Active"
     },
     {
       "id": 8,
-      "name": "Breads",
+      "name": "VEG STARTERS",
+      "status": "Active"
+    },
+    {
+      "id": 9,
+      "name": "ROTI & PARATHA",
+      "status": "Active"
+    },
+    {
+      "id": 10,
+      "name": "NOODLES",
+      "status": "Active"
+    },
+    {
+      "id": 11,
+      "name": "VEG GRAVY",
+      "status": "Active"
+    },
+    {
+      "id": 12,
+      "name": "RICE",
       "status": "Active"
     }
   ],
   "items": [
     {
       "id": 1,
-      "name": "Chicken Biryani",
-      "categoryId": 5,
-      "price": 220,
+      "name": "Chicken Manchurian",
+      "categoryId": 1,
+      "price": 200,
       "dietary": "Non-Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3ODc2NDd8MHwxfHNlYXJjaHwxfHxwcmVtaXVtJTIwSW5kaWFuJTIwY2hpY2tlbiUyMGJpcnlhbmklMjBicmFzcyUyMGJvd2wlMjByZXN0YXVyYW50fGVufDF8MHx8fDE3OTA2OTU4Mzl8MA&ixlib=rb-4.1.0&q=80&w=400",
-      "description": "Aromatic basmati rice cooked with tender chicken and traditional spices."
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients.",
+      "isSpecial": false
     },
     {
       "id": 2,
-      "name": "Mutton Curry",
-      "categoryId": 6,
-      "price": 280,
-      "dietary": "Non-Veg",
-      "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3ODc2NDd8MHwxfHNlYXJjaHwxfHxJbmRpYW4lMjBtdXR0b24lMjBjdXJyeSUyMHJlc3RhdXJhbnQlMjBib3dsfGVufDF8MHx8fDE3OTA2OTU4Mzl8MA&ixlib=rb-4.1.0&q=80&w=400",
-      "description": "Slow-cooked mutton in a rich onion and tomato gravy."
-    },
-    {
-      "id": 3,
-      "name": "Paneer Tikka",
-      "categoryId": 2,
-      "price": 190,
-      "dietary": "Veg",
-      "status": "Available",
-      "image": "data:image/jpeg;base64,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",
-      "description": "Char-grilled cottage cheese with peppers and house spices."
-    },
-    {
-      "id": 4,
-      "name": "Butter Naan",
-      "categoryId": 8,
-      "price": 45,
-      "dietary": "Veg",
-      "status": "Available",
-      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3OTAzMTh8MHwxfHNlYXJjaHwxfHxJbmRpYW4lMjBuYWFuJTIwYnJlYWQlMjByZXN0YXVyYW50JTIwdGFibGV8ZW58MXwwfHx8MTc5MDY5NTgzOXww&ixlib=rb-4.1.0&q=80&w=400",
-      "description": "Soft tandoor-baked bread brushed with butter."
-    },
-    {
-      "id": 5,
-      "name": "Fish Curry",
-      "categoryId": 7,
+      "name": "Chilli Chicken",
+      "categoryId": 1,
       "price": 240,
       "dietary": "Non-Veg",
       "status": "Available",
-      "image": "",
-      "description": "Coastal-style fish curry with coconut and warm spices."
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 3,
+      "name": "Ginger Chicken",
+      "categoryId": 1,
+      "price": 280,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 4,
+      "name": "Salt & Pepper Chicken",
+      "categoryId": 1,
+      "price": 280,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 5,
+      "name": "Chicken Burbura",
+      "categoryId": 1,
+      "price": 280,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
     },
     {
       "id": 6,
-      "name": "Masala Tea",
+      "name": "Lemon Chicken",
       "categoryId": 1,
-      "price": 35,
+      "price": 280,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 7,
+      "name": "Chicken Drumstick Lollipop",
+      "categoryId": 1,
+      "price": 250,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 8,
+      "name": "Chicken Lollipop",
+      "categoryId": 1,
+      "price": 250,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 9,
+      "name": "Dragon Chicken",
+      "categoryId": 1,
+      "price": 280,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 10,
+      "name": "Crispy Chicken",
+      "categoryId": 1,
+      "price": 290,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 11,
+      "name": "Chicken Fry",
+      "categoryId": 1,
+      "price": 200,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 12,
+      "name": "Chicken 65",
+      "categoryId": 1,
+      "price": 230,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 13,
+      "name": "Chicken Masala",
+      "categoryId": 2,
+      "price": 250,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 14,
+      "name": "Kadai Chicken",
+      "categoryId": 2,
+      "price": 250,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 15,
+      "name": "Chicken Do Pyaza",
+      "categoryId": 2,
+      "price": 270,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 16,
+      "name": "Butter Chicken",
+      "categoryId": 2,
+      "price": 300,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 17,
+      "name": "Chicken Kolapuri",
+      "categoryId": 2,
+      "price": 290,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 18,
+      "name": "Punjabi Chicken",
+      "categoryId": 2,
+      "price": 300,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 19,
+      "name": "Mughlai Chicken",
+      "categoryId": 2,
+      "price": 300,
+      "dietary": "Non-Veg",
+      "status": "Unavailable",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection.",
+      "isSpecial": true
+    },
+    {
+      "id": 20,
+      "name": "Hyderabadi Chicken",
+      "categoryId": 2,
+      "price": 290,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 21,
+      "name": "Chicken Bhuna",
+      "categoryId": 2,
+      "price": 290,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 22,
+      "name": "Chicken Kassa",
+      "categoryId": 2,
+      "price": 300,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 23,
+      "name": "Chicken Keema",
+      "categoryId": 2,
+      "price": 300,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 24,
+      "name": "Chicken Korma",
+      "categoryId": 2,
+      "price": 300,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 25,
+      "name": "Shifa Hotel Special Gravy",
+      "categoryId": 2,
+      "price": 450,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 26,
+      "name": "Chicken Fried Rice",
+      "categoryId": 3,
+      "price": 160,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Flavorful rice dish tossed with spices and fresh ingredients."
+    },
+    {
+      "id": 27,
+      "name": "Chicken Schezwan Fried Rice",
+      "categoryId": 3,
+      "price": 200,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Flavorful rice dish tossed with spices and fresh ingredients."
+    },
+    {
+      "id": 28,
+      "name": "Egg Fried Rice",
+      "categoryId": 3,
+      "price": 150,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Flavorful rice dish tossed with spices and fresh ingredients."
+    },
+    {
+      "id": 29,
+      "name": "Egg Biryani",
+      "categoryId": 4,
+      "price": 150,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Aromatic basmati rice cooked with rich spices and herbs."
+    },
+    {
+      "id": 30,
+      "name": "Hyderabadi Dum Biryani",
+      "categoryId": 4,
+      "price": 150,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Aromatic basmati rice cooked with rich spices and herbs."
+    },
+    {
+      "id": 31,
+      "name": "Fry Piece Biryani",
+      "categoryId": 4,
+      "price": 170,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Aromatic basmati rice cooked with rich spices and herbs."
+    },
+    {
+      "id": 32,
+      "name": "Mughlai Biryani",
+      "categoryId": 4,
+      "price": 200,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Aromatic basmati rice cooked with rich spices and herbs."
+    },
+    {
+      "id": 33,
+      "name": "Lollipop Biryani",
+      "categoryId": 4,
+      "price": 200,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Aromatic basmati rice cooked with rich spices and herbs."
+    },
+    {
+      "id": 34,
+      "name": "Spicy Dum Biryani",
+      "categoryId": 4,
+      "price": 250,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Aromatic basmati rice cooked with rich spices and herbs."
+    },
+    {
+      "id": 35,
+      "name": "Prawn Biryani",
+      "categoryId": 4,
+      "price": 350,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Aromatic basmati rice cooked with rich spices and herbs."
+    },
+    {
+      "id": 36,
+      "name": "Fish Biryani",
+      "categoryId": 4,
+      "price": 300,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Aromatic basmati rice cooked with rich spices and herbs."
+    },
+    {
+      "id": 37,
+      "name": "Chicken Tikka Biryani",
+      "categoryId": 4,
+      "price": 300,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Aromatic basmati rice cooked with rich spices and herbs."
+    },
+    {
+      "id": 38,
+      "name": "Tandoor Chicken Biryani",
+      "categoryId": 4,
+      "price": 350,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Aromatic basmati rice cooked with rich spices and herbs."
+    },
+    {
+      "id": 39,
+      "name": "Normal Shawarma",
+      "categoryId": 5,
+      "price": 120,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Wok-tossed noodles with fresh veggies and savory sauces."
+    },
+    {
+      "id": 40,
+      "name": "Special Shawarma",
+      "categoryId": 5,
+      "price": 150,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Wok-tossed noodles with fresh veggies and savory sauces."
+    },
+    {
+      "id": 41,
+      "name": "Shawarma Plate",
+      "categoryId": 5,
+      "price": 180,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Wok-tossed noodles with fresh veggies and savory sauces."
+    },
+    {
+      "id": 42,
+      "name": "Egg Noodles",
+      "categoryId": 5,
+      "price": 130,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Wok-tossed noodles with fresh veggies and savory sauces."
+    },
+    {
+      "id": 43,
+      "name": "Chicken Noodles",
+      "categoryId": 5,
+      "price": 150,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Wok-tossed noodles with fresh veggies and savory sauces."
+    },
+    {
+      "id": 44,
+      "name": "Schezwan Noodles",
+      "categoryId": 5,
+      "price": 180,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Wok-tossed noodles with fresh veggies and savory sauces."
+    },
+    {
+      "id": 45,
+      "name": "Chicken Tikka",
+      "categoryId": 6,
+      "price": 150,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 46,
+      "name": "Tandoor Chicken",
+      "categoryId": 6,
+      "price": 300,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 47,
+      "name": "Reshmi Kebab",
+      "categoryId": 6,
+      "price": 150,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 48,
+      "name": "Alfam",
+      "categoryId": 6,
+      "price": 350,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 49,
+      "name": "Boiled Egg",
+      "categoryId": 7,
+      "price": 20,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1588165171080-c89acfa5ee83?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "A wholesome and spicy egg delight."
+    },
+    {
+      "id": 50,
+      "name": "Omelette",
+      "categoryId": 7,
+      "price": 30,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1588165171080-c89acfa5ee83?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "A wholesome and spicy egg delight."
+    },
+    {
+      "id": 51,
+      "name": "Egg Bhurji",
+      "categoryId": 7,
+      "price": 70,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1588165171080-c89acfa5ee83?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "A wholesome and spicy egg delight."
+    },
+    {
+      "id": 52,
+      "name": "Egg Masala",
+      "categoryId": 7,
+      "price": 150,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 53,
+      "name": "Egg Keema Masala",
+      "categoryId": 7,
+      "price": 200,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 54,
+      "name": "Egg 65",
+      "categoryId": 7,
+      "price": 250,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1588165171080-c89acfa5ee83?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "A wholesome and spicy egg delight."
+    },
+    {
+      "id": 55,
+      "name": "Egg Chilly",
+      "categoryId": 7,
+      "price": 250,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1588165171080-c89acfa5ee83?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "A wholesome and spicy egg delight."
+    },
+    {
+      "id": 56,
+      "name": "Paneer Manchurian",
+      "categoryId": 8,
+      "price": 200,
       "dietary": "Veg",
       "status": "Available",
-      "image": "",
-      "description": "Fragrant black tea brewed with ginger and cardamom."
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 57,
+      "name": "Paneer Chilly",
+      "categoryId": 8,
+      "price": 200,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 58,
+      "name": "Paneer 65",
+      "categoryId": 8,
+      "price": 200,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 59,
+      "name": "Paneer Mega Stick",
+      "categoryId": 8,
+      "price": 250,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 60,
+      "name": "Gobi 65",
+      "categoryId": 8,
+      "price": 200,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 61,
+      "name": "Gobi Chilly",
+      "categoryId": 8,
+      "price": 200,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 62,
+      "name": "Gobi Manchurian",
+      "categoryId": 8,
+      "price": 200,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 63,
+      "name": "Baby Corn Chilly",
+      "categoryId": 8,
+      "price": 230,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 64,
+      "name": "Baby Corn 65",
+      "categoryId": 8,
+      "price": 230,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 65,
+      "name": "Baby Corn Manchurian",
+      "categoryId": 8,
+      "price": 230,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 66,
+      "name": "Mushroom 65",
+      "categoryId": 8,
+      "price": 230,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 67,
+      "name": "Mushroom Chilly",
+      "categoryId": 8,
+      "price": 230,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 68,
+      "name": "Crispy Chilly Baby Corn",
+      "categoryId": 8,
+      "price": 240,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Deliciously prepared with authentic spices and fresh ingredients."
+    },
+    {
+      "id": 69,
+      "name": "Romali Roti",
+      "categoryId": 9,
+      "price": 40,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Freshly baked Indian bread, perfect for pairing with curries."
+    },
+    {
+      "id": 70,
+      "name": "Butter Roti",
+      "categoryId": 9,
+      "price": 40,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Freshly baked Indian bread, perfect for pairing with curries."
+    },
+    {
+      "id": 71,
+      "name": "Tandoor Roti",
+      "categoryId": 9,
+      "price": 30,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Freshly baked Indian bread, perfect for pairing with curries."
+    },
+    {
+      "id": 72,
+      "name": "Plain Naan",
+      "categoryId": 9,
+      "price": 50,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Freshly baked Indian bread, perfect for pairing with curries."
+    },
+    {
+      "id": 73,
+      "name": "Butter Naan",
+      "categoryId": 9,
+      "price": 60,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Freshly baked Indian bread, perfect for pairing with curries."
+    },
+    {
+      "id": 74,
+      "name": "Garlic Naan",
+      "categoryId": 9,
+      "price": 80,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Freshly baked Indian bread, perfect for pairing with curries."
+    },
+    {
+      "id": 75,
+      "name": "Plain Kulcha",
+      "categoryId": 9,
+      "price": 60,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Freshly baked Indian bread, perfect for pairing with curries."
+    },
+    {
+      "id": 76,
+      "name": "Laccha Paratha",
+      "categoryId": 9,
+      "price": 40,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Freshly baked Indian bread, perfect for pairing with curries."
+    },
+    {
+      "id": 77,
+      "name": "Veg Noodles",
+      "categoryId": 10,
+      "price": 120,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Wok-tossed noodles with fresh veggies and savory sauces."
+    },
+    {
+      "id": 78,
+      "name": "Veg Schezwan Noodles",
+      "categoryId": 10,
+      "price": 150,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Wok-tossed noodles with fresh veggies and savory sauces."
+    },
+    {
+      "id": 79,
+      "name": "Mushroom Noodles",
+      "categoryId": 10,
+      "price": 190,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Wok-tossed noodles with fresh veggies and savory sauces."
+    },
+    {
+      "id": 80,
+      "name": "Gobi Noodles",
+      "categoryId": 10,
+      "price": 190,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Wok-tossed noodles with fresh veggies and savory sauces."
+    },
+    {
+      "id": 81,
+      "name": "Paneer Noodles",
+      "categoryId": 10,
+      "price": 180,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Wok-tossed noodles with fresh veggies and savory sauces."
+    },
+    {
+      "id": 82,
+      "name": "Dal Fry",
+      "categoryId": 11,
+      "price": 170,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 83,
+      "name": "Dal Tadka",
+      "categoryId": 11,
+      "price": 190,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 84,
+      "name": "Butter Dal",
+      "categoryId": 11,
+      "price": 200,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 85,
+      "name": "Veg Kadai",
+      "categoryId": 11,
+      "price": 200,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 86,
+      "name": "Veg Kolhapuri",
+      "categoryId": 11,
+      "price": 220,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 87,
+      "name": "Mix Veg",
+      "categoryId": 11,
+      "price": 220,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 88,
+      "name": "Kadai Paneer",
+      "categoryId": 11,
+      "price": 230,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 89,
+      "name": "Mutter Paneer",
+      "categoryId": 11,
+      "price": 230,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 90,
+      "name": "Paneer Masala",
+      "categoryId": 11,
+      "price": 230,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 91,
+      "name": "Paneer Butter Masla",
+      "categoryId": 11,
+      "price": 250,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 92,
+      "name": "Malai Kofta",
+      "categoryId": 11,
+      "price": 300,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 93,
+      "name": "Kaju Masala",
+      "categoryId": 11,
+      "price": 330,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 94,
+      "name": "Kaju Paneer Masala",
+      "categoryId": 11,
+      "price": 350,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 95,
+      "name": "Shahi Paneer",
+      "categoryId": 11,
+      "price": 350,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 96,
+      "name": "Paneer Moriom",
+      "categoryId": 11,
+      "price": 370,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection."
+    },
+    {
+      "id": 97,
+      "name": "Mushroom Masala",
+      "categoryId": 11,
+      "price": 230,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1565557623262-b51c2513a641?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Rich, flavorful curry cooked slowly to perfection.",
+      "isSpecial": true
+    },
+    {
+      "id": 98,
+      "name": "Lemon Rice",
+      "categoryId": 12,
+      "price": 140,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Flavorful rice dish tossed with spices and fresh ingredients."
+    },
+    {
+      "id": 99,
+      "name": "Jeera Rice",
+      "categoryId": 12,
+      "price": 140,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Flavorful rice dish tossed with spices and fresh ingredients."
+    },
+    {
+      "id": 100,
+      "name": "Veg Fried Rice",
+      "categoryId": 12,
+      "price": 140,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Flavorful rice dish tossed with spices and fresh ingredients."
+    },
+    {
+      "id": 101,
+      "name": "Baby Corn Fried Rice",
+      "categoryId": 12,
+      "price": 190,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Flavorful rice dish tossed with spices and fresh ingredients."
+    },
+    {
+      "id": 102,
+      "name": "Gobi Fried Rice",
+      "categoryId": 12,
+      "price": 190,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Flavorful rice dish tossed with spices and fresh ingredients."
+    },
+    {
+      "id": 103,
+      "name": "Veg Schezwan Fried Rice",
+      "categoryId": 12,
+      "price": 180,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Flavorful rice dish tossed with spices and fresh ingredients."
+    },
+    {
+      "id": 104,
+      "name": "Mushroom Fried Rice",
+      "categoryId": 12,
+      "price": 200,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Flavorful rice dish tossed with spices and fresh ingredients."
+    },
+    {
+      "id": 105,
+      "name": "Paneer Fried Rice",
+      "categoryId": 12,
+      "price": 200,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Flavorful rice dish tossed with spices and fresh ingredients."
+    },
+    {
+      "id": 106,
+      "name": "Veg Biryani",
+      "categoryId": 12,
+      "price": 150,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Aromatic basmati rice cooked with rich spices and herbs."
+    },
+    {
+      "id": 107,
+      "name": "Ghee Rice",
+      "categoryId": 12,
+      "price": 140,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=400",
+      "description": "Flavorful rice dish tossed with spices and fresh ingredients."
     }
   ],
   "settings": {
-    "restaurantName": "SHIFA HOTELS",
+    "restaurantName": "SHIFA HOTEL",
     "address": "Opp. Mahindra Showroom, Bathu Basti, Garacharma, Sri Vijaya Puram, South Andaman",
     "phone": "+91 9933205840",
     "showDietary": true,
-    "acceptOrders": false
+    "acceptOrders": false,
+    "showTodaySpecial": true
   }
 }
