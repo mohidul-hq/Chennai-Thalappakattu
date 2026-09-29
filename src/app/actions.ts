@@ -1,0 +1,132 @@
+'use server'
+
+import fs from 'fs/promises';
+import path from 'path';
+import { revalidatePath } from 'next/cache';
+
+const DB_PATH = path.join(process.cwd(), 'data.json');
+
+export async function getDb() {
+  try {
+    const data = await fs.readFile(DB_PATH, 'utf-8');
+    return JSON.parse(data);
+  } catch (error) {
+    return { categories: [], items: [], settings: {} };
+  }
+}
+
+export async function saveDb(data: any) {
+  await fs.writeFile(DB_PATH, JSON.stringify(data, null, 2), 'utf-8');
+}
+
+export async function getCategories() {
+  const db = await getDb();
+  return db.categories;
+}
+
+export async function getItems() {
+  const db = await getDb();
+  return db.items;
+}
+
+export async function getSettings() {
+  const db = await getDb();
+  return db.settings;
+}
+
+export async function addCategory(name: string) {
+  const db = await getDb();
+  const newId = db.categories.length > 0 ? Math.max(...db.categories.map((c: any) => c.id)) + 1 : 1;
+  const newCat = { id: newId, name, status: 'Active' };
+  db.categories.push(newCat);
+  await saveDb(db);
+  revalidatePath('/');
+  revalidatePath('/menu');
+  revalidatePath('/admin');
+  revalidatePath('/admin/categories');
+}
+
+export async function deleteCategory(id: number) {
+  const db = await getDb();
+  db.categories = db.categories.filter((c: any) => c.id !== id);
+  // Optional: Also delete or update items belonging to this category
+  await saveDb(db);
+  revalidatePath('/');
+  revalidatePath('/menu');
+  revalidatePath('/admin');
+  revalidatePath('/admin/categories');
+}
+
+export async function updateCategory(id: number, data: any) {
+  const db = await getDb();
+  db.categories = db.categories.map((c: any) => (c.id === id ? { ...c, ...data } : c));
+  await saveDb(db);
+  revalidatePath('/');
+  revalidatePath('/menu');
+  revalidatePath('/admin');
+  revalidatePath('/admin/categories');
+}
+
+export async function addItem(itemData: any) {
+  const db = await getDb();
+  const newId = db.items.length > 0 ? Math.max(...db.items.map((i: any) => i.id)) + 1 : 1;
+  const newItem = { id: newId, ...itemData };
+  db.items.push(newItem);
+  await saveDb(db);
+  revalidatePath('/');
+  revalidatePath('/menu');
+  revalidatePath('/admin');
+  revalidatePath('/admin/menu-items');
+}
+
+export async function updateItem(id: number, itemData: any) {
+  const db = await getDb();
+  db.items = db.items.map((i: any) => (i.id === id ? { ...i, ...itemData } : i));
+  await saveDb(db);
+  revalidatePath('/');
+  revalidatePath('/menu');
+  revalidatePath('/admin');
+  revalidatePath('/admin/menu-items');
+}
+
+export async function deleteItem(id: number) {
+  const db = await getDb();
+  db.items = db.items.filter((i: any) => i.id !== id);
+  await saveDb(db);
+  revalidatePath('/');
+  revalidatePath('/menu');
+  revalidatePath('/admin');
+  revalidatePath('/admin/menu-items');
+}
+
+export async function updateSettings(settingsData: any) {
+  const db = await getDb();
+  db.settings = { ...db.settings, ...settingsData };
+  await saveDb(db);
+  revalidatePath('/');
+  revalidatePath('/menu');
+  revalidatePath('/admin');
+  revalidatePath('/admin/settings');
+}
+
+export async function uploadImage(formData: FormData) {
+  const file = formData.get('file') as File | null;
+  if (!file) {
+    throw new Error('No file uploaded');
+  }
+
+  const bytes = await file.arrayBuffer();
+  const buffer = Buffer.from(bytes);
+
+  const filename = `${Date.now()}-${file.name.replace(/[^a-zA-Z0-9.]/g, '_')}`;
+  const uploadDir = path.join(process.cwd(), 'public', 'uploads');
+
+  try {
+    await fs.mkdir(uploadDir, { recursive: true });
+  } catch (err) {}
+
+  const filepath = path.join(uploadDir, filename);
+  await fs.writeFile(filepath, buffer);
+
+  return `/uploads/${filename}`;
+}

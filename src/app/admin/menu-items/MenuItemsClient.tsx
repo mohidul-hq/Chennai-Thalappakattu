@@ -1,0 +1,234 @@
+'use client';
+
+import { useState } from 'react';
+import { Plus, Search, Filter, Edit, Trash2 } from 'lucide-react';
+import Image from 'next/image';
+import { addItem, updateItem, deleteItem, uploadImage } from '@/app/actions';
+
+export default function MenuItemsClient({ initialItems, categories }: { initialItems: any[], categories: any[] }) {
+  const [items, setItems] = useState(initialItems);
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingItem, setEditingItem] = useState<any>(null);
+  const [isUploading, setIsUploading] = useState(false);
+  
+  // Form State
+  const [name, setName] = useState('');
+  const [categoryId, setCategoryId] = useState(categories[0]?.id || 1);
+  const [price, setPrice] = useState('');
+  const [dietary, setDietary] = useState('Veg');
+  const [status, setStatus] = useState('Available');
+  const [image, setImage] = useState('');
+  const [description, setDescription] = useState('');
+
+  const openAddModal = () => {
+    setEditingItem(null);
+    setName('');
+    setCategoryId(categories[0]?.id || 1);
+    setPrice('');
+    setDietary('Veg');
+    setStatus('Available');
+    setImage('');
+    setDescription('');
+    setIsModalOpen(true);
+  };
+
+  const openEditModal = (item: any) => {
+    setEditingItem(item);
+    setName(item.name);
+    setCategoryId(item.categoryId);
+    setPrice(item.price.toString());
+    setDietary(item.dietary);
+    setStatus(item.status);
+    setImage(item.image);
+    setDescription(item.description);
+    setIsModalOpen(true);
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const payload = {
+      name,
+      categoryId: Number(categoryId),
+      price: Number(price),
+      dietary,
+      status,
+      image,
+      description
+    };
+
+    if (editingItem) {
+      await updateItem(editingItem.id, payload);
+      setItems(items.map(i => i.id === editingItem.id ? { ...i, ...payload } : i));
+    } else {
+      const newId = items.length > 0 ? Math.max(...items.map(i => i.id)) + 1 : 1;
+      const newItem = { id: newId, ...payload };
+      await addItem(payload);
+      setItems([...items, newItem]);
+    }
+    setIsModalOpen(false);
+  };
+
+  const handleDelete = async (id: number) => {
+    if (confirm('Are you sure you want to delete this item?')) {
+      await deleteItem(id);
+      setItems(items.filter(i => i.id !== id));
+    }
+  };
+
+  const getCategoryName = (id: number) => {
+    return categories.find(c => c.id === id)?.name || 'Unknown';
+  };
+
+  return (
+    <div className="flex flex-col gap-8 w-full max-w-[1400px] pb-10">
+      <header className="flex items-center justify-between">
+        <div>
+          <h1 className="text-3xl font-semibold tracking-tight">Menu Items</h1>
+          <p className="text-sm text-muted-foreground mt-1">Manage your restaurant's food inventory</p>
+        </div>
+        <button onClick={openAddModal} className="flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2.5 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors shadow-sm">
+          <Plus className="w-4 h-4" />
+          Add New Item
+        </button>
+      </header>
+
+      {/* Grid of Items */}
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+        {items.map((item) => (
+          <div key={item.id} className="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col group">
+            <div className="h-48 w-full bg-accent/30 relative flex items-center justify-center overflow-hidden">
+              {item.image ? (
+                <Image src={item.image} alt={item.name} fill className="object-cover transition-transform group-hover:scale-105" />
+              ) : (
+                <span className="text-accent-foreground/50 font-medium">{item.name}</span>
+              )}
+              {item.status === 'Unavailable' && (
+                <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
+                  <span className="bg-card text-foreground px-3 py-1 rounded-full text-xs font-semibold shadow-sm">Unavailable</span>
+                </div>
+              )}
+            </div>
+            <div className="p-5 flex flex-col flex-1">
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="font-semibold text-lg leading-tight">{item.name}</h3>
+                <span className="font-bold text-primary">₹{item.price}</span>
+              </div>
+              
+              <div className="flex items-center gap-2 mt-3">
+                <span className="bg-muted text-muted-foreground text-[11px] px-2 py-0.5 rounded-full font-medium">{getCategoryName(item.categoryId)}</span>
+                <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${item.dietary === 'Veg' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+                  {item.dietary}
+                </span>
+              </div>
+
+              <div className="mt-auto pt-5 flex items-center justify-between border-t border-border mt-4">
+                <div className="flex items-center gap-1.5">
+                  <span className={`w-2 h-2 rounded-full ${item.status === 'Available' ? 'bg-green-500' : 'bg-red-500'}`}></span>
+                  <span className="text-xs text-muted-foreground">{item.status}</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <button onClick={() => openEditModal(item)} className="p-1.5 text-muted-foreground hover:text-primary transition-colors hover:bg-muted rounded-md" title="Edit">
+                    <Edit className="w-4 h-4" />
+                  </button>
+                  <button onClick={() => handleDelete(item.id)} className="p-1.5 text-muted-foreground hover:text-destructive transition-colors hover:bg-destructive/10 rounded-md" title="Delete">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* Modal */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-card w-full max-w-lg rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
+            <div className="px-6 py-4 border-b border-border flex justify-between items-center">
+              <h2 className="text-lg font-semibold">{editingItem ? 'Edit Item' : 'Add New Item'}</h2>
+              <button onClick={() => setIsModalOpen(false)} className="text-muted-foreground hover:text-foreground">&times;</button>
+            </div>
+            <form onSubmit={handleSave} className="p-6 overflow-y-auto flex flex-col gap-4">
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Name</label>
+                <input required value={name} onChange={e => setName(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              </div>
+              
+              <div className="grid grid-cols-2 gap-4">
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium">Price (₹)</label>
+                  <input required value={price} onChange={e => setPrice(e.target.value)} type="number" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+                </div>
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium">Category</label>
+                  <select value={categoryId} onChange={e => setCategoryId(Number(e.target.value))} className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary">
+                    {categories.map(c => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium">Dietary</label>
+                  <select value={dietary} onChange={e => setDietary(e.target.value)} className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary">
+                    <option>Veg</option>
+                    <option>Non-Veg</option>
+                  </select>
+                </div>
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium">Status</label>
+                  <select value={status} onChange={e => setStatus(e.target.value)} className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary">
+                    <option>Available</option>
+                    <option>Unavailable</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Image URL</label>
+                <div className="flex gap-2">
+                  <input value={image} onChange={e => setImage(e.target.value)} type="text" placeholder="https://..." className="flex-1 border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+                  <label className={`flex items-center justify-center px-4 border border-border rounded-md text-sm font-medium cursor-pointer hover:bg-muted transition-colors ${isUploading ? 'opacity-50 pointer-events-none' : ''}`}>
+                    {isUploading ? 'Uploading...' : 'Upload'}
+                    <input 
+                      type="file" 
+                      accept="image/*" 
+                      className="hidden" 
+                      onChange={async (e) => {
+                        const file = e.target.files?.[0];
+                        if (file) {
+                          setIsUploading(true);
+                          const formData = new FormData();
+                          formData.append('file', file);
+                          try {
+                            const url = await uploadImage(formData);
+                            setImage(url);
+                          } catch (err) {
+                            alert('Failed to upload image');
+                          }
+                          setIsUploading(false);
+                        }
+                      }}
+                    />
+                  </label>
+                </div>
+              </div>
+
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Description</label>
+                <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary resize-none" />
+              </div>
+
+              <div className="pt-4 flex justify-end gap-3">
+                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border border-border rounded-md text-sm font-medium hover:bg-muted">Cancel</button>
+                <button type="submit" className="px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:bg-primary/90">Save Item</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
