@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import Image from 'next/image';
+import Link from 'next/link';
 import { Search, Sparkles, Phone } from 'lucide-react';
 
 export default function MenuClient({ items, categories, settings }: { items: any[], categories: any[], settings: any }) {
@@ -32,12 +33,12 @@ export default function MenuClient({ items, categories, settings }: { items: any
         
         {/* Header */}
         <header className="flex items-center justify-between py-4 px-4 border-b border-border">
-          <div className="flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-3 hover:opacity-80 transition-opacity">
             <div className="flex flex-col justify-center">
               <h1 className="text-[16px] font-bold tracking-[0.15em] text-primary leading-none mb-1">{settings.restaurantName || 'SHIFA HOTEL'}</h1>
               <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-[0.2em]">Digital Menu</p>
             </div>
-          </div>
+          </Link>
           <a 
             href={`tel:${settings.phone?.replace(/\s+/g, '') || '+919933205840'}`}
             className="flex items-center gap-1.5 bg-primary text-primary-foreground rounded-full text-[11px] font-bold px-3.5 py-2 hover:opacity-90 active:scale-95 transition-all shadow-sm shrink-0"
