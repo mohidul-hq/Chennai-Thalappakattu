@@ -69,29 +69,39 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     setIsModalOpen(true);
   };
 
+  const [isSaving, setIsSaving] = useState(false);
+
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const payload = {
-      name,
-      categoryId: Number(categoryId),
-      price: Number(price),
-      dietary,
-      status,
-      image,
-      description,
-      isSpecial
-    };
+    setIsSaving(true);
+    try {
+      const payload = {
+        name,
+        categoryId: Number(categoryId),
+        price: Number(price),
+        dietary,
+        status,
+        image,
+        description,
+        isSpecial
+      };
 
-    if (editingItem) {
-      await updateItem(editingItem.id, payload);
-      setItems(items.map(i => i.id === editingItem.id ? { ...i, ...payload } : i));
-    } else {
-      const newId = items.length > 0 ? Math.max(...items.map(i => i.id)) + 1 : 1;
-      const newItem = { id: newId, ...payload };
-      await addItem(payload);
-      setItems([...items, newItem]);
+      if (editingItem) {
+        await updateItem(editingItem.id, payload);
+        setItems(items.map(i => i.id === editingItem.id ? { ...i, ...payload } : i));
+      } else {
+        const newId = items.length > 0 ? Math.max(...items.map(i => i.id)) + 1 : 1;
+        const newItem = { id: newId, ...payload };
+        await addItem(payload);
+        setItems([...items, newItem]);
+      }
+      setIsModalOpen(false);
+    } catch (err: any) {
+      alert("Error saving item: " + (err.message || 'Unknown error'));
+      console.error(err);
+    } finally {
+      setIsSaving(false);
     }
-    setIsModalOpen(false);
   };
 
   const handleDelete = async (id: number) => {
@@ -282,8 +292,10 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
               </div>
 
               <div className="pt-4 flex justify-end gap-3">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border border-border rounded-md text-sm font-medium hover:bg-muted">Cancel</button>
-                <button type="submit" className="px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:bg-primary/90">Save Item</button>
+                <button type="button" onClick={() => setIsModalOpen(false)} disabled={isSaving} className="px-4 py-2 border border-border rounded-md text-sm font-medium hover:bg-muted disabled:opacity-50">Cancel</button>
+                <button type="submit" disabled={isSaving} className="px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">
+                  {isSaving ? 'Saving...' : 'Save Item'}
+                </button>
               </div>
             </form>
           </div>
