@@ -4,20 +4,43 @@ import fs from 'fs/promises';
 import path from 'path';
 import { revalidatePath } from 'next/cache';
 import { cookies } from 'next/headers';
+import { kv } from '@vercel/kv';
 
 const DB_PATH = path.join(process.cwd(), 'data.json');
 
 export async function getDb() {
   try {
-    const data = await fs.readFile(DB_PATH, 'utf-8');
-    return JSON.parse(data);
-  } catch (error) {
-    return { categories: [], items: [], settings: {} };
+    let db = await kv.get('restaurant_db');
+    if (!db) {
+      // Seed from local file if KV is empty
+      const data = await fs.readFile(DB_PATH, 'utf-8');
+      db = JSON.parse(data);
+      await kv.set('restaurant_db', db);
+    }
+    return db;
+  } catch (kvError) {
+    // If KV fails (e.g. running locally without ENV vars)
+    try {
+      const data = await fs.readFile(DB_PATH, 'utf-8');
+      return JSON.parse(data);
+    } catch (fsError) {
+      return { categories: [], items: [], settings: {} };
+    }
   }
 }
 
 export async function saveDb(data: any) {
-  await fs.writeFile(DB_PATH, JSON.stringify(data, null, 2), 'utf-8');
+  try {
+    await kv.set('restaurant_db', data);
+  } catch (kvError) {
+    console.warn("Failed to save to KV. Attempting local save.");
+  }
+  
+  try {
+    await fs.writeFile(DB_PATH, JSON.stringify(data, null, 2), 'utf-8');
+  } catch (fsError) {
+    // Expected to fail on Vercel
+  }
 }
 
 export async function getCategories() {
