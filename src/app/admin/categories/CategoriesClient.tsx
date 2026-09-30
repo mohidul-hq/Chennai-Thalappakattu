@@ -1,8 +1,73 @@
 'use client';
 
-import { useState } from 'react';
-import { Plus, ArrowUp, ArrowDown, Edit, Trash2 } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Plus, GripVertical, Edit, Trash2 } from 'lucide-react';
 import { addCategory, updateCategory, deleteCategory, reorderCategories } from '@/app/actions';
+import { 
+  DndContext, 
+  closestCenter, 
+  KeyboardSensor, 
+  PointerSensor, 
+  useSensor, 
+  useSensors,
+  DragEndEvent
+} from '@dnd-kit/core';
+import { 
+  arrayMove, 
+  SortableContext, 
+  sortableKeyboardCoordinates, 
+  verticalListSortingStrategy,
+  useSortable
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+
+function SortableCategoryRow({ cat, onEdit, onDelete }: { cat: any, onEdit: (c: any) => void, onDelete: (id: number) => void }) {
+  const {
+    attributes,
+    listeners,
+    setNodeRef,
+    transform,
+    transition,
+    isDragging,
+  } = useSortable({ id: cat.id });
+
+  const style = {
+    transform: CSS.Transform.toString(transform),
+    transition,
+    zIndex: isDragging ? 1 : 0,
+  };
+
+  return (
+    <div ref={setNodeRef} style={style} className={`grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 items-center bg-card hover:bg-muted/30 transition-colors group ${isDragging ? 'shadow-lg opacity-90 relative z-50 bg-background border-y border-primary/20' : ''}`}>
+      <div className="flex justify-center cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground" {...attributes} {...listeners}>
+        <GripVertical className="w-5 h-5" />
+      </div>
+      
+      <div className="font-medium text-base">{cat.name}</div>
+      
+      <div className="text-center">
+        <span className="bg-muted text-muted-foreground px-2.5 py-1 rounded-full text-xs font-medium">
+          -- items
+        </span>
+      </div>
+      
+      <div className="text-center">
+        <span className={`px-2.5 py-1 rounded-full text-xs font-medium shadow-sm ${cat.status === 'Active' ? 'bg-green-100 text-green-800' : 'bg-muted text-muted-foreground'}`}>
+          {cat.status}
+        </span>
+      </div>
+      
+      <div className="flex items-center justify-end gap-2 opacity-60 group-hover:opacity-100 transition-opacity">
+        <button onClick={() => onEdit(cat)} className="p-1.5 text-muted-foreground hover:text-primary transition-colors hover:bg-muted rounded-md" title="Edit">
+          <Edit className="w-4 h-4" />
+        </button>
+        <button onClick={() => onDelete(cat.id)} className="p-1.5 text-muted-foreground hover:text-destructive transition-colors hover:bg-destructive/10 rounded-md" title="Delete">
+          <Trash2 className="w-4 h-4" />
+        </button>
+      </div>
+    </div>
+  );
+}
 
 export default function CategoriesClient({ initialCategories }: { initialCategories: any[] }) {
   const [categories, setCategories] = useState(initialCategories);
@@ -12,6 +77,17 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
   
   const [name, setName] = useState('');
   const [status, setStatus] = useState('Active');
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, {
+      activationConstraint: {
+        distance: 5,
+      },
+    }),
+    useSensor(KeyboardSensor, {
+      coordinateGetter: sortableKeyboardCoordinates,
+    })
+  );
 
   const openAddModal = () => {
     setEditingCat(null);
@@ -47,29 +123,25 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
     }
   };
 
-  const moveCategory = async (index: number, direction: 'up' | 'down') => {
-    if (
-      (direction === 'up' && index === 0) || 
-      (direction === 'down' && index === categories.length - 1) ||
-      isReordering
-    ) return;
-
-    setIsReordering(true);
-    const newCategories = [...categories];
-    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+  const handleDragEnd = async (event: DragEndEvent) => {
+    const { active, over } = event;
     
-    // Swap
-    [newCategories[index], newCategories[targetIndex]] = [newCategories[targetIndex], newCategories[index]];
-    
-    setCategories(newCategories);
-    
-    try {
-      await reorderCategories(newCategories.map(c => c.id));
-    } catch (e) {
-      alert("Failed to reorder.");
-      setCategories(categories); // Revert on failure
+    if (over && active.id !== over.id) {
+      setIsReordering(true);
+      const oldIndex = categories.findIndex(c => c.id === active.id);
+      const newIndex = categories.findIndex(c => c.id === over.id);
+      
+      const newCategories = arrayMove(categories, oldIndex, newIndex);
+      setCategories(newCategories);
+      
+      try {
+        await reorderCategories(newCategories.map(c => c.id));
+      } catch (e) {
+        alert("Failed to reorder.");
+        setCategories(categories);
+      }
+      setIsReordering(false);
     }
-    setIsReordering(false);
   };
 
   return (
@@ -87,10 +159,16 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
 
       <div className="bg-blue-50 text-blue-800 p-4 rounded-lg text-sm flex gap-3 shadow-sm border border-blue-100">
         <svg className="w-5 h-5 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd"></path></svg>
-        <p>Use the Up and Down arrows to reorder categories. This determines which category shows up first on the public menu.</p>
+        <p>Drag and drop categories using the handle on the left to reorder them. This determines which category shows up first on the public menu.</p>
       </div>
 
-      <div className="bg-card border border-border rounded-lg shadow-sm flex flex-col overflow-hidden">
+      <div className="bg-card border border-border rounded-lg shadow-sm flex flex-col overflow-hidden relative">
+        {isReordering && (
+          <div className="absolute inset-0 bg-background/50 backdrop-blur-[1px] z-10 flex items-center justify-center">
+            <span className="bg-card shadow-lg px-4 py-2 rounded-full text-sm font-medium animate-pulse border border-border">Saving new order...</span>
+          </div>
+        )}
+        
         <div className="grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 border-b border-border bg-muted/50 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
           <div className="text-center">Order</div>
           <div>Category Name</div>
@@ -99,53 +177,27 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
           <div className="text-right pr-2">Actions</div>
         </div>
 
-        <div className="flex flex-col divide-y divide-border">
-          {categories.map((cat, index) => (
-            <div key={cat.id} className={`grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 items-center hover:bg-muted/30 transition-colors group ${isReordering ? 'pointer-events-none opacity-70' : ''}`}>
-              <div className="flex flex-col items-center gap-1 opacity-40 group-hover:opacity-100 transition-opacity">
-                <button 
-                  onClick={() => moveCategory(index, 'up')} 
-                  disabled={index === 0}
-                  className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-foreground disabled:opacity-20 disabled:hover:bg-transparent"
-                  title="Move Up"
-                >
-                  <ArrowUp className="w-4 h-4" />
-                </button>
-                <button 
-                  onClick={() => moveCategory(index, 'down')} 
-                  disabled={index === categories.length - 1}
-                  className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-foreground disabled:opacity-20 disabled:hover:bg-transparent"
-                  title="Move Down"
-                >
-                  <ArrowDown className="w-4 h-4" />
-                </button>
-              </div>
-              
-              <div className="font-medium text-base">{cat.name}</div>
-              
-              <div className="text-center">
-                <span className="bg-muted text-muted-foreground px-2.5 py-1 rounded-full text-xs font-medium">
-                  -- items
-                </span>
-              </div>
-              
-              <div className="text-center">
-                <span className={`px-2.5 py-1 rounded-full text-xs font-medium shadow-sm ${cat.status === 'Active' ? 'bg-green-100 text-green-800' : 'bg-muted text-muted-foreground'}`}>
-                  {cat.status}
-                </span>
-              </div>
-              
-              <div className="flex items-center justify-end gap-2 opacity-60 group-hover:opacity-100 transition-opacity">
-                <button onClick={() => openEditModal(cat)} className="p-1.5 text-muted-foreground hover:text-primary transition-colors hover:bg-muted rounded-md" title="Edit">
-                  <Edit className="w-4 h-4" />
-                </button>
-                <button onClick={() => handleDelete(cat.id)} className="p-1.5 text-muted-foreground hover:text-destructive transition-colors hover:bg-destructive/10 rounded-md" title="Delete">
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
+        <DndContext 
+          sensors={sensors}
+          collisionDetection={closestCenter}
+          onDragEnd={handleDragEnd}
+        >
+          <div className="flex flex-col divide-y divide-border">
+            <SortableContext 
+              items={categories.map(c => c.id)}
+              strategy={verticalListSortingStrategy}
+            >
+              {categories.map((cat) => (
+                <SortableCategoryRow 
+                  key={cat.id} 
+                  cat={cat} 
+                  onEdit={openEditModal} 
+                  onDelete={handleDelete} 
+                />
+              ))}
+            </SortableContext>
+          </div>
+        </DndContext>
       </div>
 
       {/* Modal */}
