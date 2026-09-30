@@ -2,26 +2,47 @@
 
 import { useState } from 'react';
 import { Save, Store, MapPin, Phone, FileText } from 'lucide-react';
-import { updateSettings } from '@/app/actions';
-
+import { updateSettings, uploadImage } from '@/app/actions';
 export default function SettingsClient({ initialSettings }: { initialSettings: any }) {
   const [settings, setSettings] = useState(initialSettings || {});
 
   const [restaurantName, setRestaurantName] = useState(settings.restaurantName || '');
   const [address, setAddress] = useState(settings.address || '');
   const [phone, setPhone] = useState(settings.phone || '');
+  const [mapUrl, setMapUrl] = useState(settings.mapUrl || '');
   const [showDietary, setShowDietary] = useState(settings.showDietary ?? true);
   const [showTodaySpecial, setShowTodaySpecial] = useState(settings.showTodaySpecial ?? false);
   const [acceptOrders, setAcceptOrders] = useState(settings.acceptOrders ?? false);
+  const [theme, setTheme] = useState(settings.theme || 'default');
+  const [frontPageImage, setFrontPageImage] = useState(settings.frontPageImage || '');
+  const [uploadingImage, setUploadingImage] = useState(false);
+
+  const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!e.target.files || e.target.files.length === 0) return;
+    setUploadingImage(true);
+    try {
+      const formData = new FormData();
+      formData.append('file', e.target.files[0]);
+      const url = await uploadImage(formData);
+      setFrontPageImage(url);
+    } catch (err) {
+      alert('Failed to upload image');
+    } finally {
+      setUploadingImage(false);
+    }
+  };
 
   const handleSave = async () => {
     const payload = {
       restaurantName,
       address,
       phone,
+      mapUrl,
       showDietary,
       showTodaySpecial,
-      acceptOrders
+      acceptOrders,
+      theme,
+      frontPageImage
     };
     await updateSettings(payload);
     setSettings(payload);
@@ -65,6 +86,13 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               </label>
               <input value={phone} onChange={e => setPhone(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
             </div>
+
+            <div className="grid gap-2">
+              <label className="text-sm font-medium flex items-center gap-2">
+                <MapPin className="w-4 h-4 text-muted-foreground" /> Google Maps URL (Optional)
+              </label>
+              <input value={mapUrl} onChange={e => setMapUrl(e.target.value)} placeholder="https://maps.app.goo.gl/..." type="url" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+            </div>
           </div>
         </section>
 
@@ -101,6 +129,46 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                 </div>
                 <input type="checkbox" checked={acceptOrders} onChange={e => setAcceptOrders(e.target.checked)} className="accent-primary w-5 h-5" />
               </label>
+            </div>
+          </div>
+        </section>
+
+        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+          <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
+            <FileText className="w-5 h-5 text-muted-foreground" />
+            <h2 className="font-semibold text-lg">Appearance</h2>
+          </div>
+          
+          <div className="p-6 flex flex-col gap-5">
+            <div className="grid gap-2">
+              <label className="text-sm font-medium block">Theme</label>
+              <select 
+                value={theme}
+                onChange={(e) => setTheme(e.target.value)}
+                className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+              >
+                <option value="default">Default Light</option>
+                <option value="dark">Dark Mode</option>
+                <option value="warm">Warm & Cozy</option>
+                <option value="ocean">Ocean Blue</option>
+              </select>
+            </div>
+
+            <div className="grid gap-2 border-t border-border pt-5">
+              <label className="text-sm font-medium block">Front Page Background Image</label>
+              {frontPageImage && (
+                <div className="mb-2">
+                  <img src={frontPageImage} alt="Front Page Preview" className="w-48 h-32 object-cover rounded-md border border-border" />
+                </div>
+              )}
+              <input 
+                type="file" 
+                accept="image/*"
+                onChange={handleImageUpload}
+                disabled={uploadingImage}
+                className="text-sm"
+              />
+              {uploadingImage && <span className="text-xs text-muted-foreground">Uploading...</span>}
             </div>
           </div>
         </section>

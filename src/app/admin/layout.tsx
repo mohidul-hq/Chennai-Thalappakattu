@@ -3,11 +3,21 @@
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, LogOut } from 'lucide-react';
-import { logoutAdmin } from '@/app/actions';
+import { logoutAdmin, getSettings } from '@/app/actions';
+import { useEffect, useState } from 'react';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const [restaurantName, setRestaurantName] = useState('SHIFA HOTEL');
+
+  useEffect(() => {
+    getSettings().then((settings) => {
+      if (settings?.restaurantName) {
+        setRestaurantName(settings.restaurantName);
+      }
+    });
+  }, []);
 
   const navItems = [
     { label: 'Dashboard', href: '/admin', icon: LayoutDashboard },
@@ -26,16 +36,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     );
   }
 
+  const getInitials = (name: string) => {
+    const words = name.split(' ');
+    if (words.length >= 2) {
+      return (words[0][0] + words[1][0]).toUpperCase();
+    }
+    return name.substring(0, 2).toUpperCase();
+  };
+
   return (
-    <div className="flex min-h-screen bg-white text-[#0a0a0a]">
+    <div className="flex min-h-screen bg-background text-foreground">
       {/* Sidebar */}
       <aside className="fixed inset-y-0 left-0 w-[240px] flex flex-col bg-sidebar border-r border-border p-6 shadow-sm z-10">
         <div className="flex flex-col gap-2">
           <div className="flex h-9 w-9 items-center justify-center rounded-sm bg-accent text-accent-foreground font-bold text-sm">
-            SH
+            {getInitials(restaurantName)}
           </div>
           <div className="pt-2">
-            <h1 className="text-base font-semibold tracking-[0.18em] leading-snug">SHIFA HOTEL</h1>
+            <h1 className="text-base font-semibold tracking-[0.18em] leading-snug">{restaurantName.toUpperCase()}</h1>
             <p className="text-sm text-muted-foreground mt-1">Menu Admin</p>
           </div>
         </div>

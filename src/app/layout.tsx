@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Poppins } from "next/font/google";
 import "./globals.css";
+import { getSettings } from "./actions";
 
 const poppins = Poppins({
   variable: "--font-poppins",
@@ -8,22 +9,29 @@ const poppins = Poppins({
   weight: ["400", "500", "600", "700"],
 });
 
-export const metadata: Metadata = {
-  title: "Shifa Hotel",
-  description: "Digital Menu for Shifa Hotel",
-  icons: {
-    icon: "/icon.jpg",
-  },
-};
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await getSettings();
+  const title = settings?.restaurantName || "Shifa Hotel";
+  return {
+    title,
+    description: `Digital Menu for ${title}`,
+    icons: {
+      icon: "/icon.png",
+    },
+  };
+}
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const settings = await getSettings();
+  const theme = settings?.theme || "default";
+
   return (
-    <html lang="en" className={`${poppins.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col font-sans bg-[#fafafa] text-[#0a0a0a]">
+    <html lang="en" className={`${poppins.variable} h-full antialiased`} data-theme={theme}>
+      <body className="min-h-full flex flex-col font-sans bg-background text-foreground">
         {children}
       </body>
     </html>

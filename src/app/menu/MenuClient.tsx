@@ -49,7 +49,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
   const specialItems = items.filter(item => item.status === 'Available' && item.isSpecial);
 
   return (
-    <div className="w-full bg-white text-[#0a0a0a] min-h-screen">
+    <div className="w-full bg-background text-foreground min-h-screen">
       <main className="flex flex-col mx-auto max-w-[402px] min-h-screen overflow-x-hidden relative">
         
         {/* Header */}
@@ -201,7 +201,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
             <div className="grid grid-cols-3 gap-2 mt-5">
               <a href={`tel:${settings.phone}`} className="border border-primary flex items-center justify-center rounded-xl py-2 text-xs font-semibold text-primary hover:bg-muted transition-colors">Call</a>
               <button className="border border-primary rounded-xl py-2 text-xs font-semibold text-primary hover:bg-muted transition-colors">WhatsApp</button>
-              <button className="border border-primary rounded-xl py-2 text-xs font-semibold text-primary hover:bg-muted transition-colors">Directions</button>
+              <a href={settings.mapUrl || `https://maps.google.com/?q=${encodeURIComponent(settings.address || 'Opp. Mahindra Showroom, Bathu Basti, Garacharma, Sri Vijaya Puram, South Andaman')}`} target="_blank" rel="noopener noreferrer" className="border border-primary flex items-center justify-center rounded-xl py-2 text-xs font-semibold text-primary hover:bg-muted transition-colors">Directions</a>
             </div>
           </section>
         </div>

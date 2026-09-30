@@ -1239,11 +1239,14 @@
     }
   ],
   "settings": {
-    "restaurantName": "SHIFA HOTEL",
+    "restaurantName": "Shifa Hotel",
     "address": "Opp. Mahindra Showroom, Bathu Basti, Garacharma, Sri Vijaya Puram, South Andaman",
     "phone": "+91 9933205840",
     "showDietary": true,
     "acceptOrders": false,
-    "showTodaySpecial": true
+    "showTodaySpecial": true,
+    "theme": "default",
+    "frontPageImage": "/uploads/1790744935544-1b44525f_c385_488d_ad2c_440256f6ce2f_930803.avif",
+    "mapUrl": ""
   }
 }
