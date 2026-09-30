@@ -2,12 +2,22 @@
 
 import { Plus, Search, Filter } from 'lucide-react';
 import Link from 'next/link';
+import { useState } from 'react';
+import { updateItem } from '@/app/actions';
 
-export default function AdminDashboardClient({ items, categories }: { items: any[], categories: any[] }) {
+export default function AdminDashboardClient({ items: initialItems, categories }: { items: any[], categories: any[] }) {
+  const [items, setItems] = useState(initialItems);
   const activeItemsCount = items.filter(i => i.status === 'Available').length;
+  const specialItemsCount = items.filter(i => i.isSpecial).length;
   
   const getCategoryName = (id: number) => {
     return categories.find(c => c.id === id)?.name || 'Unknown';
+  };
+
+  const toggleSpecial = async (item: any) => {
+    const updatedStatus = !item.isSpecial;
+    await updateItem(item.id, { isSpecial: updatedStatus });
+    setItems(items.map(i => i.id === item.id ? { ...i, isSpecial: updatedStatus } : i));
   };
 
   return (
@@ -31,7 +41,7 @@ export default function AdminDashboardClient({ items, categories }: { items: any
           { label: 'Total Menu Items', value: items.length.toString() },
           { label: 'Active Items', value: activeItemsCount.toString() },
           { label: 'Categories', value: categories.length.toString() },
-          { label: 'Featured Items', value: '0' },
+          { label: 'Featured Items', value: specialItemsCount.toString() },
         ].map((card) => (
           <div key={card.label} className="bg-card border border-border p-5 rounded-lg shadow-sm flex flex-col gap-2">
             <span className="text-sm text-muted-foreground">{card.label}</span>
@@ -110,6 +120,7 @@ export default function AdminDashboardClient({ items, categories }: { items: any
                 <th className="px-6 py-4">Item</th>
                 <th className="px-6 py-4">Category</th>
                 <th className="px-6 py-4">Price</th>
+                <th className="px-6 py-4 text-center">Special</th>
                 <th className="px-6 py-4">Status</th>
                 <th className="px-6 py-4 text-right">Actions</th>
               </tr>
@@ -117,9 +128,17 @@ export default function AdminDashboardClient({ items, categories }: { items: any
             <tbody className="divide-y divide-border">
               {items.map((row) => (
                 <tr key={row.id} className="hover:bg-muted/30 transition-colors">
-                  <td className="px-6 py-4 font-medium">{row.name}</td>
+                  <td className="px-6 py-4 font-medium flex items-center gap-2">
+                    {row.name}
+                    {row.isSpecial && <span className="text-amber-500 shrink-0" title="Today's Special"><svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></span>}
+                  </td>
                   <td className="px-6 py-4 text-muted-foreground">{getCategoryName(row.categoryId)}</td>
                   <td className="px-6 py-4">₹{row.price}</td>
+                  <td className="px-6 py-4 text-center">
+                    <button onClick={() => toggleSpecial(row)} className={`p-1.5 transition-colors rounded-md inline-flex items-center justify-center ${row.isSpecial ? 'text-amber-500 bg-amber-50 hover:bg-amber-100' : 'text-muted-foreground hover:text-amber-500 hover:bg-amber-50'}`} title={row.isSpecial ? "Remove from Today's Special" : "Mark as Today's Special"}>
+                      <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                    </button>
+                  </td>
                   <td className="px-6 py-4">
                     <span className={`px-2.5 py-1 rounded-full text-xs font-medium shadow-sm ${row.status === 'Available' ? 'bg-amber-100 text-amber-800' : 'bg-muted text-muted-foreground'}`}>
                       {row.status}
