@@ -5,6 +5,27 @@ import { Plus, Search, Filter, Edit, Trash2 } from 'lucide-react';
 import Image from 'next/image';
 import { addItem, updateItem, deleteItem, uploadImage } from '@/app/actions';
 
+const shimmer = (w: number, h: number) => `
+<svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <defs>
+    <linearGradient id="g">
+      <stop stop-color="#f6f7f8" offset="20%" />
+      <stop stop-color="#edeef1" offset="50%" />
+      <stop stop-color="#f6f7f8" offset="70%" />
+    </linearGradient>
+  </defs>
+  <rect width="${w}" height="${h}" fill="#f6f7f8" />
+  <rect id="r" width="${w}" height="${h}" fill="url(#g)" />
+  <animate xlink:href="#r" attributeName="x" from="-${w}" to="${w}" dur="1s" repeatCount="indefinite"  />
+</svg>`;
+
+const toBase64 = (str: string) =>
+  typeof window === 'undefined'
+    ? Buffer.from(str).toString('base64')
+    : window.btoa(str);
+
+const shimmerDataUrl = `data:image/svg+xml;base64,${toBase64(shimmer(400, 300))}`;
+
 export default function MenuItemsClient({ initialItems, categories }: { initialItems: any[], categories: any[] }) {
   const [items, setItems] = useState(initialItems);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -126,7 +147,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
           <div key={item.id} className="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col group">
             <div className="h-48 w-full bg-accent/30 relative flex items-center justify-center overflow-hidden">
               {item.image ? (
-                <Image src={item.image} alt={item.name} fill className="object-cover transition-transform group-hover:scale-105" />
+                <Image src={item.image} alt={item.name} fill sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" placeholder="blur" blurDataURL={shimmerDataUrl} loading="lazy" className="object-cover transition-transform group-hover:scale-105" />
               ) : (
                 <span className="text-accent-foreground/50 font-medium">{item.name}</span>
               )}

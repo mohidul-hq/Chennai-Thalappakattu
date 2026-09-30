@@ -650,8 +650,9 @@
       "price": 250,
       "dietary": "Non-Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1588165171080-c89acfa5ee83?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Crisp, spicy egg preparation inspired by Chicken 65-style seasoning for a bold and savoury bite."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSrHpTB-56ejP2JNR_H88AwZSDUu0M9rpcOp0MtAaGTPcrYrxKiDC1N-vc&s=10",
+      "description": "Crisp, spicy egg preparation inspired by Chicken 65-style seasoning for a bold and savoury bite.",
+      "isSpecial": false
     },
     {
       "id": 55,
@@ -660,8 +661,9 @@
       "price": 250,
       "dietary": "Non-Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1588165171080-c89acfa5ee83?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Egg pieces tossed in a lively chilli-seasoned preparation for a spicy Indo-Chinese-inspired flavour."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSslDmpzt8M-y01qIqPXdzbry3ep013LrnWiyYD2SVLYKbmCjR5We31whZV&s=10",
+      "description": "Egg pieces tossed in a lively chilli-seasoned preparation for a spicy Indo-Chinese-inspired flavour.",
+      "isSpecial": false
     },
     {
       "id": 56,
@@ -670,8 +672,9 @@
       "price": 200,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Crisp paneer pieces tossed in a savoury Manchurian-style sauce for a flavourful vegetarian starter."
+      "image": "https://www.vegrecipesofindia.com/wp-content/uploads/2022/05/paneer-manchurian-3.jpg",
+      "description": "Crisp paneer pieces tossed in a savoury Manchurian-style sauce for a flavourful vegetarian starter.",
+      "isSpecial": false
     },
     {
       "id": 57,
@@ -680,8 +683,9 @@
       "price": 200,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Paneer tossed with chilli, peppers and aromatic seasoning for a bold and savoury vegetarian favourite."
+      "image": "https://recipesinhindi.net/wp-content/uploads/2020/02/chili-paneer.jpg",
+      "description": "Paneer tossed with chilli, peppers and aromatic seasoning for a bold and savoury vegetarian favourite.",
+      "isSpecial": false
     },
     {
       "id": 58,
@@ -690,8 +694,9 @@
       "price": 200,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Crispy paneer prepared with a spicy 65-style seasoning for a crunchy and flavourful starter."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTwkCtqvPCGWsuBlXAKbF29URBGFsXNUrrdxuYOpFuTBOjzjv4y5uZAdW4&s=10",
+      "description": "Crispy paneer prepared with a spicy 65-style seasoning for a crunchy and flavourful starter.",
+      "isSpecial": false
     },
     {
       "id": 59,
@@ -700,8 +705,9 @@
       "price": 250,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Crisp paneer sticks prepared as a fun, indulgent vegetarian starter with aromatic seasoning."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQMHCkKyVjPw7X_j9LtdPMn1Fs21gTT2u6KSET6XHVOXD3M1I-Zk73zrbTd&s=10",
+      "description": "Crisp paneer sticks prepared as a fun, indulgent vegetarian starter with aromatic seasoning.",
+      "isSpecial": false
     },
     {
       "id": 60,
@@ -710,8 +716,9 @@
       "price": 200,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Crispy cauliflower florets seasoned in a spicy 65-style preparation for a flavourful vegetarian starter."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTEAMoDQJq42qbUdToGulCg2FI29QoxAYWoh3e9-K4aHrfmT4CzNkugH7A&s=10",
+      "description": "Crispy cauliflower florets seasoned in a spicy 65-style preparation for a flavourful vegetarian starter.",
+      "isSpecial": false
     },
     {
       "id": 61,
@@ -720,8 +727,9 @@
       "price": 200,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Crispy cauliflower tossed with chilli and aromatic seasoning for a lively Indo-Chinese-style bite."
+      "image": "/uploads/1790735386936-gobi_manchurian_cauliflower_manchurian.jpg",
+      "description": "Crispy cauliflower tossed with chilli and aromatic seasoning for a lively Indo-Chinese-style bite.",
+      "isSpecial": false
     },
     {
       "id": 62,
@@ -730,8 +738,9 @@
       "price": 200,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Crisp cauliflower florets coated in a savoury Manchurian-style sauce for a popular vegetarian starter."
+      "image": "https://theyummydelights.com/wp-content/uploads/2020/02/gobi-manchurian-8.jpg",
+      "description": "Crisp cauliflower florets coated in a savoury Manchurian-style sauce for a popular vegetarian starter.",
+      "isSpecial": false
     },
     {
       "id": 63,
@@ -740,8 +749,9 @@
       "price": 230,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Tender baby corn tossed with chilli and aromatic seasoning for a crisp, savoury vegetarian dish."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTpt4kcCgkiQjs87owyCkxWnJmfyPOovCGYzleIMoq2w1k7_dZZqJxEZDpk&s=10",
+      "description": "Tender baby corn tossed with chilli and aromatic seasoning for a crisp, savoury vegetarian dish.",
+      "isSpecial": false
     },
     {
       "id": 64,
@@ -750,8 +760,9 @@
       "price": 230,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Crispy baby corn prepared with a spicy 65-style seasoning for a crunchy and flavourful starter."
+      "image": "https://www.sharmispassions.com/wp-content/uploads/2016/04/1.jpg",
+      "description": "Crispy baby corn prepared with a spicy 65-style seasoning for a crunchy and flavourful starter.",
+      "isSpecial": false
     },
     {
       "id": 65,
@@ -760,8 +771,9 @@
       "price": 230,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Crispy baby corn coated in a savoury Manchurian-style sauce for a delicious vegetarian starter."
+      "image": "https://www.easycookingwithmolly.com/wp-content/uploads/2020/04/baby-corn-manchurian.jpg",
+      "description": "Crispy baby corn coated in a savoury Manchurian-style sauce for a delicious vegetarian starter.",
+      "isSpecial": false
     },
     {
       "id": 66,
@@ -770,8 +782,9 @@
       "price": 230,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Crispy mushroom pieces with a spicy 65-style seasoning for a rich and flavourful vegetarian starter."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRmNbJkS0M3TKP1eqm-DrL3BrmZePWx05BcdY5wjSrqd8-FPy51WrZTwVoJ&s=10",
+      "description": "Crispy mushroom pieces with a spicy 65-style seasoning for a rich and flavourful vegetarian starter.",
+      "isSpecial": false
     },
     {
       "id": 67,
@@ -780,8 +793,9 @@
       "price": 230,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Mushroom pieces tossed with chilli and aromatic seasoning for a savoury Indo-Chinese-style dish."
+      "image": "/uploads/1790735623735-chilli_mushroom_stir_fry_500x500.jpg",
+      "description": "Mushroom pieces tossed with chilli and aromatic seasoning for a savoury Indo-Chinese-style dish.",
+      "isSpecial": false
     },
     {
       "id": 68,
@@ -790,8 +804,9 @@
       "price": 240,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1626074353765-517a681e40be?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Crispy baby corn tossed with chilli seasoning for a crunchy, spicy and satisfying starter."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSPTmIwBDn4EKaDJy6G4TfT-iGdI9vCh1CKroIhPhxMW6U1ELg_PB8y8-Bc&s=10",
+      "description": "Crispy baby corn tossed with chilli seasoning for a crunchy, spicy and satisfying starter.",
+      "isSpecial": false
     },
     {
       "id": 69,
@@ -800,8 +815,9 @@
       "price": 40,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Thin, soft and delicate Indian flatbread, ideal for scooping up curries and gravies."
+      "image": "https://blogger.googleusercontent.com/img/b/R29vZ2xl/AVvXsEiS3p9bTg7oUOMcpKEk8Oy-2WtHrBij2jMghQkiWSTBQHkfjnvWGkLIKXMMM5202E5qPHAfcB7z3On7nVc3wRvZNRs-UAf1PSOfZoVPt4xSbUrzh8qyHRmzWld93sJrVPCjy8XLIIE9_J-7/s1600/RumaliRoti+Recipe.JPG",
+      "description": "Thin, soft and delicate Indian flatbread, ideal for scooping up curries and gravies.",
+      "isSpecial": false
     },
     {
       "id": 70,
@@ -810,8 +826,9 @@
       "price": 40,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Soft Indian roti finished with butter for a rich, comforting accompaniment to curries."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSIGx5av25CbIaKrpNx_mVZlKyWAl3yDW5aQNtikagVYzZfhktRNjbpJ_FO&s=10",
+      "description": "Soft Indian roti finished with butter for a rich, comforting accompaniment to curries.",
+      "isSpecial": false
     },
     {
       "id": 71,
@@ -820,8 +837,9 @@
       "price": 30,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Freshly baked tandoor-style roti with a light char, perfect alongside curries and gravies."
+      "image": "/uploads/1790735767742-tandoori_roti_recipe.jpg",
+      "description": "Freshly baked tandoor-style roti with a light char, perfect alongside curries and gravies.",
+      "isSpecial": false
     },
     {
       "id": 72,
@@ -830,8 +848,9 @@
       "price": 50,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Soft, pillowy naan baked for a classic Indian bread experience and easy curry pairing."
+      "image": "https://static.toiimg.com/thumb/53338316.cms?width=1200&height=900",
+      "description": "Soft, pillowy naan baked for a classic Indian bread experience and easy curry pairing.",
+      "isSpecial": false
     },
     {
       "id": 73,
@@ -840,8 +859,9 @@
       "price": 60,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Soft naan finished with butter for a rich, aromatic accompaniment to your favourite curry."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRW2C8nZEYP3x3-xTEwKAyxBwbmDqM_tf1HA1KHVHWdAvsuegi7eJf2TFI&s=10",
+      "description": "Soft naan finished with butter for a rich, aromatic accompaniment to your favourite curry.",
+      "isSpecial": false
     },
     {
       "id": 74,
@@ -850,8 +870,9 @@
       "price": 80,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Soft naan topped with fragrant garlic for a savoury and aromatic bread accompaniment."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRpXi4iay27HgvYYFNik63J5i30PnHfT6AAIvG4vTy8Y_ZsplZI4PT-k2Mv&s=10",
+      "description": "Soft naan topped with fragrant garlic for a savoury and aromatic bread accompaniment.",
+      "isSpecial": false
     },
     {
       "id": 75,
@@ -860,8 +881,9 @@
       "price": 60,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Soft, fluffy plain kulcha that pairs beautifully with rich curries and gravies."
+      "image": "https://www.vegrecipesofindia.com/wp-content/uploads/2018/10/kulcha-recipe-1.jpg",
+      "description": "Soft, fluffy plain kulcha that pairs beautifully with rich curries and gravies.",
+      "isSpecial": false
     },
     {
       "id": 76,
@@ -870,8 +892,9 @@
       "price": 40,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1788601988466-9f361c34c6cb?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Layered, flaky Indian paratha with a crisp exterior and soft, tender layers inside."
+      "image": "https://static.toiimg.com/thumb/53318868.cms?imgsize=252960&width=800&height=800",
+      "description": "Layered, flaky Indian paratha with a crisp exterior and soft, tender layers inside.",
+      "isSpecial": false
     },
     {
       "id": 77,
@@ -880,8 +903,9 @@
       "price": 120,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Wok-tossed noodles with fresh vegetables and savoury seasoning for a satisfying vegetarian favourite."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQRxN5t5KyDSG3qnvRnV49qFgoub7f2qY91Q2t7S2czXOubYJ-E",
+      "description": "Wok-tossed noodles with fresh vegetables and savoury seasoning for a satisfying vegetarian favourite.",
+      "isSpecial": false
     },
     {
       "id": 78,
@@ -890,8 +914,9 @@
       "price": 150,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Vegetable noodles tossed in bold Schezwan seasoning for a spicy and aromatic vegetarian meal."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTJ9_0rjwIT6UPQIz0FbY01-wnOAmT1hrdm24qex0qKlpnlGZQVhoOoHvz9&s=10",
+      "description": "Vegetable noodles tossed in bold Schezwan seasoning for a spicy and aromatic vegetarian meal.",
+      "isSpecial": false
     },
     {
       "id": 79,
@@ -900,8 +925,9 @@
       "price": 190,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Wok-tossed noodles with mushrooms and savoury seasoning for a rich, earthy flavour."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQcNk3x_Z5KlfFYRBWvG-F7c-yM1eUtw7K3HZjPS_g4KBhSoF8rJPeYq8g&s=10",
+      "description": "Wok-tossed noodles with mushrooms and savoury seasoning for a rich, earthy flavour.",
+      "isSpecial": false
     },
     {
       "id": 80,
@@ -910,8 +936,9 @@
       "price": 190,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Noodles tossed with cauliflower and aromatic seasoning for a hearty vegetarian Indo-Chinese dish."
+      "image": "https://i.ytimg.com/vi/uOe0RbUDBHo/maxresdefault.jpg",
+      "description": "Noodles tossed with cauliflower and aromatic seasoning for a hearty vegetarian Indo-Chinese dish.",
+      "isSpecial": false
     },
     {
       "id": 81,
@@ -920,8 +947,9 @@
       "price": 180,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1617093727343-374698b1b08d?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Wok-tossed noodles with paneer and savoury seasoning for a filling vegetarian combination."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQHBGsMEaxeAVripInTG0TfwwNtdWQBn0bISez8HthvAVl2-soPvBHRDyE&s=10",
+      "description": "Wok-tossed noodles with paneer and savoury seasoning for a filling vegetarian combination.",
+      "isSpecial": false
     },
     {
       "id": 82,
@@ -930,8 +958,9 @@
       "price": 170,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Comforting lentils tempered with aromatic spices for a classic, homestyle Indian dal."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTRXo5iYB-OMnwnwoVze94g50_BQi6AalLXf7EpGT3haN7r6NcekICjD58-&s=10",
+      "description": "Comforting lentils tempered with aromatic spices for a classic, homestyle Indian dal.",
+      "isSpecial": false
     },
     {
       "id": 83,
@@ -940,8 +969,9 @@
       "price": 190,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Creamy lentils finished with a fragrant tadka of spices for a warming and flavourful classic."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR8eujOiLquVSATMMpKp6aH_YZeTyS_vvvlPdH8gXGn8rlLYibJvHB0i28&s=10",
+      "description": "Creamy lentils finished with a fragrant tadka of spices for a warming and flavourful classic.",
+      "isSpecial": false
     },
     {
       "id": 84,
@@ -950,8 +980,9 @@
       "price": 200,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Smooth dal enriched with butter for a creamy, comforting and indulgent accompaniment."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQpjWZ9oedYXISqkpCOcqnjADalsy3L9MNcZZcknn6tMTeiI1Gwls1rTv0&s=10",
+      "description": "Smooth dal enriched with butter for a creamy, comforting and indulgent accompaniment.",
+      "isSpecial": false
     },
     {
       "id": 85,
@@ -960,8 +991,9 @@
       "price": 200,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Mixed vegetables cooked in a robust kadai-style masala for a hearty and aromatic vegetarian curry."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTf2ZK0k5FvIBr1iekQ_7AbzxXVUhYyHx5-GRoumVgJvJ_8BBSIjij8bW86&s=10",
+      "description": "Mixed vegetables cooked in a robust kadai-style masala for a hearty and aromatic vegetarian curry.",
+      "isSpecial": false
     },
     {
       "id": 86,
@@ -970,8 +1002,9 @@
       "price": 220,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "A bold mixed-vegetable curry inspired by Kolhapuri flavours, with a rich and spicy masala."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT7UQYcBCDJty5_a5Zr8NHp_HB4IKdxByd_pjEsd3HmeD69DeUywzb3tVw&s=10",
+      "description": "A bold mixed-vegetable curry inspired by Kolhapuri flavours, with a rich and spicy masala.",
+      "isSpecial": false
     },
     {
       "id": 87,
@@ -980,8 +1013,9 @@
       "price": 220,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "A colourful medley of vegetables cooked in a savoury, aromatic gravy for a comforting vegetarian curry."
+      "image": "https://encrypted-tbn2.gstatic.com/images?q=tbn:ANd9GcQ-j8vqXtpsRzFY1ImHh5MBzvyXMFED8cI_SX5Kq8GDYLR3qtat",
+      "description": "A colourful medley of vegetables cooked in a savoury, aromatic gravy for a comforting vegetarian curry.",
+      "isSpecial": false
     },
     {
       "id": 88,
@@ -990,8 +1024,9 @@
       "price": 230,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Paneer cooked with aromatic kadai-style spices for a bold, rustic and satisfying curry."
+      "image": "https://shwetainthekitchen.com/wp-content/uploads/2022/06/Kadai-Paneer-500x375.jpg",
+      "description": "Paneer cooked with aromatic kadai-style spices for a bold, rustic and satisfying curry.",
+      "isSpecial": false
     },
     {
       "id": 89,
@@ -1000,8 +1035,9 @@
       "price": 230,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Soft paneer and peas cooked together in a rich, savoury gravy for a classic Indian favourite."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQisQ3HiDaWk6SqkJPOoLmbu6GXPWKy0HKsACT9S6usEL2KVpw4Zt-f5dg_HIdg0IJDdWa6Tx5w_5oDbqcAz8pPQqLFcK8histuC21n1ZU&s=10",
+      "description": "Soft paneer and peas cooked together in a rich, savoury gravy for a classic Indian favourite.",
+      "isSpecial": false
     },
     {
       "id": 90,
@@ -1010,8 +1046,9 @@
       "price": 230,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Paneer simmered in a richly seasoned masala gravy for a comforting and flavourful vegetarian curry."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQr9U-077zxXyK3dGBLDqdazbML0SBzNhdaC6fxRTcDbDb1wWOMrvkVg4_E&s=10",
+      "description": "Paneer simmered in a richly seasoned masala gravy for a comforting and flavourful vegetarian curry.",
+      "isSpecial": false
     },
     {
       "id": 91,
@@ -1020,8 +1057,9 @@
       "price": 250,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Tender paneer in a smooth buttery masala gravy for a rich and satisfying vegetarian dish."
+      "image": "https://www.vegrecipesofindia.com/wp-content/uploads/2020/01/paneer-butter-masala-5.jpg",
+      "description": "Tender paneer in a smooth buttery masala gravy for a rich and satisfying vegetarian dish.",
+      "isSpecial": false
     },
     {
       "id": 92,
@@ -1030,8 +1068,9 @@
       "price": 300,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Soft vegetable-and-paneer koftas served in a rich, creamy gravy for an indulgent curry."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRW6kOq18_bsrL3dOahot59RgjHETqXChyB9cMLnmxgaYXu88I3ZYISHHY&s=10",
+      "description": "Soft vegetable-and-paneer koftas served in a rich, creamy gravy for an indulgent curry.",
+      "isSpecial": false
     },
     {
       "id": 93,
@@ -1040,8 +1079,9 @@
       "price": 330,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Cashews cooked in a rich, aromatic masala gravy for a creamy and indulgent vegetarian dish."
+      "image": "https://cookingfromheart.com/wp-content/uploads/2020/10/Kaju-Masala-3-500x500.jpg",
+      "description": "Cashews cooked in a rich, aromatic masala gravy for a creamy and indulgent vegetarian dish.",
+      "isSpecial": false
     },
     {
       "id": 94,
@@ -1050,8 +1090,9 @@
       "price": 350,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Paneer and cashews combined in a rich masala gravy for a luxurious and flavourful curry."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTaazgsY52185-YXmmL2d4TXhsl_bbPMzfXPijNCRBnyRWK-F50qdIpcpoS&s=10",
+      "description": "Paneer and cashews combined in a rich masala gravy for a luxurious and flavourful curry.",
+      "isSpecial": false
     },
     {
       "id": 95,
@@ -1060,8 +1101,9 @@
       "price": 350,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Soft paneer in a rich, creamy and mildly spiced gravy inspired by classic Shahi flavours."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSSx-6h_61pC8sJGWn5qVEChJZzosQO5lMOzrlbYpr6LVMwKAI37-c4EAI&s=10",
+      "description": "Soft paneer in a rich, creamy and mildly spiced gravy inspired by classic Shahi flavours.",
+      "isSpecial": false
     },
     {
       "id": 96,
@@ -1070,8 +1112,9 @@
       "price": 370,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Paneer prepared in a rich, aromatic gravy with a distinctive spiced flavour profile."
+      "image": "https://pikturenama.com/wp-content/uploads/2023/05/mouri-bata-diye-paneer-2998-1080x675.jpg",
+      "description": "Paneer prepared in a rich, aromatic gravy with a distinctive spiced flavour profile.",
+      "isSpecial": false
     },
     {
       "id": 97,
@@ -1080,7 +1123,7 @@
       "price": 230,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1627366422957-3efa9c6df0fc?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
+      "image": "https://encrypted-tbn2.gstatic.com/images?q=tbn:ANd9GcQblkvtBFwDPMHCkTScbj1HHG_bfCw5jKKdWFgh0konZdU7kjfI",
       "description": "Mushrooms simmered in a richly spiced masala gravy for an earthy and satisfying vegetarian curry.",
       "isSpecial": true
     },
@@ -1091,8 +1134,9 @@
       "price": 140,
       "dietary": "Non-Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Fragrant rice tossed with bright lemon flavour and aromatic seasoning for a light, refreshing rice dish."
+      "image": "https://www.flavourstreat.com/wp-content/uploads/2020/12/turmeric-lemon-rice-recipe-02.jpg",
+      "description": "Fragrant rice tossed with bright lemon flavour and aromatic seasoning for a light, refreshing rice dish.",
+      "isSpecial": false
     },
     {
       "id": 99,
@@ -1101,8 +1145,9 @@
       "price": 140,
       "dietary": "Non-Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Fluffy rice tempered with fragrant cumin for a simple, aromatic accompaniment to curries."
+      "image": "/uploads/1790737551549-jeera_rice_recipe.jpg",
+      "description": "Fluffy rice tempered with fragrant cumin for a simple, aromatic accompaniment to curries.",
+      "isSpecial": false
     },
     {
       "id": 100,
@@ -1111,8 +1156,9 @@
       "price": 140,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Fluffy rice wok-tossed with vegetables and savoury seasoning for a satisfying vegetarian classic."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQiCkPaUTEyYViO8e4zj84uiASYm088lRzFo4K2tHtVGfuumjUTGpx19iE&s=10",
+      "description": "Fluffy rice wok-tossed with vegetables and savoury seasoning for a satisfying vegetarian classic.",
+      "isSpecial": false
     },
     {
       "id": 101,
@@ -1121,8 +1167,9 @@
       "price": 190,
       "dietary": "Non-Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Wok-tossed fried rice combined with baby corn for a savoury and crunchy vegetarian meal."
+      "image": "/uploads/1790737723741-images__2_.jpg",
+      "description": "Wok-tossed fried rice combined with baby corn for a savoury and crunchy vegetarian meal.",
+      "isSpecial": false
     },
     {
       "id": 102,
@@ -1131,8 +1178,9 @@
       "price": 190,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Fried rice tossed with cauliflower and aromatic seasoning for a hearty vegetarian option."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTCXvWZ4al0I1iH76nhJ4tiCOxPx5q-U5nvXtr9G99XzoFhngrN42zfglHW&s=10",
+      "description": "Fried rice tossed with cauliflower and aromatic seasoning for a hearty vegetarian option.",
+      "isSpecial": false
     },
     {
       "id": 103,
@@ -1141,8 +1189,9 @@
       "price": 180,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Wok-tossed vegetable fried rice with bold Schezwan seasoning for a spicy, aromatic flavour."
+      "image": "/uploads/1790737818312-images__5_.jpg",
+      "description": "Wok-tossed vegetable fried rice with bold Schezwan seasoning for a spicy, aromatic flavour.",
+      "isSpecial": false
     },
     {
       "id": 104,
@@ -1151,8 +1200,9 @@
       "price": 200,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Fragrant fried rice tossed with mushrooms and savoury seasoning for a rich, earthy taste."
+      "image": "/uploads/1790738084235-images__6_.jpg",
+      "description": "Fragrant fried rice tossed with mushrooms and savoury seasoning for a rich, earthy taste.",
+      "isSpecial": false
     },
     {
       "id": 105,
@@ -1161,8 +1211,9 @@
       "price": 200,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Wok-tossed fried rice with paneer and savoury seasoning for a filling vegetarian combination."
+      "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTaKFuT_KW7C55pqFTA9mf4FSkX0fKyjsjN7hyqsZ8Lm28hKRXqkwVWVnc&s=10",
+      "description": "Wok-tossed fried rice with paneer and savoury seasoning for a filling vegetarian combination.",
+      "isSpecial": false
     },
     {
       "id": 106,
@@ -1171,18 +1222,20 @@
       "price": 150,
       "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Aromatic basmati rice layered with seasoned vegetables and fragrant spices for a hearty vegetarian biryani."
+      "image": "/uploads/1790738149873-images__7_.jpg",
+      "description": "Aromatic basmati rice layered with seasoned vegetables and fragrant spices for a hearty vegetarian biryani.",
+      "isSpecial": false
     },
     {
       "id": 107,
       "name": "Ghee Rice",
       "categoryId": 12,
       "price": 140,
-      "dietary": "Non-Veg",
+      "dietary": "Veg",
       "status": "Available",
-      "image": "https://images.unsplash.com/photo-1552611052-33e04de081de?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&q=80&w=800",
-      "description": "Fragrant rice enriched with ghee and aromatic seasoning for a simple, rich and comforting accompaniment."
+      "image": "https://static.toiimg.com/thumb/54673082.cms?imgsize=116964&width=800&height=800",
+      "description": "Fragrant rice enriched with ghee and aromatic seasoning for a simple, rich and comforting accompaniment.",
+      "isSpecial": false
     }
   ],
   "settings": {

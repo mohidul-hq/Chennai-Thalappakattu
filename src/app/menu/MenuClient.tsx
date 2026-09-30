@@ -5,6 +5,27 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Search, Sparkles, Phone } from 'lucide-react';
 
+const shimmer = (w: number, h: number) => `
+<svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+  <defs>
+    <linearGradient id="g">
+      <stop stop-color="#f6f7f8" offset="20%" />
+      <stop stop-color="#edeef1" offset="50%" />
+      <stop stop-color="#f6f7f8" offset="70%" />
+    </linearGradient>
+  </defs>
+  <rect width="${w}" height="${h}" fill="#f6f7f8" />
+  <rect id="r" width="${w}" height="${h}" fill="url(#g)" />
+  <animate xlink:href="#r" attributeName="x" from="-${w}" to="${w}" dur="1s" repeatCount="indefinite"  />
+</svg>`;
+
+const toBase64 = (str: string) =>
+  typeof window === 'undefined'
+    ? Buffer.from(str).toString('base64')
+    : window.btoa(str);
+
+const shimmerDataUrl = `data:image/svg+xml;base64,${toBase64(shimmer(100, 100))}`;
+
 export default function MenuClient({ items, categories, settings }: { items: any[], categories: any[], settings: any }) {
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('All');
@@ -117,7 +138,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                     <button key={`special-${item.id}`} onClick={() => setSelectedItem(item)} className="snap-center shrink-0 w-[160px] flex flex-col text-left group">
                       <div className="h-[140px] w-full rounded-2xl overflow-hidden relative shadow-sm mb-3 border border-border/50 bg-accent/20 flex items-center justify-center font-medium text-accent-foreground text-sm p-2 text-center">
                         {item.image ? (
-                          <Image src={item.image} alt={item.name} fill className="object-cover group-hover:scale-110 transition-transform duration-500" />
+                          <Image src={item.image} alt={item.name} fill sizes="160px" placeholder="blur" blurDataURL={shimmerDataUrl} className="object-cover group-hover:scale-110 transition-transform duration-500" />
                         ) : (
                           item.name
                         )}
@@ -159,7 +180,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                     </div>
                     <div className="h-24 w-24 shrink-0 rounded-xl overflow-hidden relative bg-accent/40 flex items-center justify-center text-accent-foreground font-medium text-xs text-center p-2">
                       {item.image ? (
-                        <Image src={item.image} alt={item.name} fill className="object-cover" />
+                        <Image src={item.image} alt={item.name} fill sizes="96px" placeholder="blur" blurDataURL={shimmerDataUrl} className="object-cover" />
                       ) : (
                         item.name
                       )}
@@ -195,7 +216,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
               <div className="h-[160px] w-full rounded-2xl overflow-hidden relative shadow-sm bg-accent/20 flex items-center justify-center text-accent-foreground font-medium">
                 {selectedItem.image ? (
                   <>
-                    <Image src={selectedItem.image} alt={selectedItem.name} fill className="object-cover object-center" />
+                    <Image src={selectedItem.image} alt={selectedItem.name} fill sizes="(max-width: 402px) 402px, 100vw" priority placeholder="blur" blurDataURL={shimmerDataUrl} className="object-cover object-center" />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent"></div>
                   </>
                 ) : (

@@ -22,6 +22,7 @@ export default function LandingClient({ items, settings }: { items: any[], setti
             src="https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3ODc2NDd8MHwxfHNlYXJjaHwxfHxwcmVtaXVtJTIwSW5kaWFuJTIwY2hpY2tlbiUyMGJpcnlhbmklMjBicmFzcyUyMGJvd2wlMjByZXN0YXVyYW50fGVufDF8MHx8fDE3OTA2OTU4Mzl8MA&ixlib=rb-4.1.0&q=80&w=400"
             alt="Shifa Hotel food"
             fill
+            sizes="400px"
             className="object-cover scale-[1.05] contrast-[1.1] saturate-[1.2] brightness-90 animate-[slowZoom_20s_ease-in-out_infinite_alternate]"
             priority
           />
