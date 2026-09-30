@@ -5,11 +5,14 @@ import Link from 'next/link';
 import { ArrowRight, MapPin, Phone } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
+import { trackVisitor } from '@/app/actions';
+
 export default function LandingClient({ items, settings }: { items: any[], settings: any }) {
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     setMounted(true);
+    trackVisitor().catch(console.error);
   }, []);
 
   return (

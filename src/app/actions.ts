@@ -16,7 +16,9 @@ export async function getDb() {
   noStore();
   
   if (!redis) {
-    throw new Error("REDIS_URL is not configured in environment variables.");
+    // Fallback to local data.json if no Redis
+    const localData = await fs.readFile(DB_PATH, 'utf-8');
+    return JSON.parse(localData);
   }
 
   try {
@@ -38,7 +40,9 @@ export async function getDb() {
 
 export async function saveDb(data: any) {
   if (!redis) {
-    throw new Error("REDIS_URL is not configured in environment variables.");
+    // Fallback to local data.json if no Redis
+    await fs.writeFile(DB_PATH, JSON.stringify(data, null, 2));
+    return;
   }
 
   try {
@@ -62,6 +66,20 @@ export async function getItems() {
 export async function getSettings() {
   const db = await getDb();
   return db.settings;
+}
+
+export async function trackVisitor() {
+  const cookieStore = await cookies();
+  const hasVisited = cookieStore.get('has_visited');
+  
+  if (!hasVisited) {
+    const db = await getDb();
+    if (!db.settings) db.settings = {};
+    db.settings.visitors = (db.settings.visitors || 0) + 1;
+    await saveDb(db);
+    
+    cookieStore.set('has_visited', 'true', { maxAge: 60 * 60 * 24, path: '/' });
+  }
 }
 
 export async function addCategory(name: string) {
@@ -165,6 +183,22 @@ export async function updateSettings(settingsData: any) {
   revalidatePath('/menu');
   revalidatePath('/admin');
   revalidatePath('/admin/settings');
+}
+
+export async function toggleMaintenanceMode(password: string, status: boolean) {
+  const envPass = process.env.MAINTENANCE_PASSWORD;
+  if (!envPass || password !== envPass) {
+    return { success: false, error: 'Invalid password' };
+  }
+
+  const db = await getDb();
+  if (!db.settings) db.settings = {};
+  db.settings.isMaintenanceMode = status;
+  await saveDb(db);
+  
+  revalidatePath('/');
+  revalidatePath('/menu');
+  return { success: true };
 }
 
 export async function uploadImage(formData: FormData) {

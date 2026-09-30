@@ -4,6 +4,8 @@ import { useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { Search, Sparkles, Phone } from 'lucide-react';
+import { trackVisitor } from '@/app/actions';
+import { useEffect } from 'react';
 
 const shimmer = (w: number, h: number) => `
 <svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
@@ -33,6 +35,10 @@ export default function MenuClient({ items, categories, settings }: { items: any
   const [selectedItem, setSelectedItem] = useState<any>(null);
 
   const dietaries = ['Veg', 'Non-Veg'];
+
+  useEffect(() => {
+    trackVisitor().catch(console.error);
+  }, []);
 
   const getCategoryName = (id: number) => {
     return categories.find(c => c.id === id)?.name || 'Unknown';

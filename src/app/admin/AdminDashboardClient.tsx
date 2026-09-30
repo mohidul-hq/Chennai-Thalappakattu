@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { updateMenuItem } from '@/app/actions';
 
-export default function AdminDashboardClient({ items: initialItems, categories }: { items: any[], categories: any[] }) {
+export default function AdminDashboardClient({ items: initialItems, categories, visitorCount = 0 }: { items: any[], categories: any[], visitorCount?: number }) {
   const [items, setItems] = useState(initialItems);
   const activeItemsCount = items.filter(i => i.status === 'Available').length;
   const specialItemsCount = items.filter(i => i.isSpecial).length;
@@ -36,8 +36,9 @@ export default function AdminDashboardClient({ items: initialItems, categories }
       </header>
 
       {/* Summary Cards */}
-      <section className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+      <section className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
         {[
+          { label: 'Total Visitors', value: visitorCount.toString() },
           { label: 'Total Menu Items', value: items.length.toString() },
           { label: 'Active Items', value: activeItemsCount.toString() },
           { label: 'Categories', value: categories.length.toString() },

@@ -1,10 +1,23 @@
 import { getItems, getCategories, getSettings } from '@/app/actions';
 import MenuClient from './MenuClient';
+import { Wrench } from 'lucide-react';
 
 export default async function MenuPage() {
   const items = await getItems();
   const categories = await getCategories();
   const settings = await getSettings();
+
+  if (settings.isMaintenanceMode) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-background text-foreground p-6 text-center">
+        <Wrench className="w-16 h-16 text-primary mb-6 animate-pulse" />
+        <h1 className="text-4xl font-bold mb-4 tracking-tight">Site Under Maintenance</h1>
+        <p className="text-lg text-muted-foreground max-w-md mx-auto">
+          We are currently updating our systems to serve you better. Please check back later!
+        </p>
+      </div>
+    );
+  }
 
   return <MenuClient items={items} categories={categories} settings={settings} />;
 }

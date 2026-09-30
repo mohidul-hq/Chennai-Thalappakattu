@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { Save, Store, MapPin, Phone, FileText } from 'lucide-react';
-import { updateSettings, uploadImage } from '@/app/actions';
+import { updateSettings, uploadImage, toggleMaintenanceMode } from '@/app/actions';
 export default function SettingsClient({ initialSettings }: { initialSettings: any }) {
   const [settings, setSettings] = useState(initialSettings || {});
 
@@ -16,6 +16,32 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [theme, setTheme] = useState(settings.theme || 'default');
   const [frontPageImage, setFrontPageImage] = useState(settings.frontPageImage || '');
   const [uploadingImage, setUploadingImage] = useState(false);
+  
+  const [isMaintenanceMode, setIsMaintenanceMode] = useState(settings.isMaintenanceMode ?? false);
+  const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
+  const [maintenancePassword, setMaintenancePassword] = useState('');
+
+  const handleMaintenanceToggleClick = () => {
+    setShowPasswordPrompt(true);
+    setMaintenancePassword('');
+  };
+
+  const handleConfirmMaintenance = async () => {
+    if (!maintenancePassword) {
+      alert("Password is required");
+      return;
+    }
+    const newStatus = !isMaintenanceMode;
+    const res = await toggleMaintenanceMode(maintenancePassword, newStatus);
+    if (res.success) {
+      setIsMaintenanceMode(newStatus);
+      setShowPasswordPrompt(false);
+      setMaintenancePassword('');
+      alert(`Maintenance mode ${newStatus ? 'enabled' : 'disabled'}`);
+    } else {
+      alert(res.error || 'Failed to toggle maintenance mode');
+    }
+  };
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files || e.target.files.length === 0) return;
@@ -170,6 +196,53 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               />
               {uploadingImage && <span className="text-xs text-muted-foreground">Uploading...</span>}
             </div>
+          </div>
+        </section>
+
+        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden mt-6">
+          <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2 text-red-500">
+            <h2 className="font-semibold text-lg">Danger Zone</h2>
+          </div>
+          <div className="p-6 flex flex-col gap-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <span className="text-sm font-medium block">Site Under Maintenance</span>
+                <span className="text-xs text-muted-foreground">Take the site offline for visitors. Password required.</span>
+              </div>
+              <button 
+                onClick={handleMaintenanceToggleClick} 
+                className={`px-4 py-2 rounded-md font-semibold text-sm ${isMaintenanceMode ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-secondary text-secondary-foreground hover:bg-secondary/80'}`}
+              >
+                {isMaintenanceMode ? 'Turn Off Maintenance' : 'Turn On Maintenance'}
+              </button>
+            </div>
+            
+            {showPasswordPrompt && (
+              <div className="mt-4 p-4 border border-border rounded-md bg-muted/30">
+                <label className="text-sm font-medium block mb-2">Enter Maintenance Password:</label>
+                <div className="flex gap-2">
+                  <input 
+                    type="password" 
+                    value={maintenancePassword}
+                    onChange={(e) => setMaintenancePassword(e.target.value)}
+                    className="border border-border rounded-md px-3 py-2 text-sm outline-none focus:border-primary flex-1"
+                    placeholder="Password"
+                  />
+                  <button 
+                    onClick={handleConfirmMaintenance}
+                    className="bg-primary text-primary-foreground px-4 py-2 rounded-md font-semibold text-sm hover:bg-primary/90"
+                  >
+                    Confirm
+                  </button>
+                  <button 
+                    onClick={() => setShowPasswordPrompt(false)}
+                    className="bg-secondary text-secondary-foreground px-4 py-2 rounded-md font-semibold text-sm hover:bg-secondary/80"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </section>
 

@@ -1247,6 +1247,8 @@
     "showTodaySpecial": true,
     "theme": "default",
     "frontPageImage": "/uploads/1790744935544-1b44525f_c385_488d_ad2c_440256f6ce2f_930803.avif",
-    "mapUrl": ""
+    "mapUrl": "",
+    "visitors": 1,
+    "isMaintenanceMode": false
   }
 }
