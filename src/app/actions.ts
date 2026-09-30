@@ -96,6 +96,29 @@ export async function updateCategory(id: number, data: any) {
   revalidatePath('/admin/categories');
 }
 
+export async function reorderCategories(orderedIds: number[]) {
+  const db = await getDb();
+  const sortedCategories = [];
+  
+  // Sort according to orderedIds
+  for (const id of orderedIds) {
+    const cat = db.categories.find((c: any) => c.id === id);
+    if (cat) sortedCategories.push(cat);
+  }
+  
+  // Append any categories that weren't in the orderedIds list just in case
+  for (const cat of db.categories) {
+    if (!orderedIds.includes(cat.id)) sortedCategories.push(cat);
+  }
+  
+  db.categories = sortedCategories;
+  await saveDb(db);
+  revalidatePath('/');
+  revalidatePath('/menu');
+  revalidatePath('/admin');
+  revalidatePath('/admin/categories');
+}
+
 export async function addItem(itemData: any) {
   const db = await getDb();
   const newId = db.items.length > 0 ? Math.max(...db.items.map((i: any) => i.id)) + 1 : 1;

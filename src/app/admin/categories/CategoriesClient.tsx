@@ -1,13 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { Plus, GripVertical, Edit, Trash2 } from 'lucide-react';
-import { addCategory, updateCategory, deleteCategory } from '@/app/actions';
+import { Plus, ArrowUp, ArrowDown, Edit, Trash2 } from 'lucide-react';
+import { addCategory, updateCategory, deleteCategory, reorderCategories } from '@/app/actions';
 
 export default function CategoriesClient({ initialCategories }: { initialCategories: any[] }) {
   const [categories, setCategories] = useState(initialCategories);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCat, setEditingCat] = useState<any>(null);
+  const [isReordering, setIsReordering] = useState(false);
   
   const [name, setName] = useState('');
   const [status, setStatus] = useState('Active');
@@ -33,7 +34,6 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
       setCategories(categories.map(c => c.id === editingCat.id ? { ...c, name, status } : c));
     } else {
       await addCategory(name);
-      // Let's just optimistic update
       const newId = categories.length > 0 ? Math.max(...categories.map(c => c.id)) + 1 : 1;
       setCategories([...categories, { id: newId, name, status }]);
     }
@@ -45,6 +45,31 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
       await deleteCategory(id);
       setCategories(categories.filter(c => c.id !== id));
     }
+  };
+
+  const moveCategory = async (index: number, direction: 'up' | 'down') => {
+    if (
+      (direction === 'up' && index === 0) || 
+      (direction === 'down' && index === categories.length - 1) ||
+      isReordering
+    ) return;
+
+    setIsReordering(true);
+    const newCategories = [...categories];
+    const targetIndex = direction === 'up' ? index - 1 : index + 1;
+    
+    // Swap
+    [newCategories[index], newCategories[targetIndex]] = [newCategories[targetIndex], newCategories[index]];
+    
+    setCategories(newCategories);
+    
+    try {
+      await reorderCategories(newCategories.map(c => c.id));
+    } catch (e) {
+      alert("Failed to reorder.");
+      setCategories(categories); // Revert on failure
+    }
+    setIsReordering(false);
   };
 
   return (
@@ -62,12 +87,12 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
 
       <div className="bg-blue-50 text-blue-800 p-4 rounded-lg text-sm flex gap-3 shadow-sm border border-blue-100">
         <svg className="w-5 h-5 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd"></path></svg>
-        <p>Drag and drop categories to reorder them on the public menu page.</p>
+        <p>Use the Up and Down arrows to reorder categories. This determines which category shows up first on the public menu.</p>
       </div>
 
       <div className="bg-card border border-border rounded-lg shadow-sm flex flex-col overflow-hidden">
-        <div className="grid grid-cols-[auto_1fr_100px_100px_120px] gap-4 p-4 border-b border-border bg-muted/50 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-          <div className="w-6"></div>
+        <div className="grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 border-b border-border bg-muted/50 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+          <div className="text-center">Order</div>
           <div>Category Name</div>
           <div className="text-center">Items</div>
           <div className="text-center">Status</div>
@@ -75,11 +100,26 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
         </div>
 
         <div className="flex flex-col divide-y divide-border">
-          {categories.map((cat) => (
-            <div key={cat.id} className="grid grid-cols-[auto_1fr_100px_100px_120px] gap-4 p-4 items-center hover:bg-muted/30 transition-colors group">
-              <button className="w-6 text-muted-foreground/50 hover:text-foreground cursor-grab active:cursor-grabbing">
-                <GripVertical className="w-5 h-5" />
-              </button>
+          {categories.map((cat, index) => (
+            <div key={cat.id} className={`grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 items-center hover:bg-muted/30 transition-colors group ${isReordering ? 'pointer-events-none opacity-70' : ''}`}>
+              <div className="flex flex-col items-center gap-1 opacity-40 group-hover:opacity-100 transition-opacity">
+                <button 
+                  onClick={() => moveCategory(index, 'up')} 
+                  disabled={index === 0}
+                  className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-foreground disabled:opacity-20 disabled:hover:bg-transparent"
+                  title="Move Up"
+                >
+                  <ArrowUp className="w-4 h-4" />
+                </button>
+                <button 
+                  onClick={() => moveCategory(index, 'down')} 
+                  disabled={index === categories.length - 1}
+                  className="p-1 hover:bg-muted rounded text-muted-foreground hover:text-foreground disabled:opacity-20 disabled:hover:bg-transparent"
+                  title="Move Down"
+                >
+                  <ArrowDown className="w-4 h-4" />
+                </button>
+              </div>
               
               <div className="font-medium text-base">{cat.name}</div>
               
