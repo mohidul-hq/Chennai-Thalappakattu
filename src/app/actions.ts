@@ -4,54 +4,48 @@ import fs from 'fs/promises';
 import path from 'path';
 import { revalidatePath, unstable_noStore as noStore } from 'next/cache';
 import { cookies } from 'next/headers';
-import { kv } from '@vercel/kv';
+import Redis from 'ioredis';
 
 const DB_PATH = path.join(process.cwd(), 'data.json');
 
+// Initialize Redis connection
+// We create the instance outside the function so it can be reused across invocations
+const redis = process.env.REDIS_URL ? new Redis(process.env.REDIS_URL) : null;
+
 export async function getDb() {
   noStore();
-  if (process.env.VERCEL && (!process.env.KV_REST_API_URL || !process.env.KV_REST_API_TOKEN)) {
-    // If on Vercel without KV, we should not silently fallback to reading the stale local file
-    // unless we strictly want to show the initial template, but to prevent silent save failures
-    // we should warn. However, for getDb, returning the local file is okay for initial render.
+  
+  if (!redis) {
+    throw new Error("REDIS_URL is not configured in environment variables.");
   }
 
   try {
-    if (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) {
-      let db = await kv.get('restaurant_db');
-      if (!db) {
-        // Seed from local file if KV is empty
-        const data = await fs.readFile(DB_PATH, 'utf-8');
-        db = JSON.parse(data);
-        await kv.set('restaurant_db', db);
-      }
-      return db;
+    const rawData = await redis.get('restaurant_db');
+    if (rawData) {
+      return JSON.parse(rawData);
     }
-  } catch (kvError) {
-    console.error("KV Error in getDb:", kvError);
-  }
-
-  // Fallback to local file
-  try {
-    const data = await fs.readFile(DB_PATH, 'utf-8');
-    return JSON.parse(data);
-  } catch (fsError) {
-    return { categories: [], items: [], settings: {} };
+    
+    // If Redis is completely empty (first run), seed it from data.json
+    const localData = await fs.readFile(DB_PATH, 'utf-8');
+    const parsedData = JSON.parse(localData);
+    await redis.set('restaurant_db', JSON.stringify(parsedData));
+    return parsedData;
+  } catch (error) {
+    console.error("Redis Error in getDb:", error);
+    throw new Error("Failed to connect or read from Redis.");
   }
 }
 
 export async function saveDb(data: any) {
-  if (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) {
-    await kv.set('restaurant_db', data);
-  } else if (process.env.VERCEL) {
-    throw new Error("Vercel KV is not configured. Please connect the KV database to this project in the Vercel Dashboard.");
+  if (!redis) {
+    throw new Error("REDIS_URL is not configured in environment variables.");
   }
 
-  // Always try to save locally for development persistence
   try {
-    await fs.writeFile(DB_PATH, JSON.stringify(data, null, 2), 'utf-8');
-  } catch (fsError) {
-    // Expected to fail on Vercel
+    await redis.set('restaurant_db', JSON.stringify(data));
+  } catch (error) {
+    console.error("Redis Error in saveDb:", error);
+    throw new Error("Failed to save to Redis.");
   }
 }
 
