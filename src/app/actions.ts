@@ -2,40 +2,52 @@
 
 import fs from 'fs/promises';
 import path from 'path';
-import { revalidatePath } from 'next/cache';
+import { revalidatePath, unstable_noStore as noStore } from 'next/cache';
 import { cookies } from 'next/headers';
 import { kv } from '@vercel/kv';
 
 const DB_PATH = path.join(process.cwd(), 'data.json');
 
 export async function getDb() {
+  noStore();
+  if (process.env.VERCEL && (!process.env.KV_REST_API_URL || !process.env.KV_REST_API_TOKEN)) {
+    // If on Vercel without KV, we should not silently fallback to reading the stale local file
+    // unless we strictly want to show the initial template, but to prevent silent save failures
+    // we should warn. However, for getDb, returning the local file is okay for initial render.
+  }
+
   try {
-    let db = await kv.get('restaurant_db');
-    if (!db) {
-      // Seed from local file if KV is empty
-      const data = await fs.readFile(DB_PATH, 'utf-8');
-      db = JSON.parse(data);
-      await kv.set('restaurant_db', db);
+    if (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) {
+      let db = await kv.get('restaurant_db');
+      if (!db) {
+        // Seed from local file if KV is empty
+        const data = await fs.readFile(DB_PATH, 'utf-8');
+        db = JSON.parse(data);
+        await kv.set('restaurant_db', db);
+      }
+      return db;
     }
-    return db;
   } catch (kvError) {
-    // If KV fails (e.g. running locally without ENV vars)
-    try {
-      const data = await fs.readFile(DB_PATH, 'utf-8');
-      return JSON.parse(data);
-    } catch (fsError) {
-      return { categories: [], items: [], settings: {} };
-    }
+    console.error("KV Error in getDb:", kvError);
+  }
+
+  // Fallback to local file
+  try {
+    const data = await fs.readFile(DB_PATH, 'utf-8');
+    return JSON.parse(data);
+  } catch (fsError) {
+    return { categories: [], items: [], settings: {} };
   }
 }
 
 export async function saveDb(data: any) {
-  try {
+  if (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) {
     await kv.set('restaurant_db', data);
-  } catch (kvError) {
-    console.warn("Failed to save to KV. Attempting local save.");
+  } else if (process.env.VERCEL) {
+    throw new Error("Vercel KV is not configured. Please connect the KV database to this project in the Vercel Dashboard.");
   }
-  
+
+  // Always try to save locally for development persistence
   try {
     await fs.writeFile(DB_PATH, JSON.stringify(data, null, 2), 'utf-8');
   } catch (fsError) {

@@ -3,6 +3,8 @@ import { Poppins } from "next/font/google";
 import "./globals.css";
 import { getSettings } from "./actions";
 
+export const dynamic = 'force-dynamic';
+
 const poppins = Poppins({
   variable: "--font-poppins",
   subsets: ["latin"],
