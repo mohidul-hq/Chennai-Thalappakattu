@@ -3,7 +3,7 @@
 import { Plus, Search, Filter } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
-import { updateItem } from '@/app/actions';
+import { updateMenuItem } from '@/app/actions';
 
 export default function AdminDashboardClient({ items: initialItems, categories }: { items: any[], categories: any[] }) {
   const [items, setItems] = useState(initialItems);
@@ -16,7 +16,7 @@ export default function AdminDashboardClient({ items: initialItems, categories }
 
   const toggleSpecial = async (item: any) => {
     const updatedStatus = !item.isSpecial;
-    await updateItem(item.id, { isSpecial: updatedStatus });
+    await updateMenuItem(item.id, { isSpecial: updatedStatus });
     setItems(items.map(i => i.id === item.id ? { ...i, isSpecial: updatedStatus } : i));
   };
 

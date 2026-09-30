@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import { Plus, Search, Filter, Edit, Trash2 } from 'lucide-react';
 import Image from 'next/image';
-import { addItem, updateItem, deleteItem, uploadImage } from '@/app/actions';
+import { addItem, updateMenuItem, deleteItem, uploadImage } from '@/app/actions';
 
 const shimmer = (w: number, h: number) => `
 <svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
@@ -58,13 +58,13 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
 
   const openEditModal = (item: any) => {
     setEditingItem(item);
-    setName(item.name);
-    setCategoryId(item.categoryId);
-    setPrice(item.price.toString());
-    setDietary(item.dietary);
-    setStatus(item.status);
-    setImage(item.image);
-    setDescription(item.description);
+    setName(item.name || '');
+    setCategoryId(item.categoryId || categories[0]?.id || 1);
+    setPrice(item.price ? item.price.toString() : '');
+    setDietary(item.dietary || 'Veg');
+    setStatus(item.status || 'Available');
+    setImage(item.image || '');
+    setDescription(item.description || '');
     setIsSpecial(item.isSpecial || false);
     setIsModalOpen(true);
   };
@@ -87,7 +87,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
       };
 
       if (editingItem) {
-        await updateItem(editingItem.id, payload);
+        await updateMenuItem(editingItem.id, payload);
         setItems(items.map(i => i.id === editingItem.id ? { ...i, ...payload } : i));
       } else {
         const newId = items.length > 0 ? Math.max(...items.map(i => i.id)) + 1 : 1;
@@ -113,7 +113,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
 
   const toggleSpecial = async (item: any) => {
     const updatedStatus = !item.isSpecial;
-    await updateItem(item.id, { isSpecial: updatedStatus });
+    await updateMenuItem(item.id, { isSpecial: updatedStatus });
     setItems(items.map(i => i.id === item.id ? { ...i, isSpecial: updatedStatus } : i));
   };
 

@@ -79,14 +79,20 @@ export async function addItem(itemData: any) {
   revalidatePath('/admin/menu-items');
 }
 
-export async function updateItem(id: number, itemData: any) {
-  const db = await getDb();
-  db.items = db.items.map((i: any) => (i.id === id ? { ...i, ...itemData } : i));
-  await saveDb(db);
-  revalidatePath('/');
-  revalidatePath('/menu');
-  revalidatePath('/admin');
-  revalidatePath('/admin/menu-items');
+export async function updateMenuItem(id: number, itemData: any) {
+  console.log("updateMenuItem called with id:", id, "itemData:", itemData);
+  try {
+    const db = await getDb();
+    db.items = db.items.map((i: any) => (i.id === id ? { ...i, ...itemData } : i));
+    await saveDb(db);
+    revalidatePath('/');
+    revalidatePath('/menu');
+    revalidatePath('/admin');
+    revalidatePath('/admin/menu-items');
+  } catch (error: any) {
+    console.error("Error in updateItem:", error);
+    throw new Error("Failed to update item on the server.");
+  }
 }
 
 export async function deleteItem(id: number) {
