@@ -12,6 +12,26 @@ const DB_PATH = path.join(process.cwd(), 'data.json');
 // We create the instance outside the function so it can be reused across invocations
 const redis = process.env.REDIS_URL ? new Redis(process.env.REDIS_URL) : null;
 
+/**
+ * Returns the unique key prefix for this restaurant/project.
+ * Every Vercel deployment MUST set RESTAURANT_ID in its environment variables.
+ * This prevents different projects sharing the same Redis from mixing data.
+ */
+function getRedisPrefix(): string {
+  const id = process.env.RESTAURANT_ID;
+  if (!id) {
+    throw new Error(
+      'RESTAURANT_ID environment variable is not set. ' +
+      'Each Vercel project must have a unique RESTAURANT_ID to avoid data collision.'
+    );
+  }
+  return id;
+}
+
+// Pre-built key helpers — call these inside any function that touches Redis
+const dbKey = () => `${getRedisPrefix()}:restaurant_db`;
+const loginKey = (ip: string) => `${getRedisPrefix()}:login_attempts:${ip}`;
+
 export async function getDb() {
   if (!redis) {
     // Fallback to local data.json if no Redis
@@ -20,15 +40,15 @@ export async function getDb() {
   }
 
   try {
-    const rawData = await redis.get('restaurant_db');
+    const rawData = await redis.get(dbKey());
     if (rawData) {
       return JSON.parse(rawData);
     }
     
-    // If Redis is completely empty (first run), seed it from data.json
+    // If Redis has no data for this restaurant yet (first run), seed from data.json
     const localData = await fs.readFile(DB_PATH, 'utf-8');
     const parsedData = JSON.parse(localData);
-    await redis.set('restaurant_db', JSON.stringify(parsedData));
+    await redis.set(dbKey(), JSON.stringify(parsedData));
     return parsedData;
   } catch (error) {
     console.error("Redis Error in getDb:", error);
@@ -44,7 +64,7 @@ export async function saveDb(data: any) {
   }
 
   try {
-    await redis.set('restaurant_db', JSON.stringify(data));
+    await redis.set(dbKey(), JSON.stringify(data));
   } catch (error) {
     console.error("Redis Error in saveDb:", error);
     throw new Error("Failed to save to Redis.");
@@ -230,7 +250,7 @@ export async function loginAdmin(user: string, pass: string) {
   const ip = headersList.get('x-forwarded-for') || headersList.get('x-real-ip') || 'unknown';
   
   if (redis) {
-    const attempts = await redis.get(`login_attempts:${ip}`);
+    const attempts = await redis.get(loginKey(ip));
     if (attempts && parseInt(attempts) >= MAX_ATTEMPTS) {
       return { success: false, error: 'Too many login attempts. Please try again later.' };
     }
@@ -252,7 +272,7 @@ export async function loginAdmin(user: string, pass: string) {
 
   if (user === envUser && pass === envPass) {
     if (redis) {
-      await redis.del(`login_attempts:${ip}`);
+      await redis.del(loginKey(ip));
     } else {
       failedAttempts.delete(ip);
     }
@@ -267,9 +287,9 @@ export async function loginAdmin(user: string, pass: string) {
   }
   
   if (redis) {
-    const current = await redis.incr(`login_attempts:${ip}`);
+    const current = await redis.incr(loginKey(ip));
     if (current === 1) {
-      await redis.expire(`login_attempts:${ip}`, 15 * 60);
+      await redis.expire(loginKey(ip), 15 * 60);
     }
   } else {
     const record = failedAttempts.get(ip) || { count: 0, timestamp: Date.now() };
