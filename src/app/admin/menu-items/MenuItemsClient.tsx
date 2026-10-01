@@ -157,7 +157,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
           <div key={item.id} className="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col group">
             <div className="h-48 w-full bg-accent/30 relative flex items-center justify-center overflow-hidden">
               {item.image ? (
-                <Image src={item.image} alt={item.name} fill sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" placeholder="blur" blurDataURL={shimmerDataUrl} loading="lazy" className="object-cover transition-transform group-hover:scale-105" />
+                <Image src={item.image} alt={item.name} fill sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" quality={75} placeholder="blur" blurDataURL={shimmerDataUrl} loading="lazy" className="object-cover transition-transform group-hover:scale-105" />
               ) : (
                 <span className="text-accent-foreground/50 font-medium">{item.name}</span>
               )}

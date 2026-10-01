@@ -2,8 +2,8 @@
 
 import fs from 'fs/promises';
 import path from 'path';
-import { revalidatePath, unstable_noStore as noStore } from 'next/cache';
-import { cookies } from 'next/headers';
+import { revalidatePath } from 'next/cache';
+import { cookies, headers } from 'next/headers';
 import Redis from 'ioredis';
 
 const DB_PATH = path.join(process.cwd(), 'data.json');
@@ -13,8 +13,6 @@ const DB_PATH = path.join(process.cwd(), 'data.json');
 const redis = process.env.REDIS_URL ? new Redis(process.env.REDIS_URL) : null;
 
 export async function getDb() {
-  noStore();
-  
   if (!redis) {
     // Fallback to local data.json if no Redis
     const localData = await fs.readFile(DB_PATH, 'utf-8');
@@ -223,11 +221,42 @@ export async function uploadImage(formData: FormData) {
   return `/uploads/${filename}`;
 }
 
+const failedAttempts = new Map<string, { count: number, timestamp: number }>();
+const MAX_ATTEMPTS = 5;
+const LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
+
 export async function loginAdmin(user: string, pass: string) {
+  const headersList = await headers();
+  const ip = headersList.get('x-forwarded-for') || headersList.get('x-real-ip') || 'unknown';
+  
+  if (redis) {
+    const attempts = await redis.get(`login_attempts:${ip}`);
+    if (attempts && parseInt(attempts) >= MAX_ATTEMPTS) {
+      return { success: false, error: 'Too many login attempts. Please try again later.' };
+    }
+  } else {
+    const record = failedAttempts.get(ip);
+    if (record) {
+      if (Date.now() - record.timestamp < LOCKOUT_MS) {
+        if (record.count >= MAX_ATTEMPTS) {
+          return { success: false, error: 'Too many login attempts. Please try again later.' };
+        }
+      } else {
+        failedAttempts.delete(ip);
+      }
+    }
+  }
+
   const envUser = process.env.ADMIN_USER;
   const envPass = process.env.ADMIN_PASS;
 
   if (user === envUser && pass === envPass) {
+    if (redis) {
+      await redis.del(`login_attempts:${ip}`);
+    } else {
+      failedAttempts.delete(ip);
+    }
+    
     (await cookies()).set('admin_session', 'authenticated', {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
@@ -236,6 +265,19 @@ export async function loginAdmin(user: string, pass: string) {
     });
     return { success: true };
   }
+  
+  if (redis) {
+    const current = await redis.incr(`login_attempts:${ip}`);
+    if (current === 1) {
+      await redis.expire(`login_attempts:${ip}`, 15 * 60);
+    }
+  } else {
+    const record = failedAttempts.get(ip) || { count: 0, timestamp: Date.now() };
+    record.count += 1;
+    record.timestamp = Date.now();
+    failedAttempts.set(ip, record);
+  }
+
   return { success: false, error: 'Invalid credentials' };
 }
 

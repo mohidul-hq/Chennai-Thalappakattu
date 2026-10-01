@@ -3,7 +3,6 @@ import { Poppins } from "next/font/google";
 import "./globals.css";
 import { getSettings } from "./actions";
 
-export const dynamic = 'force-dynamic';
 
 const poppins = Poppins({
   variable: "--font-poppins",
@@ -14,9 +13,33 @@ const poppins = Poppins({
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSettings();
   const title = settings?.restaurantName || "Shifa Hotel";
+  const description = `Discover the delicious menu at ${title}. Authentic and fresh food.`;
+  const image = settings?.frontPageImage || "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a";
+
   return {
+    metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000'),
     title,
-    description: `Digital Menu for ${title}`,
+    description,
+    openGraph: {
+      title,
+      description,
+      siteName: title,
+      images: [
+        {
+          url: image,
+          width: 1200,
+          height: 630,
+          alt: `${title} - Front Page`,
+        },
+      ],
+      type: "website",
+    },
+    twitter: {
+      card: "summary_large_image",
+      title,
+      description,
+      images: [image],
+    },
     icons: {
       icon: "/icon.png",
     },
@@ -31,9 +54,26 @@ export default async function RootLayout({
   const settings = await getSettings();
   const theme = settings?.theme || "default";
 
+  // AEO / SEO JSON-LD Schema
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Restaurant",
+    "name": settings?.restaurantName || "Shifa Hotel",
+    "image": settings?.frontPageImage || "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a",
+    "telephone": settings?.phone || "+919933205840",
+    "address": {
+      "@type": "PostalAddress",
+      "streetAddress": settings?.address || "Opp. Mahindra Showroom, Bathu Basti, Garacharma, Sri Vijaya Puram, South Andaman"
+    },
+  };
+
   return (
     <html lang="en" className={`${poppins.variable} h-full antialiased`} data-theme={theme}>
       <body className="min-h-full flex flex-col font-sans bg-background text-foreground">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        />
         {children}
       </body>
     </html>

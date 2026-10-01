@@ -144,7 +144,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                     <button key={`special-${item.id}`} onClick={() => setSelectedItem(item)} className="snap-center shrink-0 w-[160px] flex flex-col text-left group">
                       <div className="h-[140px] w-full rounded-2xl overflow-hidden relative shadow-sm mb-3 border border-border/50 bg-accent/20 flex items-center justify-center font-medium text-accent-foreground text-sm p-2 text-center">
                         {item.image ? (
-                          <Image src={item.image} alt={item.name} fill sizes="160px" placeholder="blur" blurDataURL={shimmerDataUrl} className="object-cover group-hover:scale-110 transition-transform duration-500" />
+                          <Image src={item.image} alt={item.name} fill sizes="160px" quality={75} placeholder="blur" blurDataURL={shimmerDataUrl} className="object-cover group-hover:scale-110 transition-transform duration-500" />
                         ) : (
                           item.name
                         )}
@@ -186,7 +186,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                     </div>
                     <div className="h-24 w-24 shrink-0 rounded-xl overflow-hidden relative bg-accent/40 flex items-center justify-center text-accent-foreground font-medium text-xs text-center p-2">
                       {item.image ? (
-                        <Image src={item.image} alt={item.name} fill sizes="96px" placeholder="blur" blurDataURL={shimmerDataUrl} className="object-cover" />
+                        <Image src={item.image} alt={item.name} fill sizes="96px" quality={75} placeholder="blur" blurDataURL={shimmerDataUrl} className="object-cover" />
                       ) : (
                         item.name
                       )}
@@ -222,7 +222,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
               <div className="h-[160px] w-full rounded-2xl overflow-hidden relative shadow-sm bg-accent/20 flex items-center justify-center text-accent-foreground font-medium">
                 {selectedItem.image ? (
                   <>
-                    <Image src={selectedItem.image} alt={selectedItem.name} fill sizes="(max-width: 402px) 402px, 100vw" priority placeholder="blur" blurDataURL={shimmerDataUrl} className="object-cover object-center" />
+                    <Image src={selectedItem.image} alt={selectedItem.name} fill sizes="(max-width: 402px) 402px, 100vw" quality={85} priority placeholder="blur" blurDataURL={shimmerDataUrl} className="object-cover object-center" />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent"></div>
                   </>
                 ) : (
