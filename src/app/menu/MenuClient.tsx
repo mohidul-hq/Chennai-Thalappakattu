@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Search, Sparkles, Phone } from 'lucide-react';
+import { Search, Sparkles, Phone, Gift } from 'lucide-react';
 import { trackVisitor } from '@/app/actions';
 import { useEffect } from 'react';
 
@@ -33,11 +33,16 @@ export default function MenuClient({ items, categories, settings }: { items: any
   const [activeCategory, setActiveCategory] = useState('All');
   const [activeDietary, setActiveDietary] = useState('All');
   const [selectedItem, setSelectedItem] = useState<any>(null);
+  const [stamps, setStamps] = useState(0);
+  const [mounted, setMounted] = useState(false);
 
   const dietaries = ['Veg', 'Non-Veg'];
 
   useEffect(() => {
     trackVisitor().catch(console.error);
+    setMounted(true);
+    const savedStamps = parseInt(localStorage.getItem('loyalty_stamps') || '0');
+    setStamps(savedStamps);
   }, []);
 
   const getCategoryName = (id: number) => {
@@ -251,6 +256,20 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 Close
               </button>
             </div>
+          </div>
+        )}
+
+        {/* Floating Loyalty Button */}
+        {settings?.loyalty?.enabled && mounted && (
+          <div className="fixed bottom-6 right-6 z-40 animate-[bounce_2s_infinite]">
+            <Link href="/loyalty" className="relative flex items-center justify-center w-14 h-14 bg-amber-500 text-white rounded-full shadow-[0_8px_30px_rgba(245,158,11,0.4)] hover:scale-110 active:scale-95 transition-all border-2 border-amber-300">
+              <Gift className="w-6 h-6" />
+              {stamps > 0 && (
+                <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-background">
+                  {stamps}
+                </span>
+              )}
+            </Link>
           </div>
         )}
 

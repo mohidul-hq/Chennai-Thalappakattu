@@ -86,6 +86,11 @@ export async function getSettings() {
   return db.settings;
 }
 
+export async function getLoyaltySettings() {
+  const db = await getDb();
+  return db.settings?.loyalty || { enabled: false };
+}
+
 export async function trackVisitor() {
   const cookieStore = await cookies();
   const hasVisited = cookieStore.get('has_visited');

@@ -30,10 +30,13 @@ const shimmerDataUrl = `data:image/svg+xml;base64,${toBase64(shimmer(100, 100))}
 
 export default function LandingClient({ items, settings }: { items: any[], settings: any }) {
   const [mounted, setMounted] = useState(false);
+  const [stamps, setStamps] = useState(0);
 
   useEffect(() => {
     setMounted(true);
     trackVisitor().catch(console.error);
+    const savedStamps = parseInt(localStorage.getItem('loyalty_stamps') || '0');
+    setStamps(savedStamps);
   }, []);
 
   return (
@@ -87,6 +90,26 @@ export default function LandingClient({ items, settings }: { items: any[], setti
               <ArrowRight className="w-5 h-5 group-hover:translate-x-1.5 transition-transform" />
             </Link>
           </div>
+
+          {settings?.loyalty?.enabled && mounted && (
+            <Link 
+              href="/loyalty"
+              className="relative w-full max-w-[320px] flex items-center justify-between bg-card border-2 border-primary text-foreground p-4 rounded-xl shadow-sm hover:bg-muted/50 transition-colors -mt-4 group"
+            >
+              <div className="flex items-center gap-3 relative z-10">
+                <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center shrink-0">
+                  <span className="text-xl">🎁</span>
+                </div>
+                <div className="flex flex-col text-left">
+                  <span className="font-bold text-base leading-tight">My Gifts</span>
+                  <span className="text-muted-foreground text-xs font-medium">You have {stamps} stamp{stamps !== 1 ? 's' : ''}</span>
+                </div>
+              </div>
+              <div className="relative z-10 bg-primary text-primary-foreground px-4 py-2 rounded-lg text-sm font-bold shadow-sm">
+                View
+              </div>
+            </Link>
+          )}
 
           {/* Minimal Location Block */}
           <div className="flex flex-col w-full max-w-[320px] mt-auto pt-8 border-t border-border gap-5">

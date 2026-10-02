@@ -21,6 +21,19 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [showPasswordPrompt, setShowPasswordPrompt] = useState(false);
   const [maintenancePassword, setMaintenancePassword] = useState('');
 
+  const [loyaltyEnabled, setLoyaltyEnabled] = useState(settings.loyalty?.enabled ?? false);
+  const [gift1Target, setGift1Target] = useState(settings.loyalty?.gift1Target ?? 3);
+  const [gift1Label, setGift1Label] = useState(settings.loyalty?.gift1Label || settings.loyalty?.gift3StampsLabel || 'Free Dessert of your choice');
+  const [gift1Description, setGift1Description] = useState(settings.loyalty?.gift1Description || settings.loyalty?.gift3StampsDescription || 'Show this screen to our staff to claim your free dessert!');
+  
+  const [gift2Target, setGift2Target] = useState(settings.loyalty?.gift2Target ?? 7);
+  const [gift2Label, setGift2Label] = useState(settings.loyalty?.gift2Label || settings.loyalty?.gift7DaysLabel || 'One Free Main Course');
+  const [gift2Description, setGift2Description] = useState(settings.loyalty?.gift2Description || settings.loyalty?.gift7DaysDescription || 'Show this screen to claim your free main course!');
+
+  const [googleReviewUrl, setGoogleReviewUrl] = useState(settings.social?.googleReviewUrl || '');
+  const [instagramUrl, setInstagramUrl] = useState(settings.social?.instagramUrl || '');
+  const [facebookUrl, setFacebookUrl] = useState(settings.social?.facebookUrl || '');
+
   const handleMaintenanceToggleClick = () => {
     setShowPasswordPrompt(true);
     setMaintenancePassword('');
@@ -68,7 +81,21 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       showTodaySpecial,
       acceptOrders,
       theme,
-      frontPageImage
+      frontPageImage,
+      loyalty: {
+        enabled: loyaltyEnabled,
+        gift1Target: parseInt(gift1Target.toString()) || 3,
+        gift1Label,
+        gift1Description,
+        gift2Target: parseInt(gift2Target.toString()) || 7,
+        gift2Label,
+        gift2Description
+      },
+      social: {
+        googleReviewUrl,
+        instagramUrl,
+        facebookUrl
+      }
     };
     await updateSettings(payload);
     setSettings(payload);
@@ -195,6 +222,74 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                 className="text-sm"
               />
               {uploadingImage && <span className="text-xs text-muted-foreground">Uploading...</span>}
+            </div>
+          </div>
+        </section>
+
+        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+          <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
+            <h2 className="font-semibold text-lg">🎁 Loyalty Program</h2>
+          </div>
+          
+          <div className="p-6 flex flex-col gap-5">
+            <label className="flex items-center justify-between cursor-pointer">
+              <div>
+                <span className="text-sm font-medium block">Enable Loyalty Stamp System</span>
+              </div>
+              <input type="checkbox" checked={loyaltyEnabled} onChange={e => setLoyaltyEnabled(e.target.checked)} className="accent-primary w-5 h-5" />
+            </label>
+            
+            <div className="grid gap-2 border-t border-border pt-5">
+              <label className="text-sm font-medium">Stamps Required for Gift 1</label>
+              <input value={gift1Target} onChange={e => setGift1Target(e.target.value)} type="number" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+            </div>
+
+            <div className="grid gap-2">
+              <label className="text-sm font-medium">Gift 1 Label</label>
+              <input value={gift1Label} onChange={e => setGift1Label(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+            </div>
+            
+            <div className="grid gap-2">
+              <label className="text-sm font-medium">Gift 1 Description</label>
+              <input value={gift1Description} onChange={e => setGift1Description(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+            </div>
+
+            <div className="grid gap-2 border-t border-border pt-5">
+              <label className="text-sm font-medium">Stamps Required for Gift 2</label>
+              <input value={gift2Target} onChange={e => setGift2Target(e.target.value)} type="number" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+            </div>
+
+            <div className="grid gap-2">
+              <label className="text-sm font-medium">Gift 2 Label</label>
+              <input value={gift2Label} onChange={e => setGift2Label(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+            </div>
+
+            <div className="grid gap-2">
+              <label className="text-sm font-medium">Gift 2 Description</label>
+              <input value={gift2Description} onChange={e => setGift2Description(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+            </div>
+          </div>
+        </section>
+
+        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+          <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
+            <h2 className="font-semibold text-lg">🌐 Social Media & Reviews</h2>
+          </div>
+          
+          <div className="p-6 flex flex-col gap-5">
+            <div className="grid gap-2">
+              <label className="text-sm font-medium">Google Review URL</label>
+              <input value={googleReviewUrl} onChange={e => setGoogleReviewUrl(e.target.value)} placeholder="https://g.page/r/..." type="url" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+            </div>
+
+            <div className="grid gap-2">
+              <label className="text-sm font-medium">Instagram URL</label>
+              <input value={instagramUrl} onChange={e => setInstagramUrl(e.target.value)} placeholder="https://instagram.com/..." type="url" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+            </div>
+
+            <div className="grid gap-2">
+              <label className="text-sm font-medium">Facebook URL</label>
+              <input value={facebookUrl} onChange={e => setFacebookUrl(e.target.value)} placeholder="https://facebook.com/..." type="url" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
             </div>
           </div>
         </section>

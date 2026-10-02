@@ -1248,7 +1248,21 @@
     "theme": "default",
     "frontPageImage": "/uploads/1790744935544-1b44525f_c385_488d_ad2c_440256f6ce2f_930803.avif",
     "mapUrl": "",
-    "visitors": 3,
-    "isMaintenanceMode": false
+    "visitors": 4,
+    "isMaintenanceMode": false,
+    "loyalty": {
+      "enabled": true,
+      "gift1Target": 3,
+      "gift1Label": "Free Dessert of your choice",
+      "gift1Description": "Show this screen to our staff to claim your free dessert!",
+      "gift2Target": 7,
+      "gift2Label": "One Free Main Course",
+      "gift2Description": "Show this screen to claim your free main course!"
+    },
+    "social": {
+      "googleReviewUrl": "",
+      "instagramUrl": "",
+      "facebookUrl": ""
+    }
   }
 }
