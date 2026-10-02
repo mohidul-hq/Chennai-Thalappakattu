@@ -198,8 +198,8 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
     let currentStamps = savedStamps;
     let earnedNow = false;
 
-    // 1-hour cooldown (3600000 ms)
-    if (!lastVisit || now - parseInt(lastVisit) > 3600000) {
+    // 4-hour cooldown (14400000 ms)
+    if (!lastVisit || now - parseInt(lastVisit) > 14400000) {
       currentStamps += 1;
       earnedNow = true;
       localStorage.setItem('loyalty_stamps', currentStamps.toString());
