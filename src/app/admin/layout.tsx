@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, LogOut } from 'lucide-react';
+import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, LogOut, Menu, X } from 'lucide-react';
 import { logoutAdmin, getSettings } from '@/app/actions';
 import { useEffect, useState } from 'react';
 
@@ -10,6 +10,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const pathname = usePathname();
   const router = useRouter();
   const [restaurantName, setRestaurantName] = useState('SHIFA HOTEL');
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     getSettings().then((settings) => {
@@ -18,6 +19,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       }
     });
   }, []);
+
+  // Close mobile menu when route changes
+  useEffect(() => {
+    setIsMobileMenuOpen(false);
+  }, [pathname]);
 
   const navItems = [
     { label: 'Dashboard', href: '/admin', icon: LayoutDashboard },
@@ -46,9 +52,40 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
+      
+      {/* Mobile Header */}
+      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-sidebar border-b border-border z-20 flex items-center justify-between px-4 shadow-sm">
+        <div className="flex items-center gap-3">
+          <div className="flex h-8 w-8 items-center justify-center rounded-sm bg-accent text-accent-foreground font-bold text-xs">
+            {getInitials(restaurantName)}
+          </div>
+          <span className="font-semibold tracking-[0.1em] text-sm truncate max-w-[150px] sm:max-w-[200px]">
+            {restaurantName.toUpperCase()}
+          </span>
+        </div>
+        <button 
+          onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+          className="p-2 -mr-2 text-sidebar-foreground hover:bg-sidebar-accent rounded-md"
+        >
+          {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+        </button>
+      </div>
+
+      {/* Mobile Sidebar Overlay */}
+      {isMobileMenuOpen && (
+        <div 
+          className="lg:hidden fixed inset-0 bg-black/50 z-20"
+          onClick={() => setIsMobileMenuOpen(false)}
+        />
+      )}
+
       {/* Sidebar */}
-      <aside className="fixed inset-y-0 left-0 w-[240px] flex flex-col bg-sidebar border-r border-border p-6 shadow-sm z-10">
-        <div className="flex flex-col gap-2">
+      <aside className={`
+        fixed inset-y-0 left-0 w-[240px] flex flex-col bg-sidebar border-r border-border p-6 shadow-sm z-30
+        transition-transform duration-300 ease-in-out
+        ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
+      `}>
+        <div className="flex flex-col gap-2 mt-4 lg:mt-0">
           <div className="flex h-9 w-9 items-center justify-center rounded-sm bg-accent text-accent-foreground font-bold text-sm">
             {getInitials(restaurantName)}
           </div>
@@ -58,7 +95,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
         </div>
 
-        <nav className="flex flex-col gap-2 mt-12">
+        <nav className="flex flex-col gap-2 mt-12 overflow-y-auto pb-4">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
@@ -75,7 +112,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           })}
         </nav>
 
-        <div className="mt-auto">
+        <div className="mt-auto pt-4">
           <button 
             onClick={async () => {
               await logoutAdmin();
@@ -91,8 +128,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       </aside>
 
       {/* Main Content Area */}
-      <main className="ml-[240px] flex-1 p-8 bg-background min-h-screen">
-        <div className="max-w-[1400px] mx-auto">
+      <main className="flex-1 lg:ml-[240px] p-4 sm:p-6 md:p-8 bg-background min-h-screen pt-20 lg:pt-8 transition-all">
+        <div className="max-w-[1400px] mx-auto overflow-x-hidden">
           {children}
         </div>
       </main>

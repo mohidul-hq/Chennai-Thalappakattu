@@ -59,14 +59,14 @@ export default function AdminDashboardClient({ items: initialItems, categories, 
           <h2 className="text-lg font-semibold mb-6">Recent menu items</h2>
           <div className="flex flex-col">
             {items.slice(-4).reverse().map((item, index) => (
-              <div key={item.id} className={`flex items-center justify-between py-4 ${index !== 0 ? 'border-t border-border' : ''}`}>
+              <div key={item.id} className={`flex flex-col sm:flex-row sm:items-center justify-between py-4 gap-3 sm:gap-0 ${index !== 0 ? 'border-t border-border' : ''}`}>
                 <div className="flex items-center gap-4">
                   <div className="flex flex-col gap-1">
                     <span className="font-medium text-base">{item.name}</span>
                     <span className="text-sm text-muted-foreground">₹{item.price}</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-3">
+                <div className="flex flex-wrap items-center gap-3">
                   <span className="bg-muted text-muted-foreground text-xs px-2.5 py-1 rounded-full">{item.dietary}</span>
                   <span className={`text-xs px-2.5 py-1 rounded-full font-medium shadow-sm ${item.status === 'Available' ? 'bg-amber-100 text-amber-800' : 'bg-muted text-muted-foreground'}`}>{item.status}</span>
                   <Link href="/admin/menu-items" className="text-sm font-medium text-primary ml-2 hover:underline">Edit</Link>

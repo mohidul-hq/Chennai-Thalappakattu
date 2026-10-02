@@ -106,7 +106,15 @@ export default function MenuClient({ items, categories, settings }: { items: any
               <button 
                 key={diet}
                 onClick={() => setActiveDietary(diet)}
-                className={`shrink-0 rounded-full px-3 py-2 text-[11px] transition-colors ${activeDietary === diet ? 'bg-primary text-primary-foreground font-semibold' : 'border border-border bg-card text-muted-foreground hover:bg-muted/50'}`}
+                className={`shrink-0 rounded-full px-3 py-2 text-[11px] transition-colors border ${
+                  activeDietary === diet 
+                    ? diet === 'Veg' ? 'bg-green-600 text-white font-semibold border-green-600'
+                      : diet === 'Non-Veg' ? 'bg-red-600 text-white font-semibold border-red-600'
+                      : 'bg-primary text-primary-foreground font-semibold border-primary'
+                    : diet === 'Veg' ? 'border-green-200 bg-green-50 text-green-700 dark:border-green-800/50 dark:bg-green-900/20 dark:text-green-400 hover:bg-green-100 dark:hover:bg-green-900/40'
+                      : diet === 'Non-Veg' ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800/50 dark:bg-red-900/20 dark:text-red-400 hover:bg-red-100 dark:hover:bg-red-900/40'
+                      : 'border-border bg-card text-muted-foreground hover:bg-muted/50'
+                }`}
               >
                 {diet}
               </button>

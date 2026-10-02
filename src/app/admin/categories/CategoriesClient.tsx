@@ -169,13 +169,15 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
           </div>
         )}
         
-        <div className="grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 border-b border-border bg-muted/50 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
-          <div className="text-center">Order</div>
-          <div>Category Name</div>
-          <div className="text-center">Items</div>
-          <div className="text-center">Status</div>
-          <div className="text-right pr-2">Actions</div>
-        </div>
+        <div className="overflow-x-auto">
+          <div className="min-w-[600px]">
+            <div className="grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 border-b border-border bg-muted/50 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+              <div className="text-center">Order</div>
+              <div>Category Name</div>
+              <div className="text-center">Items</div>
+              <div className="text-center">Status</div>
+              <div className="text-right pr-2">Actions</div>
+            </div>
 
         <DndContext 
           sensors={sensors}
@@ -197,7 +199,9 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
               ))}
             </SortableContext>
           </div>
-        </DndContext>
+            </DndContext>
+          </div>
+        </div>
       </div>
 
       {/* Modal */}
