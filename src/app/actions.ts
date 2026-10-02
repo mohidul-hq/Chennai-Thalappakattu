@@ -88,7 +88,8 @@ export async function getSettings() {
 
 export async function getLoyaltySettings() {
   const db = await getDb();
-  return db.settings?.loyalty || { enabled: false };
+  const loyalty = db.settings?.loyalty || { enabled: false };
+  return { ...loyalty, social: db.settings?.social };
 }
 
 export async function trackVisitor() {
