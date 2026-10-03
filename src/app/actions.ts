@@ -207,6 +207,7 @@ export async function updateSettings(settingsData: any) {
   revalidatePath('/menu');
   revalidatePath('/admin');
   revalidatePath('/admin/settings');
+  revalidatePath('/loyalty');
 }
 
 export async function toggleMaintenanceMode(password: string, status: boolean) {
