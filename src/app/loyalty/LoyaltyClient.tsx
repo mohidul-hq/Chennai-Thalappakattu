@@ -183,6 +183,10 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
   
   const [loaded, setLoaded] = useState(false);
   const [justEarned, setJustEarned] = useState(false);
+  const [canClaim, setCanClaim] = useState(false);
+  const [showPinModal, setShowPinModal] = useState(false);
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
 
   useEffect(() => {
     const savedStamps = parseInt(localStorage.getItem('loyalty_stamps') || '0');
@@ -196,14 +200,10 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
     const lastVisit = localStorage.getItem('loyalty_lastVisitTime');
     const now = Date.now();
     let currentStamps = savedStamps;
-    let earnedNow = false;
 
     // 4-hour cooldown (14400000 ms)
     if (!lastVisit || now - parseInt(lastVisit) > 14400000) {
-      currentStamps += 1;
-      earnedNow = true;
-      localStorage.setItem('loyalty_stamps', currentStamps.toString());
-      localStorage.setItem('loyalty_lastVisitTime', now.toString());
+      setCanClaim(true);
     }
 
     setStamps(currentStamps);
@@ -211,9 +211,29 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
     setScratchedGift2(savedScratched2);
     setClaimedGift1(savedClaimed1);
     setClaimedGift2(savedClaimed2);
-    setJustEarned(earnedNow);
     setLoaded(true);
   }, []);
+
+  const handleClaimStampClick = () => {
+    setShowPinModal(true);
+    setPinInput('');
+    setPinError('');
+  };
+
+  const submitPin = () => {
+    const correctPin = settings.staffPin || '1234';
+    if (pinInput === correctPin) {
+      const newStamps = stamps + 1;
+      setStamps(newStamps);
+      setJustEarned(true);
+      setCanClaim(false);
+      setShowPinModal(false);
+      localStorage.setItem('loyalty_stamps', newStamps.toString());
+      localStorage.setItem('loyalty_lastVisitTime', Date.now().toString());
+    } else {
+      setPinError('Incorrect PIN. Please ask staff.');
+    }
+  };
 
   const handleScratch1 = () => {
     localStorage.setItem('loyalty_scratchedGift1', 'true');
@@ -281,6 +301,16 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
           </h2>
           <p className="text-sm text-muted-foreground mb-8 font-medium">Earn gifts on your favorite visits!</p>
           
+          {canClaim && (
+            <button 
+              onClick={handleClaimStampClick}
+              className="w-full bg-primary text-primary-foreground py-3.5 rounded-xl font-bold text-base hover:bg-primary/90 transition-colors shadow-md active:scale-[0.98] mb-8 flex items-center justify-center gap-2"
+            >
+              <Gift className="w-5 h-5" />
+              Claim Your Visit Stamp!
+            </button>
+          )}
+
           <div className="flex flex-wrap justify-center gap-x-4 gap-y-6 sm:gap-x-6 mb-4 mt-2">
             {Array.from({ length: totalSlots }).map((_, i) => {
               const step = i + 1;
@@ -481,6 +511,49 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
         )}
 
       </main>
+
+      {showPinModal && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+          <div className="bg-white dark:bg-card rounded-2xl shadow-2xl p-6 w-full max-w-sm">
+            <h3 className="text-xl font-bold mb-2 text-center">Almost there! 🌟</h3>
+            <p className="text-sm text-muted-foreground text-center mb-6">Please show this screen to your server so they can securely unlock your stamp.</p>
+            
+            <input 
+              type="password" 
+              inputMode="numeric"
+              pattern="[0-9]*"
+              maxLength={4}
+              value={pinInput}
+              onChange={(e) => { 
+                const val = e.target.value.replace(/[^0-9]/g, '');
+                if (val.length <= 4) {
+                  setPinInput(val);
+                }
+                setPinError(''); 
+              }}
+              className="w-full text-center text-3xl tracking-[0.5em] font-mono border-2 border-border rounded-xl py-3 focus:border-primary outline-none bg-muted/20"
+              placeholder="••••"
+              autoFocus
+            />
+            {pinError && <p className="text-red-500 text-sm font-medium text-center mt-3">{pinError}</p>}
+            
+            <div className="flex gap-3 mt-6">
+              <button 
+                onClick={() => setShowPinModal(false)}
+                className="flex-1 bg-secondary text-secondary-foreground py-3 rounded-xl font-bold hover:bg-secondary/80 transition-colors"
+              >
+                Cancel
+              </button>
+              <button 
+                onClick={submitPin}
+                className="flex-1 bg-primary text-primary-foreground py-3 rounded-xl font-bold hover:bg-primary/90 transition-colors"
+              >
+                Confirm
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

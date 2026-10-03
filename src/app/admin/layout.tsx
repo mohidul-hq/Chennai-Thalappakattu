@@ -54,18 +54,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     <div className="flex min-h-screen bg-background text-foreground">
       
       {/* Mobile Header */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-sidebar border-b border-border z-20 flex items-center justify-between px-4 shadow-sm">
+      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-slate-950 text-slate-100 border-b border-slate-800 z-20 flex items-center justify-between px-4 shadow-sm">
         <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-sm bg-accent text-accent-foreground font-bold text-xs">
+          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white font-bold text-xs shadow-sm">
             {getInitials(restaurantName)}
           </div>
-          <span className="font-semibold tracking-[0.1em] text-sm truncate max-w-[150px] sm:max-w-[200px]">
+          <span className="font-semibold tracking-[0.1em] text-sm text-white truncate max-w-[150px] sm:max-w-[200px]">
             {restaurantName.toUpperCase()}
           </span>
         </div>
         <button 
           onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          className="p-2 -mr-2 text-sidebar-foreground hover:bg-sidebar-accent rounded-md"
+          className="p-2 -mr-2 text-slate-300 hover:bg-slate-800 rounded-lg transition-colors"
         >
           {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
         </button>
@@ -74,24 +74,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* Mobile Sidebar Overlay */}
       {isMobileMenuOpen && (
         <div 
-          className="lg:hidden fixed inset-0 bg-black/50 z-20"
+          className="lg:hidden fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-20 transition-all duration-300"
           onClick={() => setIsMobileMenuOpen(false)}
         />
       )}
 
       {/* Sidebar */}
       <aside className={`
-        fixed inset-y-0 left-0 w-[240px] flex flex-col bg-sidebar border-r border-border p-6 shadow-sm z-30
+        fixed inset-y-0 left-0 w-[240px] flex flex-col bg-slate-950 text-slate-100 border-r border-slate-800 p-6 shadow-xl z-30
         transition-transform duration-300 ease-in-out
         ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
       `}>
         <div className="flex flex-col gap-2 mt-4 lg:mt-0">
-          <div className="flex h-9 w-9 items-center justify-center rounded-sm bg-accent text-accent-foreground font-bold text-sm">
+          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white font-bold text-sm shadow-sm">
             {getInitials(restaurantName)}
           </div>
           <div className="pt-2">
-            <h1 className="text-base font-semibold tracking-[0.18em] leading-snug">{restaurantName.toUpperCase()}</h1>
-            <p className="text-sm text-muted-foreground mt-1">Menu Admin</p>
+            <h1 className="text-base font-semibold tracking-[0.18em] leading-snug text-white">{restaurantName.toUpperCase()}</h1>
+            <p className="text-sm text-slate-400 mt-1">Menu Admin</p>
           </div>
         </div>
 
@@ -103,7 +103,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Link 
                 key={item.label}
                 href={item.href}
-                className={`flex items-center gap-3 px-3 py-2 rounded-sm text-sm transition-colors ${isActive ? 'bg-sidebar-primary text-sidebar-primary-foreground font-medium shadow-sm' : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground'}`}
+                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all ${isActive ? 'bg-blue-600 text-white font-medium shadow-md' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}
               >
                 <Icon className="w-4 h-4" />
                 {item.label}
@@ -112,14 +112,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           })}
         </nav>
 
-        <div className="mt-auto pt-4">
+        <div className="mt-auto pt-6 border-t border-slate-800">
           <button 
             onClick={async () => {
               await logoutAdmin();
               router.push('/admin/login');
               router.refresh();
             }} 
-            className="w-full flex items-center gap-3 px-3 py-2 rounded-sm text-sm text-sidebar-foreground hover:bg-destructive/10 hover:text-destructive transition-colors text-left"
+            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-300 hover:bg-red-500/10 hover:text-red-400 transition-colors text-left"
           >
             <LogOut className="w-4 h-4" />
             Log Out

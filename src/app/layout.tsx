@@ -2,8 +2,13 @@ import type { Metadata } from "next";
 import { Poppins } from "next/font/google";
 import "./globals.css";
 import { getSettings } from "./actions";
+import type { Viewport } from "next";
 
-
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  maximumScale: 1,
+};
 const poppins = Poppins({
   variable: "--font-poppins",
   subsets: ["latin"],

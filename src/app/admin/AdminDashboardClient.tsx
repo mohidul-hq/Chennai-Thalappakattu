@@ -1,6 +1,6 @@
 'use client';
 
-import { Plus, Search, Filter } from 'lucide-react';
+import { Plus, Search, Filter, Users, UtensilsCrossed, CheckCircle, Tags, Star } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { updateMenuItem } from '@/app/actions';
@@ -24,52 +24,60 @@ export default function AdminDashboardClient({ items: initialItems, categories, 
     <div className="flex flex-col gap-8 w-full max-w-[1400px] pb-10">
       
       {/* Header */}
-      <header className="flex items-center justify-between">
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Dashboard</h1>
-          <p className="text-sm text-muted-foreground mt-1">Manage your restaurant</p>
+          <p className="text-sm text-muted-foreground mt-1">Manage your restaurant overview</p>
         </div>
-        <Link href="/admin/menu-items" className="flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2.5 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors shadow-sm">
+        <Link href="/admin/menu-items" className="flex items-center justify-center gap-2 bg-primary text-primary-foreground px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 transition-all shadow-sm active:scale-95 w-full sm:w-auto">
           <Plus className="w-4 h-4" />
           Add menu item
         </Link>
       </header>
 
       {/* Summary Cards */}
-      <section className="grid grid-cols-1 md:grid-cols-3 lg:grid-cols-5 gap-4">
+      <section className="grid grid-cols-2 lg:grid-cols-5 gap-4">
         {[
-          { label: 'Total Visitors', value: visitorCount.toString() },
-          { label: 'Total Menu Items', value: items.length.toString() },
-          { label: 'Active Items', value: activeItemsCount.toString() },
-          { label: 'Categories', value: categories.length.toString() },
-          { label: 'Featured Items', value: specialItemsCount.toString() },
-        ].map((card) => (
-          <div key={card.label} className="bg-card border border-border p-5 rounded-lg shadow-sm flex flex-col gap-2">
-            <span className="text-sm text-muted-foreground">{card.label}</span>
-            <span className="text-[30px] font-semibold leading-tight">{card.value}</span>
+          { label: 'Total Visitors', value: visitorCount.toString(), icon: Users, color: 'text-blue-500', bg: 'bg-blue-50 dark:bg-blue-500/10' },
+          { label: 'Total Menu Items', value: items.length.toString(), icon: UtensilsCrossed, color: 'text-purple-500', bg: 'bg-purple-50 dark:bg-purple-500/10' },
+          { label: 'Active Items', value: activeItemsCount.toString(), icon: CheckCircle, color: 'text-emerald-500', bg: 'bg-emerald-50 dark:bg-emerald-500/10' },
+          { label: 'Categories', value: categories.length.toString(), icon: Tags, color: 'text-orange-500', bg: 'bg-orange-50 dark:bg-orange-500/10' },
+          { label: 'Featured Items', value: specialItemsCount.toString(), icon: Star, color: 'text-amber-500', bg: 'bg-amber-50 dark:bg-amber-500/10' },
+        ].map((card, idx) => (
+          <div key={card.label} className={`bg-card border border-border p-5 rounded-xl shadow-sm flex flex-col gap-3 transition-transform hover:-translate-y-1 duration-200 ${idx === 0 ? 'col-span-2 lg:col-span-1' : ''}`}>
+            <div className="flex items-center gap-3">
+              <div className={`p-2 rounded-lg ${card.bg}`}>
+                <card.icon className={`w-5 h-5 ${card.color}`} />
+              </div>
+              <span className="text-sm font-medium text-muted-foreground">{card.label}</span>
+            </div>
+            <span className="text-3xl font-bold tracking-tight">{card.value}</span>
           </div>
         ))}
       </section>
 
       {/* 2 Column Layout */}
-      <section className="grid grid-cols-1 lg:grid-cols-[1.3fr_0.7fr] gap-6">
+      <section className="grid grid-cols-1 xl:grid-cols-[1.5fr_1fr] gap-6">
         
         {/* Recent Menu Items Panel */}
-        <div className="bg-card border border-border p-6 rounded-lg shadow-sm">
-          <h2 className="text-lg font-semibold mb-6">Recent menu items</h2>
-          <div className="flex flex-col">
+        <div className="bg-card border border-border p-6 rounded-xl shadow-sm flex flex-col h-full">
+          <div className="flex items-center justify-between mb-6">
+            <h2 className="text-lg font-bold">Recent Additions</h2>
+            <Link href="/admin/menu-items" className="text-sm text-primary font-medium hover:underline">View all</Link>
+          </div>
+          <div className="flex flex-col gap-4 flex-1">
             {items.slice(-4).reverse().map((item, index) => (
-              <div key={item.id} className={`flex flex-col sm:flex-row sm:items-center justify-between py-4 gap-3 sm:gap-0 ${index !== 0 ? 'border-t border-border' : ''}`}>
-                <div className="flex items-center gap-4">
-                  <div className="flex flex-col gap-1">
-                    <span className="font-medium text-base">{item.name}</span>
-                    <span className="text-sm text-muted-foreground">₹{item.price}</span>
+              <div key={item.id} className={`flex items-center justify-between pb-4 ${index !== 3 ? 'border-b border-border/50' : ''}`}>
+                <div className="flex flex-col gap-1.5">
+                  <span className="font-semibold text-base leading-none">{item.name}</span>
+                  <div className="flex items-center gap-2 text-sm text-muted-foreground">
+                    <span className="font-medium text-foreground">₹{item.price}</span>
+                    <span>•</span>
+                    <span className="truncate max-w-[120px] sm:max-w-[200px]">{getCategoryName(item.categoryId)}</span>
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-3">
-                  <span className="bg-muted text-muted-foreground text-xs px-2.5 py-1 rounded-full">{item.dietary}</span>
-                  <span className={`text-xs px-2.5 py-1 rounded-full font-medium shadow-sm ${item.status === 'Available' ? 'bg-amber-100 text-amber-800' : 'bg-muted text-muted-foreground'}`}>{item.status}</span>
-                  <Link href="/admin/menu-items" className="text-sm font-medium text-primary ml-2 hover:underline">Edit</Link>
+                <div className="flex items-center gap-3">
+                  <span className={`text-xs px-2.5 py-1 rounded-full font-semibold shadow-sm ${item.status === 'Available' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'}`}>{item.status}</span>
                 </div>
               </div>
             ))}
@@ -77,16 +85,19 @@ export default function AdminDashboardClient({ items: initialItems, categories, 
         </div>
 
         {/* Quick Actions Panel */}
-        <div className="bg-card border border-border p-6 rounded-lg shadow-sm">
-          <h2 className="text-lg font-semibold mb-6">Quick actions</h2>
-          <div className="grid grid-cols-2 gap-3">
+        <div className="bg-card border border-border p-6 rounded-xl shadow-sm flex flex-col h-full">
+          <h2 className="text-lg font-bold mb-6">Quick Actions</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
             {[
-              { name: 'Add food item', href: '/admin/menu-items' },
-              { name: 'Manage categories', href: '/admin/categories' },
-              { name: 'Update prices', href: '/admin/menu-items' },
-              { name: 'Availability', href: '/admin/menu-items' }
+              { name: 'Add Food Item', href: '/admin/menu-items', icon: Plus },
+              { name: 'Manage Categories', href: '/admin/categories', icon: Tags },
+              { name: 'Update Prices', href: '/admin/menu-items', icon: UtensilsCrossed },
+              { name: 'Change Availability', href: '/admin/menu-items', icon: CheckCircle }
             ].map((action) => (
-              <Link key={action.name} href={action.href} className="bg-muted hover:bg-muted/80 text-foreground border border-border/50 py-4 px-3 rounded-lg text-sm font-medium transition-colors text-center shadow-sm flex items-center justify-center">
+              <Link key={action.name} href={action.href} className="group bg-muted/50 hover:bg-primary/5 border border-border/50 hover:border-primary/30 p-4 rounded-xl text-sm font-semibold transition-all shadow-sm flex flex-col items-center justify-center gap-3">
+                <div className="w-10 h-10 rounded-full bg-background border border-border flex items-center justify-center group-hover:bg-primary group-hover:text-primary-foreground group-hover:border-primary transition-colors">
+                  <action.icon className="w-5 h-5" />
+                </div>
                 {action.name}
               </Link>
             ))}
@@ -95,21 +106,21 @@ export default function AdminDashboardClient({ items: initialItems, categories, 
       </section>
 
       {/* Menu Management Table */}
-      <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden flex flex-col">
-        <div className="p-6 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <h2 className="text-lg font-semibold">Menu management</h2>
-          <div className="flex items-center gap-3">
-            <div className="relative">
+      <section className="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col">
+        <div className="p-5 sm:p-6 border-b border-border flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-muted/10">
+          <h2 className="text-lg font-bold">Menu Management</h2>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
+            <div className="relative w-full sm:w-auto">
               <Search className="w-4 h-4 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
               <input 
                 type="text" 
                 placeholder="Search menu items..." 
-                className="pl-9 pr-4 py-2 bg-transparent border border-border rounded-md text-sm outline-none focus:border-primary w-[240px]"
+                className="pl-9 pr-4 py-2 bg-background border border-border rounded-lg text-sm outline-none focus:border-primary w-full sm:w-[260px] shadow-sm transition-colors"
               />
             </div>
-            <button className="flex items-center gap-2 border border-border bg-card px-3 py-2 rounded-md text-sm font-medium text-foreground hover:bg-muted transition-colors shadow-sm">
+            <button className="flex items-center justify-center gap-2 border border-border bg-background px-4 py-2 rounded-lg text-sm font-medium text-foreground hover:bg-muted transition-colors shadow-sm w-full sm:w-auto">
               <Filter className="w-4 h-4" />
-              All categories
+              All Categories
             </button>
           </div>
         </div>
@@ -141,7 +152,7 @@ export default function AdminDashboardClient({ items: initialItems, categories, 
                     </button>
                   </td>
                   <td className="px-6 py-4">
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-medium shadow-sm ${row.status === 'Available' ? 'bg-amber-100 text-amber-800' : 'bg-muted text-muted-foreground'}`}>
+                    <span className={`px-3 py-1 rounded-full text-xs font-semibold shadow-sm ${row.status === 'Available' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-500/20 dark:text-emerald-300' : 'bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400'}`}>
                       {row.status}
                     </span>
                   </td>

@@ -22,6 +22,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [maintenancePassword, setMaintenancePassword] = useState('');
 
   const [loyaltyEnabled, setLoyaltyEnabled] = useState(settings.loyalty?.enabled ?? false);
+  const [staffPin, setStaffPin] = useState(settings.loyalty?.staffPin || '1234');
   const [gift1Target, setGift1Target] = useState(settings.loyalty?.gift1Target ?? 3);
   const [gift1Label, setGift1Label] = useState(settings.loyalty?.gift1Label || settings.loyalty?.gift3StampsLabel || 'Free Dessert of your choice');
   const [gift1Description, setGift1Description] = useState(settings.loyalty?.gift1Description || settings.loyalty?.gift3StampsDescription || 'Show this screen to our staff to claim your free dessert!');
@@ -84,6 +85,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       frontPageImage,
       loyalty: {
         enabled: loyaltyEnabled,
+        staffPin,
         gift1Target: parseInt(gift1Target.toString()) || 3,
         gift1Label,
         gift1Description,
@@ -238,6 +240,11 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               </div>
               <input type="checkbox" checked={loyaltyEnabled} onChange={e => setLoyaltyEnabled(e.target.checked)} className="accent-primary w-5 h-5" />
             </label>
+
+            <div className="grid gap-2 border-t border-border pt-5">
+              <label className="text-sm font-medium">Staff PIN (Required to award stamps)</label>
+              <input value={staffPin} onChange={e => setStaffPin(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" placeholder="e.g. 1234" />
+            </div>
             
             <div className="grid gap-2 border-t border-border pt-5">
               <label className="text-sm font-medium">Stamps Required for Gift 1</label>
