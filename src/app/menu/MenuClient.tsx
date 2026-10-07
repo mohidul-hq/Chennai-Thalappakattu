@@ -1,11 +1,11 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect, useId, useRef } from 'react';
+import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Search, Sparkles, Phone, Gift } from 'lucide-react';
-import { trackVisitor } from '@/app/actions';
-import { useEffect } from 'react';
+import { Search, Sparkles, Phone, Gift, ShoppingCart, Plus, Minus, X, CheckCircle2, ReceiptText, Utensils, Lock } from 'lucide-react';
+import { trackVisitor, placeOrder } from '@/app/actions';
 
 const shimmer = (w: number, h: number) => `
 <svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
@@ -35,6 +35,21 @@ export default function MenuClient({ items, categories, settings }: { items: any
   const [selectedItem, setSelectedItem] = useState<any>(null);
   const [stamps, setStamps] = useState(0);
   const [mounted, setMounted] = useState(false);
+  
+  // Cart state
+  const searchParams = useSearchParams();
+  const _urlTable = searchParams.get('table')?.trim() || '';
+
+  const [cart, setCart] = useState<any[]>([]);
+  const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [tableNumber, setTableNumber] = useState(_urlTable);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [orderComplete, setOrderComplete] = useState<{id: string} | null>(null);
+  
+  // Idempotency key per cart session
+  const [idempotencyKey, setIdempotencyKey] = useState('');
+  const [tableFromUrl, setTableFromUrl] = useState(!!_urlTable);
+
 
   const dietaries = ['Veg', 'Non-Veg'];
 
@@ -43,7 +58,53 @@ export default function MenuClient({ items, categories, settings }: { items: any
     setMounted(true);
     const savedStamps = parseInt(localStorage.getItem('loyalty_stamps') || '0');
     setStamps(savedStamps);
+    setIdempotencyKey(crypto.randomUUID());
   }, []);
+
+  const addToCart = (item: any) => {
+    setCart(prev => {
+      const existing = prev.find(i => i.id === item.id);
+      if (existing) {
+        return prev.map(i => i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i);
+      }
+      return [...prev, { ...item, quantity: 1 }];
+    });
+  };
+
+  const removeFromCart = (id: number) => {
+    setCart(prev => prev.map(i => i.id === id ? { ...i, quantity: i.quantity - 1 } : i).filter(i => i.quantity > 0));
+  };
+  
+  const getCartCount = () => cart.reduce((acc, i) => acc + i.quantity, 0);
+  const getCartTotal = () => cart.reduce((acc, i) => acc + (i.price * i.quantity), 0);
+  const getCartItemQuantity = (id: number) => cart.find(i => i.id === id)?.quantity || 0;
+
+  const handlePlaceOrder = async () => {
+    if (!tableNumber.trim()) {
+      alert("Please enter a Table Number.");
+      return;
+    }
+    
+    setIsSubmitting(true);
+    const orderData = {
+      tableNumber,
+      items: cart,
+      totalAmount: getCartTotal()
+    };
+    
+    try {
+      const res = await placeOrder(orderData, idempotencyKey);
+      if (res.success) {
+        setOrderComplete({ id: res.orderId });
+        setCart([]);
+        setIdempotencyKey(crypto.randomUUID()); // Reset for next order
+      }
+    } catch (err) {
+      alert("Failed to place order. Please try again.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
   const getCategoryName = (id: number) => {
     return categories.find(c => c.id === id)?.name || 'Unknown';
@@ -257,19 +318,162 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 </div>
               )}
 
+              {settings.acceptOrders && (
+                <div className="mt-6 flex flex-col gap-3">
+                  {getCartItemQuantity(selectedItem.id) > 0 ? (
+                    <>
+                      <div className="w-full flex items-center justify-between bg-accent rounded-xl p-2 border border-border">
+                        <button onClick={() => removeFromCart(selectedItem.id)} className="w-12 h-12 flex items-center justify-center bg-background rounded-lg shadow-sm active:scale-95 transition-transform"><Minus className="w-5 h-5" /></button>
+                        <span className="font-bold text-lg">{getCartItemQuantity(selectedItem.id)}</span>
+                        <button onClick={() => addToCart(selectedItem)} className="w-12 h-12 flex items-center justify-center bg-primary text-primary-foreground rounded-lg shadow-sm active:scale-95 transition-transform"><Plus className="w-5 h-5" /></button>
+                      </div>
+                      <button 
+                        onClick={() => { setSelectedItem(null); setIsCheckoutOpen(true); }}
+                        className="w-full bg-primary text-primary-foreground font-bold text-[15px] rounded-xl py-4 shadow-md hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+                      >
+                        Checkout <ShoppingCart className="w-5 h-5" />
+                      </button>
+                    </>
+                  ) : (
+                    <button 
+                      onClick={() => addToCart(selectedItem)}
+                      className="w-full bg-primary text-primary-foreground font-bold text-[15px] rounded-xl py-4 shadow-md hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+                    >
+                      <ShoppingCart className="w-5 h-5" />
+                      Add to Cart
+                    </button>
+                  )}
+                </div>
+              )}
+              <button onClick={() => setSelectedItem(null)} className="w-full text-center text-sm font-semibold text-muted-foreground mt-4 py-2">Continue Browsing</button>
+            </div>
+          </div>
+        )}
+
+        {/* Floating Cart Bar */}
+        {settings.acceptOrders && cart.length > 0 && !isCheckoutOpen && !orderComplete && (
+          <div className="fixed bottom-0 left-0 right-0 z-40 bg-background/80 backdrop-blur-md border-t border-border p-4 animate-[slideUp_0.3s_ease-out] flex justify-center">
+            <div className="w-full max-w-[402px]">
               <button 
-                onClick={() => setSelectedItem(null)}
-                className="mt-6 w-full bg-primary text-primary-foreground font-bold text-[15px] rounded-xl py-4 shadow-md hover:opacity-90 active:scale-[0.98] transition-all"
+                onClick={() => setIsCheckoutOpen(true)}
+                className="w-full bg-primary text-primary-foreground flex items-center justify-between rounded-2xl p-4 shadow-xl active:scale-[0.98] transition-all"
               >
-                Close
+                <div className="flex items-center gap-3">
+                  <div className="bg-primary-foreground/20 w-10 h-10 rounded-full flex items-center justify-center font-bold">
+                    {getCartCount()}
+                  </div>
+                  <div className="text-left">
+                    <p className="text-xs opacity-90 font-medium">Total Amount</p>
+                    <p className="font-bold text-lg">₹{getCartTotal()}</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 font-bold bg-primary-foreground/20 px-4 py-2 rounded-xl">
+                  View Cart <ShoppingCart className="w-4 h-4" />
+                </div>
               </button>
             </div>
           </div>
         )}
 
+        {/* Checkout Modal */}
+        {isCheckoutOpen && (
+          <div className="fixed inset-0 z-50 flex flex-col bg-muted/30 backdrop-blur-md animate-[slideUp_0.2s_ease-out]">
+            <div className="flex-1 flex flex-col w-full max-w-[402px] mx-auto bg-background shadow-2xl overflow-hidden relative">
+              <header className="flex items-center justify-between p-5 border-b border-border bg-card/80 backdrop-blur-sm sticky top-0 z-10">
+                <div className="flex items-center gap-3">
+                  <div className="bg-primary/10 p-2 rounded-full text-primary">
+                    <ReceiptText className="w-5 h-5" />
+                  </div>
+                  <h2 className="text-xl font-bold tracking-tight">Order Summary</h2>
+                </div>
+                <button onClick={() => setIsCheckoutOpen(false)} className="p-2 bg-muted hover:bg-muted/80 transition-colors rounded-full text-foreground"><X className="w-5 h-5" /></button>
+              </header>
+              
+              <div className="flex-1 overflow-y-auto p-5 pb-24">
+                
+                <div className="bg-card border border-border rounded-2xl p-1 shadow-sm mb-6">
+                  {cart.map((item, idx) => (
+                    <div key={item.id} className={`flex justify-between items-center p-3 ${idx !== cart.length - 1 ? 'border-b border-border border-dashed' : ''}`}>
+                      <div className="flex-1 min-w-0 pr-3">
+                        <p className="font-semibold text-[15px] text-foreground leading-tight">{item.name}</p>
+                        <p className="text-muted-foreground font-medium mt-1 text-[13px]">
+                          ₹{item.price} <span className="mx-1 text-[11px]">x</span> {item.quantity} <span className="mx-1 text-[11px]">=</span> <span className="text-primary font-bold text-sm">₹{item.price * item.quantity}</span>
+                        </p>
+                      </div>
+                      <div className="flex items-center gap-3 bg-muted/50 rounded-lg p-1 border border-border">
+                        <button onClick={() => removeFromCart(item.id)} className="w-7 h-7 flex items-center justify-center bg-background rounded text-muted-foreground shadow-sm active:scale-95"><Minus className="w-3.5 h-3.5" /></button>
+                        <span className="font-bold text-[13px] min-w-[16px] text-center">{item.quantity}</span>
+                        <button onClick={() => addToCart(item)} className="w-7 h-7 flex items-center justify-center bg-background rounded text-primary shadow-sm active:scale-95"><Plus className="w-3.5 h-3.5" /></button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                
+                <div className="bg-card border border-border rounded-2xl p-5 shadow-sm relative overflow-hidden mb-6">
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-primary/5 rounded-bl-full -mr-4 -mt-4 z-0"></div>
+                  <label className="relative z-10 flex items-center gap-2 text-sm font-bold mb-3 text-foreground">
+                    <Utensils className="w-4 h-4 text-primary" /> Table Number <span className="text-red-500">*</span>
+                    {tableFromUrl && (
+                      <span className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">
+                        <Lock className="w-2.5 h-2.5" /> Auto-filled
+                      </span>
+                    )}
+                  </label>
+                  <input 
+                    type="text" 
+                    value={tableNumber}
+                    onChange={(e) => { setTableNumber(e.target.value); setTableFromUrl(false); }}
+                    placeholder="e.g. 5 or Window Seat"
+                    readOnly={tableFromUrl}
+                    className={`relative z-10 w-full bg-background border rounded-xl px-4 py-3.5 outline-none transition-all font-semibold placeholder:font-medium placeholder:text-muted-foreground/60 text-[15px] ${
+                      tableFromUrl
+                        ? 'border-green-300 bg-green-50 text-green-800 cursor-default'
+                        : 'border-border focus:border-primary focus:ring-2 focus:ring-primary/20'
+                    }`}
+                  />
+                  <p className="relative z-10 text-[11px] text-muted-foreground mt-2">
+                    {tableFromUrl ? '✓ Table detected from your QR code.' : 'Required so our staff knows where to bring your food.'}
+                  </p>
+                </div>
+                
+
+              </div>
+              
+              <div className="p-4 border-t border-border bg-background/95 backdrop-blur-md absolute bottom-0 left-0 right-0 z-20">
+                <button 
+                  onClick={handlePlaceOrder}
+                  disabled={isSubmitting || cart.length === 0}
+                  className="w-full bg-primary text-primary-foreground font-bold text-[16px] rounded-xl py-4 shadow-[0_8px_20px_rgba(var(--primary),0.3)] active:scale-[0.98] transition-all disabled:opacity-50 disabled:shadow-none flex justify-center items-center gap-2"
+                >
+                  {isSubmitting ? (
+                    <div className="w-5 h-5 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin"></div>
+                  ) : (
+                    <>Confirm Order &mdash; ₹{getCartTotal()} <Sparkles className="w-5 h-5" /></>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Order Complete Modal */}
+        {orderComplete && (
+          <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-background p-6 text-center">
+            <CheckCircle2 className="w-24 h-24 text-green-500 mb-6 animate-[bounce_1s_ease-out]" />
+            <h2 className="text-3xl font-bold mb-2">Order Placed!</h2>
+            <p className="text-muted-foreground mb-6">Your order <strong className="text-foreground">{orderComplete.id}</strong> has been sent to the kitchen.</p>
+            <button 
+              onClick={() => { setOrderComplete(null); setIsCheckoutOpen(false); }}
+              className="bg-primary text-primary-foreground font-bold px-8 py-3 rounded-full shadow-lg active:scale-95 transition-transform"
+            >
+              Back to Menu
+            </button>
+          </div>
+        )}
+
         {/* Floating Loyalty Button */}
         {settings?.loyalty?.enabled && mounted && (
-          <div className="fixed bottom-6 right-6 z-40 animate-[bounce_2s_infinite]">
+          <div className="fixed bottom-28 right-6 z-40 animate-[bounce_2s_infinite]">
             <Link href="/loyalty" className="relative flex items-center justify-center w-14 h-14 bg-amber-500 text-white rounded-full shadow-[0_8px_30px_rgba(245,158,11,0.4)] hover:scale-110 active:scale-95 transition-all border-2 border-amber-300">
               <Gift className="w-6 h-6" />
               {stamps > 0 && (

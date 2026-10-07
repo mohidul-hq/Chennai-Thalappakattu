@@ -1,6 +1,7 @@
 import { getItems, getCategories, getSettings } from '@/app/actions';
 import MenuClient from './MenuClient';
 import { Wrench } from 'lucide-react';
+import { Suspense } from 'react';
 
 export default async function MenuPage() {
   const items = await getItems();
@@ -19,5 +20,9 @@ export default async function MenuPage() {
     );
   }
 
-  return <MenuClient items={items} categories={categories} settings={settings} />;
+  return (
+    <Suspense fallback={null}>
+      <MenuClient items={items} categories={categories} settings={settings} />
+    </Suspense>
+  );
 }

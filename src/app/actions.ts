@@ -32,6 +32,10 @@ function getRedisPrefix(): string {
 const dbKey = () => `${getRedisPrefix()}:restaurant_db`;
 const loginKey = (ip: string) => `${getRedisPrefix()}:login_attempts:${ip}`;
 
+const ORDERS_DB_PATH = path.join(process.cwd(), 'orders.json');
+const ordersKey = () => `${getRedisPrefix()}:orders_list`;
+const latestOrderTimeKey = () => `${getRedisPrefix()}:latest_order_time`;
+
 export async function getDb() {
   if (!redis) {
     // Fallback to local data.json if no Redis
@@ -310,4 +314,130 @@ export async function loginAdmin(user: string, pass: string) {
 
 export async function logoutAdmin() {
   (await cookies()).delete('admin_session');
+}
+
+// ==========================================
+// NEW ORDER SYSTEM (SCALABLE)
+// ==========================================
+
+export async function getOrders() {
+  if (redis) {
+    const ordersData = await redis.lrange(ordersKey(), 0, -1);
+    return ordersData.map(o => JSON.parse(o));
+  } else {
+    try {
+      const data = await fs.readFile(ORDERS_DB_PATH, 'utf-8');
+      return JSON.parse(data);
+    } catch (e) {
+      return [];
+    }
+  }
+}
+
+async function saveOrders(orders: any[]) {
+  if (!redis) {
+    await fs.writeFile(ORDERS_DB_PATH, JSON.stringify(orders, null, 2));
+  }
+}
+
+export async function placeOrder(orderData: any, idempotencyKey: string) {
+  const timestamp = Date.now();
+  let newOrder = null;
+
+  if (redis) {
+    // Check for idempotency using a simple hash check for this specific order
+    const hasOrder = await redis.hget(`${getRedisPrefix()}:idempotency`, idempotencyKey);
+    if (hasOrder) {
+      return { success: true, orderId: hasOrder, note: 'duplicate_prevented' };
+    }
+
+    const orderId = `ORD-${Math.floor(Math.random() * 1000000)}`;
+    newOrder = {
+      id: orderId,
+      ...orderData,
+      status: 'New',
+      createdAt: timestamp,
+    };
+
+    // LPUSH for the list, set idempotency, update latest time atomically
+    const multi = redis.multi();
+    multi.lpush(ordersKey(), JSON.stringify(newOrder));
+    multi.hset(`${getRedisPrefix()}:idempotency`, idempotencyKey, orderId);
+    multi.set(latestOrderTimeKey(), timestamp.toString());
+    await multi.exec();
+
+  } else {
+    // Local JSON fallback (Locks are simulated by sequential execution in Node for small scale)
+    const orders = await getOrders();
+    const existing = orders.find((o: any) => o.idempotencyKey === idempotencyKey);
+    if (existing) {
+      return { success: true, orderId: existing.id, note: 'duplicate_prevented' };
+    }
+
+    const orderId = `ORD-${Math.floor(Math.random() * 1000000)}`;
+    newOrder = {
+      id: orderId,
+      ...orderData,
+      idempotencyKey,
+      status: 'New',
+      createdAt: timestamp,
+    };
+    
+    orders.unshift(newOrder); // Add to beginning
+    await saveOrders(orders);
+  }
+
+  // Optionally revalidate admin order views
+  revalidatePath('/admin/orders');
+  
+  return { success: true, orderId: newOrder.id };
+}
+
+export async function updateOrderStatus(orderId: string, status: string) {
+  if (redis) {
+    // In a real prod setup, updating an item in a Redis list is tricky.
+    // For this Next.js app, it's easier to read, update, and write back, or use Hash/ZSet.
+    // Given the scale, we'll read all, update, and rewrite the list. 
+    // This is a trade-off for not migrating the entire structure to Hashes immediately.
+    const ordersData = await redis.lrange(ordersKey(), 0, -1);
+    const orders = ordersData.map(o => JSON.parse(o));
+    const index = orders.findIndex(o => o.id === orderId);
+    
+    if (index !== -1) {
+      orders[index].status = status;
+      // Rewrite list
+      const multi = redis.multi();
+      multi.del(ordersKey());
+      for (let i = orders.length - 1; i >= 0; i--) { // Reverse to maintain order (unshift equivalent)
+        multi.lpush(ordersKey(), JSON.stringify(orders[i]));
+      }
+      multi.set(latestOrderTimeKey(), Date.now().toString());
+      await multi.exec();
+    }
+  } else {
+    const orders = await getOrders();
+    const index = orders.findIndex((o: any) => o.id === orderId);
+    if (index !== -1) {
+      orders[index].status = status;
+      await saveOrders(orders);
+    }
+  }
+  
+  revalidatePath('/admin/orders');
+  return { success: true };
+}
+
+export async function getLatestOrderTimestamp() {
+  if (redis) {
+    const time = await redis.get(latestOrderTimeKey());
+    return time || '0';
+  } else {
+    // Local fallback: return last modified time of orders.json
+    try {
+      const stats = await fs.stat(ORDERS_DB_PATH);
+      return stats.mtimeMs.toString();
+    } catch {
+      return '0';
+    }
+  }
 }

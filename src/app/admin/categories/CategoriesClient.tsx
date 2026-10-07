@@ -21,6 +21,19 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 
+if (typeof window !== 'undefined') {
+  const original = Element.prototype.releasePointerCapture;
+  Element.prototype.releasePointerCapture = function (pointerId) {
+    try {
+      original.call(this, pointerId);
+    } catch (e: any) {
+      if (e.name !== 'NotFoundError') {
+        throw e;
+      }
+    }
+  };
+}
+
 function SortableCategoryRow({ cat, onEdit, onDelete }: { cat: any, onEdit: (c: any) => void, onDelete: (id: number) => void }) {
   const {
     attributes,

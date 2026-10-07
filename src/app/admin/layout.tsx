@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, LogOut, Menu, X } from 'lucide-react';
+import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, LogOut, Menu, X, Bell } from 'lucide-react';
 import { logoutAdmin, getSettings } from '@/app/actions';
 import { useEffect, useState } from 'react';
 
@@ -27,6 +27,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const navItems = [
     { label: 'Dashboard', href: '/admin', icon: LayoutDashboard },
+    { label: 'Orders', href: '/admin/orders', icon: Bell },
     { label: 'Menu Items', href: '/admin/menu-items', icon: UtensilsCrossed },
     { label: 'Categories', href: '/admin/categories', icon: Tags },
     { label: 'Settings', href: '/admin/settings', icon: Settings2 },
