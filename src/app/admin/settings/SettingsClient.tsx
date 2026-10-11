@@ -1,8 +1,11 @@
 'use client';
 
-import { useState } from 'react';
-import { Save, Store, MapPin, Phone, FileText } from 'lucide-react';
-import { updateSettings, uploadImage, toggleMaintenanceMode } from '@/app/actions';
+import { useState, useEffect } from 'react';
+import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard } from 'lucide-react';
+import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword } from '@/app/actions';
+import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import { PrinterService } from '@/lib/printer/PrinterService';
+
 export default function SettingsClient({ initialSettings }: { initialSettings: any }) {
   const [settings, setSettings] = useState(initialSettings || {});
 
@@ -10,6 +13,130 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [address, setAddress] = useState(settings.address || '');
   const [phone, setPhone] = useState(settings.phone || '');
   const [mapUrl, setMapUrl] = useState(settings.mapUrl || '');
+  const [gstin, setGstin] = useState(settings.gstin || '');
+  const [fssai, setFssai] = useState(settings.fssai || '');
+  const [printerPaperWidth, setPrinterPaperWidth] = useState<'58mm' | '80mm'>(settings.printer?.paperWidth || '80mm');
+  const [printerAutoPrint, setPrinterAutoPrint] = useState<boolean>(settings.printer?.autoPrintKot ?? false);
+  const [upiId, setUpiId] = useState<string>(settings.printer?.upiId || '');
+  const [footerMessage, setFooterMessage] = useState<string>(settings.printer?.footerMessage || 'Thank you for dining with us! Visit again.');
+  const [selectedWindowsPrinter, setSelectedWindowsPrinter] = useState<string>(settings.printer?.windowsPrinterName || '');
+  const [availablePrinters, setAvailablePrinters] = useState<string[]>([]);
+  const [isTestingPrint, setIsTestingPrint] = useState<boolean>(false);
+
+  // POS Preferences state
+  const [tableCount, setTableCount] = useState<number>(settings.pos?.tableCount ?? 10);
+  const [defaultPaymentMode, setDefaultPaymentMode] = useState<'Cash' | 'UPI' | 'Card'>(settings.pos?.defaultPaymentMode || 'Cash');
+  const [defaultTaxEnabled, setDefaultTaxEnabled] = useState<boolean>(settings.pos?.defaultTaxEnabled ?? false);
+  const [taxRate, setTaxRate] = useState<number>(settings.pos?.taxRate ?? 5);
+
+  useEffect(() => {
+    getInstalledWindowsPrinters().then(setAvailablePrinters);
+    if (typeof window !== 'undefined') {
+      setAppUrl(window.location.origin);
+    }
+  }, []);
+
+  // Windows Desktop POS App download state
+  const [appUrl, setAppUrl] = useState<string>('');
+  const [downloadPassword, setDownloadPassword] = useState<string>('');
+  const [isAppUnlocked, setIsAppUnlocked] = useState<boolean>(false);
+  const [isDownloading, setIsDownloading] = useState<boolean>(false);
+  const [downloadError, setDownloadError] = useState<string>('');
+  const [downloadSuccess, setDownloadSuccess] = useState<string>('');
+
+  const handleUnlockDownload = async () => {
+    if (!downloadPassword.trim()) {
+      setDownloadError('Please enter the maintenance password');
+      return;
+    }
+    setDownloadError('');
+    const res = await verifyMaintenancePassword(downloadPassword.trim());
+    if (res.success) {
+      setIsAppUnlocked(true);
+    } else {
+      setDownloadError(res.error || 'Invalid maintenance password');
+    }
+  };
+
+  const handleDownloadBat = async () => {
+    setIsDownloading(true);
+    setDownloadError('');
+    setDownloadSuccess('');
+
+    try {
+      const targetUrl = appUrl.trim() || (typeof window !== 'undefined' ? window.location.origin : '');
+      const res = await fetch('/api/admin/download-pos-bat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: downloadPassword,
+          webAppUrl: targetUrl,
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Failed to generate Windows POS script');
+      }
+
+      const blob = await res.blob();
+      const downloadLink = window.URL.createObjectURL(blob);
+      const safeName = (restaurantName || 'Shifa_Hotel').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const a = document.createElement('a');
+      a.href = downloadLink;
+      a.download = `${safeName}-POS.bat`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(downloadLink);
+      setDownloadSuccess(`Downloaded ${safeName}-POS.bat successfully! Run it on any Windows PC for 1-time setup.`);
+      setTimeout(() => setDownloadSuccess(''), 7000);
+    } catch (err: any) {
+      setDownloadError(err.message || 'Download error');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
+  const handleDownloadWindowsApp = async () => {
+    setIsDownloading(true);
+    setDownloadError('');
+    setDownloadSuccess('');
+
+    try {
+      const targetUrl = appUrl.trim() || (typeof window !== 'undefined' ? window.location.origin : '');
+      const res = await fetch('/api/admin/download-pos-app', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: downloadPassword,
+          webAppUrl: targetUrl,
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Failed to generate Windows POS package');
+      }
+
+      const blob = await res.blob();
+      const downloadLink = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = downloadLink;
+      a.download = `${(restaurantName || 'Shifa_Hotel').replace(/[^a-zA-Z0-9_-]/g, '_')}_POS_Client.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(downloadLink);
+      setDownloadSuccess('Windows POS client package (.zip) downloaded successfully!');
+      setTimeout(() => setDownloadSuccess(''), 6000);
+    } catch (err: any) {
+      setDownloadError(err.message || 'Download error');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
   const [showDietary, setShowDietary] = useState(settings.showDietary ?? true);
   const [showTodaySpecial, setShowTodaySpecial] = useState(settings.showTodaySpecial ?? false);
   const [acceptOrders, setAcceptOrders] = useState(settings.acceptOrders ?? false);
@@ -72,17 +199,52 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
     }
   };
 
+  const handleTestPrint = async () => {
+    setIsTestingPrint(true);
+    try {
+      const res = await PrinterService.printTestReceipt(restaurantName, {
+        paperWidth: printerPaperWidth,
+        upiId,
+        footerMessage,
+      });
+      if (res.success) {
+        alert('Test receipt sent to printer!');
+      } else {
+        alert('Print failed: ' + res.message);
+      }
+    } catch (err: any) {
+      alert('Error printing test receipt: ' + err.message);
+    } finally {
+      setIsTestingPrint(false);
+    }
+  };
+
   const handleSave = async () => {
     const payload = {
       restaurantName,
       address,
       phone,
       mapUrl,
+      gstin,
+      fssai,
       showDietary,
       showTodaySpecial,
       acceptOrders,
       theme,
       frontPageImage,
+      pos: {
+        tableCount: Number(tableCount) || 10,
+        defaultPaymentMode,
+        defaultTaxEnabled,
+        taxRate: Number(taxRate) || 5,
+      },
+      printer: {
+        paperWidth: printerPaperWidth,
+        autoPrintKot: printerAutoPrint,
+        upiId,
+        footerMessage,
+        windowsPrinterName: selectedWindowsPrinter,
+      },
       loyalty: {
         enabled: loyaltyEnabled,
         staffPin,
@@ -100,6 +262,16 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       }
     };
     await updateSettings(payload);
+    saveStoredPrinterConfig({
+      paperWidth: printerPaperWidth,
+      autoPrintKot: printerAutoPrint,
+      upiId,
+      gstin,
+      fssai,
+      footerMessage,
+      windowsPrinterName: selectedWindowsPrinter,
+      engine: selectedWindowsPrinter ? 'windows-spooler' : 'universal',
+    });
     setSettings(payload);
     alert('Settings saved successfully!');
   };
@@ -298,6 +470,390 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               <label className="text-sm font-medium">Facebook URL</label>
               <input value={facebookUrl} onChange={e => setFacebookUrl(e.target.value)} placeholder="https://facebook.com/..." type="url" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
             </div>
+          </div>
+        </section>
+
+        {/* POS & Counter Billing Preferences Section */}
+        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+          <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
+            <Receipt className="w-5 h-5 text-blue-600" />
+            <h2 className="font-semibold text-lg">POS Counter Preferences</h2>
+          </div>
+
+          <div className="p-6 flex flex-col gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Number of Tables */}
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Number of Dine-In Tables</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={tableCount}
+                  onChange={e => setTableCount(Math.max(1, parseInt(e.target.value) || 1))}
+                  className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary font-bold"
+                />
+                <span className="text-xs text-muted-foreground">
+                  Generates T1 through T{tableCount} table buttons on your POS billing counter.
+                </span>
+              </div>
+
+              {/* Default Payment Method */}
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Default Mode of Payment</label>
+                <div className="flex rounded-md border border-border p-1 bg-muted/20">
+                  {(['Cash', 'UPI', 'Card'] as const).map(mode => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setDefaultPaymentMode(mode)}
+                      className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
+                        defaultPaymentMode === mode
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {mode === 'UPI' ? 'UPI QR' : mode}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-xs text-muted-foreground">
+                  Pre-selected payment mode when creating a new bill.
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+              {/* Default Tax / GST Status */}
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Default GST / Tax Setting</label>
+                <div className="flex items-center h-full pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={defaultTaxEnabled}
+                      onChange={e => setDefaultTaxEnabled(e.target.checked)}
+                      className="rounded border-border text-blue-600 h-4 w-4"
+                    />
+                    <span className="text-sm font-medium">
+                      Enable {taxRate}% GST by default on POS orders
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              {/* GST Tax Rate */}
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">GST Tax Rate (%)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    max="28"
+                    value={taxRate}
+                    onChange={e => setTaxRate(Number(e.target.value) || 0)}
+                    className="w-24 border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary font-bold"
+                  />
+                  <span className="text-sm text-muted-foreground">%</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        {/* Thermal Printer & POS Section */}
+        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+          <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Printer className="w-5 h-5 text-blue-600" />
+              <h2 className="font-semibold text-lg">Thermal Printer & POS Settings</h2>
+            </div>
+            <button
+              onClick={handleTestPrint}
+              disabled={isTestingPrint}
+              className="text-xs bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-md transition-colors flex items-center gap-1.5"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              {isTestingPrint ? 'Printing...' : 'Print Test Ticket'}
+            </button>
+          </div>
+
+          <div className="p-6 flex flex-col gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Default Paper Roll Size</label>
+                <div className="flex rounded-md border border-border p-1 bg-muted/20">
+                  <button
+                    type="button"
+                    onClick={() => setPrinterPaperWidth('58mm')}
+                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
+                      printerPaperWidth === '58mm' ? 'bg-blue-600 text-white shadow-xs' : 'text-muted-foreground'
+                    }`}
+                  >
+                    58mm (2-Inch Roll)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrinterPaperWidth('80mm')}
+                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
+                      printerPaperWidth === '80mm' ? 'bg-blue-600 text-white shadow-xs' : 'text-muted-foreground'
+                    }`}
+                  >
+                    80mm (3-Inch Roll)
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Auto-Print Kitchen Ticket (KOT)</label>
+                <div className="flex items-center h-full pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={printerAutoPrint}
+                      onChange={e => setPrinterAutoPrint(e.target.checked)}
+                      className="rounded border-border text-blue-600 h-4 w-4"
+                    />
+                    <span className="text-sm">Auto-print KOT when order arrives from QR menu</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">GSTIN / Tax Number (Printed on Bill)</label>
+                <input
+                  value={gstin}
+                  onChange={e => setGstin(e.target.value)}
+                  type="text"
+                  placeholder="e.g. 35AAAAA0000A1Z5"
+                  className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+                />
+              </div>
+
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">FSSAI License No. (Printed on Bill)</label>
+                <input
+                  value={fssai}
+                  onChange={e => setFssai(e.target.value)}
+                  type="text"
+                  placeholder="e.g. 10020031000123"
+                  className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-2">
+              <label className="text-sm font-medium flex items-center gap-1.5">
+                <QrCode className="w-4 h-4 text-blue-600" />
+                UPI ID for Dynamic Payment QR Code
+              </label>
+              <input
+                value={upiId}
+                onChange={e => setUpiId(e.target.value)}
+                type="text"
+                placeholder="e.g. 9933205840@okaxis or shifahotel@okhdfcbank"
+                className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+              />
+              <span className="text-xs text-muted-foreground">
+                When provided, a scannable payment QR code will be generated on every customer bill.
+              </span>
+            </div>
+
+            <div className="grid gap-2">
+              <label className="text-sm font-medium">Silent Windows Printer (Direct Spooler)</label>
+              <select
+                value={selectedWindowsPrinter}
+                onChange={e => setSelectedWindowsPrinter(e.target.value)}
+                className="border border-border rounded-md px-3 py-2 bg-background text-sm outline-none focus:border-primary"
+              >
+                <option value="">Default Windows Printer</option>
+                {availablePrinters.map(p => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+              <span className="text-xs text-muted-foreground">
+                Select your printer (e.g. EPSON or Thermal printer) to enable zero-popup direct spooling.
+              </span>
+            </div>
+
+            <div className="grid gap-2">
+              <label className="text-sm font-medium">Receipt Footer Message</label>
+              <input
+                value={footerMessage}
+                onChange={e => setFooterMessage(e.target.value)}
+                type="text"
+                placeholder="e.g. Thank you for dining with us! Visit again."
+                className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+              />
+            </div>
+          </div>
+        </section>
+
+        {/* Windows Desktop POS Client Application Section */}
+        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden mt-6">
+          <div className="border-b border-border bg-blue-50/50 dark:bg-blue-950/20 px-6 py-4 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <Laptop className="w-5 h-5 text-blue-600" />
+              <h2 className="font-semibold text-lg">Windows POS Desktop Application</h2>
+            </div>
+            <span className="text-xs font-semibold px-2.5 py-1 bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 rounded-full">
+              Windows 10 / 11 / POS Terminals
+            </span>
+          </div>
+
+          <div className="p-6 flex flex-col gap-5">
+            <div>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Download the standalone, portable Windows desktop client for cashier and kitchen PCs. 
+                Configured for <strong>100% silent direct thermal printing</strong> with zero browser popups, 
+                automatic printer detection, and 1-click desktop shortcuts.
+              </p>
+            </div>
+
+            {!isAppUnlocked ? (
+              <div className="border border-border/80 rounded-xl p-5 bg-muted/20 flex flex-col gap-3">
+                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Lock className="w-4 h-4 text-amber-500" />
+                  <span>Maintenance Password Required to Download</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  To protect POS client distribution, please enter your Maintenance Password to unlock download and setup.
+                </p>
+
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                  <input
+                    type="password"
+                    value={downloadPassword}
+                    onChange={e => {
+                      setDownloadPassword(e.target.value);
+                      setDownloadError('');
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') handleUnlockDownload();
+                    }}
+                    placeholder="Enter Maintenance Password..."
+                    className="flex-1 border border-border rounded-md px-3.5 py-2 bg-background text-sm outline-none focus:border-primary"
+                  />
+                  <button
+                    onClick={handleUnlockDownload}
+                    className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm px-5 py-2 rounded-md transition-all shadow-xs cursor-pointer shrink-0"
+                  >
+                    <Unlock className="w-4 h-4" />
+                    Unlock Download
+                  </button>
+                </div>
+
+                {downloadError && (
+                  <div className="flex items-center gap-2 text-xs text-rose-500 font-medium pt-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{downloadError}</span>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="border border-blue-200 dark:border-blue-900/60 rounded-xl p-5 bg-blue-50/20 dark:bg-blue-950/10 flex flex-col gap-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Authenticated with Maintenance Password</span>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setIsAppUnlocked(false);
+                      setDownloadPassword('');
+                    }}
+                    className="text-xs text-muted-foreground hover:text-foreground underline cursor-pointer"
+                  >
+                    Lock section
+                  </button>
+                </div>
+
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium">Target Live Web App URL</label>
+                  <input
+                    type="url"
+                    value={appUrl}
+                    onChange={e => setAppUrl(e.target.value)}
+                    placeholder="e.g. https://your-hotel-domain.vercel.app or http://localhost:3000"
+                    className="border border-border rounded-md px-3.5 py-2 bg-background text-sm font-mono outline-none focus:border-primary"
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    The desktop client connects directly to this URL for POS billing and kitchen orders. Pre-filled with your current address.
+                  </span>
+                </div>
+
+                <div className="pt-2 flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      onClick={handleDownloadBat}
+                      disabled={isDownloading}
+                      className="flex items-center gap-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-5 py-3 rounded-lg font-bold text-sm transition-all shadow-md cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0"
+                    >
+                      <Terminal className={`w-4 h-4 ${isDownloading ? 'animate-spin' : ''}`} />
+                      <span>{isDownloading ? 'Preparing Windows Script...' : `Download ${(restaurantName || 'Shifa-Hotel').replace(/[^a-zA-Z0-9_-]/g, '_')}-POS.bat`}</span>
+                    </button>
+
+                    <button
+                      onClick={handleDownloadWindowsApp}
+                      disabled={isDownloading}
+                      className="flex items-center gap-2 bg-secondary hover:bg-secondary/80 text-secondary-foreground px-4 py-3 rounded-lg font-semibold text-xs transition-colors cursor-pointer border border-border"
+                      title="Download as a complete zip archive"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download as .zip bundle</span>
+                    </button>
+                  </div>
+
+                  <span className="text-xs text-muted-foreground">
+                    ⚡ <strong>Single File:</strong> No extraction required. Includes 1-time printer detector, desktop shortcut creator & silent kiosk printing.
+                  </span>
+                </div>
+
+                {downloadSuccess && (
+                  <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+                    <span>{downloadSuccess}</span>
+                  </div>
+                )}
+
+                {downloadError && (
+                  <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg text-rose-800 dark:text-rose-200 text-xs font-semibold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+                    <span>{downloadError}</span>
+                  </div>
+                )}
+
+                {/* Easy setup steps */}
+                <div className="mt-2 pt-4 border-t border-border/60 text-xs text-muted-foreground flex flex-col gap-2">
+                  <span className="font-bold text-foreground flex items-center gap-1.5">
+                    <Keyboard className="w-4 h-4 text-primary" />
+                    How It Works (Easy 1-Time Setup):
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1">
+                    <div className="p-3 rounded-lg border border-border/80 bg-background/50 flex flex-col gap-1">
+                      <span className="font-semibold text-foreground text-xs">1. Download Single File</span>
+                      <span className="text-[11px] leading-relaxed">Save the single <code>.bat</code> file on any cashier or kitchen Windows computer.</span>
+                    </div>
+                    <div className="p-3 rounded-lg border border-border/80 bg-background/50 flex flex-col gap-1">
+                      <span className="font-semibold text-foreground text-xs">2. 1-Time Printer Setup</span>
+                      <span className="text-[11px] leading-relaxed">Runs only once! Automatically detects your thermal printer (type number 1-9 to select) for zero-popup silent printing.</span>
+                    </div>
+                    <div className="p-3 rounded-lg border border-border/80 bg-background/50 flex flex-col gap-1">
+                      <span className="font-semibold text-foreground text-xs">3. Shortcut Key [Ctrl + Alt + P]</span>
+                      <span className="text-[11px] leading-relaxed">Automatically creates a Desktop icon with global hotkey <strong>Ctrl + Alt + P</strong>.</span>
+                    </div>
+                    <div className="p-3 rounded-lg border border-border/80 bg-background/50 flex flex-col gap-1">
+                      <span className="font-semibold text-foreground text-xs">4. Instant Daily Launch</span>
+                      <span className="text-[11px] leading-relaxed">All future runs skip setup and launch the Admin & POS app instantly with direct thermal printing!</span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </section>
 

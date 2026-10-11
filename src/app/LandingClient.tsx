@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, MapPin, Phone } from 'lucide-react';
+import { ArrowRight, MapPin, Phone, ChefHat } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { trackVisitor } from '@/app/actions';
@@ -31,12 +31,30 @@ const shimmerDataUrl = `data:image/svg+xml;base64,${toBase64(shimmer(100, 100))}
 export default function LandingClient({ items, settings }: { items: any[], settings: any }) {
   const [mounted, setMounted] = useState(false);
   const [stamps, setStamps] = useState(0);
+  const [activeOrderId, setActiveOrderId] = useState('');
+  const [activeOrderToken, setActiveOrderToken] = useState('');
 
   useEffect(() => {
     setMounted(true);
     trackVisitor().catch(console.error);
     const savedStamps = parseInt(localStorage.getItem('loyalty_stamps') || '0');
     setStamps(savedStamps);
+
+    try {
+      const raw = localStorage.getItem('shifa_active_order_session');
+      if (raw) {
+        const session = JSON.parse(raw);
+        if (session && session.orderId && session.placedAt && Date.now() - session.placedAt < 45 * 60 * 1000) {
+          setActiveOrderId(session.orderId);
+          setActiveOrderToken(session.trackingToken || '');
+        } else {
+          localStorage.removeItem('shifa_active_order_session');
+          localStorage.removeItem('shifa_last_order_id');
+        }
+      }
+    } catch {
+      // ignore
+    }
   }, []);
 
   return (
@@ -90,6 +108,26 @@ export default function LandingClient({ items, settings }: { items: any[], setti
               <ArrowRight className="w-5 h-5 group-hover:translate-x-1.5 transition-transform" />
             </Link>
           </div>
+
+          {activeOrderId && mounted && (
+            <Link 
+              href={`/order-status?id=${activeOrderId}${activeOrderToken ? `&token=${encodeURIComponent(activeOrderToken)}` : ''}`}
+              className="relative w-full max-w-[320px] flex items-center justify-between bg-card border-2 border-primary/50 text-foreground p-4 rounded-xl shadow-md hover:bg-muted/50 transition-all -mt-4 group animate-pulse"
+            >
+              <div className="flex items-center gap-3 relative z-10">
+                <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center shrink-0 text-primary">
+                  <ChefHat className="w-5 h-5" />
+                </div>
+                <div className="flex flex-col text-left">
+                  <span className="font-bold text-sm leading-tight text-primary">Active Order in Kitchen</span>
+                  <span className="text-muted-foreground text-xs font-mono">#{activeOrderId}</span>
+                </div>
+              </div>
+              <div className="relative z-10 bg-primary text-primary-foreground px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-sm">
+                Track
+              </div>
+            </Link>
+          )}
 
           {settings?.loyalty?.enabled && mounted && (
             <Link 

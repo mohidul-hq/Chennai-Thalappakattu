@@ -2,8 +2,8 @@
 
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, LogOut, Menu, X, Bell } from 'lucide-react';
-import { logoutAdmin, getSettings } from '@/app/actions';
+import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, LogOut, Menu, X, Bell, Receipt } from 'lucide-react';
+import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
 import { useEffect, useState } from 'react';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
@@ -11,6 +11,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const router = useRouter();
   const [restaurantName, setRestaurantName] = useState('SHIFA HOTEL');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
 
   useEffect(() => {
     getSettings().then((settings) => {
@@ -18,6 +19,28 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         setRestaurantName(settings.restaurantName);
       }
     });
+
+    const updateBadge = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      try {
+        const stats = await getOrderBadgeCount();
+        setPendingOrderCount(stats.pendingCount > 0 ? stats.pendingCount : (stats.newCount > 0 ? stats.newCount : (stats.totalCount > 0 ? stats.totalCount : 0)));
+      } catch {
+        // ignore
+      }
+    };
+
+    updateBadge();
+    const interval = setInterval(updateBadge, 5000);
+    const handleVisibility = () => {
+      if (!document.hidden) updateBadge();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, []);
 
   // Close mobile menu when route changes
@@ -27,7 +50,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const navItems = [
     { label: 'Dashboard', href: '/admin', icon: LayoutDashboard },
-    { label: 'Orders', href: '/admin/orders', icon: Bell },
+    { label: 'POS Billing', href: '/admin/pos', icon: Receipt },
+    { label: 'Orders', href: '/admin/orders', icon: Bell, badge: pendingOrderCount },
     { label: 'Menu Items', href: '/admin/menu-items', icon: UtensilsCrossed },
     { label: 'Categories', href: '/admin/categories', icon: Tags },
     { label: 'Settings', href: '/admin/settings', icon: Settings2 },
@@ -66,9 +90,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </div>
         <button 
           onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          className="p-2 -mr-2 text-slate-300 hover:bg-slate-800 rounded-lg transition-colors"
+          className="relative p-2 -mr-2 text-slate-300 hover:bg-slate-800 rounded-lg transition-colors"
         >
           {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+          {pendingOrderCount > 0 && !isMobileMenuOpen && (
+            <span className="absolute top-1 right-1 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-sky-400 text-black font-extrabold text-[9px] shadow-sm leading-none">
+              {pendingOrderCount}
+            </span>
+          )}
         </button>
       </div>
 
@@ -104,10 +133,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Link 
                 key={item.label}
                 href={item.href}
-                className={`flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-all ${isActive ? 'bg-blue-600 text-white font-medium shadow-md' : 'text-slate-300 hover:bg-slate-800 hover:text-white'}`}
+                className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-all ${
+                  isActive
+                    ? 'bg-blue-600 text-white font-medium shadow-md'
+                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                }`}
               >
-                <Icon className="w-4 h-4" />
-                {item.label}
+                <div className="flex items-center gap-3">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </div>
+                {item.badge !== undefined && item.badge > 0 && (
+                  <span className="flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-sky-400 text-black font-extrabold text-[11px] shadow-sm leading-none shrink-0 animate-pulse">
+                    {item.badge}
+                  </span>
+                )}
               </Link>
             );
           })}

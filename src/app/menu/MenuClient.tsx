@@ -4,8 +4,9 @@ import { useState, useEffect, useId, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Search, Sparkles, Phone, Gift, ShoppingCart, Plus, Minus, X, CheckCircle2, ReceiptText, Utensils, Lock } from 'lucide-react';
+import { Search, Sparkles, Phone, Gift, ShoppingCart, Plus, Minus, X, CheckCircle2, ReceiptText, Utensils, Lock, ChefHat, Clock, Flame, Bell, ArrowRight } from 'lucide-react';
 import { trackVisitor, placeOrder } from '@/app/actions';
+import OrderStatusTracker, { OrderStatusData } from '@/components/OrderStatusTracker';
 
 const shimmer = (w: number, h: number) => `
 <svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
@@ -44,14 +45,30 @@ export default function MenuClient({ items, categories, settings }: { items: any
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [tableNumber, setTableNumber] = useState(_urlTable);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [orderComplete, setOrderComplete] = useState<{id: string} | null>(null);
+  
+  // Live Order Tracking state
+  const [activeOrderId, setActiveOrderId] = useState<string>('');
+  const [activeOrderToken, setActiveOrderToken] = useState<string>('');
+  const [activeOrderData, setActiveOrderData] = useState<OrderStatusData | null>(null);
+  const [isTrackerOpen, setIsTrackerOpen] = useState(false);
   
   // Idempotency key per cart session
   const [idempotencyKey, setIdempotencyKey] = useState('');
   const [tableFromUrl, setTableFromUrl] = useState(!!_urlTable);
 
-
   const dietaries = ['Veg', 'Non-Veg'];
+
+  const handleClearOrderSession = () => {
+    if (typeof window !== 'undefined') {
+      localStorage.removeItem('shifa_active_order_session');
+      localStorage.removeItem('shifa_last_order_id');
+      localStorage.removeItem('shifa_table_number');
+    }
+    setActiveOrderId('');
+    setActiveOrderToken('');
+    setActiveOrderData(null);
+    setIsTrackerOpen(false);
+  };
 
   useEffect(() => {
     trackVisitor().catch(console.error);
@@ -59,7 +76,108 @@ export default function MenuClient({ items, categories, settings }: { items: any
     const savedStamps = parseInt(localStorage.getItem('loyalty_stamps') || '0');
     setStamps(savedStamps);
     setIdempotencyKey(crypto.randomUUID());
-  }, []);
+
+    // Restore and strictly validate active order session from localStorage / URL
+    if (typeof window !== 'undefined') {
+      const urlTable = searchParams.get('table')?.trim() || '';
+      const trackParam = searchParams.get('track')?.trim() || '';
+      const tokenParam = searchParams.get('token')?.trim() || '';
+
+      let session: { orderId: string; trackingToken: string; tableNumber: string; placedAt: number } | null = null;
+      try {
+        const raw = localStorage.getItem('shifa_active_order_session');
+        if (raw) session = JSON.parse(raw);
+      } catch {
+        session = null;
+      }
+
+      // Check 1: If patron scanned a QR code with a table parameter:
+      if (urlTable) {
+        setTableNumber(urlTable);
+        setTableFromUrl(true);
+
+        // Security / Isolation: If stored session belongs to a DIFFERENT table, wipe it immediately
+        if (session && session.tableNumber && session.tableNumber !== urlTable) {
+          localStorage.removeItem('shifa_active_order_session');
+          localStorage.removeItem('shifa_last_order_id');
+          session = null;
+          setActiveOrderId('');
+          setActiveOrderToken('');
+          setActiveOrderData(null);
+        }
+      }
+
+      // Check 2: Expire session after 45 minutes
+      if (session && Date.now() - session.placedAt > 45 * 60 * 1000) {
+        localStorage.removeItem('shifa_active_order_session');
+        localStorage.removeItem('shifa_last_order_id');
+        session = null;
+        setActiveOrderId('');
+        setActiveOrderToken('');
+        setActiveOrderData(null);
+      }
+
+      // Check 3: Explicit track param or valid unexpired session
+      if (trackParam) {
+        setActiveOrderId(trackParam);
+        setActiveOrderToken(tokenParam || session?.trackingToken || '');
+        setIsTrackerOpen(true);
+      } else if (session) {
+        setActiveOrderId(session.orderId);
+        setActiveOrderToken(session.trackingToken || '');
+      }
+    }
+  }, [searchParams]);
+
+  // Real-time polling with token authorization & auto-dismiss on completion
+  useEffect(() => {
+    if (!activeOrderId) return;
+    let isSubscribed = true;
+    let isFetching = false;
+
+    const pollStatus = async () => {
+      if (isFetching || isTrackerOpen) return;
+      isFetching = true;
+
+      try {
+        const tokenQuery = activeOrderToken ? `&token=${encodeURIComponent(activeOrderToken)}` : '';
+        const res = await fetch(`/api/orders/${encodeURIComponent(activeOrderId)}?t=${Date.now()}${tokenQuery}`, {
+          cache: 'no-store',
+        });
+
+        // If unauthorized or order does not exist, wipe session immediately
+        if (res.status === 403 || res.status === 404) {
+          if (isSubscribed) handleClearOrderSession();
+          return;
+        }
+
+        if (res.ok) {
+          const data = await res.json();
+          if (data.success && data.order && isSubscribed) {
+            const ord = data.order;
+            // If order completed or cancelled more than 10 minutes ago, auto-dismiss
+            const elapsed = Date.now() - new Date(ord.createdAt).getTime();
+            if ((ord.status === 'Completed' || ord.status === 'Cancelled') && elapsed > 10 * 60 * 1000) {
+              handleClearOrderSession();
+              return;
+            }
+            setActiveOrderData(ord);
+          }
+        }
+      } catch {
+        // silent catch
+      } finally {
+        isFetching = false;
+      }
+    };
+
+    pollStatus();
+    const interval = setInterval(pollStatus, 4000);
+    return () => {
+      isSubscribed = false;
+      clearInterval(interval);
+    };
+  }, [activeOrderId, activeOrderToken, isTrackerOpen]);
 
   const addToCart = (item: any) => {
     setCart(prev => {
@@ -94,9 +212,36 @@ export default function MenuClient({ items, categories, settings }: { items: any
     
     try {
       const res = await placeOrder(orderData, idempotencyKey);
-      if (res.success) {
-        setOrderComplete({ id: res.orderId });
+      if (res.success && res.orderId) {
+        const newOrderId = res.orderId;
+        const newToken = res.trackingToken || '';
+        
+        const newSession = {
+          orderId: newOrderId,
+          trackingToken: newToken,
+          tableNumber: tableNumber.trim(),
+          placedAt: Date.now(),
+        };
+
+        if (typeof window !== 'undefined') {
+          localStorage.setItem('shifa_active_order_session', JSON.stringify(newSession));
+          localStorage.setItem('shifa_last_order_id', newOrderId);
+          localStorage.setItem('shifa_table_number', tableNumber.trim());
+        }
+
+        setActiveOrderId(newOrderId);
+        setActiveOrderToken(newToken);
+        setActiveOrderData({
+          id: newOrderId,
+          tableNumber,
+          status: 'New',
+          createdAt: Date.now(),
+          items: [...cart],
+          totalAmount: getCartTotal(),
+        });
+        setIsTrackerOpen(true);
         setCart([]);
+        setIsCheckoutOpen(false);
         setIdempotencyKey(crypto.randomUUID()); // Reset for next order
       }
     } catch (err) {
@@ -132,13 +277,27 @@ export default function MenuClient({ items, categories, settings }: { items: any
               <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-[0.2em]">Digital Menu</p>
             </div>
           </Link>
-          <a 
-            href={`tel:${settings.phone?.replace(/\s+/g, '') || '+919933205840'}`}
-            className="flex items-center gap-1.5 bg-primary text-primary-foreground rounded-full text-[11px] font-bold px-3.5 py-2 hover:opacity-90 active:scale-95 transition-all shadow-sm shrink-0"
-          >
-            <Phone className="w-3 h-3" />
-            <span>Call</span>
-          </a>
+          <div className="flex items-center gap-2">
+            {activeOrderId && (
+              <button 
+                onClick={() => setIsTrackerOpen(true)}
+                className="flex items-center gap-1.5 bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded-full text-[11px] font-bold px-3 py-1.5 hover:bg-amber-500/25 active:scale-95 transition-all shadow-2xs shrink-0 cursor-pointer animate-pulse"
+                title="View live order status"
+              >
+                <ChefHat className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>
+                  {activeOrderData?.status === 'Preparing' ? 'Cooking' : activeOrderData?.status === 'Completed' ? 'Served' : 'Kitchen'}
+                </span>
+              </button>
+            )}
+            <a 
+              href={`tel:${settings.phone?.replace(/\s+/g, '') || '+919933205840'}`}
+              className="flex items-center gap-1.5 bg-primary text-primary-foreground rounded-full text-[11px] font-bold px-3.5 py-2 hover:opacity-90 active:scale-95 transition-all shadow-sm shrink-0"
+            >
+              <Phone className="w-3 h-3" />
+              <span>Call</span>
+            </a>
+          </div>
         </header>
 
         {/* Sticky Filter Panel */}
@@ -351,7 +510,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
         )}
 
         {/* Floating Cart Bar */}
-        {settings.acceptOrders && cart.length > 0 && !isCheckoutOpen && !orderComplete && (
+        {settings.acceptOrders && cart.length > 0 && !isCheckoutOpen && !isTrackerOpen && (
           <div className="fixed bottom-0 left-0 right-0 z-40 bg-background/80 backdrop-blur-md border-t border-border p-4 animate-[slideUp_0.3s_ease-out] flex justify-center">
             <div className="w-full max-w-[402px]">
               <button 
@@ -456,26 +615,95 @@ export default function MenuClient({ items, categories, settings }: { items: any
           </div>
         )}
 
-        {/* Order Complete Modal */}
-        {orderComplete && (
-          <div className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-background p-6 text-center">
-            <CheckCircle2 className="w-24 h-24 text-green-500 mb-6 animate-[bounce_1s_ease-out]" />
-            <h2 className="text-3xl font-bold mb-2">Order Placed!</h2>
-            <p className="text-muted-foreground mb-6">Your order <strong className="text-foreground">{orderComplete.id}</strong> has been sent to the kitchen.</p>
-            <button 
-              onClick={() => { setOrderComplete(null); setIsCheckoutOpen(false); }}
-              className="bg-primary text-primary-foreground font-bold px-8 py-3 rounded-full shadow-lg active:scale-95 transition-transform"
-            >
-              Back to Menu
-            </button>
+        {/* Floating Live Order Tracker Pill */}
+        {activeOrderId && !isTrackerOpen && (
+          <div className={`fixed ${cart.length > 0 ? 'bottom-24' : 'bottom-4'} left-0 right-0 z-40 px-4 flex justify-center pointer-events-none`}>
+            <div className="w-full max-w-[420px] pointer-events-auto flex items-center gap-2">
+              <button
+                onClick={() => setIsTrackerOpen(true)}
+                className="flex-1 bg-card/95 hover:bg-card border-2 border-primary/40 text-foreground p-3 rounded-2xl shadow-xl backdrop-blur-md flex items-center justify-between gap-2.5 active:scale-98 transition-all cursor-pointer group"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                    activeOrderData?.status === 'Preparing'
+                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
+                      : activeOrderData?.status === 'Completed'
+                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
+                      : 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30'
+                  }`}>
+                    {activeOrderData?.status === 'Preparing' ? (
+                      <ChefHat className="w-5 h-5 animate-bounce" />
+                    ) : activeOrderData?.status === 'Completed' ? (
+                      <CheckCircle2 className="w-5 h-5" />
+                    ) : (
+                      <Bell className="w-5 h-5 animate-pulse" />
+                    )}
+                  </div>
+
+                  <div className="text-left min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-primary truncate">
+                        {activeOrderData?.tableNumber ? (activeOrderData.tableNumber.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${activeOrderData.tableNumber}`) : 'Your Order'}
+                      </span>
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping inline-block shrink-0" />
+                    </div>
+                    <p className="text-xs font-bold text-foreground truncate">
+                      {activeOrderData?.status === 'Preparing' && '🔥 Cooking in Kitchen...'}
+                      {activeOrderData?.status === 'Completed' && '✨ Ready & Served at Table!'}
+                      {(!activeOrderData || activeOrderData.status === 'New') && '📋 Received & Sent to Kitchen...'}
+                      {activeOrderData?.status === 'Cancelled' && '⚠️ Order Cancelled'}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 text-xs font-bold text-primary group-hover:translate-x-0.5 transition-transform shrink-0">
+                  <span>View</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  handleClearOrderSession();
+                }}
+                className="h-[56px] px-3 bg-card/95 hover:bg-destructive/10 text-muted-foreground hover:text-destructive border-2 border-border/70 hover:border-destructive/40 rounded-2xl shadow-xl backdrop-blur-md transition-all flex items-center justify-center cursor-pointer shrink-0"
+                title="Dismiss & start fresh order"
+                aria-label="Dismiss order tracker"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Live Order Tracker Modal */}
+        {isTrackerOpen && activeOrderId && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-md animate-[slideUp_0.25s_ease-out]">
+            <div className="w-full max-w-[420px] h-[92vh] max-h-[820px] flex flex-col">
+              <OrderStatusTracker
+                orderId={activeOrderId}
+                trackingToken={activeOrderToken}
+                initialOrder={activeOrderData}
+                onClose={() => setIsTrackerOpen(false)}
+                onClearOrder={handleClearOrderSession}
+                restaurantName={settings?.restaurantName || 'SHIFA HOTEL'}
+                restaurantPhone={settings?.phone || '+919933205840'}
+                isModal={true}
+                onOrderMore={() => {
+                  setIsTrackerOpen(false);
+                }}
+              />
+            </div>
           </div>
         )}
 
         {/* Floating Loyalty Button */}
         {settings?.loyalty?.enabled && mounted && (
-          <div className="fixed bottom-28 right-6 z-40 animate-[bounce_2s_infinite]">
-            <Link href="/loyalty" className="relative flex items-center justify-center w-14 h-14 bg-amber-500 text-white rounded-full shadow-[0_8px_30px_rgba(245,158,11,0.4)] hover:scale-110 active:scale-95 transition-all border-2 border-amber-300">
-              <Gift className="w-6 h-6" />
+          <div className={`fixed ${activeOrderId && !isTrackerOpen ? 'bottom-28' : 'bottom-20'} right-4 z-30 animate-[bounce_2s_infinite]`}>
+            <Link href="/loyalty" className="relative flex items-center justify-center w-12 h-12 bg-amber-500 text-white rounded-full shadow-[0_8px_30px_rgba(245,158,11,0.4)] hover:scale-110 active:scale-95 transition-all border-2 border-amber-300">
+              <Gift className="w-5 h-5" />
               {stamps > 0 && (
                 <span className="absolute -top-1 -right-1 bg-red-500 text-white text-[10px] font-bold w-5 h-5 flex items-center justify-center rounded-full border-2 border-background">
                   {stamps}

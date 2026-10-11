@@ -1,0 +1,131 @@
+export interface DailyReportSummary {
+  dateKey: string;
+  formattedDate: string;
+  closedAt: number;
+  isAutoClosed: boolean;
+  totalOrders: number;
+  dineInOrders: number;
+  takeawayOrders: number;
+  completedOrders: number;
+  cancelledOrders: number;
+  totalRevenue: number;
+  cashRevenue: number;
+  upiRevenue: number;
+  cardRevenue: number;
+  totalDiscount: number;
+  totalTax: number;
+  itemsSold: Array<{
+    name: string;
+    quantity: number;
+    totalAmount: number;
+  }>;
+}
+
+export interface DailyReportsStore {
+  lastResetBusinessDate: string;
+  reports: DailyReportSummary[];
+}
+
+/**
+ * Restaurant 2:00 AM Business Day Calculation:
+ * A restaurant business shift runs from 02:00:00 AM to 01:59:59 AM the next morning.
+ * Midnight orders between 00:00 and 01:59 AM count as part of yesterday's dinner shift.
+ * At 02:00 AM sharp, the shift rolls over to the new day.
+ */
+export function getBusinessDateKey(timestamp: number | string = Date.now()): string {
+  const d = new Date(timestamp);
+  // Subtract 2 hours so that 00:00 to 01:59 maps to the previous date
+  const adjusted = new Date(d.getTime() - 2 * 60 * 60 * 1000);
+  return adjusted.toISOString().slice(0, 10); // "YYYY-MM-DD"
+}
+
+/**
+ * Computes Z-Report metrics from a list of orders for a specific business date key.
+ */
+export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto = false): DailyReportSummary {
+  const matchingOrders = orders.filter((o: any) => {
+    if (!o.createdAt) return false;
+    return getBusinessDateKey(o.createdAt) === dateKey;
+  });
+
+  let totalRevenue = 0;
+  let cashRevenue = 0;
+  let upiRevenue = 0;
+  let cardRevenue = 0;
+  let dineInOrders = 0;
+  let takeawayOrders = 0;
+  let completedOrders = 0;
+  let cancelledOrders = 0;
+  let totalDiscount = 0;
+  let totalTax = 0;
+  const itemMap = new Map<string, { quantity: number; totalAmount: number }>();
+
+  matchingOrders.forEach((o: any) => {
+    if (o.status === 'Cancelled') {
+      cancelledOrders++;
+      return;
+    }
+    if (o.status === 'Completed') {
+      completedOrders++;
+    }
+
+    const total = Number(o.totalAmount) || 0;
+    totalRevenue += total;
+    totalDiscount += Number(o.discountAmount) || 0;
+    totalTax += Number(o.taxAmount) || 0;
+
+    const mode = String(o.paymentMode || 'Cash').toLowerCase();
+    if (mode === 'cash') cashRevenue += total;
+    else if (mode === 'upi') upiRevenue += total;
+    else if (mode === 'card') cardRevenue += total;
+    else cashRevenue += total;
+
+    if (o.tableNumber && o.tableNumber.toLowerCase().includes('takeaway')) {
+      takeawayOrders++;
+    } else {
+      dineInOrders++;
+    }
+
+    if (Array.isArray(o.items)) {
+      o.items.forEach((it: any) => {
+        const name = String(it.name || 'Item').trim();
+        const qty = Number(it.quantity) || 1;
+        const lineTotal = Number(it.price) * qty || 0;
+        const existing = itemMap.get(name) || { quantity: 0, totalAmount: 0 };
+        itemMap.set(name, {
+          quantity: existing.quantity + qty,
+          totalAmount: existing.totalAmount + lineTotal,
+        });
+      });
+    }
+  });
+
+  const [year, month, day] = dateKey.split('-');
+  const dateObj = new Date(parseInt(year, 10), parseInt(month, 10) - 1, parseInt(day, 10));
+  const formattedDate = dateObj.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+
+  const itemsSold = Array.from(itemMap.entries()).map(([name, data]) => ({
+    name,
+    quantity: data.quantity,
+    totalAmount: data.totalAmount,
+  })).sort((a, b) => b.quantity - a.quantity);
+
+  return {
+    dateKey,
+    formattedDate,
+    closedAt: Date.now(),
+    isAutoClosed: isAuto,
+    totalOrders: matchingOrders.length,
+    dineInOrders,
+    takeawayOrders,
+    completedOrders,
+    cancelledOrders,
+    totalRevenue,
+    cashRevenue,
+    upiRevenue,
+    cardRevenue,
+    totalDiscount,
+    totalTax,
+    itemsSold,
+  };
+}

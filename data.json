@@ -1248,15 +1248,15 @@
     "theme": "default",
     "frontPageImage": "/uploads/1790744935544-1b44525f_c385_488d_ad2c_440256f6ce2f_930803.avif",
     "mapUrl": "",
-    "visitors": 5,
+    "visitors": 7,
     "isMaintenanceMode": false,
     "loyalty": {
-      "enabled": true,
+      "enabled": false,
       "staffPin": "1234",
       "gift1Target": 3,
       "gift1Label": "Free Dessert of your choice",
       "gift1Description": "Show this screen to our staff to claim your free dessert!",
-      "gift2Target": 6,
+      "gift2Target": 5,
       "gift2Label": "One Free Main Course",
       "gift2Description": "Show this screen to claim your free main course!"
     },
@@ -1264,6 +1264,21 @@
       "googleReviewUrl": "https://www.instagram.com/",
       "instagramUrl": "https://www.instagram.com/",
       "facebookUrl": "https://www.instagram.com/"
+    },
+    "gstin": "33AAEFT7567M1ZL",
+    "fssai": "1020045504879",
+    "printer": {
+      "paperWidth": "80mm",
+      "autoPrintKot": false,
+      "upiId": "mohidulh71-2@okhdfcbank",
+      "footerMessage": "Thank you for dining with us! Visit again.",
+      "windowsPrinterName": ""
+    },
+    "pos": {
+      "tableCount": 10,
+      "defaultPaymentMode": "UPI",
+      "defaultTaxEnabled": true,
+      "taxRate": 5
     }
   }
 }
