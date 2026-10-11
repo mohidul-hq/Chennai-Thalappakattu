@@ -9,6 +9,14 @@ import { revalidatePath } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import crypto from 'crypto';
 import Redis from 'ioredis';
+import {
+  type DailyReportSummary,
+  type DailyReportsStore,
+  getBusinessDateKey,
+  computeZReportFromOrders,
+} from '@/lib/reports';
+
+export type { DailyReportSummary, DailyReportsStore };
 
 const execPromise = util.promisify(exec);
 
@@ -780,56 +788,175 @@ export async function getNextInvoiceNumber(): Promise<string> {
   return `INV-${seq}`;
 }
 
-export async function getDailySalesSummary(): Promise<any> {
-  const today = new Date().toISOString().slice(0, 10);
+// ==========================================
+// 2:00 AM NIGHT SHIFT & 7-DAY Z-REPORT SYSTEM
+// ==========================================
+
+const DAILY_REPORTS_PATH = path.join(process.cwd(), 'daily_reports.json');
+const dailyReportsKey = () => `${getRedisPrefix()}:daily_reports`;
+
+
+export async function getDailyReportsStore(): Promise<DailyReportsStore> {
+  if (redis) {
+    try {
+      const raw = await redis.get(dailyReportsKey());
+      if (raw) return JSON.parse(raw);
+    } catch (err) {
+      console.error('Redis error reading daily reports:', err);
+    }
+  } else {
+    try {
+      const raw = await fs.readFile(DAILY_REPORTS_PATH, 'utf-8');
+      return JSON.parse(raw);
+    } catch {
+      // return default
+    }
+  }
+  return {
+    lastResetBusinessDate: getBusinessDateKey(),
+    reports: [],
+  };
+}
+
+async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
+  if (redis) {
+    await redis.set(dailyReportsKey(), JSON.stringify(store));
+  } else {
+    await atomicWriteFile(DAILY_REPORTS_PATH, JSON.stringify(store, null, 2));
+  }
+}
+
+/**
+ * Checks if the current local time has crossed 02:00 AM into a new business day.
+ * If yes, archives yesterday's Z-Report, resets the operational dashboard,
+ * and purges orders older than 7 days from user queries.
+ */
+export async function checkAndAutoResetShift(): Promise<boolean> {
+  const currentBusinessDate = getBusinessDateKey();
+  const store = await getDailyReportsStore();
+
+  if (store.lastResetBusinessDate !== currentBusinessDate) {
+    const previousDateKey = store.lastResetBusinessDate;
+    const orders = await getOrders();
+    const previousZReport = computeZReportFromOrders(orders, previousDateKey, true);
+
+    store.reports = store.reports.filter(r => r.dateKey !== previousDateKey);
+    store.reports.unshift(previousZReport);
+
+    if (store.reports.length > 30) {
+      store.reports = store.reports.slice(0, 30);
+    }
+    store.lastResetBusinessDate = currentBusinessDate;
+    await saveDailyReportsStore(store);
+
+    // Auto-clean: prune completed/cancelled orders older than 7 days to keep patron devices fast
+    const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    const freshOrders = orders.filter((o: any) => {
+      const placedAt = o.createdAt ? new Date(o.createdAt).getTime() : 0;
+      return o.status === 'New' || o.status === 'Preparing' || placedAt > sevenDaysAgoMs;
+    });
+
+    if (freshOrders.length !== orders.length) {
+      await saveOrders(freshOrders);
+    }
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/orders');
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Manual Admin Shift Reset (End-of-Day Close):
+ * Allows the manager to manually close the night shift at any time.
+ */
+export async function resetDailyShift(): Promise<{ success: boolean; report: DailyReportSummary }> {
+  const currentBusinessDate = getBusinessDateKey();
   const orders = await getOrders();
-  
-  const todayOrders = orders.filter((o: any) => {
-    if (!o.createdAt) return false;
-    const orderDate = new Date(o.createdAt).toISOString().slice(0, 10);
-    return orderDate === today && o.status !== 'Cancelled';
+  const report = computeZReportFromOrders(orders, currentBusinessDate, false);
+
+  const store = await getDailyReportsStore();
+  store.reports = store.reports.filter(r => r.dateKey !== currentBusinessDate);
+  store.reports.unshift(report);
+  store.lastResetBusinessDate = currentBusinessDate;
+  await saveDailyReportsStore(store);
+
+  // Prune orders older than 7 days
+  const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const filteredOrders = orders.filter((o: any) => {
+    const placedAt = o.createdAt ? new Date(o.createdAt).getTime() : 0;
+    return o.status === 'New' || o.status === 'Preparing' || placedAt > sevenDaysAgoMs;
   });
+  if (filteredOrders.length !== orders.length) {
+    await saveOrders(filteredOrders);
+  }
 
-  let totalRevenue = 0;
-  let cashRevenue = 0;
-  let upiRevenue = 0;
-  let cardRevenue = 0;
-  let dineInOrders = 0;
-  let takeawayOrders = 0;
-  let totalDiscount = 0;
-  let totalTax = 0;
+  revalidatePath('/admin');
+  revalidatePath('/admin/orders');
+  return { success: true, report };
+}
 
-  todayOrders.forEach((o: any) => {
-    const total = Number(o.totalAmount) || 0;
-    totalRevenue += total;
-    totalDiscount += Number(o.discountAmount) || 0;
-    totalTax += Number(o.taxAmount) || 0;
+/**
+ * Retrieves Z-Reports for the last 7 business days.
+ */
+export async function get7DayZReports(): Promise<DailyReportSummary[]> {
+  await checkAndAutoResetShift();
+  const store = await getDailyReportsStore();
+  const orders = await getOrders();
+  const currentBusinessDate = getBusinessDateKey();
 
-    const mode = (o.paymentMode || 'Cash').toLowerCase();
-    if (mode === 'cash') cashRevenue += total;
-    else if (mode === 'upi') upiRevenue += total;
-    else if (mode === 'card') cardRevenue += total;
-    else cashRevenue += total; // default
+  const todayLiveReport = computeZReportFromOrders(orders, currentBusinessDate, false);
+  const reportMap = new Map<string, DailyReportSummary>();
+  reportMap.set(currentBusinessDate, todayLiveReport);
 
-    if (o.tableNumber && o.tableNumber.toLowerCase().includes('takeaway')) {
-      takeawayOrders++;
-    } else {
-      dineInOrders++;
+  store.reports.forEach(r => {
+    if (!reportMap.has(r.dateKey)) {
+      reportMap.set(r.dateKey, r);
     }
   });
 
+  const last7Days: DailyReportSummary[] = [];
+  for (let i = 0; i < 7; i++) {
+    const targetMs = Date.now() - i * 24 * 60 * 60 * 1000;
+    const dateKey = getBusinessDateKey(targetMs);
+
+    if (reportMap.has(dateKey)) {
+      last7Days.push(reportMap.get(dateKey)!);
+    } else {
+      const computed = computeZReportFromOrders(orders, dateKey, false);
+      last7Days.push(computed);
+    }
+  }
+
+  return last7Days;
+}
+
+export async function getDailySalesSummary(targetDateKey?: string): Promise<any> {
+  await checkAndAutoResetShift();
+  const dateKey = targetDateKey || getBusinessDateKey();
+  const orders = await getOrders();
+  const report = computeZReportFromOrders(orders, dateKey);
+
   return {
-    date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
-    totalOrders: todayOrders.length,
-    dineInOrders,
-    takeawayOrders,
-    totalRevenue,
-    cashRevenue,
-    upiRevenue,
-    cardRevenue,
-    totalDiscount,
-    totalTax,
-    topSellingItems: [],
+    date: report.formattedDate,
+    dateKey: report.dateKey,
+    totalOrders: report.totalOrders,
+    dineInOrders: report.dineInOrders,
+    takeawayOrders: report.takeawayOrders,
+    completedOrders: report.completedOrders,
+    cancelledOrders: report.cancelledOrders,
+    totalRevenue: report.totalRevenue,
+    cashRevenue: report.cashRevenue,
+    upiRevenue: report.upiRevenue,
+    cardRevenue: report.cardRevenue,
+    totalDiscount: report.totalDiscount,
+    totalTax: report.totalTax,
+    topSellingItems: report.itemsSold.slice(0, 10).map((it) => ({
+      name: it.name,
+      quantity: it.quantity,
+      amount: it.totalAmount,
+    })),
   };
 }
 

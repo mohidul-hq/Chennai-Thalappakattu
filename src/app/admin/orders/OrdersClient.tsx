@@ -29,6 +29,7 @@ import {
 } from 'lucide-react';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { getStoredPrinterConfig, saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import ZReportModal from '@/components/admin/ZReportModal';
 
 interface ToastItem {
   id: string;
@@ -68,6 +69,7 @@ export default function OrdersClient({ initialOrders }: { initialOrders: any[] }
   const [printingOrderId, setPrintingOrderId] = useState<string | null>(null);
   const [printingAction, setPrintingAction] = useState<'kot' | 'bill' | 'both' | null>(null);
   const [isPrintingZReport, setIsPrintingZReport] = useState(false);
+  const [isZModalOpen, setIsZModalOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const addToast = (type: 'info' | 'success' | 'error', message: string) => {
@@ -618,13 +620,12 @@ export default function OrdersClient({ initialOrders }: { initialOrders: any[] }
           </button>
 
           <button
-            onClick={handlePrintZReport}
-            disabled={isPrintingZReport}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card text-foreground hover:bg-muted text-xs font-semibold transition-all shadow-xs cursor-pointer"
-            title="Print Today's End of Day Z-Report"
+            onClick={() => setIsZModalOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/40 bg-emerald-50/40 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/50 text-xs font-semibold transition-all shadow-xs cursor-pointer"
+            title="View, Print & Download 7-Day Z-Reports / Reset Shift"
           >
-            <FileSpreadsheet className={`w-4 h-4 text-emerald-600 ${isPrintingZReport ? 'animate-spin' : ''}`} />
-            <span>Z-Report</span>
+            <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+            <span>Z-Reports (7 Days)</span>
           </button>
 
           <button
@@ -799,6 +800,18 @@ export default function OrdersClient({ initialOrders }: { initialOrders: any[] }
           </div>
         ))}
       </div>
+
+      {/* 7-Day Historical Z-Report & 2:00 AM Shift Roll Modal */}
+      <ZReportModal
+        isOpen={isZModalOpen}
+        onClose={() => setIsZModalOpen(false)}
+        restaurantName={restaurantDetails.name}
+        onShiftReset={async () => {
+          const fresh = await getOrders();
+          setOrders(fresh);
+        }}
+        onToast={addToast}
+      />
     </div>
   );
 }
