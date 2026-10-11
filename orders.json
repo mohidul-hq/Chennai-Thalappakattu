@@ -18,9 +18,9 @@
     ],
     "totalAmount": 200,
     "idempotencyKey": "858d0854-b5a0-4c5f-85e4-c65fb84c3531",
-    "status": "New",
+    "status": "Completed",
     "createdAt": 1791716913610,
-    "kotPrintCount": 1
+    "kotPrintCount": 2
   },
   {
     "id": "ORD-57454",
@@ -41,9 +41,9 @@
     ],
     "totalAmount": 230,
     "idempotencyKey": "489c4a5c-3f62-475c-819c-c1df8a7d6f4c",
-    "status": "New",
+    "status": "Completed",
     "createdAt": 1791716610707,
-    "kotPrintCount": 1
+    "kotPrintCount": 2
   },
   {
     "id": "ORD-885431",

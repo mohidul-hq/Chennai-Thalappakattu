@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop } from 'lucide-react';
+import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword } from '@/app/actions';
 import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
@@ -55,6 +55,46 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       setIsAppUnlocked(true);
     } else {
       setDownloadError(res.error || 'Invalid maintenance password');
+    }
+  };
+
+  const handleDownloadBat = async () => {
+    setIsDownloading(true);
+    setDownloadError('');
+    setDownloadSuccess('');
+
+    try {
+      const targetUrl = appUrl.trim() || (typeof window !== 'undefined' ? window.location.origin : '');
+      const res = await fetch('/api/admin/download-pos-bat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: downloadPassword,
+          webAppUrl: targetUrl,
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Failed to generate Windows POS script');
+      }
+
+      const blob = await res.blob();
+      const downloadLink = window.URL.createObjectURL(blob);
+      const safeName = (restaurantName || 'Shifa_Hotel').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const a = document.createElement('a');
+      a.href = downloadLink;
+      a.download = `${safeName}-POS.bat`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(downloadLink);
+      setDownloadSuccess(`Downloaded ${safeName}-POS.bat successfully! Run it on any Windows PC for 1-time setup.`);
+      setTimeout(() => setDownloadSuccess(''), 7000);
+    } catch (err: any) {
+      setDownloadError(err.message || 'Download error');
+    } finally {
+      setIsDownloading(false);
     }
   };
 
@@ -746,18 +786,30 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                   </span>
                 </div>
 
-                <div className="pt-2 flex flex-col sm:flex-row items-start sm:items-center gap-3">
-                  <button
-                    onClick={handleDownloadWindowsApp}
-                    disabled={isDownloading}
-                    className="flex items-center gap-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-lg font-semibold text-sm transition-all shadow-md cursor-pointer"
-                  >
-                    <Download className={`w-4 h-4 ${isDownloading ? 'animate-bounce' : ''}`} />
-                    <span>{isDownloading ? 'Packaging Application (.zip)...' : 'Download Windows POS Client (.zip)'}</span>
-                  </button>
+                <div className="pt-2 flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      onClick={handleDownloadBat}
+                      disabled={isDownloading}
+                      className="flex items-center gap-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-5 py-3 rounded-lg font-bold text-sm transition-all shadow-md cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0"
+                    >
+                      <Terminal className={`w-4 h-4 ${isDownloading ? 'animate-spin' : ''}`} />
+                      <span>{isDownloading ? 'Preparing Windows Script...' : `Download ${(restaurantName || 'Shifa-Hotel').replace(/[^a-zA-Z0-9_-]/g, '_')}-POS.bat`}</span>
+                    </button>
+
+                    <button
+                      onClick={handleDownloadWindowsApp}
+                      disabled={isDownloading}
+                      className="flex items-center gap-2 bg-secondary hover:bg-secondary/80 text-secondary-foreground px-4 py-3 rounded-lg font-semibold text-xs transition-colors cursor-pointer border border-border"
+                      title="Download as a complete zip archive"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>Download as .zip bundle</span>
+                    </button>
+                  </div>
 
                   <span className="text-xs text-muted-foreground">
-                    Package includes silent launcher, printer detector & desktop shortcut installer.
+                    ⚡ <strong>Single File:</strong> No extraction required. Includes 1-time printer detector, desktop shortcut creator & silent kiosk printing.
                   </span>
                 </div>
 
@@ -776,12 +828,29 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                 )}
 
                 {/* Easy setup steps */}
-                <div className="mt-2 pt-4 border-t border-border/60 text-xs text-muted-foreground flex flex-col gap-1.5">
-                  <span className="font-semibold text-foreground">How to setup on any Windows machine:</span>
-                  <span>1. Extract the downloaded zip folder anywhere (e.g. Desktop or C:\ShifaPOS).</span>
-                  <span>2. Run <code>Printer-Setup-And-Detector.bat</code> to set your thermal printer as default.</span>
-                  <span>3. Run <code>Install-Desktop-Shortcuts.bat</code> to create 1-click icons on your Windows desktop.</span>
-                  <span>4. Open POS Billing or Kitchen Orders — it will print silently with zero popups!</span>
+                <div className="mt-2 pt-4 border-t border-border/60 text-xs text-muted-foreground flex flex-col gap-2">
+                  <span className="font-bold text-foreground flex items-center gap-1.5">
+                    <Keyboard className="w-4 h-4 text-primary" />
+                    How It Works (Easy 1-Time Setup):
+                  </span>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1">
+                    <div className="p-3 rounded-lg border border-border/80 bg-background/50 flex flex-col gap-1">
+                      <span className="font-semibold text-foreground text-xs">1. Download Single File</span>
+                      <span className="text-[11px] leading-relaxed">Save the single <code>.bat</code> file on any cashier or kitchen Windows computer.</span>
+                    </div>
+                    <div className="p-3 rounded-lg border border-border/80 bg-background/50 flex flex-col gap-1">
+                      <span className="font-semibold text-foreground text-xs">2. 1-Time Printer Setup</span>
+                      <span className="text-[11px] leading-relaxed">Runs only once! Automatically detects your thermal printer (type number 1-9 to select) for zero-popup silent printing.</span>
+                    </div>
+                    <div className="p-3 rounded-lg border border-border/80 bg-background/50 flex flex-col gap-1">
+                      <span className="font-semibold text-foreground text-xs">3. Shortcut Key [Ctrl + Alt + P]</span>
+                      <span className="text-[11px] leading-relaxed">Automatically creates a Desktop icon with global hotkey <strong>Ctrl + Alt + P</strong>.</span>
+                    </div>
+                    <div className="p-3 rounded-lg border border-border/80 bg-background/50 flex flex-col gap-1">
+                      <span className="font-semibold text-foreground text-xs">4. Instant Daily Launch</span>
+                      <span className="text-[11px] leading-relaxed">All future runs skip setup and launch the Admin & POS app instantly with direct thermal printing!</span>
+                    </div>
+                  </div>
                 </div>
               </div>
             )}
