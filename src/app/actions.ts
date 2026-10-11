@@ -340,6 +340,18 @@ export async function getOrders() {
   }
 }
 
+export async function getOrderBadgeCount() {
+  const orders = await getOrders();
+  const pending = orders.filter((o: any) => o.status === 'New' || o.status === 'Preparing').length;
+  const newCount = orders.filter((o: any) => o.status === 'New').length;
+  return {
+    pendingCount: pending,
+    newCount,
+    totalCount: orders.length,
+    count: pending > 0 ? pending : newCount,
+  };
+}
+
 async function saveOrders(orders: any[]) {
   if (!redis) {
     await fs.writeFile(ORDERS_DB_PATH, JSON.stringify(orders, null, 2));

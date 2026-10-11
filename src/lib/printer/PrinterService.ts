@@ -20,7 +20,11 @@ export class PrinterService {
     const config = { ...getStoredPrinterConfig(), ...overrideConfig };
 
     try {
-      if (config.engine === 'windows-spooler') {
+      const useWindows =
+        config.engine === 'windows-spooler' ||
+        (config.windowsPrinterName && config.windowsPrinterName.trim() !== '' && config.engine !== 'bluetooth' && config.engine !== 'usb');
+
+      if (useWindows) {
         const formatter = new TextFormatter(config.paperWidth);
         const lines: string[] = [];
         if (isDuplicate) lines.push(formatter.center('*** DUPLICATE KOT ***'));
@@ -35,7 +39,9 @@ export class PrinterService {
         lines.push(formatter.divider('='));
         lines.push(formatter.center(`Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`));
         lines.push('\r\n\r\n\r\n');
-        return await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
+        const winRes = await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
+        if (winRes.success) return winRes;
+        console.warn('Direct Windows spooler failed, auto-falling back to Universal Print:', winRes.message);
       }
 
       if (config.engine === 'bluetooth') {
@@ -88,7 +94,11 @@ export class PrinterService {
     const config = { ...getStoredPrinterConfig(), ...overrideConfig };
 
     try {
-      if (config.engine === 'windows-spooler') {
+      const useWindows =
+        config.engine === 'windows-spooler' ||
+        (config.windowsPrinterName && config.windowsPrinterName.trim() !== '' && config.engine !== 'bluetooth' && config.engine !== 'usb');
+
+      if (useWindows) {
         const formatter = new TextFormatter(config.paperWidth);
         const lines: string[] = [];
         if (isDuplicate) lines.push(formatter.center('*** DUPLICATE RECEIPT ***'));
@@ -119,7 +129,9 @@ export class PrinterService {
         lines.push(formatter.center(`Payment: ${order.paymentMode.toUpperCase()}`));
         lines.push(formatter.center(config.footerMessage || 'Thank you! Visit us again!'));
         lines.push('\r\n\r\n\r\n');
-        return await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
+        const winRes = await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
+        if (winRes.success) return winRes;
+        console.warn('Direct Windows spooler failed, auto-falling back to Universal Print:', winRes.message);
       }
 
       if (config.engine === 'bluetooth') {

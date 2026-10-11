@@ -24,7 +24,7 @@ import {
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
-import { placeOrder, getNextInvoiceNumber } from '@/app/actions';
+import { placeOrder, getNextInvoiceNumber, recordOrderPrint } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import PrintPreviewModal from '@/components/pos/PrintPreviewModal';
@@ -339,11 +339,15 @@ export default function POSClient({
         // Immediate silent print triggers
         if (printType === 'kot') {
           PrinterService.printKOT(kotData);
+          recordOrderPrint(res.orderId, 'kot');
         } else if (printType === 'bill') {
           PrinterService.printCustomerBill(fullOrder, restaurantDetails, false);
+          recordOrderPrint(res.orderId, 'bill');
         } else if (printType === 'both') {
           // Prints KOT and Customer Bill both separately at one click
           PrinterService.printKOTAndBill(kotData, fullOrder, restaurantDetails);
+          recordOrderPrint(res.orderId, 'kot');
+          recordOrderPrint(res.orderId, 'bill');
         }
 
         const toastMsg =

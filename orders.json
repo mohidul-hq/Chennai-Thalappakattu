@@ -1,5 +1,851 @@
 [
   {
+    "id": "ORD-261606",
+    "tableNumber": "4",
+    "items": [
+      {
+        "id": 11,
+        "name": "Chicken Fry",
+        "categoryId": 1,
+        "price": 200,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSbsMMTqRZGoQ8buvWNqXIinV6nZTkygyd1tSHrc7yyYuFg7SVoWV44SfVSBZhB6nqyg1r-lTIfUJEbqYdHpUgI31dj127-wTxX0FmS6H0&s=10",
+        "description": "Classic fried chicken pieces seasoned with aromatic spices and cooked until deliciously crisp.",
+        "isSpecial": false,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 200,
+    "idempotencyKey": "858d0854-b5a0-4c5f-85e4-c65fb84c3531",
+    "status": "New",
+    "createdAt": 1791716913610,
+    "kotPrintCount": 1
+  },
+  {
+    "id": "ORD-57454",
+    "tableNumber": "0",
+    "items": [
+      {
+        "id": 12,
+        "name": "Chicken 65",
+        "categoryId": 1,
+        "price": 230,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTTeEcYzNeIzJsIVxl2NRtvjDhYO0FEt2WnTfjaaaAG-PCyPwwYudyJ9_wbq1aPffz-bs6rww9l9gBouLT1sKJS9HCq42RiLu6z7rosJ9I&s=10",
+        "description": "South Indian-style spicy fried chicken with a crisp coating and a lively, savoury flavour.",
+        "isSpecial": false,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 230,
+    "idempotencyKey": "489c4a5c-3f62-475c-819c-c1df8a7d6f4c",
+    "status": "New",
+    "createdAt": 1791716610707,
+    "kotPrintCount": 1
+  },
+  {
+    "id": "ORD-885431",
+    "invoiceNo": "INV-046",
+    "tableNumber": "4",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 3,
+        "name": "Ginger Chicken",
+        "price": 280,
+        "quantity": 3,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 840,
+    "discountAmount": 0,
+    "taxAmount": 42,
+    "totalAmount": 882,
+    "paymentMode": "UPI",
+    "status": "Completed",
+    "createdAt": 1791715244566,
+    "idempotencyKey": "pos-1791715244517-oskg4",
+    "kotPrintCount": 5,
+    "printCount": 1
+  },
+  {
+    "id": "ORD-670169",
+    "tableNumber": "1",
+    "items": [
+      {
+        "id": 3,
+        "name": "Ginger Chicken",
+        "categoryId": 1,
+        "price": 280,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRNk9F-946FuWo_RgwYfnxIljH39mc_ZknKuAAOcfEVXw&s=10",
+        "description": "Succulent chicken cooked with fragrant ginger and savoury seasoning for a warm, aromatic finish.",
+        "isSpecial": false,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 280,
+    "idempotencyKey": "10d6dd80-48a7-4298-be0e-c8fcdf2bee24",
+    "status": "Completed",
+    "createdAt": 1791715128106,
+    "kotPrintCount": 2
+  },
+  {
+    "id": "ORD-793248",
+    "tableNumber": "1",
+    "items": [
+      {
+        "id": 1,
+        "name": "Chicken Manchurian",
+        "categoryId": 1,
+        "price": 200,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQFp1VKHV17GA6tDrWJAIUvj0-tSoTBgeCJgnP1fudQqen3OiQo4SA3Ekm5&s=10",
+        "description": "Crispy chicken tossed in a glossy Manchurian-style sauce with aromatic seasoning for a savory, mildly tangy bite.",
+        "isSpecial": false,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 200,
+    "idempotencyKey": "7ed0250b-5d98-42bf-939b-3b715218460b",
+    "status": "Completed",
+    "createdAt": 1791714862136,
+    "kotPrintCount": 1,
+    "printCount": 1
+  },
+  {
+    "id": "ORD-494649",
+    "tableNumber": "1",
+    "items": [
+      {
+        "id": 2,
+        "name": "Chilli Chicken",
+        "categoryId": 1,
+        "price": 240,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQBk0bf6fsaD2rUMHHL8l1tHHzdH3qZKgO7EuiBcv54ci7oyRAGL8MBYJfU&s=10",
+        "description": "Tender chicken tossed with chilli, peppers and aromatic seasoning for a bold Indo-Chinese flavour.",
+        "isSpecial": false,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 240,
+    "idempotencyKey": "1057459a-36dc-4970-982e-ecc342eb1127",
+    "status": "Completed",
+    "createdAt": 1791714254765,
+    "kotPrintCount": 10
+  },
+  {
+    "id": "ORD-425675",
+    "tableNumber": "1",
+    "items": [
+      {
+        "id": 4,
+        "name": "Salt & Pepper Chicken",
+        "categoryId": 1,
+        "price": 280,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS100YysmEcQXcfc2y_8XVDc4lR8FkzK5o6GoSlxxDgOlySzIkwWQvD7KMC&s=10",
+        "description": "Crispy chicken seasoned with salt, pepper and aromatic spices for a simple yet punchy flavour.",
+        "isSpecial": false,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 280,
+    "idempotencyKey": "2f03a268-9277-45ac-b228-33281014f52e",
+    "status": "Completed",
+    "createdAt": 1791713722450
+  },
+  {
+    "id": "ORD-334671",
+    "tableNumber": "2",
+    "items": [
+      {
+        "id": 1,
+        "name": "Chicken Manchurian",
+        "categoryId": 1,
+        "price": 200,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQFp1VKHV17GA6tDrWJAIUvj0-tSoTBgeCJgnP1fudQqen3OiQo4SA3Ekm5&s=10",
+        "description": "Crispy chicken tossed in a glossy Manchurian-style sauce with aromatic seasoning for a savory, mildly tangy bite.",
+        "isSpecial": false,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 200,
+    "idempotencyKey": "83eeba10-c5bc-441d-811f-331a5b20ea88",
+    "status": "Completed",
+    "createdAt": 1791713329969,
+    "kotPrintCount": 7
+  },
+  {
+    "id": "ORD-923964",
+    "invoiceNo": "INV-040",
+    "tableNumber": "5",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 38,
+        "name": "Tandoor Chicken Biryani",
+        "price": 350,
+        "quantity": 5,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 94,
+        "name": "Kaju Paneer Masala",
+        "price": 350,
+        "quantity": 2,
+        "dietary": "Veg",
+        "notes": ""
+      },
+      {
+        "id": 1,
+        "name": "Chicken Manchurian",
+        "price": 200,
+        "quantity": 2,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 3,
+        "name": "Ginger Chicken",
+        "price": 280,
+        "quantity": 3,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 3690,
+    "discountAmount": 0,
+    "taxAmount": 184.5,
+    "totalAmount": 3875,
+    "paymentMode": "Cash",
+    "status": "Completed",
+    "createdAt": 1791713285888,
+    "idempotencyKey": "pos-1791713285783-quk7v"
+  },
+  {
+    "id": "ORD-570745",
+    "tableNumber": "2",
+    "items": [
+      {
+        "id": 4,
+        "name": "Salt & Pepper Chicken",
+        "categoryId": 1,
+        "price": 280,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS100YysmEcQXcfc2y_8XVDc4lR8FkzK5o6GoSlxxDgOlySzIkwWQvD7KMC&s=10",
+        "description": "Crispy chicken seasoned with salt, pepper and aromatic spices for a simple yet punchy flavour.",
+        "isSpecial": false,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 280,
+    "idempotencyKey": "1068f82c-bb2d-4903-9500-4c7fe1d7b402",
+    "status": "Completed",
+    "createdAt": 1791713153573,
+    "kotPrintCount": 1,
+    "printCount": 2
+  },
+  {
+    "id": "ORD-346004",
+    "invoiceNo": "INV-038",
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 1,
+        "name": "Chicken Manchurian",
+        "price": 200,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 2,
+        "name": "Chilli Chicken",
+        "price": 240,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 3,
+        "name": "Ginger Chicken",
+        "price": 280,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 4,
+        "name": "Salt & Pepper Chicken",
+        "price": 280,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 1000,
+    "discountAmount": 0,
+    "taxAmount": 50,
+    "totalAmount": 1050,
+    "paymentMode": "Cash",
+    "status": "Completed",
+    "createdAt": 1791712503452,
+    "idempotencyKey": "pos-1791712501988-kz877"
+  },
+  {
+    "id": "ORD-327892",
+    "tableNumber": "2",
+    "items": [
+      {
+        "id": 5,
+        "name": "Chicken Burbura",
+        "categoryId": 1,
+        "price": 280,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSV2bk_q_Fpejct_f3PdVK598N2RUd9Ep8ubYX-pgjLRHIphnfGxBJaV2R9&s=10",
+        "description": "Juicy chicken prepared with a rich, spiced coating for a hearty and flavourful starter.",
+        "isSpecial": false,
+        "quantity": 2
+      }
+    ],
+    "totalAmount": 560,
+    "idempotencyKey": "794fbb70-ce53-469f-bdce-650c5f2a94cd",
+    "status": "Completed",
+    "createdAt": 1791712411643
+  },
+  {
+    "id": "ORD-377921",
+    "invoiceNo": "INV-036",
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 31,
+        "name": "Fry Piece Biryani",
+        "price": 170,
+        "quantity": 2,
+        "dietary": "Non-Veg",
+        "notes": "sfkdsklf"
+      }
+    ],
+    "subtotal": 340,
+    "discountAmount": 0,
+    "taxAmount": 17,
+    "totalAmount": 357,
+    "paymentMode": "UPI",
+    "status": "Completed",
+    "createdAt": 1791712305156,
+    "idempotencyKey": "pos-1791712305104-7tccw"
+  },
+  {
+    "id": "ORD-401598",
+    "tableNumber": "1",
+    "items": [
+      {
+        "id": 29,
+        "name": "Egg Biryani",
+        "categoryId": 4,
+        "price": 150,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ99R2wYPRVdAko6IKdjqcYhIpnA6xR6RC6ZZUcR6nZCi9J7RLymeacT5Cr&s=10",
+        "description": "Aromatic basmati rice layered with seasoned egg and fragrant spices for a satisfying biryani experience.",
+        "isSpecial": false,
+        "quantity": 2
+      },
+      {
+        "id": 36,
+        "name": "Fish Biryani",
+        "categoryId": 4,
+        "price": 300,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "data:image/jpeg;base64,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",
+        "description": "Aromatic biryani rice combined with seasoned fish for a flavourful and satisfying seafood meal.",
+        "isSpecial": false,
+        "quantity": 2
+      },
+      {
+        "id": 55,
+        "name": "Egg Chilly",
+        "categoryId": 7,
+        "price": 250,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSslDmpzt8M-y01qIqPXdzbry3ep013LrnWiyYD2SVLYKbmCjR5We31whZV&s=10",
+        "description": "Egg pieces tossed in a lively chilli-seasoned preparation for a spicy Indo-Chinese-inspired flavour.",
+        "isSpecial": false,
+        "quantity": 1
+      },
+      {
+        "id": 62,
+        "name": "Gobi Manchurian",
+        "categoryId": 8,
+        "price": 200,
+        "dietary": "Veg",
+        "status": "Available",
+        "image": "https://theyummydelights.com/wp-content/uploads/2020/02/gobi-manchurian-8.jpg",
+        "description": "Crisp cauliflower florets coated in a savoury Manchurian-style sauce for a popular vegetarian starter.",
+        "isSpecial": false,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 1350,
+    "idempotencyKey": "4c3e247d-c10c-49f3-b8be-b1b07dc1d841",
+    "status": "Completed",
+    "createdAt": 1791712286322
+  },
+  {
+    "id": "ORD-671685",
+    "tableNumber": "1",
+    "items": [
+      {
+        "id": 29,
+        "name": "Egg Biryani",
+        "categoryId": 4,
+        "price": 150,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ99R2wYPRVdAko6IKdjqcYhIpnA6xR6RC6ZZUcR6nZCi9J7RLymeacT5Cr&s=10",
+        "description": "Aromatic basmati rice layered with seasoned egg and fragrant spices for a satisfying biryani experience.",
+        "isSpecial": false,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 150,
+    "idempotencyKey": "5cdcd53d-006c-4f3f-94a0-81db7e4daf4d",
+    "status": "Completed",
+    "createdAt": 1791712216178
+  },
+  {
+    "id": "ORD-365906",
+    "tableNumber": "1",
+    "items": [
+      {
+        "id": 97,
+        "name": "Mushroom Masala",
+        "categoryId": 11,
+        "price": 230,
+        "dietary": "Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn2.gstatic.com/images?q=tbn:ANd9GcQblkvtBFwDPMHCkTScbj1HHG_bfCw5jKKdWFgh0konZdU7kjfI",
+        "description": "Mushrooms simmered in a richly spiced masala gravy for an earthy and satisfying vegetarian curry.",
+        "isSpecial": true,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 230,
+    "idempotencyKey": "71fbd8dd-2061-40fa-8531-edfa4286eea4",
+    "status": "Completed",
+    "createdAt": 1791711355642,
+    "kotPrintCount": 1
+  },
+  {
+    "id": "ORD-76838",
+    "invoiceNo": "INV-032",
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 55,
+        "name": "Egg Chilly",
+        "price": 250,
+        "quantity": 27,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 6750,
+    "discountAmount": 0,
+    "taxAmount": 337.5,
+    "totalAmount": 7088,
+    "paymentMode": "Cash",
+    "status": "Completed",
+    "createdAt": 1791711286275,
+    "idempotencyKey": "pos-1791711286100-y5yeh"
+  },
+  {
+    "id": "ORD-293843",
+    "invoiceNo": "INV-031",
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 15,
+        "name": "Chicken Do Pyaza",
+        "price": 270,
+        "quantity": 2,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 540,
+    "discountAmount": 0,
+    "taxAmount": 27,
+    "totalAmount": 567,
+    "paymentMode": "Cash",
+    "status": "Completed",
+    "createdAt": 1791711174489,
+    "idempotencyKey": "pos-1791711174248-1usmj"
+  },
+  {
+    "id": "ORD-733730",
+    "invoiceNo": "INV-030",
+    "tableNumber": "9",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 3,
+        "name": "Ginger Chicken",
+        "price": 280,
+        "quantity": 2,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 4,
+        "name": "Salt & Pepper Chicken",
+        "price": 280,
+        "quantity": 2,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 1120,
+    "discountAmount": 0,
+    "taxAmount": 56,
+    "totalAmount": 1176,
+    "paymentMode": "UPI",
+    "status": "Completed",
+    "createdAt": 1791710767401,
+    "idempotencyKey": "pos-1791710767215-cmwdl"
+  },
+  {
+    "id": "ORD-847775",
+    "tableNumber": "go",
+    "items": [
+      {
+        "id": 3,
+        "name": "Ginger Chicken",
+        "categoryId": 1,
+        "price": 280,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRNk9F-946FuWo_RgwYfnxIljH39mc_ZknKuAAOcfEVXw&s=10",
+        "description": "Succulent chicken cooked with fragrant ginger and savoury seasoning for a warm, aromatic finish.",
+        "isSpecial": false,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 280,
+    "idempotencyKey": "3908e09d-24d0-4844-96d0-7d3dcf5c3a02",
+    "status": "Completed",
+    "createdAt": 1791710513145
+  },
+  {
+    "id": "ORD-504874",
+    "invoiceNo": "INV-028",
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 4,
+        "name": "Salt & Pepper Chicken",
+        "price": 280,
+        "quantity": 3,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 840,
+    "discountAmount": 0,
+    "taxAmount": 42,
+    "totalAmount": 882,
+    "paymentMode": "UPI",
+    "status": "Completed",
+    "createdAt": 1791710302532,
+    "idempotencyKey": "pos-1791710302415-oakio"
+  },
+  {
+    "id": "ORD-858932",
+    "invoiceNo": "INV-027",
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 36,
+        "name": "Fish Biryani",
+        "price": 300,
+        "quantity": 2,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 88,
+        "name": "Kadai Paneer",
+        "price": 230,
+        "quantity": 3,
+        "dietary": "Veg",
+        "notes": ""
+      },
+      {
+        "id": 87,
+        "name": "Mix Veg",
+        "price": 220,
+        "quantity": 3,
+        "dietary": "Veg",
+        "notes": ""
+      },
+      {
+        "id": 4,
+        "name": "Salt & Pepper Chicken",
+        "price": 280,
+        "quantity": 7,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 1,
+        "name": "Chicken Manchurian",
+        "price": 200,
+        "quantity": 3,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 4510,
+    "discountAmount": 0,
+    "taxAmount": 225.5,
+    "totalAmount": 4736,
+    "paymentMode": "Cash",
+    "status": "Completed",
+    "createdAt": 1791710247401,
+    "idempotencyKey": "pos-1791710247269-b9yoy"
+  },
+  {
+    "id": "ORD-513828",
+    "invoiceNo": "INV-026",
+    "tableNumber": "Takeaway",
+    "orderType": "Takeaway",
+    "items": [
+      {
+        "id": 100,
+        "name": "Veg Fried Rice",
+        "price": 140,
+        "quantity": 3,
+        "dietary": "Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 420,
+    "discountAmount": 0,
+    "taxAmount": 21,
+    "totalAmount": 441,
+    "paymentMode": "Cash",
+    "status": "Completed",
+    "createdAt": 1791709843463,
+    "idempotencyKey": "pos-1791709843327-f33ot"
+  },
+  {
+    "id": "ORD-929086",
+    "invoiceNo": "INV-025",
+    "tableNumber": "7",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 46,
+        "name": "Tandoor Chicken",
+        "price": 300,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 47,
+        "name": "Reshmi Kebab",
+        "price": 150,
+        "quantity": 5,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 48,
+        "name": "Alfam",
+        "price": 350,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 1400,
+    "discountAmount": 0,
+    "taxAmount": 70,
+    "totalAmount": 1470,
+    "paymentMode": "Cash",
+    "status": "Completed",
+    "createdAt": 1791709740625,
+    "idempotencyKey": "pos-1791709740311-ykn2o"
+  },
+  {
+    "id": "ORD-580407",
+    "invoiceNo": "INV-024",
+    "tableNumber": "Takeaway",
+    "orderType": "Takeaway",
+    "items": [
+      {
+        "id": 3,
+        "name": "Ginger Chicken",
+        "price": 280,
+        "quantity": 3,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 840,
+    "discountAmount": 0,
+    "taxAmount": 42,
+    "totalAmount": 882,
+    "paymentMode": "UPI",
+    "status": "Completed",
+    "createdAt": 1791709656882,
+    "idempotencyKey": "pos-1791709656682-7344s"
+  },
+  {
+    "id": "ORD-512923",
+    "invoiceNo": "INV-023",
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 8,
+        "name": "Chicken Lollipop",
+        "price": 250,
+        "quantity": 2,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 500,
+    "discountAmount": 0,
+    "taxAmount": 25,
+    "totalAmount": 525,
+    "paymentMode": "Cash",
+    "status": "Completed",
+    "createdAt": 1791709448199,
+    "idempotencyKey": "pos-1791709448147-4lc18"
+  },
+  {
+    "id": "ORD-240976",
+    "invoiceNo": "INV-022",
+    "tableNumber": "10",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 3,
+        "name": "Ginger Chicken",
+        "price": 280,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 31,
+        "name": "Fry Piece Biryani",
+        "price": 170,
+        "quantity": 4,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 32,
+        "name": "Mughlai Biryani",
+        "price": 200,
+        "quantity": 4,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 36,
+        "name": "Fish Biryani",
+        "price": 300,
+        "quantity": 4,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 2960,
+    "discountAmount": 0,
+    "taxAmount": 148,
+    "totalAmount": 3108,
+    "paymentMode": "UPI",
+    "status": "Completed",
+    "createdAt": 1791709357034,
+    "idempotencyKey": "pos-1791709356988-d657c"
+  },
+  {
+    "id": "ORD-625050",
+    "invoiceNo": "INV-021",
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 4,
+        "name": "Salt & Pepper Chicken",
+        "price": 280,
+        "quantity": 3,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 840,
+    "discountAmount": 0,
+    "taxAmount": 0,
+    "totalAmount": 840,
+    "paymentMode": "Cash",
+    "status": "Completed",
+    "createdAt": 1791709102594,
+    "idempotencyKey": "pos-1791709102505-03wqj"
+  },
+  {
+    "id": "ORD-950790",
+    "invoiceNo": "INV-020",
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 4,
+        "name": "Salt & Pepper Chicken",
+        "price": 280,
+        "quantity": 3,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 840,
+    "discountAmount": 0,
+    "taxAmount": 0,
+    "totalAmount": 840,
+    "paymentMode": "Cash",
+    "status": "Completed",
+    "createdAt": 1791709074532,
+    "idempotencyKey": "pos-1791709074154-9wl7v"
+  },
+  {
     "id": "ORD-765857",
     "invoiceNo": "INV-019",
     "tableNumber": "1",
@@ -19,7 +865,7 @@
     "taxAmount": 0,
     "totalAmount": 240,
     "paymentMode": "Cash",
-    "status": "New",
+    "status": "Completed",
     "createdAt": 1791708326197,
     "idempotencyKey": "pos-1791708326151-29x27"
   },

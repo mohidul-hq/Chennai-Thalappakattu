@@ -166,6 +166,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       fssai,
       footerMessage,
       windowsPrinterName: selectedWindowsPrinter,
+      engine: selectedWindowsPrinter ? 'windows-spooler' : 'universal',
     });
     setSettings(payload);
     alert('Settings saved successfully!');

@@ -1251,12 +1251,12 @@
     "visitors": 6,
     "isMaintenanceMode": false,
     "loyalty": {
-      "enabled": true,
+      "enabled": false,
       "staffPin": "1234",
       "gift1Target": 3,
       "gift1Label": "Free Dessert of your choice",
       "gift1Description": "Show this screen to our staff to claim your free dessert!",
-      "gift2Target": 6,
+      "gift2Target": 5,
       "gift2Label": "One Free Main Course",
       "gift2Description": "Show this screen to claim your free main course!"
     },
@@ -1271,7 +1271,14 @@
       "paperWidth": "80mm",
       "autoPrintKot": false,
       "upiId": "mohidulh71-2@okhdfcbank",
-      "footerMessage": "Thank you for dining with us! Visit again."
+      "footerMessage": "Thank you for dining with us! Visit again.",
+      "windowsPrinterName": "Microsoft Print to PDF"
+    },
+    "pos": {
+      "tableCount": 10,
+      "defaultPaymentMode": "UPI",
+      "defaultTaxEnabled": true,
+      "taxRate": 5
     }
   }
 }

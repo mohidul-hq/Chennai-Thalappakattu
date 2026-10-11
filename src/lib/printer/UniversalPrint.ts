@@ -13,18 +13,19 @@ export class UniversalPrinter {
         return;
       }
 
-      // Create isolated temporary print iframe
+      // Create isolated temporary print iframe (positioned offscreen to allow Chromium print engine layout)
       const iframeId = `thermal-print-iframe-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const iframe = document.createElement('iframe');
       iframe.id = iframeId;
       iframe.className = 'thermal-print-temp-frame';
       iframe.style.position = 'fixed';
-      iframe.style.right = '0';
-      iframe.style.bottom = '0';
-      iframe.style.width = '0';
-      iframe.style.height = '0';
+      iframe.style.left = '-9999px';
+      iframe.style.top = '-9999px';
+      iframe.style.width = '350px';
+      iframe.style.height = '400px';
       iframe.style.border = '0';
-      iframe.style.visibility = 'hidden';
+      iframe.style.opacity = '0';
+      iframe.style.pointerEvents = 'none';
 
       document.body.appendChild(iframe);
 
@@ -112,16 +113,6 @@ export class UniversalPrinter {
         </head>
         <body>
           ${htmlContent}
-          <script>
-            window.onload = function() {
-              window.focus();
-              try {
-                window.print();
-              } catch(e) {
-                console.error('Print error:', e);
-              }
-            };
-          </script>
         </body>
         </html>
       `;
@@ -137,15 +128,37 @@ export class UniversalPrinter {
       doc.write(fullDocument);
       doc.close();
 
-      // Clean up after 15 seconds or when user closes print dialog
+      let hasTriggered = false;
+      const triggerPrint = () => {
+        if (hasTriggered) return;
+        hasTriggered = true;
+        try {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+          resolve(true);
+        } catch (e) {
+          console.error('Print error:', e);
+          resolve(false);
+        }
+      };
+
+      // Ensure DOM is ready, then trigger print with slight buffer for font rendering
+      if (iframe.contentWindow) {
+        iframe.contentWindow.onload = () => {
+          setTimeout(triggerPrint, 150);
+        };
+      }
+      // Fallback timer if onload does not fire after doc.close()
+      setTimeout(triggerPrint, 400);
+
+      // Clean up iframe after 10 seconds
       setTimeout(() => {
         try {
           iframe.remove();
         } catch {
           // ignore
         }
-        resolve(true);
-      }, 3000);
+      }, 10000);
     });
   }
 }
