@@ -133,8 +133,12 @@ export default function MenuClient({ items, categories, settings }: { items: any
   useEffect(() => {
     if (!activeOrderId) return;
     let isSubscribed = true;
+    let isFetching = false;
 
     const pollStatus = async () => {
+      if (isFetching || isTrackerOpen) return;
+      isFetching = true;
+
       try {
         const tokenQuery = activeOrderToken ? `&token=${encodeURIComponent(activeOrderToken)}` : '';
         const res = await fetch(`/api/orders/${encodeURIComponent(activeOrderId)}?t=${Date.now()}${tokenQuery}`, {
@@ -162,6 +166,8 @@ export default function MenuClient({ items, categories, settings }: { items: any
         }
       } catch {
         // silent catch
+      } finally {
+        isFetching = false;
       }
     };
 
@@ -171,7 +177,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
       isSubscribed = false;
       clearInterval(interval);
     };
-  }, [activeOrderId, activeOrderToken]);
+  }, [activeOrderId, activeOrderToken, isTrackerOpen]);
 
   const addToCart = (item: any) => {
     setCart(prev => {

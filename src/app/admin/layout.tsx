@@ -21,6 +21,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     });
 
     const updateBadge = async () => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const stats = await getOrderBadgeCount();
         setPendingOrderCount(stats.pendingCount > 0 ? stats.pendingCount : (stats.newCount > 0 ? stats.newCount : (stats.totalCount > 0 ? stats.totalCount : 0)));
@@ -30,8 +31,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
 
     updateBadge();
-    const interval = setInterval(updateBadge, 4000);
-    return () => clearInterval(interval);
+    const interval = setInterval(updateBadge, 5000);
+    const handleVisibility = () => {
+      if (!document.hidden) updateBadge();
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, []);
 
   // Close mobile menu when route changes

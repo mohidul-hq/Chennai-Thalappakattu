@@ -102,6 +102,13 @@ export default function OrderStatusTracker({
     return () => clearInterval(timer);
   }, [comfortTips.length]);
 
+  const orderRef = useRef<OrderStatusData | null>(initialOrder || null);
+  const isFetchingRef = useRef(false);
+
+  useEffect(() => {
+    orderRef.current = order;
+  }, [order]);
+
   // Audio chime on status advance
   const playStatusChime = () => {
     try {
@@ -126,7 +133,8 @@ export default function OrderStatusTracker({
 
   // Fetch / Poll order status
   const fetchOrder = async (isManual = false) => {
-    if (!orderId) return;
+    if (!orderId || isFetchingRef.current) return;
+    isFetchingRef.current = true;
     if (isManual) setIsRefreshing(true);
 
     try {
@@ -150,6 +158,7 @@ export default function OrderStatusTracker({
           }
         }
         lastStatusRef.current = newOrder.status;
+        orderRef.current = newOrder;
         setOrder(newOrder);
         setError('');
       } else {
@@ -158,6 +167,7 @@ export default function OrderStatusTracker({
     } catch (err: any) {
       setError(err.message || 'Error updating order status');
     } finally {
+      isFetchingRef.current = false;
       setIsLoading(false);
       if (isManual) setIsRefreshing(false);
     }
@@ -167,13 +177,14 @@ export default function OrderStatusTracker({
     fetchOrder();
     // Poll every 3.5 seconds while order is active (New or Preparing)
     const interval = setInterval(() => {
-      if (!order || order.status === 'New' || order.status === 'Preparing') {
+      const cur = orderRef.current;
+      if (!cur || cur.status === 'New' || cur.status === 'Preparing') {
         fetchOrder();
       }
     }, 3500);
 
     return () => clearInterval(interval);
-  }, [orderId]);
+  }, [orderId, trackingToken]);
 
   // Elapsed time calculation
   const getElapsedMinutes = () => {
