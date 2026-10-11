@@ -66,8 +66,12 @@ export default function POSClient({
   const [printModalTab, setPrintModalTab] = useState<'bill' | 'kot'>('bill');
   const [successToast, setSuccessToast] = useState<string>('');
 
-  // Restore draft cart from localStorage on mount
+  // Restore draft cart from localStorage on mount and set dynamic page title
   useEffect(() => {
+    const hotelName = settings?.restaurantName || 'Hotel';
+    if (typeof document !== 'undefined') {
+      document.title = `${hotelName} - POS Billing`;
+    }
     try {
       const savedDraft = localStorage.getItem('shifa_pos_draft_cart');
       if (savedDraft) {
@@ -79,7 +83,7 @@ export default function POSClient({
     } catch {
       // ignore
     }
-  }, []);
+  }, [settings?.restaurantName]);
 
   // Save draft cart on change
   useEffect(() => {
@@ -239,7 +243,7 @@ export default function POSClient({
           PrinterService.printCustomerBill(
             fullOrder,
             {
-              name: settings.restaurantName || 'SHIFA HOTEL',
+              name: settings.restaurantName || 'Hotel',
               address: settings.address,
               phone: settings.phone,
               gstin: settings.gstin,
@@ -270,6 +274,19 @@ export default function POSClient({
       {/* Top Banner / Order Metadata Bar */}
       <div className="bg-card border border-border rounded-2xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-4 shrink-0">
         <div className="flex flex-wrap items-center gap-3">
+          {/* Dynamic Hotel Name Title */}
+          <div className="flex items-center gap-2.5 pr-3 border-r border-border">
+            <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-xs shadow-xs">
+              {(settings?.restaurantName || 'H').slice(0, 2).toUpperCase()}
+            </div>
+            <div>
+              <h1 className="text-sm font-bold tracking-wider uppercase text-foreground leading-none">
+                {settings?.restaurantName || 'Hotel'}
+              </h1>
+              <span className="text-[10px] text-muted-foreground font-semibold">POS Billing</span>
+            </div>
+          </div>
+
           {/* Order Type Toggle */}
           <div className="flex bg-muted p-1 rounded-xl">
             <button
@@ -689,7 +706,7 @@ export default function POSClient({
           order={lastPlacedOrder}
           defaultTab={printModalTab}
           restaurantDetails={{
-            name: settings.restaurantName || 'SHIFA HOTEL',
+            name: settings.restaurantName || 'Hotel',
             address: settings.address,
             phone: settings.phone,
             gstin: settings.gstin,

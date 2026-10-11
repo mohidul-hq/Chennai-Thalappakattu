@@ -1,10 +1,14 @@
 import { getCategories, getItems, getSettings, getNextInvoiceNumber } from '@/app/actions';
 import POSClient from './POSClient';
 
-export const metadata = {
-  title: 'POS Billing Counter - Shifa Hotel',
-  description: 'Quick order punching and thermal receipt billing terminal',
-};
+export async function generateMetadata() {
+  const settings = await getSettings();
+  const hotelName = settings?.restaurantName || 'Hotel';
+  return {
+    title: `POS Billing - ${hotelName}`,
+    description: `Quick order punching and thermal receipt billing terminal for ${hotelName}`,
+  };
+}
 
 export default async function POSPage() {
   const [categories, items, settings, nextInvoiceNo] = await Promise.all([
