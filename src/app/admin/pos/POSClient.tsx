@@ -280,7 +280,7 @@ export default function POSClient({
   // Order Submission & Printing
   const handleSubmitOrder = async (
     status: 'New' | 'Completed',
-    printType: 'kot' | 'bill' | 'none',
+    printType: 'kot' | 'bill' | 'both' | 'none',
     overridePaymentMode?: PaymentMethod
   ) => {
     if (cart.length === 0) {
@@ -316,32 +316,39 @@ export default function POSClient({
         const fullOrder = { ...orderPayload, id: res.orderId };
         setLastPlacedOrder(fullOrder);
 
-        // Immediate silent print trigger
+        const kotData = {
+          id: 'KOT-' + Date.now(),
+          batchNumber: 1,
+          timestamp: Date.now(),
+          orderId: res.orderId,
+          tableNumber,
+          type: 'NEW' as const,
+          items: cart,
+        };
+
+        const restaurantDetails = {
+          name: settings.restaurantName || 'Hotel',
+          address: settings.address,
+          phone: settings.phone,
+          gstin: settings.gstin,
+          fssai: settings.fssai,
+        };
+
+        // Immediate silent print triggers
         if (printType === 'kot') {
-          PrinterService.printKOT({
-            id: 'KOT-' + Date.now(),
-            batchNumber: 1,
-            timestamp: Date.now(),
-            orderId: res.orderId,
-            tableNumber,
-            type: 'NEW',
-            items: cart,
-          });
+          PrinterService.printKOT(kotData);
         } else if (printType === 'bill') {
-          PrinterService.printCustomerBill(
-            fullOrder,
-            {
-              name: settings.restaurantName || 'Hotel',
-              address: settings.address,
-              phone: settings.phone,
-              gstin: settings.gstin,
-              fssai: settings.fssai,
-            },
-            false
-          );
+          PrinterService.printCustomerBill(fullOrder, restaurantDetails, false);
+        } else if (printType === 'both') {
+          // Prints KOT and Customer Bill both separately at one click
+          PrinterService.printKOTAndBill(kotData, fullOrder, restaurantDetails);
         }
 
-        setSuccessToast(`Order #${res.orderId.slice(-6)} placed successfully!`);
+        const toastMsg =
+          printType === 'both'
+            ? `Order #${res.orderId.slice(-6)} placed! Printing KOT & Bill...`
+            : `Order #${res.orderId.slice(-6)} placed successfully!`;
+        setSuccessToast(toastMsg);
         setTimeout(() => setSuccessToast(''), 3000);
 
         // Reset cart and get next invoice sequence
@@ -357,10 +364,10 @@ export default function POSClient({
     }
   };
 
-  // 1-Click Instant Cash Checkout & Settle
+  // 1-Click Instant Cash Checkout & Settle (Prints both KOT and Bill separately at one click)
   const handleQuickCashSettle = async () => {
     setPaymentMode('Cash');
-    await handleSubmitOrder('Completed', 'bill', 'Cash');
+    await handleSubmitOrder('Completed', 'both', 'Cash');
   };
 
   // Keyboard shortcuts handler for rapid POS counter operations
@@ -895,15 +902,15 @@ export default function POSClient({
 
           {/* Primary Action Buttons Bar */}
           <div className="p-3 border-t border-border bg-background flex flex-col gap-2 shrink-0">
-            {/* 1-Click Instant Cash & Settle */}
+            {/* 1-Click Instant Cash & Settle - Prints Both KOT and Bill Separately */}
             <button
               onClick={handleQuickCashSettle}
               disabled={isSubmitting || cart.length === 0}
               className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all disabled:opacity-50"
-              title="Settle instantly with Cash and print customer receipt (Alt+Q)"
+              title="Settle order in Cash and print both KOT and Bill separately at one click (Alt+Q)"
             >
               <Zap className="w-4 h-4 fill-current" />
-              <span>⚡ Quick Cash & Settle (Print Bill)</span>
+              <span>⚡ Quick Cash & Settle (Print KOT + Bill)</span>
             </button>
 
             {/* Split row: Fire KOT & Settle with selected mode */}
@@ -971,7 +978,7 @@ export default function POSClient({
                 <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">F2</kbd>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
-                <span className="text-muted-foreground">⚡ Quick Cash & Settle</span>
+                <span className="text-muted-foreground">⚡ Quick Settle (KOT + Bill)</span>
                 <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">Alt + Q</kbd>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">

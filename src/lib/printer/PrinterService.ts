@@ -205,6 +205,44 @@ export class PrinterService {
   }
 
   /**
+   * Prints both KOT (Kitchen Ticket) and Customer Bill separately in one operation.
+   */
+  static async printKOTAndBill(
+    kot: KOTBatch,
+    order: POSOrder,
+    restaurantDetails: {
+      name: string;
+      address?: string;
+      phone?: string;
+      gstin?: string;
+      fssai?: string;
+    },
+    overrideConfig?: Partial<PrinterConfig>
+  ): Promise<{ success: boolean; message?: string }> {
+    const config = { ...getStoredPrinterConfig(), ...overrideConfig };
+
+    try {
+      // 1. Print Kitchen Ticket (KOT) first
+      const kotRes = await this.printKOT(kot, false, config);
+
+      // Brief delay between jobs to allow hardware paper cut / spooler serialization
+      const delayMs = config.engine === 'windows-spooler' ? 350 : 700;
+      await new Promise(resolve => setTimeout(resolve, delayMs));
+
+      // 2. Print Customer Tax Bill second
+      const billRes = await this.printCustomerBill(order, restaurantDetails, false, config);
+
+      return {
+        success: kotRes.success && billRes.success,
+        message: 'KOT and Bill printed separately',
+      };
+    } catch (err: any) {
+      console.error('Error printing both KOT and Bill:', err);
+      return { success: false, message: err.message || 'Failed to print KOT and Bill' };
+    }
+  }
+
+  /**
    * Prints a sample test ticket to verify printer alignment and paper feed.
    */
   static async printTestReceipt(

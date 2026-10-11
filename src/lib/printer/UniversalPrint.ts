@@ -13,12 +13,11 @@ export class UniversalPrinter {
         return;
       }
 
-      // Remove any existing print iframes
-      const existing = document.getElementById('thermal-print-iframe');
-      if (existing) existing.remove();
-
+      // Create isolated temporary print iframe
+      const iframeId = `thermal-print-iframe-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const iframe = document.createElement('iframe');
-      iframe.id = 'thermal-print-iframe';
+      iframe.id = iframeId;
+      iframe.className = 'thermal-print-temp-frame';
       iframe.style.position = 'fixed';
       iframe.style.right = '0';
       iframe.style.bottom = '0';
