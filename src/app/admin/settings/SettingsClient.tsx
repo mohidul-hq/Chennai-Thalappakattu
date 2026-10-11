@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator } from 'lucide-react';
-import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters } from '@/app/actions';
+import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop } from 'lucide-react';
+import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword } from '@/app/actions';
 import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
 
@@ -31,7 +31,71 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
 
   useEffect(() => {
     getInstalledWindowsPrinters().then(setAvailablePrinters);
+    if (typeof window !== 'undefined') {
+      setAppUrl(window.location.origin);
+    }
   }, []);
+
+  // Windows Desktop POS App download state
+  const [appUrl, setAppUrl] = useState<string>('');
+  const [downloadPassword, setDownloadPassword] = useState<string>('');
+  const [isAppUnlocked, setIsAppUnlocked] = useState<boolean>(false);
+  const [isDownloading, setIsDownloading] = useState<boolean>(false);
+  const [downloadError, setDownloadError] = useState<string>('');
+  const [downloadSuccess, setDownloadSuccess] = useState<string>('');
+
+  const handleUnlockDownload = async () => {
+    if (!downloadPassword.trim()) {
+      setDownloadError('Please enter the maintenance password');
+      return;
+    }
+    setDownloadError('');
+    const res = await verifyMaintenancePassword(downloadPassword.trim());
+    if (res.success) {
+      setIsAppUnlocked(true);
+    } else {
+      setDownloadError(res.error || 'Invalid maintenance password');
+    }
+  };
+
+  const handleDownloadWindowsApp = async () => {
+    setIsDownloading(true);
+    setDownloadError('');
+    setDownloadSuccess('');
+
+    try {
+      const targetUrl = appUrl.trim() || (typeof window !== 'undefined' ? window.location.origin : '');
+      const res = await fetch('/api/admin/download-pos-app', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          password: downloadPassword,
+          webAppUrl: targetUrl,
+        }),
+      });
+
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || 'Failed to generate Windows POS package');
+      }
+
+      const blob = await res.blob();
+      const downloadLink = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = downloadLink;
+      a.download = `${(restaurantName || 'Shifa_Hotel').replace(/[^a-zA-Z0-9_-]/g, '_')}_POS_Client.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      window.URL.revokeObjectURL(downloadLink);
+      setDownloadSuccess('Windows POS client package (.zip) downloaded successfully!');
+      setTimeout(() => setDownloadSuccess(''), 6000);
+    } catch (err: any) {
+      setDownloadError(err.message || 'Download error');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
 
   const [showDietary, setShowDietary] = useState(settings.showDietary ?? true);
   const [showTodaySpecial, setShowTodaySpecial] = useState(settings.showTodaySpecial ?? false);
@@ -586,6 +650,141 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                 className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
               />
             </div>
+          </div>
+        </section>
+
+        {/* Windows Desktop POS Client Application Section */}
+        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden mt-6">
+          <div className="border-b border-border bg-blue-50/50 dark:bg-blue-950/20 px-6 py-4 flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <Laptop className="w-5 h-5 text-blue-600" />
+              <h2 className="font-semibold text-lg">Windows POS Desktop Application</h2>
+            </div>
+            <span className="text-xs font-semibold px-2.5 py-1 bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 rounded-full">
+              Windows 10 / 11 / POS Terminals
+            </span>
+          </div>
+
+          <div className="p-6 flex flex-col gap-5">
+            <div>
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                Download the standalone, portable Windows desktop client for cashier and kitchen PCs. 
+                Configured for <strong>100% silent direct thermal printing</strong> with zero browser popups, 
+                automatic printer detection, and 1-click desktop shortcuts.
+              </p>
+            </div>
+
+            {!isAppUnlocked ? (
+              <div className="border border-border/80 rounded-xl p-5 bg-muted/20 flex flex-col gap-3">
+                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
+                  <Lock className="w-4 h-4 text-amber-500" />
+                  <span>Maintenance Password Required to Download</span>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  To protect POS client distribution, please enter your Maintenance Password to unlock download and setup.
+                </p>
+
+                <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                  <input
+                    type="password"
+                    value={downloadPassword}
+                    onChange={e => {
+                      setDownloadPassword(e.target.value);
+                      setDownloadError('');
+                    }}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') handleUnlockDownload();
+                    }}
+                    placeholder="Enter Maintenance Password..."
+                    className="flex-1 border border-border rounded-md px-3.5 py-2 bg-background text-sm outline-none focus:border-primary"
+                  />
+                  <button
+                    onClick={handleUnlockDownload}
+                    className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm px-5 py-2 rounded-md transition-all shadow-xs cursor-pointer shrink-0"
+                  >
+                    <Unlock className="w-4 h-4" />
+                    Unlock Download
+                  </button>
+                </div>
+
+                {downloadError && (
+                  <div className="flex items-center gap-2 text-xs text-rose-500 font-medium pt-1">
+                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                    <span>{downloadError}</span>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <div className="border border-blue-200 dark:border-blue-900/60 rounded-xl p-5 bg-blue-50/20 dark:bg-blue-950/10 flex flex-col gap-4">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
+                    <CheckCircle2 className="w-4 h-4" />
+                    <span>Authenticated with Maintenance Password</span>
+                  </div>
+                  <button
+                    onClick={() => {
+                      setIsAppUnlocked(false);
+                      setDownloadPassword('');
+                    }}
+                    className="text-xs text-muted-foreground hover:text-foreground underline cursor-pointer"
+                  >
+                    Lock section
+                  </button>
+                </div>
+
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium">Target Live Web App URL</label>
+                  <input
+                    type="url"
+                    value={appUrl}
+                    onChange={e => setAppUrl(e.target.value)}
+                    placeholder="e.g. https://your-hotel-domain.vercel.app or http://localhost:3000"
+                    className="border border-border rounded-md px-3.5 py-2 bg-background text-sm font-mono outline-none focus:border-primary"
+                  />
+                  <span className="text-xs text-muted-foreground">
+                    The desktop client connects directly to this URL for POS billing and kitchen orders. Pre-filled with your current address.
+                  </span>
+                </div>
+
+                <div className="pt-2 flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                  <button
+                    onClick={handleDownloadWindowsApp}
+                    disabled={isDownloading}
+                    className="flex items-center gap-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-5 py-2.5 rounded-lg font-semibold text-sm transition-all shadow-md cursor-pointer"
+                  >
+                    <Download className={`w-4 h-4 ${isDownloading ? 'animate-bounce' : ''}`} />
+                    <span>{isDownloading ? 'Packaging Application (.zip)...' : 'Download Windows POS Client (.zip)'}</span>
+                  </button>
+
+                  <span className="text-xs text-muted-foreground">
+                    Package includes silent launcher, printer detector & desktop shortcut installer.
+                  </span>
+                </div>
+
+                {downloadSuccess && (
+                  <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+                    <span>{downloadSuccess}</span>
+                  </div>
+                )}
+
+                {downloadError && (
+                  <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg text-rose-800 dark:text-rose-200 text-xs font-semibold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
+                    <span>{downloadError}</span>
+                  </div>
+                )}
+
+                {/* Easy setup steps */}
+                <div className="mt-2 pt-4 border-t border-border/60 text-xs text-muted-foreground flex flex-col gap-1.5">
+                  <span className="font-semibold text-foreground">How to setup on any Windows machine:</span>
+                  <span>1. Extract the downloaded zip folder anywhere (e.g. Desktop or C:\ShifaPOS).</span>
+                  <span>2. Run <code>Printer-Setup-And-Detector.bat</code> to set your thermal printer as default.</span>
+                  <span>3. Run <code>Install-Desktop-Shortcuts.bat</code> to create 1-click icons on your Windows desktop.</span>
+                  <span>4. Open POS Billing or Kitchen Orders — it will print silently with zero popups!</span>
+                </div>
+              </div>
+            )}
           </div>
         </section>
 

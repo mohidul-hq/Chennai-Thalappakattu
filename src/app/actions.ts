@@ -220,6 +220,14 @@ export async function updateSettings(settingsData: any) {
   revalidatePath('/loyalty');
 }
 
+export async function verifyMaintenancePassword(password: string): Promise<{ success: boolean; error?: string }> {
+  const envPass = process.env.MAINTENANCE_PASSWORD;
+  if (!envPass || password !== envPass) {
+    return { success: false, error: 'Invalid maintenance password' };
+  }
+  return { success: true };
+}
+
 export async function toggleMaintenanceMode(password: string, status: boolean) {
   const envPass = process.env.MAINTENANCE_PASSWORD;
   if (!envPass || password !== envPass) {
