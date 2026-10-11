@@ -1,5 +1,5 @@
 import { POSOrder, KOTBatch, DailySalesReport, PrinterConfig } from './types';
-import { getStoredPrinterConfig } from './printerStorage';
+import { getStoredPrinterConfig, saveStoredPrinterConfig } from './printerStorage';
 import { UniversalPrinter } from './UniversalPrint';
 import { EscPosGenerator } from './EscPosGenerator';
 import { ReceiptRenderer } from './ReceiptRenderer';
@@ -37,11 +37,13 @@ export class PrinterService {
       await UniversalPrinter.printHtml(html, config.paperWidth);
       return { success: true };
     } catch (err: any) {
-      console.warn('Direct printer failed, attempting fallback to Universal Print:', err);
+      console.warn('Direct printer failed, auto-reverting to Universal Print:', err.message || err);
+      // Ensure configuration reverts to universal to avoid repeat errors
+      saveStoredPrinterConfig({ engine: 'universal' });
       try {
         const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
         await UniversalPrinter.printHtml(html, config.paperWidth);
-        return { success: true, message: 'Printed via System Print (Fallback)' };
+        return { success: true, message: 'Printed via System Print' };
       } catch (fallbackErr: any) {
         return { success: false, message: fallbackErr.message || 'Print failed' };
       }
@@ -90,7 +92,9 @@ export class PrinterService {
       await UniversalPrinter.printHtml(html, config.paperWidth);
       return { success: true };
     } catch (err: any) {
-      console.warn('Direct printer failed, fallback to Universal Print:', err);
+      console.warn('Direct printer failed, auto-reverting to Universal Print:', err.message || err);
+      // Ensure configuration reverts to universal to avoid repeat errors
+      saveStoredPrinterConfig({ engine: 'universal' });
       try {
         const html = await ReceiptRenderer.renderCustomerBillHtml(
           order,
@@ -99,7 +103,7 @@ export class PrinterService {
           isDuplicate
         );
         await UniversalPrinter.printHtml(html, config.paperWidth);
-        return { success: true, message: 'Printed via System Print (Fallback)' };
+        return { success: true, message: 'Printed via System Print' };
       } catch (fallbackErr: any) {
         return { success: false, message: fallbackErr.message || 'Print failed' };
       }

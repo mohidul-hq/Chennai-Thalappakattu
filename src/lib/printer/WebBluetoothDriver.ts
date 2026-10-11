@@ -26,11 +26,19 @@ export class WebBluetoothDriver {
 
   static async connect(): Promise<boolean> {
     if (!this.isSupported()) {
-      throw new Error('Web Bluetooth is not supported on this browser. Use Chrome or Edge on Windows/Android.');
+      throw new Error(
+        'Web Bluetooth is not supported on this browser. Please use Universal System Print (works with all printers).'
+      );
     }
 
     try {
       const nav = navigator as any;
+      if (!nav.bluetooth || typeof nav.bluetooth.requestDevice !== 'function') {
+        throw new Error(
+          'Web Bluetooth API is disabled in this browser. Please use Universal System Print (works with all printers paired in Windows/Android).'
+        );
+      }
+
       const device = await nav.bluetooth.requestDevice({
         acceptAllDevices: true,
         optionalServices: KNOWN_PRINTER_SERVICES,
@@ -77,7 +85,14 @@ export class WebBluetoothDriver {
 
       return true;
     } catch (err: any) {
-      console.error('Bluetooth connection failed:', err);
+      if (err.name === 'NotFoundError' && (err.message?.includes('globally disabled') || err.message?.includes('disabled'))) {
+        throw new Error(
+          'Web Bluetooth API is disabled in this browser settings. Using Universal System Print instead (works with your Bluetooth printer!).'
+        );
+      }
+      if (err.name === 'NotFoundError' && err.message?.includes('User cancelled')) {
+        throw new Error('Bluetooth pairing cancelled.');
+      }
       throw err;
     }
   }

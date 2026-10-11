@@ -170,7 +170,8 @@ export default function PrintPreviewModal({
       handleConfigChange({ engine: 'bluetooth' });
       setStatusMsg('Connected to ' + (WebBluetoothDriver.getDeviceName() || 'Bluetooth printer'));
     } catch (e: any) {
-      setStatusMsg(e.message || 'Bluetooth connection failed');
+      handleConfigChange({ engine: 'universal' });
+      setStatusMsg(e.message || 'Direct Bluetooth unavailable. Switched to Universal System Print.');
     }
   };
 

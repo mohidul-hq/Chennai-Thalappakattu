@@ -19,9 +19,10 @@
     "taxAmount": 0,
     "totalAmount": 600,
     "paymentMode": "UPI",
-    "status": "New",
+    "status": "Completed",
     "createdAt": 1791705354577,
-    "idempotencyKey": "pos-1791705354536-0zmrc"
+    "idempotencyKey": "pos-1791705354536-0zmrc",
+    "kotPrintCount": 1
   },
   {
     "id": "ORD-313839",
@@ -51,7 +52,7 @@
     "taxAmount": 42,
     "totalAmount": 882,
     "paymentMode": "UPI",
-    "status": "Preparing",
+    "status": "Completed",
     "createdAt": 1791705012251,
     "idempotencyKey": "pos-1791705012114-sqjtx",
     "kotPrintCount": 1
@@ -75,7 +76,7 @@
     ],
     "totalAmount": 250,
     "idempotencyKey": "84efaa77-932e-4354-a408-660ff4ea1bd7",
-    "status": "New",
+    "status": "Completed",
     "createdAt": 1791704966404
   },
   {
