@@ -849,11 +849,9 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
     store.lastResetBusinessDate = currentBusinessDate;
     await saveDailyReportsStore(store);
 
-    // Auto-clean: prune completed/cancelled orders older than 7 days to keep patron devices fast
-    const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    // Auto-clean at 2:00 AM: archive completed/cancelled orders and start operational shift fresh
     const freshOrders = orders.filter((o: any) => {
-      const placedAt = o.createdAt ? new Date(o.createdAt).getTime() : 0;
-      return o.status === 'New' || o.status === 'Preparing' || placedAt > sevenDaysAgoMs;
+      return o.status === 'New' || o.status === 'Preparing';
     });
 
     if (freshOrders.length !== orders.length) {
@@ -870,6 +868,7 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
 /**
  * Manual Admin Shift Reset (End-of-Day Close):
  * Allows the manager to manually close the night shift at any time.
+ * Archives current totals into daily reports and clears completed orders from active view.
  */
 export async function resetDailyShift(): Promise<{ success: boolean; report: DailyReportSummary }> {
   const currentBusinessDate = getBusinessDateKey();
@@ -882,15 +881,11 @@ export async function resetDailyShift(): Promise<{ success: boolean; report: Dai
   store.lastResetBusinessDate = currentBusinessDate;
   await saveDailyReportsStore(store);
 
-  // Prune orders older than 7 days
-  const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const filteredOrders = orders.filter((o: any) => {
-    const placedAt = o.createdAt ? new Date(o.createdAt).getTime() : 0;
-    return o.status === 'New' || o.status === 'Preparing' || placedAt > sevenDaysAgoMs;
+  // Archive completed and cancelled orders so active operational dashboard starts fresh with 0 orders
+  const remainingActiveOrders = orders.filter((o: any) => {
+    return o.status === 'New' || o.status === 'Preparing';
   });
-  if (filteredOrders.length !== orders.length) {
-    await saveOrders(filteredOrders);
-  }
+  await saveOrders(remainingActiveOrders);
 
   revalidatePath('/admin');
   revalidatePath('/admin/orders');
@@ -906,9 +901,29 @@ export async function get7DayZReports(): Promise<DailyReportSummary[]> {
   const orders = await getOrders();
   const currentBusinessDate = getBusinessDateKey();
 
-  const todayLiveReport = computeZReportFromOrders(orders, currentBusinessDate, false);
+  const archivedToday = store.reports.find(r => r.dateKey === currentBusinessDate);
+  const liveShiftReport = computeZReportFromOrders(orders, currentBusinessDate, false);
+
+  const todayReport: DailyReportSummary = archivedToday
+    ? {
+        ...archivedToday,
+        totalOrders: archivedToday.totalOrders + liveShiftReport.totalOrders,
+        dineInOrders: archivedToday.dineInOrders + liveShiftReport.dineInOrders,
+        takeawayOrders: archivedToday.takeawayOrders + liveShiftReport.takeawayOrders,
+        completedOrders: archivedToday.completedOrders + liveShiftReport.completedOrders,
+        cancelledOrders: archivedToday.cancelledOrders + liveShiftReport.cancelledOrders,
+        totalRevenue: archivedToday.totalRevenue + liveShiftReport.totalRevenue,
+        cashRevenue: archivedToday.cashRevenue + liveShiftReport.cashRevenue,
+        upiRevenue: archivedToday.upiRevenue + liveShiftReport.upiRevenue,
+        cardRevenue: archivedToday.cardRevenue + liveShiftReport.cardRevenue,
+        totalDiscount: archivedToday.totalDiscount + liveShiftReport.totalDiscount,
+        totalTax: archivedToday.totalTax + liveShiftReport.totalTax,
+        itemsSold: liveShiftReport.itemsSold.length > 0 ? liveShiftReport.itemsSold : archivedToday.itemsSold,
+      }
+    : liveShiftReport;
+
   const reportMap = new Map<string, DailyReportSummary>();
-  reportMap.set(currentBusinessDate, todayLiveReport);
+  reportMap.set(currentBusinessDate, todayReport);
 
   store.reports.forEach(r => {
     if (!reportMap.has(r.dateKey)) {
