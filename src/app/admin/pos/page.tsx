@@ -1,5 +1,5 @@
 import { getCategories, getItems, getSettings, getNextInvoiceNumber } from '@/app/actions';
-import POSClient from './POSClient';
+import POSClient from '@/app/admin/pos/POSClient';
 
 export async function generateMetadata() {
   const settings = await getSettings();
