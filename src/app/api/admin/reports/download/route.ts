@@ -167,7 +167,7 @@ export async function GET(req: NextRequest) {
     csvRows.push('ITEM SALES BREAKDOWN');
     csvRows.push(['Item Name', 'Quantity Sold', 'Gross Amount (₹)'].map(escapeCsv).join(','));
     summary.topSellingItems.forEach((it: any) => {
-      csvRows.push([it.name, it.quantity, Number(it.totalAmount || 0).toFixed(2)].map(escapeCsv).join(','));
+      csvRows.push([it.name, it.quantity, Number(it.amount ?? it.totalAmount ?? 0).toFixed(2)].map(escapeCsv).join(','));
     });
     csvRows.push('');
 
