@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Store, MapPin, Phone, FileText, Printer, QrCode } from 'lucide-react';
+import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters } from '@/app/actions';
 import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
@@ -22,6 +22,12 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [selectedWindowsPrinter, setSelectedWindowsPrinter] = useState<string>(settings.printer?.windowsPrinterName || '');
   const [availablePrinters, setAvailablePrinters] = useState<string[]>([]);
   const [isTestingPrint, setIsTestingPrint] = useState<boolean>(false);
+
+  // POS Preferences state
+  const [tableCount, setTableCount] = useState<number>(settings.pos?.tableCount ?? 10);
+  const [defaultPaymentMode, setDefaultPaymentMode] = useState<'Cash' | 'UPI' | 'Card'>(settings.pos?.defaultPaymentMode || 'Cash');
+  const [defaultTaxEnabled, setDefaultTaxEnabled] = useState<boolean>(settings.pos?.defaultTaxEnabled ?? false);
+  const [taxRate, setTaxRate] = useState<number>(settings.pos?.taxRate ?? 5);
 
   useEffect(() => {
     getInstalledWindowsPrinters().then(setAvailablePrinters);
@@ -122,6 +128,12 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       acceptOrders,
       theme,
       frontPageImage,
+      pos: {
+        tableCount: Number(tableCount) || 10,
+        defaultPaymentMode,
+        defaultTaxEnabled,
+        taxRate: Number(taxRate) || 5,
+      },
       printer: {
         paperWidth: printerPaperWidth,
         autoPrintKot: printerAutoPrint,
@@ -352,6 +364,94 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
             <div className="grid gap-2">
               <label className="text-sm font-medium">Facebook URL</label>
               <input value={facebookUrl} onChange={e => setFacebookUrl(e.target.value)} placeholder="https://facebook.com/..." type="url" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+            </div>
+          </div>
+        </section>
+
+        {/* POS & Counter Billing Preferences Section */}
+        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+          <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
+            <Receipt className="w-5 h-5 text-blue-600" />
+            <h2 className="font-semibold text-lg">POS Counter Preferences</h2>
+          </div>
+
+          <div className="p-6 flex flex-col gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              {/* Number of Tables */}
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Number of Dine-In Tables</label>
+                <input
+                  type="number"
+                  min="1"
+                  max="100"
+                  value={tableCount}
+                  onChange={e => setTableCount(Math.max(1, parseInt(e.target.value) || 1))}
+                  className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary font-bold"
+                />
+                <span className="text-xs text-muted-foreground">
+                  Generates T1 through T{tableCount} table buttons on your POS billing counter.
+                </span>
+              </div>
+
+              {/* Default Payment Method */}
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Default Mode of Payment</label>
+                <div className="flex rounded-md border border-border p-1 bg-muted/20">
+                  {(['Cash', 'UPI', 'Card'] as const).map(mode => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setDefaultPaymentMode(mode)}
+                      className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
+                        defaultPaymentMode === mode
+                          ? 'bg-blue-600 text-white shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {mode === 'UPI' ? 'UPI QR' : mode}
+                    </button>
+                  ))}
+                </div>
+                <span className="text-xs text-muted-foreground">
+                  Pre-selected payment mode when creating a new bill.
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
+              {/* Default Tax / GST Status */}
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Default GST / Tax Setting</label>
+                <div className="flex items-center h-full pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={defaultTaxEnabled}
+                      onChange={e => setDefaultTaxEnabled(e.target.checked)}
+                      className="rounded border-border text-blue-600 h-4 w-4"
+                    />
+                    <span className="text-sm font-medium">
+                      Enable {taxRate}% GST by default on POS orders
+                    </span>
+                  </label>
+                </div>
+              </div>
+
+              {/* GST Tax Rate */}
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">GST Tax Rate (%)</label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min="0"
+                    max="28"
+                    value={taxRate}
+                    onChange={e => setTaxRate(Number(e.target.value) || 0)}
+                    className="w-24 border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary font-bold"
+                  />
+                  <span className="text-sm text-muted-foreground">%</span>
+                </div>
+              </div>
             </div>
           </div>
         </section>

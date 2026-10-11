@@ -216,6 +216,7 @@ export async function updateSettings(settingsData: any) {
   revalidatePath('/menu');
   revalidatePath('/admin');
   revalidatePath('/admin/settings');
+  revalidatePath('/admin/pos');
   revalidatePath('/loyalty');
 }
 
@@ -360,7 +361,7 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
     newOrder = {
       id: orderId,
       ...orderData,
-      status: 'New',
+      status: orderData.status || 'New',
       createdAt: timestamp,
     };
 
@@ -384,7 +385,7 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
       id: orderId,
       ...orderData,
       idempotencyKey,
-      status: 'New',
+      status: orderData.status || 'New',
       createdAt: timestamp,
     };
     

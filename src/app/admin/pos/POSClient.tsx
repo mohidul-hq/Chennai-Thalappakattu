@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo } from 'react';
+import { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Search,
   Plus,
@@ -16,10 +16,11 @@ import {
   UtensilsCrossed,
   ChefHat,
   ShoppingBag,
-  RefreshCw,
   CheckCircle,
-  Clock,
-  Sparkles,
+  Zap,
+  Keyboard,
+  X,
+  Coins,
 } from 'lucide-react';
 import { placeOrder, getNextInvoiceNumber } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
@@ -33,7 +34,41 @@ interface POSClientProps {
   nextInvoiceNo: string;
 }
 
-const COMMON_TABLES = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '12', 'Takeaway'];
+// Simple synthesizer sound for tactile POS counter feedback
+const playAudioFeedback = (type: 'add' | 'settle' | 'remove' = 'add') => {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (type === 'add') {
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      gain.gain.setValueAtTime(0.08, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.05);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.05);
+    } else if (type === 'settle') {
+      osc.frequency.setValueAtTime(587.33, ctx.currentTime);
+      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.08);
+      gain.gain.setValueAtTime(0.12, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.2);
+    } else if (type === 'remove') {
+      osc.frequency.setValueAtTime(350, ctx.currentTime);
+      gain.gain.setValueAtTime(0.06, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.04);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.04);
+    }
+  } catch {
+    // Ignore audio permission or context errors
+  }
+};
 
 export default function POSClient({
   categories,
@@ -41,6 +76,19 @@ export default function POSClient({
   settings,
   nextInvoiceNo: initialInvoiceNo,
 }: POSClientProps) {
+  // Settings values with robust defaults
+  const configuredTableCount = Math.max(1, Number(settings?.pos?.tableCount) || 10);
+  const defaultPaymentMode = (settings?.pos?.defaultPaymentMode as PaymentMethod) || 'Cash';
+  const defaultTaxEnabled = settings?.pos?.defaultTaxEnabled ?? false;
+  const taxRatePercent = Number(settings?.pos?.taxRate ?? 5);
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Generate dynamic table numbers [1, 2, 3, ... tableCount]
+  const tableList = useMemo(() => {
+    return Array.from({ length: configuredTableCount }, (_, i) => (i + 1).toString());
+  }, [configuredTableCount]);
+
   // Order Header state
   const [orderType, setOrderType] = useState<'Dine-In' | 'Takeaway'>('Dine-In');
   const [tableNumber, setTableNumber] = useState<string>('1');
@@ -56,8 +104,11 @@ export default function POSClient({
   const [cart, setCart] = useState<POSOrderItem[]>([]);
   const [discountType, setDiscountType] = useState<'percent' | 'flat'>('flat');
   const [discountValue, setDiscountValue] = useState<number>(0);
-  const [taxEnabled, setTaxEnabled] = useState<boolean>(false);
-  const [paymentMode, setPaymentMode] = useState<PaymentMethod>('Cash');
+  const [taxEnabled, setTaxEnabled] = useState<boolean>(defaultTaxEnabled);
+  const [paymentMode, setPaymentMode] = useState<PaymentMethod>(defaultPaymentMode);
+
+  // Cash Tender / Change Calculator state
+  const [cashTendered, setCashTendered] = useState<number | ''>('');
 
   // Order submission & Printing state
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
@@ -65,6 +116,7 @@ export default function POSClient({
   const [printModalOpen, setPrintModalOpen] = useState<boolean>(false);
   const [printModalTab, setPrintModalTab] = useState<'bill' | 'kot'>('bill');
   const [successToast, setSuccessToast] = useState<string>('');
+  const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
 
   // Restore draft cart from localStorage on mount and set dynamic page title
   useEffect(() => {
@@ -118,8 +170,9 @@ export default function POSClient({
     });
   }, [initialItems, selectedCategory, searchQuery]);
 
-  // Cart mutations
+  // Cart mutations with audio feedback
   const addToCart = (item: any) => {
+    playAudioFeedback('add');
     setCart(prev => {
       const existing = prev.find(i => i.id === item.id);
       if (existing) {
@@ -142,6 +195,11 @@ export default function POSClient({
   };
 
   const updateQuantity = (id: number | string, delta: number) => {
+    if (delta > 0) {
+      playAudioFeedback('add');
+    } else {
+      playAudioFeedback('remove');
+    }
     setCart(prev => {
       return prev
         .map(i => {
@@ -156,6 +214,7 @@ export default function POSClient({
   };
 
   const removeFromCart = (id: number | string) => {
+    playAudioFeedback('remove');
     setCart(prev => prev.filter(i => i.id !== id));
   };
 
@@ -166,8 +225,10 @@ export default function POSClient({
   };
 
   const clearCart = () => {
+    playAudioFeedback('remove');
     setCart([]);
     setDiscountValue(0);
+    setCashTendered('');
     localStorage.removeItem('shifa_pos_draft_cart');
   };
 
@@ -185,23 +246,49 @@ export default function POSClient({
   }, [subtotal, discountType, discountValue]);
 
   const taxAmount = useMemo(() => {
-    if (!taxEnabled) return 0;
-    return (subtotal - discountAmount) * 0.05; // 5% GST
-  }, [subtotal, discountAmount, taxEnabled]);
+    if (!taxEnabled || taxRatePercent <= 0) return 0;
+    return (subtotal - discountAmount) * (taxRatePercent / 100);
+  }, [subtotal, discountAmount, taxEnabled, taxRatePercent]);
 
   const grandTotal = useMemo(() => {
     return Math.max(0, Math.round(subtotal - discountAmount + taxAmount));
   }, [subtotal, discountAmount, taxAmount]);
 
+  // Cash change calculations
+  const changeDue = useMemo(() => {
+    if (typeof cashTendered !== 'number' || cashTendered <= 0) return null;
+    return cashTendered - grandTotal;
+  }, [cashTendered, grandTotal]);
+
+  // Common Indian rupee note suggestions for instant calculation
+  const cashSuggestions = useMemo(() => {
+    if (grandTotal <= 0) return [];
+    const suggestions: number[] = [grandTotal];
+    const standardNotes = [50, 100, 200, 500, 1000, 2000];
+    for (const note of standardNotes) {
+      if (note >= grandTotal && !suggestions.includes(note)) {
+        suggestions.push(note);
+      }
+    }
+    const next100 = Math.ceil(grandTotal / 100) * 100;
+    if (next100 > grandTotal && !suggestions.includes(next100)) {
+      suggestions.push(next100);
+    }
+    return suggestions.sort((a, b) => a - b).slice(0, 4);
+  }, [grandTotal]);
+
   // Order Submission & Printing
   const handleSubmitOrder = async (
     status: 'New' | 'Completed',
-    printType: 'kot' | 'bill' | 'none'
+    printType: 'kot' | 'bill' | 'none',
+    overridePaymentMode?: PaymentMethod
   ) => {
     if (cart.length === 0) {
-      alert('Please add at least one item to the cart.');
+      alert('Please add at least one item to the order.');
       return;
     }
+
+    const selectedPayMode = overridePaymentMode || paymentMode;
 
     setIsSubmitting(true);
     try {
@@ -218,17 +305,18 @@ export default function POSClient({
         discountPercent: discountType === 'percent' ? discountValue : undefined,
         taxAmount,
         totalAmount: grandTotal,
-        paymentMode,
+        paymentMode: selectedPayMode,
         status,
         createdAt: Date.now(),
       };
 
       const res = await placeOrder(orderPayload, idempotencyKey);
       if (res.success) {
+        playAudioFeedback('settle');
         const fullOrder = { ...orderPayload, id: res.orderId };
         setLastPlacedOrder(fullOrder);
 
-        // Print triggers
+        // Immediate silent print trigger
         if (printType === 'kot') {
           PrinterService.printKOT({
             id: 'KOT-' + Date.now(),
@@ -269,10 +357,56 @@ export default function POSClient({
     }
   };
 
+  // 1-Click Instant Cash Checkout & Settle
+  const handleQuickCashSettle = async () => {
+    setPaymentMode('Cash');
+    await handleSubmitOrder('Completed', 'bill', 'Cash');
+  };
+
+  // Keyboard shortcuts handler for rapid POS counter operations
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName);
+
+      if (e.key === 'F1') {
+        e.preventDefault();
+        setPaymentMode('Cash');
+      } else if (e.key === 'F2') {
+        e.preventDefault();
+        setPaymentMode('UPI');
+      } else if (e.key === 'F3' || (!isTyping && e.key === '/')) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+      } else if (e.key === 'F4') {
+        e.preventDefault();
+        if (cart.length > 0 && !isSubmitting) {
+          handleSubmitOrder('Completed', 'bill');
+        }
+      } else if (e.key === 'F8') {
+        e.preventDefault();
+        if (cart.length > 0 && !isSubmitting) {
+          handleSubmitOrder('New', 'kot');
+        }
+      } else if (e.altKey && (e.key === 'q' || e.key === 'Q')) {
+        e.preventDefault();
+        if (cart.length > 0 && !isSubmitting) {
+          handleQuickCashSettle();
+        }
+      } else if (e.key === 'Escape') {
+        if (searchQuery) setSearchQuery('');
+        if (showShortcutsModal) setShowShortcutsModal(false);
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [cart, isSubmitting, searchQuery, showShortcutsModal]);
+
   return (
-    <div className="flex flex-col h-[calc(100vh-5rem)] gap-4 overflow-hidden">
-      {/* Top Banner / Order Metadata Bar */}
-      <div className="bg-card border border-border rounded-2xl p-4 shadow-xs flex flex-wrap items-center justify-between gap-4 shrink-0">
+    <div className="flex flex-col h-[calc(100vh-5rem)] gap-3 overflow-hidden select-none">
+      {/* Top Bar: Dynamic Hotel Title, Order Type & Dynamic Table Selection */}
+      <div className="bg-card border border-border rounded-2xl p-3 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex flex-wrap items-center gap-3">
           {/* Dynamic Hotel Name Title */}
           <div className="flex items-center gap-2.5 pr-3 border-r border-border">
@@ -283,11 +417,11 @@ export default function POSClient({
               <h1 className="text-sm font-bold tracking-wider uppercase text-foreground leading-none">
                 {settings?.restaurantName || 'Hotel'}
               </h1>
-              <span className="text-[10px] text-muted-foreground font-semibold">POS Billing</span>
+              <span className="text-[10px] text-muted-foreground font-semibold">POS Billing Counter</span>
             </div>
           </div>
 
-          {/* Order Type Toggle */}
+          {/* Dine-In vs Takeaway Selector */}
           <div className="flex bg-muted p-1 rounded-xl">
             <button
               onClick={() => handleOrderTypeChange('Dine-In')}
@@ -303,7 +437,7 @@ export default function POSClient({
               onClick={() => handleOrderTypeChange('Takeaway')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
                 orderType === 'Takeaway'
-                  ? 'bg-blue-600 text-white shadow-xs'
+                  ? 'bg-amber-600 text-white shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -311,51 +445,68 @@ export default function POSClient({
             </button>
           </div>
 
-          {/* Table Chips (Dine-in) */}
-          {orderType === 'Dine-In' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto max-w-[320px] sm:max-w-md py-1">
-              {COMMON_TABLES.filter(t => t !== 'Takeaway').map(t => (
+          {/* Dynamic Table Buttons (Generated from Settings: T1 .. T{tableCount}) */}
+          {orderType === 'Dine-In' ? (
+            <div className="flex items-center gap-1.5 overflow-x-auto max-w-[280px] sm:max-w-md lg:max-w-lg py-0.5 scrollbar-thin">
+              {tableList.map(t => (
                 <button
                   key={t}
                   onClick={() => setTableNumber(t)}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all shrink-0 ${
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all shrink-0 ${
                     tableNumber === t
-                      ? 'bg-amber-500 text-white shadow-xs scale-105'
-                      : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground'
+                      ? 'bg-amber-500 text-white shadow-md scale-105 ring-2 ring-amber-300 dark:ring-amber-700'
+                      : 'bg-muted/80 hover:bg-muted text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   T{t}
                 </button>
               ))}
             </div>
+          ) : (
+            <div className="bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 px-3 py-1 rounded-lg text-xs font-bold border border-amber-300/40">
+              🥡 Parcel / Takeaway Order
+            </div>
           )}
 
           {/* Custom Table Input */}
-          <div className="flex items-center gap-1 text-xs">
-            <span className="text-muted-foreground font-medium">Table:</span>
-            <input
-              type="text"
-              value={tableNumber}
-              onChange={e => setTableNumber(e.target.value)}
-              className="w-20 bg-background border border-border rounded-lg px-2 py-1 text-xs font-bold text-center focus:outline-hidden focus:ring-1 focus:ring-blue-500"
-            />
-          </div>
+          {orderType === 'Dine-In' && (
+            <div className="flex items-center gap-1 text-xs">
+              <span className="text-muted-foreground font-medium">Table:</span>
+              <input
+                type="text"
+                value={tableNumber}
+                onChange={e => setTableNumber(e.target.value)}
+                placeholder="T#"
+                className="w-16 bg-background border border-border rounded-lg px-2 py-1 text-xs font-bold text-center focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+              />
+            </div>
+          )}
         </div>
 
-        <div className="flex items-center gap-3 text-xs">
-          <div className="flex items-center gap-2">
+        {/* Invoice info & Action Shortcuts */}
+        <div className="flex items-center gap-2 text-xs">
+          <div className="flex items-center gap-1.5 bg-muted/60 px-2.5 py-1 rounded-xl">
             <span className="text-muted-foreground">Invoice:</span>
-            <span className="font-mono font-bold bg-muted px-2 py-1 rounded-lg text-foreground">
+            <span className="font-mono font-bold text-foreground">
               #{invoiceNo}
             </span>
           </div>
+
+          <button
+            onClick={() => setShowShortcutsModal(true)}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground font-medium transition-colors"
+            title="Keyboard Shortcuts (F1, F2, F4, F8)"
+          >
+            <Keyboard className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Shortcuts</span>
+          </button>
 
           <button
             onClick={() => {
               if (lastPlacedOrder) {
                 setPrintModalOpen(true);
               } else {
-                alert('Place an order first to open receipt console.');
+                alert('Place or settle an order first to open receipt console.');
               }
             }}
             className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted font-semibold transition-colors shadow-xs"
@@ -366,34 +517,35 @@ export default function POSClient({
         </div>
       </div>
 
-      {/* Main Grid: Left Catalog, Right Cart */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 flex-1 min-h-0 overflow-hidden">
-        {/* LEFT COLUMN: Catalog (7 cols on lg) */}
+      {/* Main Grid: Left Catalog, Right Cart & Settlement */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1 min-h-0 overflow-hidden">
+        {/* LEFT COLUMN: Catalog (7 cols on lg, 8 cols on xl) */}
         <div className="lg:col-span-7 xl:col-span-8 flex flex-col h-full bg-card border border-border rounded-2xl overflow-hidden shadow-xs">
-          {/* Search & Category Pills */}
-          <div className="p-4 border-b border-border space-y-3 bg-muted/20 shrink-0">
-            {/* Search input */}
+          {/* Search & Category Filter */}
+          <div className="p-3 border-b border-border space-y-2.5 bg-muted/20 shrink-0">
+            {/* Search Input */}
             <div className="relative">
               <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2" />
               <input
+                ref={searchInputRef}
                 type="text"
-                placeholder="Search food items by name..."
+                placeholder="Search menu items by name or description... (Press / to focus)"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                className="w-full bg-background border border-border rounded-xl pl-10 pr-4 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                className="w-full bg-background border border-border rounded-xl pl-10 pr-9 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
               />
               {searchQuery && (
                 <button
                   onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground hover:text-foreground"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground"
                 >
-                  Clear
+                  <X className="w-3.5 h-3.5" />
                 </button>
               )}
             </div>
 
-            {/* Categories horizontal scroll */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+            {/* Category horizontal scroll */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
               <button
                 onClick={() => setSelectedCategory('all')}
                 className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
@@ -420,15 +572,23 @@ export default function POSClient({
             </div>
           </div>
 
-          {/* Food Items Grid */}
-          <div className="p-4 flex-1 overflow-y-auto">
+          {/* Menu Items Grid */}
+          <div className="p-3 flex-1 overflow-y-auto">
             {filteredItems.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-16">
                 <UtensilsCrossed className="w-10 h-10 opacity-30 mb-2" />
-                <p className="text-sm font-medium">No menu items found</p>
+                <p className="text-sm font-medium">No menu items match your search</p>
+                {searchQuery && (
+                  <button
+                    onClick={() => setSearchQuery('')}
+                    className="text-xs text-blue-600 font-bold mt-2 hover:underline"
+                  >
+                    Clear search filter
+                  </button>
+                )}
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
                 {filteredItems.map(item => {
                   const cartItem = cart.find(c => c.id === item.id);
                   const isVeg = item.dietary === 'Veg';
@@ -436,7 +596,7 @@ export default function POSClient({
                     <div
                       key={item.id}
                       onClick={() => addToCart(item)}
-                      className={`group relative bg-background border rounded-2xl p-3 flex flex-col justify-between cursor-pointer select-none transition-all active:scale-95 shadow-xs hover:border-blue-500 hover:shadow-md ${
+                      className={`group relative bg-background border rounded-2xl p-3 flex flex-col justify-between cursor-pointer select-none transition-all active:scale-[0.98] shadow-xs hover:border-blue-500 hover:shadow-md ${
                         cartItem
                           ? 'border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/20 dark:bg-blue-950/20'
                           : 'border-border'
@@ -451,8 +611,8 @@ export default function POSClient({
                             title={item.dietary || 'Non-Veg'}
                           />
                           {cartItem && (
-                            <span className="bg-blue-600 text-white text-[11px] font-bold px-2 py-0.5 rounded-full">
-                              {cartItem.quantity}x
+                            <span className="bg-blue-600 text-white text-[11px] font-black px-2 py-0.5 rounded-full shadow-xs">
+                              {cartItem.quantity} in cart
                             </span>
                           )}
                         </div>
@@ -465,9 +625,34 @@ export default function POSClient({
                         <span className="font-extrabold text-sm text-foreground">
                           ₹{item.price}
                         </span>
-                        <div className="w-7 h-7 rounded-xl bg-muted group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center transition-colors">
-                          <Plus className="w-4 h-4" />
-                        </div>
+
+                        {/* If already in cart, show quick stepper right on the card */}
+                        {cartItem ? (
+                          <div
+                            onClick={e => e.stopPropagation()}
+                            className="flex items-center gap-1 bg-muted rounded-lg p-0.5"
+                          >
+                            <button
+                              onClick={() => updateQuantity(item.id, -1)}
+                              className="w-5 h-5 rounded-md bg-background hover:bg-muted-foreground/10 flex items-center justify-center text-foreground font-bold"
+                            >
+                              <Minus className="w-3 h-3" />
+                            </button>
+                            <span className="w-5 text-center text-xs font-bold">
+                              {cartItem.quantity}
+                            </span>
+                            <button
+                              onClick={() => updateQuantity(item.id, 1)}
+                              className="w-5 h-5 rounded-md bg-background hover:bg-muted-foreground/10 flex items-center justify-center text-foreground font-bold"
+                            >
+                              <Plus className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="w-7 h-7 rounded-xl bg-muted group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center transition-colors">
+                            <Plus className="w-4 h-4" />
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -477,13 +662,13 @@ export default function POSClient({
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Real-Time Cart & Settle Panel (5 cols on lg) */}
+        {/* RIGHT COLUMN: Real-Time Cart & Settle Panel */}
         <div className="lg:col-span-5 xl:col-span-4 flex flex-col h-full bg-card border border-border rounded-2xl overflow-hidden shadow-xs">
           {/* Cart Header */}
-          <div className="p-4 border-b border-border bg-muted/20 flex items-center justify-between shrink-0">
+          <div className="p-3 border-b border-border bg-muted/20 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">
               <ShoppingBag className="w-4 h-4 text-blue-600" />
-              <h3 className="font-bold text-sm">Current Order</h3>
+              <h3 className="font-bold text-sm">Active Order</h3>
               <span className="bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-bold text-xs px-2 py-0.5 rounded-full">
                 {cart.reduce((a, b) => a + b.quantity, 0)} items
               </span>
@@ -491,43 +676,43 @@ export default function POSClient({
             {cart.length > 0 && (
               <button
                 onClick={clearCart}
-                className="text-xs text-red-500 hover:text-red-600 font-semibold flex items-center gap-1 transition-colors"
+                className="text-xs text-red-500 hover:text-red-600 font-semibold flex items-center gap-1 transition-colors px-2 py-1 rounded-md hover:bg-red-50 dark:hover:bg-red-950/30"
               >
-                <Trash2 className="w-3.5 h-3.5" /> Clear
+                <Trash2 className="w-3.5 h-3.5" /> Clear Cart
               </button>
             )}
           </div>
 
           {/* Cart Items List */}
-          <div className="p-4 flex-1 overflow-y-auto space-y-3">
+          <div className="p-3 flex-1 overflow-y-auto space-y-2.5">
             {cart.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-16">
-                <ShoppingBag className="w-10 h-10 opacity-30 mb-2" />
-                <p className="text-sm font-medium">Cart is empty</p>
-                <p className="text-xs text-muted-foreground/80 mt-1">
-                  Tap food items from catalog to add
+              <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-12">
+                <ShoppingBag className="w-12 h-12 opacity-25 mb-2" />
+                <p className="text-sm font-semibold">Your cart is empty</p>
+                <p className="text-xs text-muted-foreground/80 mt-1 text-center max-w-[200px]">
+                  Click or tap any menu item from the left catalog to add
                 </p>
               </div>
             ) : (
               cart.map(item => (
                 <div
                   key={item.id}
-                  className="bg-background border border-border rounded-xl p-3 space-y-2 shadow-xs"
+                  className="bg-background border border-border rounded-xl p-2.5 space-y-2 shadow-xs"
                 >
                   <div className="flex items-start justify-between gap-2">
-                    <span className="font-bold text-sm leading-tight flex-1">
+                    <span className="font-bold text-xs leading-tight flex-1">
                       {item.name}
                     </span>
-                    <span className="font-extrabold text-sm text-foreground">
+                    <span className="font-extrabold text-xs text-foreground">
                       ₹{item.price * item.quantity}
                     </span>
                   </div>
 
                   {/* Quantity Stepper & Cooking Notes */}
-                  <div className="flex items-center justify-between gap-2 pt-1">
+                  <div className="flex items-center justify-between gap-1.5 pt-0.5">
                     <input
                       type="text"
-                      placeholder="Chef note (e.g. less spicy)"
+                      placeholder="Special note (e.g. less spicy)..."
                       value={item.notes || ''}
                       onChange={e => updateItemNotes(item.id, e.target.value)}
                       className="flex-1 bg-muted/40 border border-border rounded-lg px-2 py-1 text-[11px] focus:outline-hidden focus:ring-1 focus:ring-blue-500"
@@ -561,14 +746,14 @@ export default function POSClient({
             )}
           </div>
 
-          {/* Pricing Summary & Discounts */}
-          <div className="p-4 border-t border-border bg-muted/10 space-y-2 text-xs shrink-0">
+          {/* Pricing Summary, GST & Discount */}
+          <div className="p-3 border-t border-border bg-muted/10 space-y-2 text-xs shrink-0">
             <div className="flex justify-between text-muted-foreground">
               <span>Subtotal:</span>
               <span className="font-bold text-foreground">₹{subtotal.toFixed(2)}</span>
             </div>
 
-            {/* Discount selector */}
+            {/* Discount Selector */}
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-1 text-muted-foreground">
                 <Percent className="w-3.5 h-3.5" />
@@ -604,16 +789,18 @@ export default function POSClient({
               </div>
             </div>
 
-            {/* GST toggle */}
+            {/* Dynamic GST Toggle (initialized from Settings pos.defaultTaxEnabled) */}
             <div className="flex items-center justify-between">
               <label className="flex items-center gap-2 cursor-pointer text-muted-foreground select-none">
                 <input
                   type="checkbox"
                   checked={taxEnabled}
                   onChange={e => setTaxEnabled(e.target.checked)}
-                  className="rounded border-border text-blue-600"
+                  className="rounded border-border text-blue-600 h-4 w-4"
                 />
-                <span>Apply GST (5%)</span>
+                <span className="font-medium text-foreground">
+                  Apply GST ({taxRatePercent}%)
+                </span>
               </label>
               {taxEnabled && (
                 <span className="font-bold text-foreground">₹{taxAmount.toFixed(2)}</span>
@@ -623,14 +810,14 @@ export default function POSClient({
             {/* Grand Total */}
             <div className="flex justify-between items-center pt-2 border-t border-border">
               <span className="font-extrabold text-sm text-foreground">Grand Total:</span>
-              <span className="font-black text-xl text-blue-600 dark:text-blue-400">
+              <span className="font-black text-2xl text-blue-600 dark:text-blue-400">
                 ₹{grandTotal.toFixed(2)}
               </span>
             </div>
           </div>
 
-          {/* Payment Mode Selector */}
-          <div className="px-4 py-2 border-t border-border bg-muted/20 flex gap-1.5 shrink-0">
+          {/* Payment Mode Selector (default preselected from Settings pos.defaultPaymentMode) */}
+          <div className="px-3 py-2 border-t border-border bg-muted/20 flex gap-1.5 shrink-0">
             <button
               onClick={() => setPaymentMode('Cash')}
               className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${
@@ -663,29 +850,84 @@ export default function POSClient({
             </button>
           </div>
 
-          {/* Primary Action Buttons */}
-          <div className="p-4 border-t border-border bg-background grid grid-cols-2 gap-2 shrink-0">
-            {/* Fire KOT */}
+          {/* Cash Tendered & Change Calculator (Active when Cash is chosen) */}
+          {paymentMode === 'Cash' && grandTotal > 0 && (
+            <div className="px-3 py-2 border-t border-border bg-emerald-500/5 space-y-1.5 shrink-0">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-muted-foreground flex items-center gap-1">
+                  <Coins className="w-3.5 h-3.5 text-emerald-600" /> Cash Tendered:
+                </span>
+                <div className="flex items-center gap-1">
+                  {cashSuggestions.map(note => (
+                    <button
+                      key={note}
+                      onClick={() => setCashTendered(note)}
+                      className="px-1.5 py-0.5 rounded bg-background border border-border hover:border-emerald-500 text-[10px] font-bold text-foreground transition-colors"
+                    >
+                      ₹{note}
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="₹..."
+                    value={cashTendered || ''}
+                    onChange={e => setCashTendered(e.target.value ? Number(e.target.value) : '')}
+                    className="w-16 bg-background border border-border rounded px-1.5 py-0.5 text-right font-bold text-xs"
+                  />
+                </div>
+              </div>
+
+              {changeDue !== null && (
+                <div
+                  className={`text-xs font-black px-2 py-1 rounded-md flex justify-between items-center ${
+                    changeDue >= 0
+                      ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                      : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                  }`}
+                >
+                  <span>{changeDue >= 0 ? 'Change to Return:' : 'Remaining Due:'}</span>
+                  <span className="text-sm font-extrabold">₹{Math.abs(changeDue).toFixed(0)}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Primary Action Buttons Bar */}
+          <div className="p-3 border-t border-border bg-background flex flex-col gap-2 shrink-0">
+            {/* 1-Click Instant Cash & Settle */}
             <button
-              onClick={() => handleSubmitOrder('New', 'kot')}
+              onClick={handleQuickCashSettle}
               disabled={isSubmitting || cart.length === 0}
-              className="py-3 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all disabled:opacity-50"
-              title="Save order and print kitchen ticket"
+              className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all disabled:opacity-50"
+              title="Settle instantly with Cash and print customer receipt (Alt+Q)"
             >
-              <ChefHat className="w-4 h-4" />
-              <span>Fire KOT</span>
+              <Zap className="w-4 h-4 fill-current" />
+              <span>⚡ Quick Cash & Settle (Print Bill)</span>
             </button>
 
-            {/* Settle & Print Bill */}
-            <button
-              onClick={() => handleSubmitOrder('Completed', 'bill')}
-              disabled={isSubmitting || cart.length === 0}
-              className="py-3 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all disabled:opacity-50"
-              title="Collect payment and print customer tax receipt"
-            >
-              <Receipt className="w-4 h-4" />
-              <span>Settle & Bill</span>
-            </button>
+            {/* Split row: Fire KOT & Settle with selected mode */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                onClick={() => handleSubmitOrder('New', 'kot')}
+                disabled={isSubmitting || cart.length === 0}
+                className="py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition-all disabled:opacity-50"
+                title="Save order and fire KOT to kitchen printer (F8)"
+              >
+                <ChefHat className="w-3.5 h-3.5" />
+                <span>Fire KOT (F8)</span>
+              </button>
+
+              <button
+                onClick={() => handleSubmitOrder('Completed', 'bill')}
+                disabled={isSubmitting || cart.length === 0}
+                className="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition-all disabled:opacity-50"
+                title="Settle with active payment mode and print bill (F4)"
+              >
+                <Receipt className="w-3.5 h-3.5" />
+                <span>Settle & Bill (F4)</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -695,6 +937,64 @@ export default function POSClient({
         <div className="fixed bottom-6 right-6 z-50 bg-emerald-600 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-sm font-bold animate-bounce">
           <CheckCircle className="w-5 h-5" />
           <span>{successToast}</span>
+        </div>
+      )}
+
+      {/* Keyboard Shortcuts Modal */}
+      {showShortcutsModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-border">
+              <h3 className="font-bold text-sm flex items-center gap-2">
+                <Keyboard className="w-4 h-4 text-blue-600" />
+                POS Speed Shortcuts
+              </h3>
+              <button
+                onClick={() => setShowShortcutsModal(false)}
+                className="p-1 rounded-md hover:bg-muted text-muted-foreground"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">Focus Food Search</span>
+                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">/</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">Select Cash Mode</span>
+                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">F1</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">Select UPI QR Mode</span>
+                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">F2</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">⚡ Quick Cash & Settle</span>
+                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">Alt + Q</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">Settle & Print Bill</span>
+                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">F4</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">Fire KOT to Kitchen</span>
+                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">F8</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1">
+                <span className="text-muted-foreground">Clear Search / Close</span>
+                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">Esc</kbd>
+              </div>
+            </div>
+
+            <button
+              onClick={() => setShowShortcutsModal(false)}
+              className="w-full py-2 bg-blue-600 text-white rounded-xl font-bold text-xs hover:bg-blue-700 transition-colors"
+            >
+              Got it
+            </button>
+          </div>
         </div>
       )}
 
