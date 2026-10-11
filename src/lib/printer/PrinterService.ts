@@ -2,9 +2,11 @@ import { POSOrder, KOTBatch, DailySalesReport, PrinterConfig } from './types';
 import { getStoredPrinterConfig, saveStoredPrinterConfig } from './printerStorage';
 import { UniversalPrinter } from './UniversalPrint';
 import { EscPosGenerator } from './EscPosGenerator';
+import { TextFormatter } from './TextFormatter';
 import { ReceiptRenderer } from './ReceiptRenderer';
 import { WebBluetoothDriver } from './WebBluetoothDriver';
 import { WebUsbDriver } from './WebUsbDriver';
+import { printSilentViaWindows } from '@/app/actions';
 
 export class PrinterService {
   /**
@@ -18,6 +20,24 @@ export class PrinterService {
     const config = { ...getStoredPrinterConfig(), ...overrideConfig };
 
     try {
+      if (config.engine === 'windows-spooler') {
+        const formatter = new TextFormatter(config.paperWidth);
+        const lines: string[] = [];
+        if (isDuplicate) lines.push(formatter.center('*** DUPLICATE KOT ***'));
+        lines.push(formatter.center(`KITCHEN TICKET #${kot.batchNumber}`));
+        lines.push(formatter.divider('='));
+        lines.push(formatter.leftRight(`Order: #${kot.orderId.slice(-6)}`, new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+        lines.push(formatter.center(`TABLE: ${kot.tableNumber}`));
+        lines.push(formatter.divider('-'));
+        for (const item of kot.items) {
+          lines.push(...formatter.formatKOTItemRow(item.name, item.quantity, item.notes));
+        }
+        lines.push(formatter.divider('='));
+        lines.push(formatter.center(`Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`));
+        lines.push('\r\n\r\n\r\n');
+        return await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
+      }
+
       if (config.engine === 'bluetooth') {
         const generator = new EscPosGenerator(config);
         const bytes = generator.buildKOT(kot, isDuplicate);
@@ -68,6 +88,40 @@ export class PrinterService {
     const config = { ...getStoredPrinterConfig(), ...overrideConfig };
 
     try {
+      if (config.engine === 'windows-spooler') {
+        const formatter = new TextFormatter(config.paperWidth);
+        const lines: string[] = [];
+        if (isDuplicate) lines.push(formatter.center('*** DUPLICATE RECEIPT ***'));
+        lines.push(formatter.center(restaurantDetails.name || 'SHIFA HOTEL'));
+        if (restaurantDetails.address) lines.push(formatter.center(restaurantDetails.address));
+        if (restaurantDetails.phone) lines.push(formatter.center(`Tel: ${restaurantDetails.phone}`));
+        if (restaurantDetails.gstin || config.gstin) lines.push(formatter.center(`GSTIN: ${restaurantDetails.gstin || config.gstin}`));
+        lines.push(formatter.divider('='));
+        lines.push(formatter.leftRight(`Inv: #${order.invoiceNo || order.id.slice(-6)}`, new Date(order.createdAt).toLocaleDateString()));
+        lines.push(formatter.leftRight(`Table: ${order.tableNumber}`, new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+        lines.push(formatter.divider('-'));
+        lines.push(formatter.leftRight('ITEM                QTY', 'AMOUNT'));
+        lines.push(formatter.divider('-'));
+        for (const item of order.items) {
+          lines.push(...formatter.formatItemRow(item.name, item.quantity, item.price, item.price * item.quantity));
+        }
+        lines.push(formatter.divider('-'));
+        lines.push(formatter.leftRight('Subtotal:', `Rs.${order.subtotal.toFixed(2)}`));
+        if (order.discountAmount && order.discountAmount > 0) {
+          lines.push(formatter.leftRight('Discount:', `-Rs.${order.discountAmount.toFixed(2)}`));
+        }
+        if (order.taxAmount && order.taxAmount > 0) {
+          lines.push(formatter.leftRight('GST / Tax:', `+Rs.${order.taxAmount.toFixed(2)}`));
+        }
+        lines.push(formatter.divider('='));
+        lines.push(formatter.leftRight('GRAND TOTAL:', `Rs.${order.totalAmount.toFixed(2)}`));
+        lines.push(formatter.divider('-'));
+        lines.push(formatter.center(`Payment: ${order.paymentMode.toUpperCase()}`));
+        lines.push(formatter.center(config.footerMessage || 'Thank you! Visit us again!'));
+        lines.push('\r\n\r\n\r\n');
+        return await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
+      }
+
       if (config.engine === 'bluetooth') {
         const generator = new EscPosGenerator(config);
         const bytes = generator.buildCustomerBill(order, restaurantDetails, isDuplicate);

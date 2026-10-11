@@ -5,6 +5,7 @@ const STORAGE_KEY = 'shifa_hotel_printer_config';
 export const DEFAULT_PRINTER_CONFIG: PrinterConfig = {
   paperWidth: '80mm',
   engine: 'universal',
+  windowsPrinterName: '',
   autoCut: true,
   openCashDrawer: true,
   autoPrintKot: false,

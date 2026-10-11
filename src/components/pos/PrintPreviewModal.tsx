@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Printer, X, Settings2, Check, RefreshCw, Bluetooth, Usb, Globe, Sliders } from 'lucide-react';
+import { Printer, X, Settings2, Check, RefreshCw, Bluetooth, Usb, Globe, Sliders, Zap } from 'lucide-react';
 import { POSOrder, KOTBatch, PrinterConfig, PaperWidth, PrintEngine } from '@/lib/printer/types';
 import { getStoredPrinterConfig, saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
@@ -258,15 +258,15 @@ export default function PrintPreviewModal({
                     <Globe className="w-3 h-3" /> System
                   </button>
                   <button
-                    onClick={handleConnectBluetooth}
+                    onClick={() => handleConfigChange({ engine: 'windows-spooler' })}
                     className={`flex-1 py-1.5 rounded-md font-medium text-xs flex items-center justify-center gap-1 transition-colors ${
-                      config.engine === 'bluetooth'
+                      config.engine === 'windows-spooler'
                         ? 'bg-blue-600 text-white shadow-xs'
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
-                    title="Direct Bluetooth pairing"
+                    title="Silent background printing with 0 popups via Windows spooler"
                   >
-                    <Bluetooth className="w-3 h-3" /> BT Raw
+                    <Zap className="w-3 h-3 text-amber-300" /> Silent Spool
                   </button>
                   <button
                     onClick={() => handleConfigChange({ engine: 'usb' })}
@@ -297,8 +297,19 @@ export default function PrintPreviewModal({
           </div>
         )}
 
+        {/* Zero-Popup Tip Banner */}
+        <div className="mx-6 mt-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+          <span className="text-base leading-none">⚡</span>
+          <div>
+            <div className="font-bold">Want to print with ZERO popups?</div>
+            <div className="mt-0.5 text-[11px] opacity-90">
+              Run <code className="bg-amber-100 dark:bg-amber-900/60 px-1 py-0.5 rounded font-mono font-bold">Start-Shifa-POS-Silent.bat</code> to launch Chrome in Kiosk mode, OR select <strong>Silent Spool</strong> above!
+            </div>
+          </div>
+        </div>
+
         {/* Tab Selection */}
-        <div className="flex items-center gap-2 px-6 pt-4">
+        <div className="flex items-center gap-2 px-6 pt-3">
           <button
             onClick={() => setActiveTab('bill')}
             className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all ${

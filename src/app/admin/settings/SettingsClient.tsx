@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Save, Store, MapPin, Phone, FileText, Printer, QrCode } from 'lucide-react';
-import { updateSettings, uploadImage, toggleMaintenanceMode } from '@/app/actions';
+import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters } from '@/app/actions';
 import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
 
@@ -19,7 +19,13 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [printerAutoPrint, setPrinterAutoPrint] = useState<boolean>(settings.printer?.autoPrintKot ?? false);
   const [upiId, setUpiId] = useState<string>(settings.printer?.upiId || '');
   const [footerMessage, setFooterMessage] = useState<string>(settings.printer?.footerMessage || 'Thank you for dining with us! Visit again.');
+  const [selectedWindowsPrinter, setSelectedWindowsPrinter] = useState<string>(settings.printer?.windowsPrinterName || '');
+  const [availablePrinters, setAvailablePrinters] = useState<string[]>([]);
   const [isTestingPrint, setIsTestingPrint] = useState<boolean>(false);
+
+  useEffect(() => {
+    getInstalledWindowsPrinters().then(setAvailablePrinters);
+  }, []);
 
   const [showDietary, setShowDietary] = useState(settings.showDietary ?? true);
   const [showTodaySpecial, setShowTodaySpecial] = useState(settings.showTodaySpecial ?? false);
@@ -121,6 +127,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
         autoPrintKot: printerAutoPrint,
         upiId,
         footerMessage,
+        windowsPrinterName: selectedWindowsPrinter,
       },
       loyalty: {
         enabled: loyaltyEnabled,
@@ -146,6 +153,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       gstin,
       fssai,
       footerMessage,
+      windowsPrinterName: selectedWindowsPrinter,
     });
     setSettings(payload);
     alert('Settings saved successfully!');
@@ -445,6 +453,25 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               />
               <span className="text-xs text-muted-foreground">
                 When provided, a scannable payment QR code will be generated on every customer bill.
+              </span>
+            </div>
+
+            <div className="grid gap-2">
+              <label className="text-sm font-medium">Silent Windows Printer (Direct Spooler)</label>
+              <select
+                value={selectedWindowsPrinter}
+                onChange={e => setSelectedWindowsPrinter(e.target.value)}
+                className="border border-border rounded-md px-3 py-2 bg-background text-sm outline-none focus:border-primary"
+              >
+                <option value="">Default Windows Printer</option>
+                {availablePrinters.map(p => (
+                  <option key={p} value={p}>
+                    {p}
+                  </option>
+                ))}
+              </select>
+              <span className="text-xs text-muted-foreground">
+                Select your printer (e.g. EPSON or Thermal printer) to enable zero-popup direct spooling.
               </span>
             </div>
 

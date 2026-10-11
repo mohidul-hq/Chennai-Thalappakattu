@@ -1,12 +1,13 @@
 export type PaperWidth = '58mm' | '80mm';
 
-export type PrintEngine = 'universal' | 'bluetooth' | 'usb';
+export type PrintEngine = 'universal' | 'windows-spooler' | 'bluetooth' | 'usb';
 
 export type PaymentMethod = 'Cash' | 'UPI' | 'Card' | 'Pending';
 
 export interface PrinterConfig {
   paperWidth: PaperWidth;
   engine: PrintEngine;
+  windowsPrinterName?: string;
   autoCut: boolean;
   openCashDrawer: boolean;
   autoPrintKot: boolean;

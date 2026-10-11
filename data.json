@@ -1264,6 +1264,14 @@
       "googleReviewUrl": "https://www.instagram.com/",
       "instagramUrl": "https://www.instagram.com/",
       "facebookUrl": "https://www.instagram.com/"
+    },
+    "gstin": "33AAEFT7567M1ZL",
+    "fssai": "1020045504879",
+    "printer": {
+      "paperWidth": "80mm",
+      "autoPrintKot": false,
+      "upiId": "mohidulh71-2@okhdfcbank",
+      "footerMessage": "Thank you for dining with us! Visit again."
     }
   }
 }

@@ -2,9 +2,14 @@
 
 import fs from 'fs/promises';
 import path from 'path';
+import os from 'os';
+import { exec } from 'child_process';
+import util from 'util';
 import { revalidatePath } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import Redis from 'ioredis';
+
+const execPromise = util.promisify(exec);
 
 const DB_PATH = path.join(process.cwd(), 'data.json');
 
@@ -530,4 +535,51 @@ export async function getDailySalesSummary(): Promise<any> {
     totalTax,
     topSellingItems: [],
   };
+}
+
+export async function getInstalledWindowsPrinters(): Promise<string[]> {
+  if (process.platform !== 'win32') return [];
+  try {
+    const { stdout } = await execPromise(
+      'powershell -NoProfile -Command "Get-Printer | Select-Object -ExpandProperty Name"'
+    );
+    return stdout
+      .split('\n')
+      .map(p => p.trim())
+      .filter(p => Boolean(p));
+  } catch (e) {
+    console.error('Error fetching Windows printers:', e);
+    return [];
+  }
+}
+
+export async function printSilentViaWindows(
+  textContent: string,
+  printerName?: string
+): Promise<{ success: boolean; message?: string }> {
+  if (process.platform !== 'win32') {
+    return { success: false, message: 'Direct Windows spooler is only supported on Windows.' };
+  }
+
+  try {
+    const tempFile = path.join(os.tmpdir(), `receipt_${Date.now()}.txt`);
+    await fs.writeFile(tempFile, textContent, 'utf-8');
+
+    const printerArg = printerName ? `-Name "${printerName.replace(/"/g, '`"')}"` : '';
+    const cmd = `powershell -NoProfile -Command "Get-Content -LiteralPath '${tempFile.replace(/'/g, "''")}' -Raw | Out-Printer ${printerArg}"`;
+
+    await execPromise(cmd);
+
+    // Clean up temp file
+    try {
+      await fs.unlink(tempFile);
+    } catch {
+      // ignore
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    console.error('Silent Windows print error:', err);
+    return { success: false, message: err.message || 'Windows silent print failed' };
+  }
 }
