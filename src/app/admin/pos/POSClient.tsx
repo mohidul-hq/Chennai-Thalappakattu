@@ -432,21 +432,19 @@ export default function POSClient({
           <div className="flex bg-muted p-1 rounded-xl">
             <button
               onClick={() => handleOrderTypeChange('Dine-In')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                orderType === 'Dine-In'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${orderType === 'Dine-In'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
+                }`}
             >
               🍽️ Dine-In
             </button>
             <button
               onClick={() => handleOrderTypeChange('Takeaway')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
-                orderType === 'Takeaway'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${orderType === 'Takeaway'
+                ? 'bg-amber-600 text-white shadow-xs'
+                : 'text-muted-foreground hover:text-foreground'
+                }`}
             >
               🥡 Takeaway
             </button>
@@ -459,11 +457,10 @@ export default function POSClient({
                 <button
                   key={t}
                   onClick={() => setTableNumber(t)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all shrink-0 ${
-                    tableNumber === t
-                      ? 'bg-amber-500 text-white shadow-md scale-105 ring-2 ring-amber-300 dark:ring-amber-700'
-                      : 'bg-muted/80 hover:bg-muted text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all shrink-0 ${tableNumber === t
+                    ? 'bg-amber-500 text-white shadow-md scale-105 ring-2 ring-amber-300 dark:ring-amber-700'
+                    : 'bg-muted/80 hover:bg-muted text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   T{t}
                 </button>
@@ -555,11 +552,10 @@ export default function POSClient({
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
               <button
                 onClick={() => setSelectedCategory('all')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                  selectedCategory === 'all'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-                }`}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${selectedCategory === 'all'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+                  }`}
               >
                 All Items ({initialItems.length})
               </button>
@@ -567,11 +563,10 @@ export default function POSClient({
                 <button
                   key={cat.id}
                   onClick={() => setSelectedCategory(cat.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
-                    selectedCategory === cat.id
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${selectedCategory === cat.id
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+                    }`}
                 >
                   {cat.name}
                 </button>
@@ -603,18 +598,16 @@ export default function POSClient({
                     <div
                       key={item.id}
                       onClick={() => addToCart(item)}
-                      className={`group relative bg-background border rounded-2xl p-3 flex flex-col justify-between cursor-pointer select-none transition-all active:scale-[0.98] shadow-xs hover:border-blue-500 hover:shadow-md ${
-                        cartItem
-                          ? 'border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/20 dark:bg-blue-950/20'
-                          : 'border-border'
-                      }`}
+                      className={`group relative bg-background border rounded-2xl p-3 flex flex-col justify-between cursor-pointer select-none transition-all active:scale-[0.98] shadow-xs hover:border-blue-500 hover:shadow-md ${cartItem
+                        ? 'border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/20 dark:bg-blue-950/20'
+                        : 'border-border'
+                        }`}
                     >
                       <div>
                         <div className="flex items-center justify-between mb-1.5">
                           <span
-                            className={`w-2.5 h-2.5 rounded-full border ${
-                              isVeg ? 'border-green-600 bg-green-500' : 'border-red-600 bg-red-500'
-                            }`}
+                            className={`w-2.5 h-2.5 rounded-full border ${isVeg ? 'border-green-600 bg-green-500' : 'border-red-600 bg-red-500'
+                              }`}
                             title={item.dietary || 'Non-Veg'}
                           />
                           {cartItem && (
@@ -672,18 +665,23 @@ export default function POSClient({
         {/* RIGHT COLUMN: Real-Time Cart & Settle Panel */}
         <div className="lg:col-span-5 xl:col-span-4 flex flex-col h-full bg-card border border-border rounded-2xl overflow-hidden shadow-xs">
           {/* Cart Header */}
-          <div className="p-3 border-b border-border bg-muted/20 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
-              <ShoppingBag className="w-4 h-4 text-blue-600" />
-              <h3 className="font-bold text-sm">Active Order</h3>
-              <span className="bg-blue-100 dark:bg-blue-900/30 text-blue-700 dark:text-blue-300 font-bold text-xs px-2 py-0.5 rounded-full">
-                {cart.reduce((a, b) => a + b.quantity, 0)} items
+          <div className="p-3 border-b border-border bg-muted/30 flex items-center justify-between shrink-0">
+            <div className="flex items-center gap-2.5">
+              <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
+                <ShoppingBag className="w-4 h-4" />
+              </div>
+              <div>
+                <h3 className="font-black text-sm text-foreground leading-none">Active Order</h3>
+                <span className="text-[10px] font-semibold text-muted-foreground">Current Bill Items</span>
+              </div>
+              <span className="bg-blue-600 text-white font-black text-xs px-2.5 py-0.5 rounded-full shadow-xs tracking-wide">
+                {cart.reduce((a, b) => a + b.quantity, 0)} {cart.reduce((a, b) => a + b.quantity, 0) === 1 ? 'item' : 'items'}
               </span>
             </div>
             {cart.length > 0 && (
               <button
                 onClick={clearCart}
-                className="text-xs text-red-500 hover:text-red-600 font-semibold flex items-center gap-1 transition-colors px-2 py-1 rounded-md hover:bg-red-50 dark:hover:bg-red-950/30"
+                className="text-xs text-red-600 hover:text-red-700 font-bold flex items-center gap-1 transition-colors px-2.5 py-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 border border-red-200 dark:border-red-900/50 shadow-2xs"
               >
                 <Trash2 className="w-3.5 h-3.5" /> Clear Cart
               </button>
@@ -703,7 +701,7 @@ export default function POSClient({
                 </p>
               </div>
             ) : (
-              cart.map((item, idx) => (
+              cart.map(item => (
                 <div
                   key={item.id}
                   className="bg-card border-2 border-border/80 hover:border-blue-500/60 rounded-xl p-3 space-y-2.5 shadow-xs transition-all"
@@ -799,17 +797,15 @@ export default function POSClient({
                 <div className="flex rounded-lg border border-border bg-background p-0.5 text-[10px]">
                   <button
                     onClick={() => setDiscountType('flat')}
-                    className={`px-1.5 py-0.5 rounded font-bold ${
-                      discountType === 'flat' ? 'bg-blue-600 text-white' : 'text-muted-foreground'
-                    }`}
+                    className={`px-1.5 py-0.5 rounded font-bold ${discountType === 'flat' ? 'bg-blue-600 text-white' : 'text-muted-foreground'
+                      }`}
                   >
                     ₹
                   </button>
                   <button
                     onClick={() => setDiscountType('percent')}
-                    className={`px-1.5 py-0.5 rounded font-bold ${
-                      discountType === 'percent' ? 'bg-blue-600 text-white' : 'text-muted-foreground'
-                    }`}
+                    className={`px-1.5 py-0.5 rounded font-bold ${discountType === 'percent' ? 'bg-blue-600 text-white' : 'text-muted-foreground'
+                      }`}
                   >
                     %
                   </button>
@@ -856,31 +852,28 @@ export default function POSClient({
           <div className="px-3 py-2 border-t border-border bg-muted/20 flex gap-1.5 shrink-0">
             <button
               onClick={() => setPaymentMode('Cash')}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${
-                paymentMode === 'Cash'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-              }`}
+              className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${paymentMode === 'Cash'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+                }`}
             >
               <Banknote className="w-3.5 h-3.5" /> Cash
             </button>
             <button
               onClick={() => setPaymentMode('UPI')}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${
-                paymentMode === 'UPI'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-              }`}
+              className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${paymentMode === 'UPI'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+                }`}
             >
               <QrCode className="w-3.5 h-3.5" /> UPI QR
             </button>
             <button
               onClick={() => setPaymentMode('Card')}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${
-                paymentMode === 'Card'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-              }`}
+              className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${paymentMode === 'Card'
+                ? 'bg-purple-600 text-white shadow-xs'
+                : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+                }`}
             >
               <CreditCard className="w-3.5 h-3.5" /> Card
             </button>
@@ -916,11 +909,10 @@ export default function POSClient({
 
               {changeDue !== null && (
                 <div
-                  className={`text-xs font-black px-2 py-1 rounded-md flex justify-between items-center ${
-                    changeDue >= 0
-                      ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                      : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                  }`}
+                  className={`text-xs font-black px-2 py-1 rounded-md flex justify-between items-center ${changeDue >= 0
+                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                    : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                    }`}
                 >
                   <span>{changeDue >= 0 ? 'Change to Return:' : 'Remaining Due:'}</span>
                   <span className="text-sm font-extrabold">₹{Math.abs(changeDue).toFixed(0)}</span>
