@@ -1,8 +1,11 @@
 'use client';
 
 import { useState } from 'react';
-import { Save, Store, MapPin, Phone, FileText } from 'lucide-react';
+import { Save, Store, MapPin, Phone, FileText, Printer, QrCode } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode } from '@/app/actions';
+import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import { PrinterService } from '@/lib/printer/PrinterService';
+
 export default function SettingsClient({ initialSettings }: { initialSettings: any }) {
   const [settings, setSettings] = useState(initialSettings || {});
 
@@ -10,6 +13,14 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [address, setAddress] = useState(settings.address || '');
   const [phone, setPhone] = useState(settings.phone || '');
   const [mapUrl, setMapUrl] = useState(settings.mapUrl || '');
+  const [gstin, setGstin] = useState(settings.gstin || '');
+  const [fssai, setFssai] = useState(settings.fssai || '');
+  const [printerPaperWidth, setPrinterPaperWidth] = useState<'58mm' | '80mm'>(settings.printer?.paperWidth || '80mm');
+  const [printerAutoPrint, setPrinterAutoPrint] = useState<boolean>(settings.printer?.autoPrintKot ?? false);
+  const [upiId, setUpiId] = useState<string>(settings.printer?.upiId || '');
+  const [footerMessage, setFooterMessage] = useState<string>(settings.printer?.footerMessage || 'Thank you for dining with us! Visit again.');
+  const [isTestingPrint, setIsTestingPrint] = useState<boolean>(false);
+
   const [showDietary, setShowDietary] = useState(settings.showDietary ?? true);
   const [showTodaySpecial, setShowTodaySpecial] = useState(settings.showTodaySpecial ?? false);
   const [acceptOrders, setAcceptOrders] = useState(settings.acceptOrders ?? false);
@@ -72,17 +83,45 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
     }
   };
 
+  const handleTestPrint = async () => {
+    setIsTestingPrint(true);
+    try {
+      const res = await PrinterService.printTestReceipt(restaurantName, {
+        paperWidth: printerPaperWidth,
+        upiId,
+        footerMessage,
+      });
+      if (res.success) {
+        alert('Test receipt sent to printer!');
+      } else {
+        alert('Print failed: ' + res.message);
+      }
+    } catch (err: any) {
+      alert('Error printing test receipt: ' + err.message);
+    } finally {
+      setIsTestingPrint(false);
+    }
+  };
+
   const handleSave = async () => {
     const payload = {
       restaurantName,
       address,
       phone,
       mapUrl,
+      gstin,
+      fssai,
       showDietary,
       showTodaySpecial,
       acceptOrders,
       theme,
       frontPageImage,
+      printer: {
+        paperWidth: printerPaperWidth,
+        autoPrintKot: printerAutoPrint,
+        upiId,
+        footerMessage,
+      },
       loyalty: {
         enabled: loyaltyEnabled,
         staffPin,
@@ -100,6 +139,14 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       }
     };
     await updateSettings(payload);
+    saveStoredPrinterConfig({
+      paperWidth: printerPaperWidth,
+      autoPrintKot: printerAutoPrint,
+      upiId,
+      gstin,
+      fssai,
+      footerMessage,
+    });
     setSettings(payload);
     alert('Settings saved successfully!');
   };
@@ -297,6 +344,119 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
             <div className="grid gap-2">
               <label className="text-sm font-medium">Facebook URL</label>
               <input value={facebookUrl} onChange={e => setFacebookUrl(e.target.value)} placeholder="https://facebook.com/..." type="url" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+            </div>
+          </div>
+        </section>
+
+        {/* Thermal Printer & POS Section */}
+        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+          <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Printer className="w-5 h-5 text-blue-600" />
+              <h2 className="font-semibold text-lg">Thermal Printer & POS Settings</h2>
+            </div>
+            <button
+              onClick={handleTestPrint}
+              disabled={isTestingPrint}
+              className="text-xs bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-md transition-colors flex items-center gap-1.5"
+            >
+              <Printer className="w-3.5 h-3.5" />
+              {isTestingPrint ? 'Printing...' : 'Print Test Ticket'}
+            </button>
+          </div>
+
+          <div className="p-6 flex flex-col gap-5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Default Paper Roll Size</label>
+                <div className="flex rounded-md border border-border p-1 bg-muted/20">
+                  <button
+                    type="button"
+                    onClick={() => setPrinterPaperWidth('58mm')}
+                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
+                      printerPaperWidth === '58mm' ? 'bg-blue-600 text-white shadow-xs' : 'text-muted-foreground'
+                    }`}
+                  >
+                    58mm (2-Inch Roll)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPrinterPaperWidth('80mm')}
+                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
+                      printerPaperWidth === '80mm' ? 'bg-blue-600 text-white shadow-xs' : 'text-muted-foreground'
+                    }`}
+                  >
+                    80mm (3-Inch Roll)
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">Auto-Print Kitchen Ticket (KOT)</label>
+                <div className="flex items-center h-full pt-1">
+                  <label className="flex items-center gap-2 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={printerAutoPrint}
+                      onChange={e => setPrinterAutoPrint(e.target.checked)}
+                      className="rounded border-border text-blue-600 h-4 w-4"
+                    />
+                    <span className="text-sm">Auto-print KOT when order arrives from QR menu</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">GSTIN / Tax Number (Printed on Bill)</label>
+                <input
+                  value={gstin}
+                  onChange={e => setGstin(e.target.value)}
+                  type="text"
+                  placeholder="e.g. 35AAAAA0000A1Z5"
+                  className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+                />
+              </div>
+
+              <div className="grid gap-2">
+                <label className="text-sm font-medium">FSSAI License No. (Printed on Bill)</label>
+                <input
+                  value={fssai}
+                  onChange={e => setFssai(e.target.value)}
+                  type="text"
+                  placeholder="e.g. 10020031000123"
+                  className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+                />
+              </div>
+            </div>
+
+            <div className="grid gap-2">
+              <label className="text-sm font-medium flex items-center gap-1.5">
+                <QrCode className="w-4 h-4 text-blue-600" />
+                UPI ID for Dynamic Payment QR Code
+              </label>
+              <input
+                value={upiId}
+                onChange={e => setUpiId(e.target.value)}
+                type="text"
+                placeholder="e.g. 9933205840@okaxis or shifahotel@okhdfcbank"
+                className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+              />
+              <span className="text-xs text-muted-foreground">
+                When provided, a scannable payment QR code will be generated on every customer bill.
+              </span>
+            </div>
+
+            <div className="grid gap-2">
+              <label className="text-sm font-medium">Receipt Footer Message</label>
+              <input
+                value={footerMessage}
+                onChange={e => setFooterMessage(e.target.value)}
+                type="text"
+                placeholder="e.g. Thank you for dining with us! Visit again."
+                className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+              />
             </div>
           </div>
         </section>

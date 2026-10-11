@@ -441,3 +441,93 @@ export async function getLatestOrderTimestamp() {
     }
   }
 }
+
+export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
+  const orders = await getOrders();
+  const index = orders.findIndex((o: any) => o.id === orderId);
+  if (index !== -1) {
+    if (type === 'bill') {
+      orders[index].printCount = (orders[index].printCount || 0) + 1;
+    } else {
+      orders[index].kotPrintCount = (orders[index].kotPrintCount || 0) + 1;
+    }
+
+    if (redis) {
+      const multi = redis.multi();
+      multi.del(ordersKey());
+      for (let i = orders.length - 1; i >= 0; i--) {
+        multi.lpush(ordersKey(), JSON.stringify(orders[i]));
+      }
+      await multi.exec();
+    } else {
+      await saveOrders(orders);
+    }
+  }
+  return { success: true };
+}
+
+export async function getNextInvoiceNumber(): Promise<string> {
+  const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+  const orders = await getOrders();
+  // Count today's orders
+  const todayOrders = orders.filter((o: any) => {
+    if (!o.createdAt) return false;
+    const orderDate = new Date(o.createdAt).toISOString().slice(0, 10).replace(/-/g, '');
+    return orderDate === today;
+  });
+  const seq = (todayOrders.length + 1).toString().padStart(3, '0');
+  return `INV-${seq}`;
+}
+
+export async function getDailySalesSummary(): Promise<any> {
+  const today = new Date().toISOString().slice(0, 10);
+  const orders = await getOrders();
+  
+  const todayOrders = orders.filter((o: any) => {
+    if (!o.createdAt) return false;
+    const orderDate = new Date(o.createdAt).toISOString().slice(0, 10);
+    return orderDate === today && o.status !== 'Cancelled';
+  });
+
+  let totalRevenue = 0;
+  let cashRevenue = 0;
+  let upiRevenue = 0;
+  let cardRevenue = 0;
+  let dineInOrders = 0;
+  let takeawayOrders = 0;
+  let totalDiscount = 0;
+  let totalTax = 0;
+
+  todayOrders.forEach((o: any) => {
+    const total = Number(o.totalAmount) || 0;
+    totalRevenue += total;
+    totalDiscount += Number(o.discountAmount) || 0;
+    totalTax += Number(o.taxAmount) || 0;
+
+    const mode = (o.paymentMode || 'Cash').toLowerCase();
+    if (mode === 'cash') cashRevenue += total;
+    else if (mode === 'upi') upiRevenue += total;
+    else if (mode === 'card') cardRevenue += total;
+    else cashRevenue += total; // default
+
+    if (o.tableNumber && o.tableNumber.toLowerCase().includes('takeaway')) {
+      takeawayOrders++;
+    } else {
+      dineInOrders++;
+    }
+  });
+
+  return {
+    date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+    totalOrders: todayOrders.length,
+    dineInOrders,
+    takeawayOrders,
+    totalRevenue,
+    cashRevenue,
+    upiRevenue,
+    cardRevenue,
+    totalDiscount,
+    totalTax,
+    topSellingItems: [],
+  };
+}

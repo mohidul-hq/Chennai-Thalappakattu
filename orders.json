@@ -1,5 +1,84 @@
 [
   {
+    "id": "ORD-949915",
+    "invoiceNo": "INV-003",
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 16,
+        "name": "Butter Chicken",
+        "price": 300,
+        "quantity": 2,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 600,
+    "discountAmount": 0,
+    "taxAmount": 0,
+    "totalAmount": 600,
+    "paymentMode": "UPI",
+    "status": "New",
+    "createdAt": 1791705354577,
+    "idempotencyKey": "pos-1791705354536-0zmrc"
+  },
+  {
+    "id": "ORD-313839",
+    "invoiceNo": "INV-002",
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 1,
+        "name": "Chicken Manchurian",
+        "price": 200,
+        "quantity": 3,
+        "dietary": "Non-Veg",
+        "notes": ""
+      },
+      {
+        "id": 2,
+        "name": "Chilli Chicken",
+        "price": 240,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "notes": ""
+      }
+    ],
+    "subtotal": 840,
+    "discountAmount": 0,
+    "taxAmount": 42,
+    "totalAmount": 882,
+    "paymentMode": "UPI",
+    "status": "Preparing",
+    "createdAt": 1791705012251,
+    "idempotencyKey": "pos-1791705012114-sqjtx",
+    "kotPrintCount": 1
+  },
+  {
+    "id": "ORD-154504",
+    "tableNumber": "5",
+    "items": [
+      {
+        "id": 13,
+        "name": "Chicken Masala",
+        "categoryId": 2,
+        "price": 250,
+        "dietary": "Non-Veg",
+        "status": "Available",
+        "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS-d3_IGjrmhmBFB7HQCmWZRloawJ57MjwlaPG92oVGTugB__OjeRLjfoxF&s=10",
+        "description": "Tender chicken simmered in a richly spiced masala gravy for a comforting and hearty curry.",
+        "isSpecial": false,
+        "quantity": 1
+      }
+    ],
+    "totalAmount": 250,
+    "idempotencyKey": "84efaa77-932e-4354-a408-660ff4ea1bd7",
+    "status": "New",
+    "createdAt": 1791704966404
+  },
+  {
     "id": "ORD-606293",
     "tableNumber": "5",
     "items": [
