@@ -7,6 +7,7 @@ import { exec } from 'child_process';
 import util from 'util';
 import { revalidatePath } from 'next/cache';
 import { cookies, headers } from 'next/headers';
+import crypto from 'crypto';
 import Redis from 'ioredis';
 
 const execPromise = util.promisify(exec);
@@ -369,6 +370,7 @@ async function saveOrders(orders: any[]) {
 export async function placeOrder(orderData: any, idempotencyKey: string) {
   const timestamp = Date.now();
   let newOrder = null;
+  const trackingToken = crypto.randomUUID();
 
   if (redis) {
     // Check for idempotency using a simple hash check for this specific order
@@ -380,6 +382,7 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
     const orderId = `ORD-${Math.floor(Math.random() * 1000000)}`;
     newOrder = {
       id: orderId,
+      trackingToken,
       ...orderData,
       status: orderData.status || 'New',
       createdAt: timestamp,
@@ -397,12 +400,13 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
     const orders = await getOrders();
     const existing = orders.find((o: any) => o.idempotencyKey === idempotencyKey);
     if (existing) {
-      return { success: true, orderId: existing.id, note: 'duplicate_prevented' };
+      return { success: true, orderId: existing.id, trackingToken: existing.trackingToken, note: 'duplicate_prevented' };
     }
 
     const orderId = `ORD-${Math.floor(Math.random() * 1000000)}`;
     newOrder = {
       id: orderId,
+      trackingToken,
       ...orderData,
       idempotencyKey,
       status: orderData.status || 'New',
@@ -416,7 +420,7 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
   // Optionally revalidate admin order views
   revalidatePath('/admin/orders');
   
-  return { success: true, orderId: newOrder.id };
+  return { success: true, orderId: newOrder.id, trackingToken };
 }
 
 export async function updateOrderStatus(orderId: string, status: string) {
@@ -451,6 +455,55 @@ export async function updateOrderStatus(orderId: string, status: string) {
   
   revalidatePath('/admin/orders');
   return { success: true };
+}
+
+export async function getOrderStatus(orderId: string, trackingToken?: string) {
+  if (!orderId || typeof orderId !== 'string') {
+    return { success: false, error: 'Order ID is required' };
+  }
+  try {
+    const orders = await getOrders();
+    const order = orders.find((o: any) => o.id === orderId);
+    if (!order) {
+      return { success: false, error: 'Order not found' };
+    }
+
+    // Security check: Admin can view all orders. Regular users MUST provide the matching tracking token.
+    const cookieStore = await cookies();
+    const isAdmin = cookieStore.get('admin_session')?.value === 'true';
+
+    if (!isAdmin) {
+      if (!order.trackingToken || !trackingToken || trackingToken !== order.trackingToken) {
+        return {
+          success: false,
+          error: 'Unauthorized: You do not have permission to view this order.',
+          isUnauthorized: true,
+        };
+      }
+    }
+
+    return {
+      success: true,
+      order: {
+        id: order.id,
+        tableNumber: order.tableNumber || '',
+        status: order.status || 'New',
+        createdAt: order.createdAt || Date.now(),
+        items: (order.items || []).map((item: any) => ({
+          id: item.id,
+          name: item.name,
+          price: item.price,
+          quantity: item.quantity,
+          dietary: item.dietary,
+        })),
+        totalAmount: order.totalAmount || 0,
+        kotPrintCount: order.kotPrintCount || 0,
+        printCount: order.printCount || 0,
+      },
+    };
+  } catch (err: any) {
+    return { success: false, error: err.message || 'Failed to fetch order status' };
+  }
 }
 
 export async function getLatestOrderTimestamp() {
