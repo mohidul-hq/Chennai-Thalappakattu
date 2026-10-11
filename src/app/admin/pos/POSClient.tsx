@@ -21,6 +21,8 @@ import {
   Keyboard,
   X,
   Coins,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { placeOrder, getNextInvoiceNumber } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
@@ -370,13 +372,72 @@ export default function POSClient({
     await handleSubmitOrder('Completed', 'both', 'Cash');
   };
 
+  // Navigate table numbers using Arrow keys or chevron buttons
+  const changeTableByDelta = (delta: number) => {
+    if (tableList.length === 0) return;
+
+    if (orderType === 'Takeaway') {
+      setOrderType('Dine-In');
+      const target = delta > 0 ? tableList[0] : tableList[tableList.length - 1];
+      setTableNumber(target);
+      playAudioFeedback('add');
+      setTimeout(() => {
+        document.getElementById(`table-btn-${target}`)?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'nearest',
+          inline: 'center',
+        });
+      }, 30);
+      return;
+    }
+
+    const currentIndex = tableList.indexOf(tableNumber);
+    let nextIndex: number;
+
+    if (currentIndex === -1) {
+      nextIndex = 0;
+    } else {
+      nextIndex = currentIndex + delta;
+      if (nextIndex < 0) {
+        nextIndex = tableList.length - 1; // loop around
+      } else if (nextIndex >= tableList.length) {
+        nextIndex = 0; // loop around
+      }
+    }
+
+    const newTable = tableList[nextIndex];
+    setTableNumber(newTable);
+    playAudioFeedback('add');
+
+    setTimeout(() => {
+      document.getElementById(`table-btn-${newTable}`)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+        inline: 'center',
+      });
+    }, 30);
+  };
+
   // Keyboard shortcuts handler for rapid POS counter operations
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName);
 
-      if (e.key === 'F1') {
+      // Arrow keys to change table number (Left / Right / Up / Down)
+      if (
+        (!isTyping && (e.key === 'ArrowRight' || e.key === 'ArrowUp')) ||
+        (e.altKey && e.key === 'ArrowRight')
+      ) {
+        e.preventDefault();
+        changeTableByDelta(1);
+      } else if (
+        (!isTyping && (e.key === 'ArrowLeft' || e.key === 'ArrowDown')) ||
+        (e.altKey && e.key === 'ArrowLeft')
+      ) {
+        e.preventDefault();
+        changeTableByDelta(-1);
+      } else if (e.key === 'F1') {
         e.preventDefault();
         setPaymentMode('Cash');
       } else if (e.key === 'F2') {
@@ -408,7 +469,7 @@ export default function POSClient({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [cart, isSubmitting, searchQuery, showShortcutsModal]);
+  }, [cart, isSubmitting, searchQuery, showShortcutsModal, tableNumber, orderType, tableList]);
 
   return (
     <div className="flex flex-col h-[calc(100vh-5rem)] gap-3 overflow-hidden select-none">
@@ -450,21 +511,41 @@ export default function POSClient({
             </button>
           </div>
 
-          {/* Dynamic Table Buttons (Generated from Settings: T1 .. T{tableCount}) */}
+          {/* Dynamic Table Buttons with Arrow Key Navigation */}
           {orderType === 'Dine-In' ? (
-            <div className="flex items-center gap-1.5 overflow-x-auto max-w-[280px] sm:max-w-md lg:max-w-lg py-0.5 scrollbar-thin">
-              {tableList.map(t => (
-                <button
-                  key={t}
-                  onClick={() => setTableNumber(t)}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all shrink-0 ${tableNumber === t
-                    ? 'bg-amber-500 text-white shadow-md scale-105 ring-2 ring-amber-300 dark:ring-amber-700'
-                    : 'bg-muted/80 hover:bg-muted text-muted-foreground hover:text-foreground'
-                    }`}
-                >
-                  T{t}
-                </button>
-              ))}
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() => changeTableByDelta(-1)}
+                className="w-6 h-6 rounded-md bg-muted/80 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors shrink-0"
+                title="Previous Table (← Left Arrow)"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+              <div className="flex items-center gap-1.5 overflow-x-auto max-w-[260px] sm:max-w-md lg:max-w-lg py-0.5 scrollbar-thin">
+                {tableList.map(t => (
+                  <button
+                    key={t}
+                    id={`table-btn-${t}`}
+                    onClick={() => setTableNumber(t)}
+                    title={`Table ${t} (← / → Arrow keys to switch)`}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all shrink-0 ${tableNumber === t
+                      ? 'bg-amber-500 text-white shadow-md scale-105 ring-2 ring-amber-300 dark:ring-amber-700'
+                      : 'bg-muted/80 hover:bg-muted text-muted-foreground hover:text-foreground'
+                      }`}
+                  >
+                    T{t}
+                  </button>
+                ))}
+              </div>
+              <button
+                type="button"
+                onClick={() => changeTableByDelta(1)}
+                className="w-6 h-6 rounded-md bg-muted/80 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors shrink-0"
+                title="Next Table (→ Right Arrow)"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
             </div>
           ) : (
             <div className="bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 px-3 py-1 rounded-lg text-xs font-bold border border-amber-300/40">
@@ -986,6 +1067,10 @@ export default function POSClient({
             </div>
 
             <div className="space-y-2 text-xs">
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">Switch Table Number</span>
+                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">← / → Arrows</kbd>
+              </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-muted-foreground">Focus Food Search</span>
                 <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">/</kbd>
