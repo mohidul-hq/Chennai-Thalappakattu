@@ -1,12 +1,24 @@
 'use client';
 
-import { Plus, Search, Filter, Users, UtensilsCrossed, CheckCircle, Tags, Star } from 'lucide-react';
+import { Plus, Search, Filter, Users, UtensilsCrossed, CheckCircle, Tags, Star, QrCode } from 'lucide-react';
 import Link from 'next/link';
 import { useState } from 'react';
 import { updateMenuItem } from '@/app/actions';
+import TableQrModal from '@/components/admin/TableQrModal';
 
-export default function AdminDashboardClient({ items: initialItems, categories, visitorCount = 0 }: { items: any[], categories: any[], visitorCount?: number }) {
+export default function AdminDashboardClient({
+  items: initialItems,
+  categories,
+  visitorCount = 0,
+  settings,
+}: {
+  items: any[];
+  categories: any[];
+  visitorCount?: number;
+  settings?: any;
+}) {
   const [items, setItems] = useState(initialItems);
+  const [isTableQrOpen, setIsTableQrOpen] = useState(false);
   const activeItemsCount = items.filter(i => i.status === 'Available').length;
   const specialItemsCount = items.filter(i => i.isSpecial).length;
   
@@ -29,10 +41,20 @@ export default function AdminDashboardClient({ items: initialItems, categories, 
           <h1 className="text-3xl font-semibold tracking-tight">Dashboard</h1>
           <p className="text-sm text-muted-foreground mt-1">Manage your restaurant overview</p>
         </div>
-        <Link href="/admin/menu-items" className="flex items-center justify-center gap-2 bg-primary text-primary-foreground px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 transition-all shadow-sm active:scale-95 w-full sm:w-auto">
-          <Plus className="w-4 h-4" />
-          Add menu item
-        </Link>
+        <div className="flex items-center gap-2.5 w-full sm:w-auto">
+          <button
+            onClick={() => setIsTableQrOpen(true)}
+            className="flex items-center justify-center gap-2 bg-card border border-border hover:bg-muted text-foreground px-4 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-xs active:scale-95 flex-1 sm:flex-none text-blue-600 dark:text-blue-400"
+            title="Generate and print Table QR Codes"
+          >
+            <QrCode className="w-4 h-4" />
+            Table QR Codes
+          </button>
+          <Link href="/admin/menu-items" className="flex items-center justify-center gap-2 bg-primary text-primary-foreground px-5 py-2.5 rounded-lg text-sm font-medium hover:bg-primary/90 transition-all shadow-sm active:scale-95 flex-1 sm:flex-none">
+            <Plus className="w-4 h-4" />
+            Add menu item
+          </Link>
+        </div>
       </header>
 
       {/* Summary Cards */}
@@ -169,6 +191,15 @@ export default function AdminDashboardClient({ items: initialItems, categories, 
         </div>
       </section>
 
+      {/* Table QR Codes Generator Modal */}
+      {isTableQrOpen && (
+        <TableQrModal
+          isOpen={isTableQrOpen}
+          onClose={() => setIsTableQrOpen(false)}
+          tableCount={settings?.pos?.tableCount || 10}
+          restaurantName={settings?.restaurantName || 'Shifa Hotel'}
+        />
+      )}
     </div>
   );
 }

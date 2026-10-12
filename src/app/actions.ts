@@ -991,6 +991,8 @@ export async function getInstalledWindowsPrinters(): Promise<string[]> {
   }
 }
 
+const windowsPrinterLock = new AsyncMutex();
+
 export async function printSilentViaWindows(
   textContent: string,
   printerName?: string
@@ -999,25 +1001,29 @@ export async function printSilentViaWindows(
     return { success: false, message: 'Direct Windows spooler is only supported on Windows.' };
   }
 
-  try {
-    const tempFile = path.join(os.tmpdir(), `receipt_${Date.now()}.txt`);
-    await fs.writeFile(tempFile, textContent, 'utf-8');
-
-    const printerArg = printerName ? `-Name "${printerName.replace(/"/g, '`"')}"` : '';
-    const cmd = `powershell -NoProfile -Command "Get-Content -LiteralPath '${tempFile.replace(/'/g, "''")}' -Raw | Out-Printer ${printerArg}"`;
-
-    await execPromise(cmd);
-
-    // Clean up temp file
+  return await windowsPrinterLock.runExclusive(async () => {
+    let tempFile: string | null = null;
     try {
-      await fs.unlink(tempFile);
-    } catch {
-      // ignore
-    }
+      tempFile = path.join(os.tmpdir(), `receipt_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.txt`);
+      await fs.writeFile(tempFile, textContent, 'utf-8');
 
-    return { success: true };
-  } catch (err: any) {
-    console.error('Silent Windows print error:', err);
-    return { success: false, message: err.message || 'Windows silent print failed' };
-  }
+      const printerArg = printerName && printerName.trim() ? `-Name "${printerName.replace(/"/g, '`"')}"` : '';
+      const cmd = `powershell -NoProfile -Command "Get-Content -LiteralPath '${tempFile.replace(/'/g, "''")}' -Raw | Out-Printer ${printerArg}"`;
+
+      await execPromise(cmd, { timeout: 10000 });
+
+      return { success: true };
+    } catch (err: any) {
+      console.error('Silent Windows print error:', err);
+      return { success: false, message: err.message || 'Windows silent print failed' };
+    } finally {
+      if (tempFile) {
+        try {
+          await fs.unlink(tempFile);
+        } catch {
+          // ignore
+        }
+      }
+    }
+  });
 }

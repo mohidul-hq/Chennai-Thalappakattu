@@ -5,9 +5,11 @@ import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calcula
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword } from '@/app/actions';
 import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
+import TableQrModal from '@/components/admin/TableQrModal';
 
 export default function SettingsClient({ initialSettings }: { initialSettings: any }) {
   const [settings, setSettings] = useState(initialSettings || {});
+  const [isTableQrModalOpen, setIsTableQrModalOpen] = useState(false);
 
   const [restaurantName, setRestaurantName] = useState(settings.restaurantName || '');
   const [address, setAddress] = useState(settings.address || '');
@@ -496,6 +498,14 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                 <span className="text-xs text-muted-foreground">
                   Generates T1 through T{tableCount} table buttons on your POS billing counter.
                 </span>
+                <button
+                  type="button"
+                  onClick={() => setIsTableQrModalOpen(true)}
+                  className="mt-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors w-fit"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>Generate & Print Table QR Codes</span>
+                </button>
               </div>
 
               {/* Default Payment Method */}
@@ -911,6 +921,16 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           </button>
         </div>
       </div>
+
+      {/* Table QR Codes Generator Modal */}
+      {isTableQrModalOpen && (
+        <TableQrModal
+          isOpen={isTableQrModalOpen}
+          onClose={() => setIsTableQrModalOpen(false)}
+          tableCount={Number(tableCount) || 10}
+          restaurantName={restaurantName || 'Shifa Hotel'}
+        />
+      )}
     </div>
   );
 }

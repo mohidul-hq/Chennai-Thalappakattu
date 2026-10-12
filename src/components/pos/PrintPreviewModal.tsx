@@ -21,6 +21,7 @@ interface PrintPreviewModalProps {
     gstin?: string;
     fssai?: string;
   };
+  serverPrinterConfig?: Partial<PrinterConfig>;
   onPrintSuccess?: () => void;
 }
 
@@ -31,10 +32,11 @@ export default function PrintPreviewModal({
   kot,
   defaultTab = 'bill',
   restaurantDetails,
+  serverPrinterConfig,
   onPrintSuccess,
 }: PrintPreviewModalProps) {
   const [activeTab, setActiveTab] = useState<'bill' | 'kot'>(defaultTab);
-  const [config, setConfig] = useState<PrinterConfig>(getStoredPrinterConfig());
+  const [config, setConfig] = useState<PrinterConfig>(getStoredPrinterConfig(serverPrinterConfig));
   const [showConfig, setShowConfig] = useState(false);
   const [previewHtml, setPreviewHtml] = useState<string>('');
   const [isPrinting, setIsPrinting] = useState(false);
@@ -42,12 +44,13 @@ export default function PrintPreviewModal({
 
   useEffect(() => {
     if (isOpen) {
-      const stored = getStoredPrinterConfig();
-      setConfig(stored);
+      const stored = getStoredPrinterConfig(serverPrinterConfig);
+      const merged = { ...stored, ...serverPrinterConfig };
+      setConfig(merged);
       setActiveTab(defaultTab);
       setStatusMsg('');
     }
-  }, [isOpen, defaultTab]);
+  }, [isOpen, defaultTab, serverPrinterConfig]);
 
   // Generate preview whenever tab, config or order changes
   useEffect(() => {

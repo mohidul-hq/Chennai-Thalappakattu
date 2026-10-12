@@ -6,5 +6,5 @@ export default async function AdminDashboard() {
   const categories = await getCategories();
   const settings = await getSettings();
   const visitorCount = settings?.visitors || 0;
-  return <AdminDashboardClient items={items} categories={categories} visitorCount={visitorCount} />;
+  return <AdminDashboardClient items={items} categories={categories} visitorCount={visitorCount} settings={settings} />;
 }

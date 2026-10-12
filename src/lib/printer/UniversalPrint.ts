@@ -2,32 +2,27 @@ import { PaperWidth } from './types';
 
 export class UniversalPrinter {
   /**
-   * Prints receipt HTML in an isolated hidden iframe.
-   * This prevents freezing the main application UI thread and stops
-   * browser re-rendering artifacts on the POS screen.
+   * Prints receipt HTML reliably across all devices (Desktop, Mobile, Tablet).
+   * Guarantees all dynamic QR code images are fully decoded before print begins.
+   * Handles cleanup and avoids memory/DOM leaks or concurrent print blocks.
    */
   static printHtml(htmlContent: string, paperWidth: PaperWidth = '80mm'): Promise<boolean> {
-    return new Promise((resolve) => {
+    return new Promise(async (resolve) => {
       if (typeof window === 'undefined') {
         resolve(false);
         return;
       }
 
-      // Create isolated temporary print iframe (positioned offscreen to allow Chromium print engine layout)
-      const iframeId = `thermal-print-iframe-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      const iframe = document.createElement('iframe');
-      iframe.id = iframeId;
-      iframe.className = 'thermal-print-temp-frame';
-      iframe.style.position = 'fixed';
-      iframe.style.left = '-9999px';
-      iframe.style.top = '-9999px';
-      iframe.style.width = '350px';
-      iframe.style.height = '400px';
-      iframe.style.border = '0';
-      iframe.style.opacity = '0';
-      iframe.style.pointerEvents = 'none';
+      // 1. Clean up any stale print frames left in the DOM from prior jobs
+      try {
+        const oldFrames = document.querySelectorAll('.thermal-print-temp-frame');
+        oldFrames.forEach(f => f.remove());
+      } catch {
+        // ignore
+      }
 
-      document.body.appendChild(iframe);
+      const isMobile = typeof navigator !== 'undefined' &&
+        /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(navigator.userAgent);
 
       const widthMm = paperWidth === '58mm' ? '58mm' : '80mm';
       const printableMm = paperWidth === '58mm' ? '48mm' : '72mm';
@@ -37,6 +32,7 @@ export class UniversalPrinter {
         <html>
         <head>
           <meta charset="utf-8">
+          <meta name="viewport" content="width=device-width, initial-scale=1.0">
           <title>Receipt Print</title>
           <style>
             @page {
@@ -53,9 +49,13 @@ export class UniversalPrinter {
               .no-print {
                 display: none !important;
               }
+              img {
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+              }
             }
             body {
-              font-family: 'Courier New', Courier, monospace, -apple-system, BlinkMacSystemFont;
+              font-family: 'Courier New', Courier, monospace, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
               font-size: ${paperWidth === '58mm' ? '11px' : '12px'};
               line-height: 1.25;
               color: #000000;
@@ -103,11 +103,14 @@ export class UniversalPrinter {
               align-items: center;
               justify-content: center;
               margin: 6px 0;
+              text-align: center;
             }
             .qr-container img {
               image-rendering: pixelated;
-              width: 100px;
-              height: 100px;
+              width: ${paperWidth === '58mm' ? '105px' : '125px'};
+              height: ${paperWidth === '58mm' ? '105px' : '125px'};
+              display: block;
+              margin: 2px auto;
             }
           </style>
         </head>
@@ -117,9 +120,46 @@ export class UniversalPrinter {
         </html>
       `;
 
+      // 2. Mobile devices often block off-screen/zero-opacity iframe printing.
+      // On mobile, create an overlay frame with full rendering capabilities.
+      const iframe = document.createElement('iframe');
+      iframe.className = 'thermal-print-temp-frame';
+
+      if (isMobile) {
+        iframe.style.position = 'fixed';
+        iframe.style.top = '0';
+        iframe.style.left = '0';
+        iframe.style.width = '100vw';
+        iframe.style.height = '100vh';
+        iframe.style.zIndex = '99999';
+        iframe.style.border = '0';
+        iframe.style.backgroundColor = '#ffffff';
+      } else {
+        iframe.style.position = 'fixed';
+        iframe.style.left = '-9999px';
+        iframe.style.top = '-9999px';
+        iframe.style.width = '350px';
+        iframe.style.height = '500px';
+        iframe.style.border = '0';
+        iframe.style.opacity = '0';
+        iframe.style.pointerEvents = 'none';
+      }
+
+      document.body.appendChild(iframe);
+
+      const cleanup = () => {
+        try {
+          if (iframe.parentNode) {
+            iframe.parentNode.removeChild(iframe);
+          }
+        } catch {
+          // ignore
+        }
+      };
+
       const doc = iframe.contentWindow?.document || iframe.contentDocument;
       if (!doc) {
-        iframe.remove();
+        cleanup();
         resolve(false);
         return;
       }
@@ -129,36 +169,73 @@ export class UniversalPrinter {
       doc.close();
 
       let hasTriggered = false;
-      const triggerPrint = () => {
+
+      const executePrint = async () => {
         if (hasTriggered) return;
         hasTriggered = true;
+
         try {
-          iframe.contentWindow?.focus();
-          iframe.contentWindow?.print();
-          resolve(true);
-        } catch (e) {
-          console.error('Print error:', e);
+          // CRITICAL: Ensure all images (specifically UPI QR Code Data URLs) are fully decoded
+          // before invoking the printer subsystem.
+          const images = Array.from(doc.images || []);
+          if (images.length > 0) {
+            await Promise.all(
+              images.map(img => {
+                if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+                if ('decode' in img && typeof img.decode === 'function') {
+                  return img.decode().catch(() => {});
+                }
+                return new Promise<void>((r) => {
+                  img.onload = () => r();
+                  img.onerror = () => r();
+                  setTimeout(r, 600); // Safety fallback
+                });
+              })
+            );
+          }
+
+          // Small buffer for font rendering and DOM repaint
+          await new Promise(r => setTimeout(r, 200));
+
+          // Set up afterprint listener to know when the spooler or dialog finished
+          const targetWin = iframe.contentWindow;
+          if (targetWin) {
+            let afterPrintFired = false;
+            const onAfterPrint = () => {
+              if (afterPrintFired) return;
+              afterPrintFired = true;
+              setTimeout(cleanup, 400);
+              resolve(true);
+            };
+
+            targetWin.addEventListener('afterprint', onAfterPrint, { once: true });
+            targetWin.focus();
+            targetWin.print();
+
+            // Safety resolve timeout for kiosk mode or browsers that don't emit afterprint promptly
+            setTimeout(() => {
+              if (!afterPrintFired) {
+                onAfterPrint();
+              }
+            }, 1200);
+          } else {
+            cleanup();
+            resolve(false);
+          }
+        } catch (err) {
+          console.error('Universal print execution error:', err);
+          cleanup();
           resolve(false);
         }
       };
 
-      // Ensure DOM is ready, then trigger print with slight buffer for font rendering
+      // Trigger print as soon as DOM is ready or after brief fallback
       if (iframe.contentWindow) {
         iframe.contentWindow.onload = () => {
-          setTimeout(triggerPrint, 150);
+          executePrint();
         };
       }
-      // Fallback timer if onload does not fire after doc.close()
-      setTimeout(triggerPrint, 400);
-
-      // Clean up iframe after 10 seconds
-      setTimeout(() => {
-        try {
-          iframe.remove();
-        } catch {
-          // ignore
-        }
-      }, 10000);
+      setTimeout(executePrint, 350);
     });
   }
 }

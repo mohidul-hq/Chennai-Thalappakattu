@@ -23,11 +23,17 @@ import {
   Coins,
   ChevronLeft,
   ChevronRight,
+  Maximize2,
+  Copy,
+  Check,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { placeOrder, getNextInvoiceNumber, recordOrderPrint } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
+import { syncStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import PrintPreviewModal from '@/components/pos/PrintPreviewModal';
+import TableQrModal from '@/components/admin/TableQrModal';
 
 interface POSClientProps {
   categories: any[];
@@ -119,6 +125,20 @@ export default function POSClient({
   const [printModalTab, setPrintModalTab] = useState<'bill' | 'kot'>('bill');
   const [successToast, setSuccessToast] = useState<string>('');
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
+  const [isTableQrModalOpen, setIsTableQrModalOpen] = useState<boolean>(false);
+
+  // Dynamic UPI Payment QR state
+  const configuredUpiId = settings?.printer?.upiId || '';
+  const [upiQrDataUrl, setUpiQrDataUrl] = useState<string | null>(null);
+  const [showFullscreenQr, setShowFullscreenQr] = useState<boolean>(false);
+  const [copiedUpi, setCopiedUpi] = useState<boolean>(false);
+
+  // Sync server printer settings into local storage on mount (ensures other devices inherit UPI ID & paper width)
+  useEffect(() => {
+    if (settings) {
+      syncStoredPrinterConfig(settings);
+    }
+  }, [settings]);
 
   // Restore draft cart from localStorage on mount and set dynamic page title
   useEffect(() => {
@@ -256,6 +276,26 @@ export default function POSClient({
     return Math.max(0, Math.round(subtotal - discountAmount + taxAmount));
   }, [subtotal, discountAmount, taxAmount]);
 
+  // Generate dynamic scannable UPI QR code whenever cart grandTotal or UPI ID updates
+  useEffect(() => {
+    if (!configuredUpiId || grandTotal <= 0) {
+      setUpiQrDataUrl(null);
+      return;
+    }
+    const upiUrl = `upi://pay?pa=${encodeURIComponent(configuredUpiId)}&pn=${encodeURIComponent(
+      settings?.restaurantName || 'Shifa Hotel'
+    )}&am=${grandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill-${invoiceNo || 'POS'}`)}`;
+
+    QRCode.toDataURL(upiUrl, {
+      width: 280,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#000000', light: '#ffffff' },
+    })
+      .then(setUpiQrDataUrl)
+      .catch(() => setUpiQrDataUrl(null));
+  }, [configuredUpiId, grandTotal, invoiceNo, settings?.restaurantName]);
+
   // Cash change calculations
   const changeDue = useMemo(() => {
     if (typeof cashTendered !== 'number' || cashTendered <= 0) return null;
@@ -336,16 +376,16 @@ export default function POSClient({
           fssai: settings.fssai,
         };
 
-        // Immediate silent print triggers
+        // Immediate silent print triggers (passing authoritative server printer settings)
         if (printType === 'kot') {
-          PrinterService.printKOT(kotData);
+          PrinterService.printKOT(kotData, false, settings?.printer);
           recordOrderPrint(res.orderId, 'kot');
         } else if (printType === 'bill') {
-          PrinterService.printCustomerBill(fullOrder, restaurantDetails, false);
+          PrinterService.printCustomerBill(fullOrder, restaurantDetails, false, settings?.printer);
           recordOrderPrint(res.orderId, 'bill');
         } else if (printType === 'both') {
-          // Prints KOT and Customer Bill both separately at one click
-          PrinterService.printKOTAndBill(kotData, fullOrder, restaurantDetails);
+          // Prints KOT and Customer Bill both separately in clean serialized queue
+          PrinterService.printKOTAndBill(kotData, fullOrder, restaurantDetails, settings?.printer);
           recordOrderPrint(res.orderId, 'kot');
           recordOrderPrint(res.orderId, 'bill');
         }
@@ -588,6 +628,15 @@ export default function POSClient({
           >
             <Keyboard className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Shortcuts</span>
+          </button>
+
+          <button
+            onClick={() => setIsTableQrModalOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted font-semibold transition-colors shadow-xs text-blue-600 dark:text-blue-400"
+            title="Generate and print Table QR Codes"
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Table QRs</span>
           </button>
 
           <button
@@ -964,6 +1013,56 @@ export default function POSClient({
             </button>
           </div>
 
+          {/* Dynamic UPI QR Code Display (Active when UPI is chosen & cart has items) */}
+          {paymentMode === 'UPI' && grandTotal > 0 && (
+            <div className="px-3 py-2 border-t border-border bg-blue-500/5 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2.5">
+                {upiQrDataUrl ? (
+                  <button
+                    type="button"
+                    onClick={() => setShowFullscreenQr(true)}
+                    className="relative group p-1 bg-white rounded-lg border border-border shadow-xs hover:border-blue-500 transition-all cursor-pointer"
+                    title="Click to Enlarge QR Code for Customer"
+                  >
+                    <img src={upiQrDataUrl} alt="UPI QR" className="w-14 h-14 object-contain" />
+                    <div className="absolute inset-0 bg-black/40 rounded-lg opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-[9px] font-bold">
+                      Enlarge
+                    </div>
+                  </button>
+                ) : (
+                  <div className="w-14 h-14 bg-muted/60 rounded-lg flex items-center justify-center text-[10px] text-muted-foreground text-center p-1 font-semibold">
+                    Set UPI ID in Settings
+                  </div>
+                )}
+                <div className="flex flex-col text-left">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs font-bold text-blue-600 dark:text-blue-400">Scan & Pay via UPI</span>
+                    <span className="text-[10px] bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-extrabold px-1.5 py-0.2 rounded-full">
+                      ₹{grandTotal.toFixed(0)}
+                    </span>
+                  </div>
+                  <span className="text-[11px] font-mono text-muted-foreground truncate max-w-[170px]" title={configuredUpiId}>
+                    {configuredUpiId || 'No UPI ID set'}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground/80 mt-0.5">
+                    GPay • PhonePe • Paytm • BHIM
+                  </span>
+                </div>
+              </div>
+
+              {upiQrDataUrl && (
+                <button
+                  type="button"
+                  onClick={() => setShowFullscreenQr(true)}
+                  className="px-2 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold shrink-0 shadow-xs flex items-center gap-1 transition-colors"
+                >
+                  <Maximize2 className="w-3 h-3" />
+                  <span>Show QR</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Cash Tendered & Change Calculator (Active when Cash is chosen) */}
           {paymentMode === 'Cash' && grandTotal > 0 && (
             <div className="px-3 py-2 border-t border-border bg-emerald-500/5 space-y-1.5 shrink-0">
@@ -1115,6 +1214,94 @@ export default function POSClient({
         </div>
       )}
 
+      {/* Fullscreen Customer UPI QR Modal */}
+      {showFullscreenQr && upiQrDataUrl && (
+        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center shadow-2xl flex flex-col items-center gap-4 relative animate-in fade-in zoom-in-95 duration-150">
+            <button
+              onClick={() => setShowFullscreenQr(false)}
+              className="absolute top-4 right-4 p-2 rounded-full hover:bg-muted text-muted-foreground transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+
+            <div className="flex flex-col items-center">
+              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
+                {settings?.restaurantName || 'Shifa Hotel'}
+              </span>
+              <span className="text-xl font-black text-foreground mt-0.5">
+                Scan to Pay ₹{grandTotal.toFixed(2)}
+              </span>
+              <span className="text-xs text-muted-foreground">
+                Table {tableNumber} • Inv #{invoiceNo}
+              </span>
+            </div>
+
+            {/* High-Resolution Dynamic QR Display */}
+            <div className="bg-white p-4 rounded-2xl border-2 border-slate-200 shadow-md">
+              <img
+                src={upiQrDataUrl}
+                alt="UPI Payment QR Code"
+                className="w-56 h-56 object-contain"
+              />
+            </div>
+
+            {/* UPI ID Info with copy shortcut */}
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-muted/60 border border-border text-xs w-full justify-between">
+              <span className="font-mono text-muted-foreground truncate">{configuredUpiId}</span>
+              <button
+                type="button"
+                onClick={() => {
+                  if (navigator?.clipboard && configuredUpiId) {
+                    navigator.clipboard.writeText(configuredUpiId);
+                    setCopiedUpi(true);
+                    setTimeout(() => setCopiedUpi(false), 2000);
+                  }
+                }}
+                className="text-primary hover:underline text-[11px] font-bold flex items-center gap-1 shrink-0"
+              >
+                {copiedUpi ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+                <span>{copiedUpi ? 'Copied' : 'Copy'}</span>
+              </button>
+            </div>
+
+            <div className="text-[11px] text-muted-foreground">
+              Accepts Google Pay, PhonePe, Paytm, BHIM, Cred & Banking UPI apps
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 w-full pt-2">
+              <button
+                type="button"
+                onClick={() => setShowFullscreenQr(false)}
+                className="py-2.5 rounded-xl bg-muted hover:bg-muted/80 text-foreground font-bold text-xs transition-colors"
+              >
+                Close
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowFullscreenQr(false);
+                  handleSubmitOrder('Completed', 'bill');
+                }}
+                className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors shadow-xs"
+              >
+                Paid & Settle (F4)
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Table QR Codes Generator Modal */}
+      {isTableQrModalOpen && (
+        <TableQrModal
+          isOpen={isTableQrModalOpen}
+          onClose={() => setIsTableQrModalOpen(false)}
+          tableCount={configuredTableCount}
+          restaurantName={settings?.restaurantName || 'Shifa Hotel'}
+        />
+      )}
+
       {/* Print Preview & Settings Modal */}
       {printModalOpen && lastPlacedOrder && (
         <PrintPreviewModal
@@ -1122,6 +1309,7 @@ export default function POSClient({
           onClose={() => setPrintModalOpen(false)}
           order={lastPlacedOrder}
           defaultTab={printModalTab}
+          serverPrinterConfig={settings?.printer}
           restaurantDetails={{
             name: settings.restaurantName || 'Hotel',
             address: settings.address,
