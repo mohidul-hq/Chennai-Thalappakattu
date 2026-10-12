@@ -1,4 +1,5 @@
 import { PaperWidth } from './types';
+import { getStoredPrinterConfig } from './printerStorage';
 
 export class UniversalPrinter {
   /**
@@ -120,7 +121,22 @@ export class UniversalPrinter {
         </html>
       `;
 
-      // 2. Mobile devices often block off-screen/zero-opacity iframe printing.
+      // 2. If running inside Electron desktop client (.exe), use native silent printing with zero popups
+      if (typeof window !== 'undefined' && (window as any).electronAPI?.printHtml) {
+        try {
+          const cfg = getStoredPrinterConfig();
+          const printRes = await (window as any).electronAPI.printHtml(fullDocument, {
+            paperWidth,
+            deviceName: cfg.windowsPrinterName || '',
+          });
+          resolve(Boolean(printRes?.success));
+          return;
+        } catch (e) {
+          console.warn('Electron native silent print error, falling back to browser print:', e);
+        }
+      }
+
+      // 3. Mobile devices often block off-screen/zero-opacity iframe printing.
       // On mobile, create an overlay frame with full rendering capabilities.
       const iframe = document.createElement('iframe');
       iframe.className = 'thermal-print-temp-frame';

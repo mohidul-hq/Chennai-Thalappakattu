@@ -2,6 +2,7 @@ const { app, BrowserWindow, Menu, dialog, shell, ipcMain } = require('electron')
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const net = require('net');
 const { spawn, execSync } = require('child_process');
 
 // 1. Fix Windows AppContainer sandbox ACL permissions for portable / temp directories
@@ -22,21 +23,22 @@ app.commandLine.appendSwitch('disable-http-cache');
 
 let mainWindow = null;
 let serverProcess = null;
+let pollTimer = null;
 
 function formatAppUrl(inputUrl) {
   let u = (inputUrl || '').trim();
-  if (!u) return 'http://localhost:3000/admin';
+  if (!u) return 'http://localhost:3000/admin/pos';
   if (!u.startsWith('http://') && !u.startsWith('https://')) {
     u = 'http://' + u;
   }
   try {
     const parsed = new URL(u);
     if (parsed.pathname === '/' || parsed.pathname === '') {
-      parsed.pathname = '/admin';
+      parsed.pathname = '/admin/pos';
     }
     return parsed.toString();
   } catch {
-    return 'http://localhost:3000/admin';
+    return 'http://localhost:3000/admin/pos';
   }
 }
 
@@ -89,7 +91,8 @@ function detectServerUrl() {
 
 function loadConfig() {
   const defaultConfig = {
-    url: 'http://localhost:3000/admin',
+    url: 'http://localhost:3000/admin/pos',
+    printerName: '',
     autoStartLocalServer: true,
     configured: false,
   };
@@ -146,32 +149,146 @@ ipcMain.on('connect-to-server', (event, url) => {
   appConfig.configured = true;
   saveConfig(appConfig);
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.loadURL(formatted);
+    mainWindow.loadURL(formatted).catch((err) => {
+      console.warn('loadURL failed in connect-to-server:', err);
+    });
   }
 });
 
+// IPC handlers for SILENT THERMAL PRINTING (Zero Popups guaranteed)
+ipcMain.handle('print-html', async (event, { html, paperWidth, deviceName }) => {
+  return new Promise((resolve) => {
+    let printWin = new BrowserWindow({
+      show: false,
+      width: 400,
+      height: 600,
+      webPreferences: {
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: false,
+      },
+    });
+
+    const finishTimeout = setTimeout(() => {
+      if (printWin && !printWin.isDestroyed()) {
+        try { printWin.close(); } catch {}
+        printWin = null;
+      }
+      resolve({ success: false, message: 'Print window load timeout' });
+    }, 8000);
+
+    printWin.webContents.on('did-finish-load', () => {
+      clearTimeout(finishTimeout);
+      setTimeout(() => {
+        if (!printWin || printWin.isDestroyed()) {
+          resolve({ success: false, message: 'Print window destroyed before printing' });
+          return;
+        }
+
+        const targetPrinter = deviceName || appConfig.printerName || '';
+        printWin.webContents.print(
+          {
+            silent: true,
+            printBackground: true,
+            deviceName: targetPrinter,
+            margins: { marginType: 'none' },
+          },
+          (success, failureReason) => {
+            if (printWin && !printWin.isDestroyed()) {
+              try { printWin.close(); } catch {}
+              printWin = null;
+            }
+            resolve({ success, message: failureReason || '' });
+          }
+        );
+      }, 250);
+    });
+
+    printWin.webContents.on('did-fail-load', (err) => {
+      clearTimeout(finishTimeout);
+      if (printWin && !printWin.isDestroyed()) {
+        try { printWin.close(); } catch {}
+        printWin = null;
+      }
+      resolve({ success: false, message: 'Failed to load receipt HTML for printing' });
+    });
+
+    printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+  });
+});
+
+ipcMain.on('print-window-silent', (event) => {
+  const targetPrinter = appConfig.printerName || '';
+  event.sender.print(
+    {
+      silent: true,
+      printBackground: true,
+      deviceName: targetPrinter,
+      margins: { marginType: 'none' },
+    },
+    (success, failureReason) => {
+      if (!success) {
+        console.warn('Silent print error:', failureReason);
+      }
+    }
+  );
+});
+
+ipcMain.handle('get-printers', async () => {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    try {
+      return await mainWindow.webContents.getPrintersAsync();
+    } catch {
+      return [];
+    }
+  }
+  return [];
+});
+
+ipcMain.on('set-printer', (event, printerName) => {
+  appConfig.printerName = printerName;
+  saveConfig(appConfig);
+  buildMenu();
+});
+
+// Fast and resilient TCP socket connection check
 function isServerListening(urlStr) {
   return new Promise((resolve) => {
     try {
       const u = new URL(urlStr);
-      const req = http.request(
-        {
-          hostname: u.hostname,
-          port: u.port || (u.protocol === 'https:' ? 443 : 80),
-          path: '/',
-          method: 'HEAD',
-          timeout: 1500,
-        },
-        (res) => {
-          resolve(true);
+      const port = parseInt(u.port, 10) || (u.protocol === 'https:' ? 443 : 80);
+      const host = u.hostname || 'localhost';
+
+      const tryConnect = (h) => {
+        return new Promise((res) => {
+          const socket = new net.Socket();
+          socket.setTimeout(1200);
+          socket.once('connect', () => {
+            socket.destroy();
+            res(true);
+          });
+          socket.once('timeout', () => {
+            socket.destroy();
+            res(false);
+          });
+          socket.once('error', () => {
+            socket.destroy();
+            res(false);
+          });
+          socket.connect(port, h);
+        });
+      };
+
+      (async () => {
+        let ok = await tryConnect(host);
+        if (!ok && host === 'localhost') {
+          ok = await tryConnect('127.0.0.1');
         }
-      );
-      req.on('error', () => resolve(false));
-      req.on('timeout', () => {
-        req.destroy();
-        resolve(false);
-      });
-      req.end();
+        if (!ok && host === 'localhost') {
+          ok = await tryConnect('::1');
+        }
+        resolve(ok);
+      })();
     } catch {
       resolve(false);
     }
@@ -199,7 +316,7 @@ function tryStartLocalServer() {
           const hasBuild = fs.existsSync(path.join(dir, '.next', 'BUILD_ID'));
           const command = hasBuild && pkg.scripts.start ? 'start' : 'dev';
           console.log(`Starting local server (${command}) in ${dir}...`);
-          
+
           const isWindows = process.platform === 'win32';
           const npmCmd = isWindows ? 'npm.cmd' : 'npm';
 
@@ -223,15 +340,69 @@ function tryStartLocalServer() {
   }
 }
 
+function pollServerUntilReady(targetUrl, maxAttempts = 35) {
+  if (pollTimer) clearInterval(pollTimer);
+  let attempts = 0;
+
+  pollTimer = setInterval(async () => {
+    attempts++;
+    const isUp = await isServerListening(targetUrl);
+
+    if (isUp) {
+      clearInterval(pollTimer);
+      pollTimer = null;
+      appConfig.configured = true;
+      saveConfig(appConfig);
+
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('server-status', {
+          status: 'connected',
+          message: 'Server detected! Loading POS counter...',
+        });
+
+        setTimeout(() => {
+          if (mainWindow && !mainWindow.isDestroyed()) {
+            mainWindow.loadURL(targetUrl).catch((err) => {
+              console.warn('loadURL failed after polling:', err);
+            });
+          }
+        }, 300);
+      }
+    } else {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('server-status', {
+          status: 'waiting',
+          attempts,
+          maxAttempts,
+          message: attempts <= 3
+            ? 'Connecting to POS server...'
+            : `Starting POS server in background (Attempt ${attempts}/${maxAttempts})...`,
+        });
+      }
+
+      if (attempts >= maxAttempts) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.webContents.send('server-status', {
+            status: 'failed',
+            message: 'Server unreachable. Please verify server address or start Next.js.',
+          });
+        }
+      }
+    }
+  }, 900);
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1280,
-    height: 850,
+    width: 1366,
+    height: 868,
     minWidth: 1024,
     minHeight: 700,
     title: 'Hotel POS - Desktop Client',
     backgroundColor: '#090d16',
-    show: true, // Always show immediately so the user sees the window right away
+    show: true,
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
@@ -242,39 +413,38 @@ function createWindow() {
   });
 
   mainWindow.maximize();
-
   buildMenu();
 
-  const targetUrl = formatAppUrl(appConfig.url || 'http://localhost:3000/admin');
+  const targetUrl = formatAppUrl(appConfig.url || 'http://localhost:3000/admin/pos');
 
-  // If already configured and saved from previous session, load directly without showing connection screen!
-  if (appConfig.configured) {
-    mainWindow.loadURL(targetUrl).catch((err) => {
-      console.warn('Configured server URL unreachable, falling back to connection screen:', err.message);
+  // Check if server is already running
+  (async () => {
+    const isUp = await isServerListening(targetUrl);
+    if (isUp) {
+      appConfig.configured = true;
+      saveConfig(appConfig);
       if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.loadFile(path.join(__dirname, 'loading.html'));
+        mainWindow.loadURL(targetUrl).catch((err) => {
+          console.warn('Initial loadURL failed, showing loading splash:', err.message);
+          mainWindow.loadFile(path.join(__dirname, 'loading.html')).then(() => {
+            pollServerUntilReady(targetUrl);
+          });
+        });
       }
-    });
-  } else {
-    // First time launch: test if detected/default server is active, else show connection screen
-    (async () => {
-      const online = await isServerListening(targetUrl);
-      if (online) {
-        appConfig.configured = true;
-        saveConfig(appConfig);
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.loadURL(targetUrl);
-        }
-      } else {
-        if (appConfig.autoStartLocalServer && (targetUrl.includes('localhost') || targetUrl.includes('127.0.0.1'))) {
-          tryStartLocalServer();
-        }
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.loadFile(path.join(__dirname, 'loading.html'));
-        }
+    } else {
+      // Auto-start local server if on localhost / 127.0.0.1
+      if (appConfig.autoStartLocalServer && (targetUrl.includes('localhost') || targetUrl.includes('127.0.0.1'))) {
+        tryStartLocalServer();
       }
-    })();
-  }
+
+      // Load loading splash screen and poll until server is ready
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.loadFile(path.join(__dirname, 'loading.html')).then(() => {
+          pollServerUntilReady(targetUrl);
+        });
+      }
+    }
+  })();
 
   // Persist visited server address so it connects directly on subsequent launches
   mainWindow.webContents.on('did-navigate', (event, newUrl) => {
@@ -285,16 +455,35 @@ function createWindow() {
     }
   });
 
-  // Handle navigation errors safely without infinite recursion
+  // Handle navigation errors safely with retry
+  let failLoadCount = 0;
   mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {
     // Ignore aborted navigation requests (code -3)
     if (errorCode === -3) return;
     if (validatedURL && validatedURL.includes('loading.html')) return;
 
-    console.warn(`Navigation error on ${validatedURL} (${errorCode}): ${errorDescription}`);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.loadFile(path.join(__dirname, 'loading.html'));
+    failLoadCount++;
+    console.warn(`Navigation error on ${validatedURL} (${errorCode}): ${errorDescription} [Attempt: ${failLoadCount}]`);
+
+    // Retry 3 times with a short pause before giving up to loading.html
+    if (failLoadCount <= 3) {
+      setTimeout(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.loadURL(validatedURL).catch(() => {});
+        }
+      }, 1200);
+    } else {
+      failLoadCount = 0;
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.loadFile(path.join(__dirname, 'loading.html')).then(() => {
+          pollServerUntilReady(validatedURL || targetUrl);
+        });
+      }
     }
+  });
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    failLoadCount = 0;
   });
 
   // External link handling
@@ -319,25 +508,27 @@ function loadAppUrl(url) {
   });
 }
 
-function buildMenu() {
+async function buildMenu() {
   let baseOrigin = 'http://localhost:3000';
   try {
     baseOrigin = new URL(appConfig.url || 'http://localhost:3000').origin;
   } catch {}
+
+  const currentPrinter = appConfig.printerName || '(Default Windows Thermal Printer)';
 
   const template = [
     {
       label: 'Navigation',
       submenu: [
         {
-          label: 'Admin Dashboard',
+          label: 'POS Billing Counter',
           accelerator: 'CmdOrCtrl+1',
-          click: () => loadAppUrl(`${baseOrigin}/admin`),
+          click: () => loadAppUrl(`${baseOrigin}/admin/pos`),
         },
         {
-          label: 'POS Billing Counter',
+          label: 'Admin Dashboard',
           accelerator: 'CmdOrCtrl+2',
-          click: () => loadAppUrl(`${baseOrigin}/admin/pos`),
+          click: () => loadAppUrl(`${baseOrigin}/admin`),
         },
         {
           label: 'Live Orders View',
@@ -397,13 +588,65 @@ function buildMenu() {
       label: 'Printer',
       submenu: [
         {
-          label: 'Thermal Printer Status',
+          label: 'Silent Kiosk Printing: ACTIVE (Zero Popups)',
+          enabled: false,
+        },
+        {
+          label: `Active Printer: ${currentPrinter}`,
+          enabled: false,
+        },
+        { type: 'separator' },
+        {
+          label: 'Select Thermal Printer...',
+          click: async () => {
+            if (!mainWindow) return;
+            try {
+              const printers = await mainWindow.webContents.getPrintersAsync();
+              const names = printers.map((p) => p.name);
+              if (names.length === 0) {
+                dialog.showMessageBox(mainWindow, {
+                  type: 'warning',
+                  title: 'Printers',
+                  message: 'No installed printers detected on this computer.',
+                });
+                return;
+              }
+
+              const options = ['(Default Windows Printer)', ...names];
+              const { response } = await dialog.showMessageBox(mainWindow, {
+                type: 'question',
+                title: 'Select Thermal Printer',
+                message: 'Choose your thermal receipt printer for 100% silent printing:',
+                buttons: options,
+                cancelId: -1,
+              });
+
+              if (response >= 0) {
+                const selected = response === 0 ? '' : options[response];
+                appConfig.printerName = selected;
+                saveConfig(appConfig);
+                buildMenu();
+                dialog.showMessageBox(mainWindow, {
+                  type: 'info',
+                  title: 'Printer Saved',
+                  message: `Active thermal printer set to: ${selected || 'System Default'}`,
+                });
+              }
+            } catch (err) {
+              console.warn('Error selecting printer:', err);
+            }
+          },
+        },
+        {
+          label: 'Reset to System Default Printer',
           click: () => {
+            appConfig.printerName = '';
+            saveConfig(appConfig);
+            buildMenu();
             dialog.showMessageBox(mainWindow, {
               type: 'info',
-              title: 'Thermal Printer Status',
-              message: 'Silent Kiosk Printing: ACTIVE',
-              detail: 'All receipt and KOT print commands will be dispatched instantly to your default Windows thermal printer with zero popup dialogs.',
+              title: 'Printer Reset',
+              message: 'Reset to System Default Printer.',
             });
           },
         },
@@ -426,6 +669,10 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
   if (serverProcess) {
     try {
       serverProcess.kill();

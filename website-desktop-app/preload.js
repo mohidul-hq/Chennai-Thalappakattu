@@ -5,4 +5,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
   saveServerUrl: (url) => ipcRenderer.send('save-server-url', url),
   getServerUrl: () => ipcRenderer.invoke('get-server-url'),
   connectToServer: (url) => ipcRenderer.send('connect-to-server', url),
+  printHtml: (html, options) => ipcRenderer.invoke('print-html', { html, ...options }),
+  getPrinters: () => ipcRenderer.invoke('get-printers'),
+  setPrinter: (name) => ipcRenderer.send('set-printer', name),
+  onServerStatus: (callback) => {
+    const handler = (event, data) => callback(data);
+    ipcRenderer.on('server-status', handler);
+    return () => ipcRenderer.removeListener('server-status', handler);
+  },
+});
+
+// Intercept window.print in the renderer world to completely eliminate popup dialogs
+window.addEventListener('DOMContentLoaded', () => {
+  window.print = () => {
+    ipcRenderer.send('print-window-silent');
+  };
 });

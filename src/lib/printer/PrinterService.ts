@@ -59,6 +59,14 @@ export class PrinterService {
       const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
 
       try {
+        // 1. If running in Electron desktop client (.exe), use native silent printing (zero popups)
+        const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI?.isElectron);
+        if (isElectron) {
+          const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+          return { success };
+        }
+
         const useWindows =
           config.engine === 'windows-spooler' ||
           Boolean(config.windowsPrinterName && config.windowsPrinterName.trim()) ||
@@ -146,6 +154,19 @@ export class PrinterService {
       const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
 
       try {
+        // 1. If running in Electron desktop client (.exe), use native silent printing (zero popups)
+        const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI?.isElectron);
+        if (isElectron) {
+          const html = await ReceiptRenderer.renderCustomerBillHtml(
+            order,
+            restaurantDetails,
+            config,
+            isDuplicate
+          );
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+          return { success };
+        }
+
         const useWindows =
           config.engine === 'windows-spooler' ||
           Boolean(config.windowsPrinterName && config.windowsPrinterName.trim()) ||
@@ -250,6 +271,13 @@ export class PrinterService {
       const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
 
       try {
+        const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI?.isElectron);
+        if (isElectron) {
+          const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+          return { success };
+        }
+
         if (config.engine === 'bluetooth') {
           const generator = new EscPosGenerator(config);
           const bytes = generator.buildZReport(report, restaurantName);

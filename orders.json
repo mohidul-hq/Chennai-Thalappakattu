@@ -1,1 +1,50 @@
-[]
+[
+  {
+    "invoiceNo": "INV-001",
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "items": [
+      {
+        "id": 3,
+        "name": "Ginger Chicken",
+        "price": 280,
+        "quantity": 1,
+        "dietary": "Non-Veg"
+      },
+      {
+        "id": 2,
+        "name": "Chilli Chicken",
+        "price": 240,
+        "quantity": 2,
+        "dietary": "Non-Veg"
+      },
+      {
+        "id": 1,
+        "name": "Chicken Manchurian",
+        "price": 200,
+        "quantity": 2,
+        "dietary": "Non-Veg"
+      },
+      {
+        "id": 14,
+        "name": "Kadai Chicken",
+        "price": 250,
+        "quantity": 2,
+        "dietary": "Non-Veg"
+      }
+    ],
+    "subtotal": 1660,
+    "discountAmount": 0,
+    "taxAmount": 83,
+    "totalAmount": 1743,
+    "paymentMode": "UPI",
+    "status": "New",
+    "createdAt": 1791803714737,
+    "id": "ORD-752601",
+    "trackingToken": "85d03cdd-6283-455e-a603-ef65c286459b",
+    "customerName": "Guest",
+    "idempotencyKey": "pos-1791803714644-lxlhq",
+    "kotPrintCount": 1,
+    "printCount": 2
+  }
+]
