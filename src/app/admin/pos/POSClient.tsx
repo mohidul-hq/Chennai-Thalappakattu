@@ -108,6 +108,7 @@ export default function POSClient({
   // Catalog state
   const [selectedCategory, setSelectedCategory] = useState<number | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [dietaryFilter, setDietaryFilter] = useState<'all' | 'Veg' | 'Non-Veg'>('all');
 
   // Cart state
   const [cart, setCart] = useState<POSOrderItem[]>([]);
@@ -187,9 +188,11 @@ export default function POSClient({
         !searchQuery ||
         item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         item.description?.toLowerCase().includes(searchQuery.toLowerCase());
-      return matchesCategory && matchesSearch;
+      const matchesDietary =
+        dietaryFilter === 'all' || item.dietary === dietaryFilter;
+      return matchesCategory && matchesSearch && matchesDietary;
     });
-  }, [initialItems, selectedCategory, searchQuery]);
+  }, [initialItems, selectedCategory, searchQuery, dietaryFilter]);
 
   // Cart mutations with audio feedback
   const addToCart = (item: any) => {
@@ -533,10 +536,10 @@ export default function POSClient({
           </div>
 
           {/* Dine-In vs Takeaway Selector */}
-          <div className="flex bg-muted p-1 rounded-xl">
+          <div className="flex bg-muted/80 p-0.5 rounded-xl border border-border">
             <button
               onClick={() => handleOrderTypeChange('Dine-In')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${orderType === 'Dine-In'
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${orderType === 'Dine-In'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
                 }`}
@@ -545,7 +548,7 @@ export default function POSClient({
             </button>
             <button
               onClick={() => handleOrderTypeChange('Takeaway')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${orderType === 'Takeaway'
+              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${orderType === 'Takeaway'
                 ? 'bg-amber-600 text-white shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
                 }`}
@@ -554,58 +557,67 @@ export default function POSClient({
             </button>
           </div>
 
-          {/* Dynamic Table Buttons with Arrow Key Navigation */}
+          {/* Dynamic Table Buttons or Parcel Token Input */}
           {orderType === 'Dine-In' ? (
-            <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => changeTableByDelta(-1)}
-                className="w-6 h-6 rounded-md bg-muted/80 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors shrink-0"
-                title="Previous Table (← Left Arrow)"
-              >
-                <ChevronLeft className="w-3.5 h-3.5" />
-              </button>
-              <div className="flex items-center gap-1.5 overflow-x-auto max-w-[260px] sm:max-w-md lg:max-w-lg py-0.5 scrollbar-thin">
-                {tableList.map(t => (
-                  <button
-                    key={t}
-                    id={`table-btn-${t}`}
-                    onClick={() => setTableNumber(t)}
-                    title={`Table ${t} (← / → Arrow keys to switch)`}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all shrink-0 ${tableNumber === t
-                      ? 'bg-amber-500 text-white shadow-md scale-105 ring-2 ring-amber-300 dark:ring-amber-700'
-                      : 'bg-muted/80 hover:bg-muted text-muted-foreground hover:text-foreground'
-                      }`}
-                  >
-                    T{t}
-                  </button>
-                ))}
+            <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1 bg-muted/40 p-0.5 rounded-xl border border-border/80">
+                <button
+                  type="button"
+                  onClick={() => changeTableByDelta(-1)}
+                  className="w-6 h-6 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors shrink-0 shadow-2xs"
+                  title="Previous Table (← Left Arrow)"
+                >
+                  <ChevronLeft className="w-3.5 h-3.5" />
+                </button>
+                <div className="flex items-center gap-1 overflow-x-auto max-w-[240px] sm:max-w-md lg:max-w-lg py-0.5 scrollbar-thin">
+                  {tableList.map(t => (
+                    <button
+                      key={t}
+                      id={`table-btn-${t}`}
+                      onClick={() => setTableNumber(t)}
+                      title={`Table ${t} (← / → Arrow keys to switch)`}
+                      className={`px-2.5 py-1 rounded-lg text-xs font-black transition-all shrink-0 ${tableNumber === t
+                        ? 'bg-amber-500 text-white shadow-xs scale-105 ring-2 ring-amber-300 dark:ring-amber-700'
+                        : 'bg-card hover:bg-muted text-foreground'
+                        }`}
+                    >
+                      T{t}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => changeTableByDelta(1)}
+                  className="w-6 h-6 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors shrink-0 shadow-2xs"
+                  title="Next Table (→ Right Arrow)"
+                >
+                  <ChevronRight className="w-3.5 h-3.5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => changeTableByDelta(1)}
-                className="w-6 h-6 rounded-md bg-muted/80 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors shrink-0"
-                title="Next Table (→ Right Arrow)"
-              >
-                <ChevronRight className="w-3.5 h-3.5" />
-              </button>
+
+              {/* Custom Table Input */}
+              <div className="flex items-center gap-1 text-xs">
+                <input
+                  type="text"
+                  value={tableNumber}
+                  onChange={e => setTableNumber(e.target.value)}
+                  placeholder="T#"
+                  className="w-14 bg-background border border-border rounded-xl px-2 py-1 text-xs font-black text-center focus:outline-hidden focus:ring-1 focus:ring-blue-500 shadow-2xs"
+                  title="Custom Table Number"
+                />
+              </div>
             </div>
           ) : (
-            <div className="bg-amber-100 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 px-3 py-1 rounded-lg text-xs font-bold border border-amber-300/40">
-              🥡 Parcel / Takeaway Order
-            </div>
-          )}
-
-          {/* Custom Table Input */}
-          {orderType === 'Dine-In' && (
-            <div className="flex items-center gap-1 text-xs">
-              <span className="text-muted-foreground font-medium">Table:</span>
+            <div className="flex items-center gap-2">
+              <div className="bg-amber-500/10 text-amber-600 dark:text-amber-400 px-3 py-1 rounded-xl text-xs font-black border border-amber-500/30 shadow-2xs flex items-center gap-1">
+                <span>🥡 Parcel Order</span>
+              </div>
               <input
                 type="text"
-                value={tableNumber}
-                onChange={e => setTableNumber(e.target.value)}
-                placeholder="T#"
-                className="w-16 bg-background border border-border rounded-lg px-2 py-1 text-xs font-bold text-center focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                value={customerName}
+                onChange={e => setCustomerName(e.target.value)}
+                placeholder="Customer Name / Token # (Optional)"
+                className="w-48 sm:w-56 bg-background border border-border rounded-xl px-2.5 py-1 text-xs font-bold focus:outline-hidden focus:ring-1 focus:ring-amber-500 shadow-2xs placeholder:text-muted-foreground/60"
               />
             </div>
           )}
@@ -698,29 +710,69 @@ export default function POSClient({
               )}
             </div>
 
-            {/* Category horizontal scroll */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-thin">
-              <button
-                onClick={() => setSelectedCategory('all')}
-                className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${selectedCategory === 'all'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-                  }`}
-              >
-                All Items ({initialItems.length})
-              </button>
-              {categories.map(cat => (
+            {/* Category horizontal scroll & Dietary Filter */}
+            <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 scrollbar-thin">
+              <div className="flex items-center gap-1.5 shrink-0">
                 <button
-                  key={cat.id}
-                  onClick={() => setSelectedCategory(cat.id)}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${selectedCategory === cat.id
+                  onClick={() => setSelectedCategory('all')}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${selectedCategory === 'all'
                     ? 'bg-blue-600 text-white shadow-xs'
                     : 'bg-background border border-border text-muted-foreground hover:text-foreground'
                     }`}
                 >
-                  {cat.name}
+                  All ({initialItems.length})
                 </button>
-              ))}
+                {categories.map(cat => (
+                  <button
+                    key={cat.id}
+                    onClick={() => setSelectedCategory(cat.id)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${selectedCategory === cat.id
+                      ? 'bg-blue-600 text-white shadow-xs'
+                      : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+                      }`}
+                  >
+                    {cat.name}
+                  </button>
+                ))}
+              </div>
+
+              {/* Fast Veg / Non-Veg Segmented Toggle */}
+              <div className="flex items-center bg-muted/80 p-0.5 rounded-xl border border-border shrink-0 text-xs">
+                <button
+                  onClick={() => setDietaryFilter('all')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-black transition-all ${
+                    dietaryFilter === 'all'
+                      ? 'bg-card text-foreground shadow-2xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  All
+                </button>
+                <button
+                  onClick={() => setDietaryFilter('Veg')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-black flex items-center gap-1 transition-all ${
+                    dietaryFilter === 'Veg'
+                      ? 'bg-emerald-600 text-white shadow-2xs'
+                      : 'text-emerald-600 dark:text-emerald-400 hover:text-emerald-700'
+                  }`}
+                  title="Show Veg items only"
+                >
+                  <span className="w-2 h-2 rounded-full bg-green-500 border border-white" />
+                  Veg
+                </button>
+                <button
+                  onClick={() => setDietaryFilter('Non-Veg')}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-black flex items-center gap-1 transition-all ${
+                    dietaryFilter === 'Non-Veg'
+                      ? 'bg-red-600 text-white shadow-2xs'
+                      : 'text-red-600 dark:text-red-400 hover:text-red-700'
+                  }`}
+                  title="Show Non-Veg items only"
+                >
+                  <span className="w-2 h-2 rounded-full bg-red-500 border border-white" />
+                  Non-Veg
+                </button>
+              </div>
             </div>
           </div>
 
@@ -816,24 +868,26 @@ export default function POSClient({
         <div className="lg:col-span-5 xl:col-span-4 flex flex-col h-full bg-card border border-border rounded-2xl overflow-hidden shadow-xs">
           {/* Cart Header */}
           <div className="p-3 border-b border-border bg-muted/30 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-xs">
-                <ShoppingBag className="w-4 h-4" />
-              </div>
-              <div>
-                <h3 className="font-black text-sm text-foreground leading-none">Active Order</h3>
-                <span className="text-[10px] font-semibold text-muted-foreground">Current Bill Items</span>
-              </div>
-              <span className="bg-blue-600 text-white font-black text-xs px-2.5 py-0.5 rounded-full shadow-xs tracking-wide">
-                {cart.reduce((a, b) => a + b.quantity, 0)} {cart.reduce((a, b) => a + b.quantity, 0) === 1 ? 'item' : 'items'}
+            <div className="flex items-center gap-2">
+              <span className={`px-2.5 py-1 rounded-xl text-xs font-black border shadow-2xs ${
+                orderType === 'Dine-In'
+                  ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30'
+                  : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
+              }`}>
+                {orderType === 'Dine-In'
+                  ? `🍽️ Table #${tableNumber}`
+                  : `🥡 Parcel ${customerName ? `(${customerName})` : ''}`}
+              </span>
+              <span className="text-xs font-bold text-muted-foreground">
+                ({cart.reduce((a, b) => a + b.quantity, 0)} {cart.reduce((a, b) => a + b.quantity, 0) === 1 ? 'item' : 'items'})
               </span>
             </div>
             {cart.length > 0 && (
               <button
                 onClick={clearCart}
-                className="text-xs text-red-600 hover:text-red-700 font-bold flex items-center gap-1 transition-colors px-2.5 py-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 border border-red-200 dark:border-red-900/50 shadow-2xs"
+                className="text-xs text-red-600 hover:text-red-700 font-bold flex items-center gap-1 transition-colors px-2 py-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 border border-red-200 dark:border-red-900/50 shadow-2xs"
               >
-                <Trash2 className="w-3.5 h-3.5" /> Clear Cart
+                <Trash2 className="w-3.5 h-3.5" /> Clear
               </button>
             )}
           </div>
@@ -1095,11 +1149,14 @@ export default function POSClient({
             <button
               onClick={handleQuickCashSettle}
               disabled={isSubmitting || cart.length === 0}
-              className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-sm active:scale-95 transition-all disabled:opacity-50"
+              className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed group cursor-pointer"
               title="Settle order in Cash and print both KOT and Bill separately at one click (Alt+Q)"
             >
-              <Zap className="w-4 h-4 fill-current" />
-              <span>⚡ Quick Cash & Settle (Print KOT + Bill)</span>
+              <Zap className="w-4 h-4 fill-current text-emerald-200 group-hover:scale-110 transition-transform" />
+              <span>⚡ Quick Cash Settle (Print KOT + Bill)</span>
+              <kbd className="hidden sm:inline-block px-1.5 py-0.2 bg-emerald-800 text-white text-[10px] font-mono rounded font-bold">
+                Alt+Q
+              </kbd>
             </button>
 
             {/* Split row: Fire KOT & Settle with selected mode */}
@@ -1107,21 +1164,27 @@ export default function POSClient({
               <button
                 onClick={() => handleSubmitOrder('New', 'kot')}
                 disabled={isSubmitting || cart.length === 0}
-                className="py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition-all disabled:opacity-50"
+                className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 title="Save order and fire KOT to kitchen printer (F8)"
               >
                 <ChefHat className="w-3.5 h-3.5" />
-                <span>Fire KOT (F8)</span>
+                <span>Fire KOT</span>
+                <kbd className="px-1 py-0.2 bg-amber-700 text-white text-[9px] font-mono rounded font-bold">
+                  F8
+                </kbd>
               </button>
 
               <button
                 onClick={() => handleSubmitOrder('Completed', 'bill')}
                 disabled={isSubmitting || cart.length === 0}
-                className="py-2 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition-all disabled:opacity-50"
+                className="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 title="Settle with active payment mode and print bill (F4)"
               >
                 <Receipt className="w-3.5 h-3.5" />
-                <span>Settle & Bill (F4)</span>
+                <span>Settle & Bill</span>
+                <kbd className="px-1 py-0.2 bg-blue-800 text-white text-[9px] font-mono rounded font-bold">
+                  F4
+                </kbd>
               </button>
             </div>
           </div>

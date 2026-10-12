@@ -1,10 +1,25 @@
-import { getItems, getCategories, getSettings } from '@/app/actions';
+import { getItems, getCategories, getSettings, getOrders, getDailySalesSummary } from '@/app/actions';
 import AdminDashboardClient from './AdminDashboardClient';
 
 export default async function AdminDashboard() {
-  const items = await getItems();
-  const categories = await getCategories();
-  const settings = await getSettings();
+  const [items, categories, settings, orders, salesSummary] = await Promise.all([
+    getItems(),
+    getCategories(),
+    getSettings(),
+    getOrders(),
+    getDailySalesSummary().catch(() => null),
+  ]);
+
   const visitorCount = settings?.visitors || 0;
-  return <AdminDashboardClient items={items} categories={categories} visitorCount={visitorCount} settings={settings} />;
+
+  return (
+    <AdminDashboardClient
+      items={items || []}
+      categories={categories || []}
+      visitorCount={visitorCount}
+      settings={settings}
+      orders={orders || []}
+      salesSummary={salesSummary}
+    />
+  );
 }
