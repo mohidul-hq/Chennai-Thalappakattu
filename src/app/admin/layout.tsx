@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, LogOut, Menu, X, Bell, Receipt } from 'lucide-react';
+import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, LogOut, Menu, X, Bell, Receipt, Download } from 'lucide-react';
 import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
 import { useEffect, useState } from 'react';
 
@@ -153,14 +153,27 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           })}
         </nav>
 
-        <div className="mt-auto pt-6 border-t border-slate-800">
+        <div className="mt-auto pt-4 flex flex-col gap-2 border-t border-slate-800">
+          <a
+            href="/api/download-app"
+            download="Shifa-Hotel-POS.exe"
+            className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-800/80 hover:bg-emerald-900/60 hover:text-white transition-all shadow-xs group"
+            title="Download Windows Desktop App for silent thermal printing without browser popups"
+          >
+            <div className="flex items-center gap-2.5">
+              <Download className="w-4 h-4 text-emerald-400 group-hover:scale-110 transition-transform" />
+              <span>Desktop App (.exe)</span>
+            </div>
+            <span className="text-[10px] bg-emerald-800 text-white font-mono px-1.5 py-0.5 rounded font-bold">EXE</span>
+          </a>
+
           <button 
             onClick={async () => {
               await logoutAdmin();
               router.push('/admin/login');
               router.refresh();
             }} 
-            className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm text-slate-300 hover:bg-red-500/10 hover:text-red-400 transition-colors text-left"
+            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-slate-400 hover:bg-red-500/10 hover:text-red-400 transition-colors text-left"
           >
             <LogOut className="w-4 h-4" />
             Log Out

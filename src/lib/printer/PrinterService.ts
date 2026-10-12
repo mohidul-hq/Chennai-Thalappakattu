@@ -1,5 +1,5 @@
 import { POSOrder, KOTBatch, DailySalesReport, PrinterConfig } from './types';
-import { getStoredPrinterConfig, saveStoredPrinterConfig } from './printerStorage';
+import { getStoredPrinterConfig } from './printerStorage';
 import { UniversalPrinter } from './UniversalPrint';
 import { EscPosGenerator } from './EscPosGenerator';
 import { TextFormatter } from './TextFormatter';
@@ -9,6 +9,44 @@ import { WebUsbDriver } from './WebUsbDriver';
 import { printSilentViaWindows } from '@/app/actions';
 
 export class PrinterService {
+  // Global print FIFO queue to guarantee print jobs are strictly serialized
+  // and prevent hardware print spooler deadlocks or skipped tickets.
+  private static printQueue: Promise<any> = Promise.resolve();
+
+  /**
+   * Enqueues a print job so that concurrent print requests (e.g. KOT + Bill or multi-orders)
+   * never collide or lock the thermal printer hardware/driver.
+   */
+  static enqueuePrint<T>(task: () => Promise<T>): Promise<T> {
+    const next = PrinterService.printQueue.then(
+      async () => {
+        try {
+          const result = await task();
+          // Safe buffer time after printing for thermal cutter and printer buffer flush
+          await new Promise(r => setTimeout(r, 800));
+          return result;
+        } catch (err) {
+          await new Promise(r => setTimeout(r, 800));
+          throw err;
+        }
+      },
+      async (prevErr) => {
+        console.warn('Recovering from prior print job error:', prevErr);
+        try {
+          const result = await task();
+          await new Promise(r => setTimeout(r, 800));
+          return result;
+        } catch (err) {
+          await new Promise(r => setTimeout(r, 800));
+          throw err;
+        }
+      }
+    );
+
+    PrinterService.printQueue = next.catch(() => {});
+    return next;
+  }
+
   /**
    * Prints Kitchen Order Ticket (KOT).
    */
@@ -17,63 +55,70 @@ export class PrinterService {
     isDuplicate = false,
     overrideConfig?: Partial<PrinterConfig>
   ): Promise<{ success: boolean; message?: string }> {
-    const config = { ...getStoredPrinterConfig(), ...overrideConfig };
+    return this.enqueuePrint(async () => {
+      const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
 
-    try {
-      const useWindows =
-        config.engine === 'windows-spooler' ||
-        (config.windowsPrinterName && config.windowsPrinterName.trim() !== '' && config.engine !== 'bluetooth' && config.engine !== 'usb');
-
-      if (useWindows) {
-        const formatter = new TextFormatter(config.paperWidth);
-        const lines: string[] = [];
-        if (isDuplicate) lines.push(formatter.center('*** DUPLICATE KOT ***'));
-        lines.push(formatter.center(`KITCHEN TICKET #${kot.batchNumber}`));
-        lines.push(formatter.divider('='));
-        lines.push(formatter.leftRight(`Order: #${kot.orderId.slice(-6)}`, new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
-        lines.push(formatter.center(`TABLE: ${kot.tableNumber}`));
-        lines.push(formatter.divider('-'));
-        for (const item of kot.items) {
-          lines.push(...formatter.formatKOTItemRow(item.name, item.quantity, item.notes));
-        }
-        lines.push(formatter.divider('='));
-        lines.push(formatter.center(`Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`));
-        lines.push('\r\n\r\n\r\n');
-        const winRes = await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
-        if (winRes.success) return winRes;
-        console.warn('Direct Windows spooler failed, auto-falling back to Universal Print:', winRes.message);
-      }
-
-      if (config.engine === 'bluetooth') {
-        const generator = new EscPosGenerator(config);
-        const bytes = generator.buildKOT(kot, isDuplicate);
-        await WebBluetoothDriver.print(bytes);
-        return { success: true };
-      }
-
-      if (config.engine === 'usb') {
-        const generator = new EscPosGenerator(config);
-        const bytes = generator.buildKOT(kot, isDuplicate);
-        await WebUsbDriver.print(bytes);
-        return { success: true };
-      }
-
-      // Default: Universal Driverless Print (Hidden iframe)
-      const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
-      await UniversalPrinter.printHtml(html, config.paperWidth);
-      return { success: true };
-    } catch (err: any) {
-      console.warn('Direct printer failed, auto-reverting to Universal Print:', err.message || err);
-      // Ensure configuration reverts to universal to avoid repeat errors
-      saveStoredPrinterConfig({ engine: 'universal' });
       try {
+        const useWindows =
+          config.engine === 'windows-spooler' ||
+          (Boolean(config.windowsPrinterName && config.windowsPrinterName.trim()) &&
+            config.engine !== 'bluetooth' &&
+            config.engine !== 'usb');
+
+        if (useWindows) {
+          const formatter = new TextFormatter(config.paperWidth);
+          const lines: string[] = [];
+          if (isDuplicate) lines.push(formatter.center('*** DUPLICATE KOT ***'));
+          lines.push(formatter.center(`KITCHEN TICKET #${kot.batchNumber}`));
+          lines.push(formatter.divider('='));
+          lines.push(
+            formatter.leftRight(
+              `Order: #${kot.orderId.slice(-6)}`,
+              new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+            )
+          );
+          lines.push(formatter.center(`TABLE: ${kot.tableNumber}`));
+          lines.push(formatter.divider('-'));
+          for (const item of kot.items) {
+            lines.push(...formatter.formatKOTItemRow(item.name, item.quantity, item.notes));
+          }
+          lines.push(formatter.divider('='));
+          lines.push(formatter.center(`Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`));
+          lines.push('\r\n\r\n\r\n');
+          const winRes = await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
+          if (winRes.success) return winRes;
+          console.warn('Direct Windows spooler failed, auto-falling back to Universal Print:', winRes.message);
+        }
+
+        if (config.engine === 'bluetooth') {
+          const generator = new EscPosGenerator(config);
+          const bytes = generator.buildKOT(kot, isDuplicate);
+          await WebBluetoothDriver.print(bytes);
+          return { success: true };
+        }
+
+        if (config.engine === 'usb') {
+          const generator = new EscPosGenerator(config);
+          const bytes = generator.buildKOT(kot, isDuplicate);
+          await WebUsbDriver.print(bytes);
+          return { success: true };
+        }
+
+        // Default: Universal Driverless Print (Robust isolated rendering)
         const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
-        await UniversalPrinter.printHtml(html, config.paperWidth);
-        return { success: true, message: 'Printed via System Print' };
-      } catch (fallbackErr: any) {
-        return { success: false, message: fallbackErr.message || 'Print failed' };
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+        return { success };
+      } catch (err: any) {
+        console.warn('Direct printer failed, auto-reverting to Universal Print fallback:', err.message || err);
+        try {
+          const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+          return { success, message: 'Printed via Universal Print' };
+        } catch (fallbackErr: any) {
+          return { success: false, message: fallbackErr.message || 'Print failed' };
+        }
       }
-    }
+    });
   }
 
   /**
@@ -91,89 +136,94 @@ export class PrinterService {
     isDuplicate = false,
     overrideConfig?: Partial<PrinterConfig>
   ): Promise<{ success: boolean; message?: string }> {
-    const config = { ...getStoredPrinterConfig(), ...overrideConfig };
+    return this.enqueuePrint(async () => {
+      const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
 
-    try {
-      const useWindows =
-        config.engine === 'windows-spooler' ||
-        (config.windowsPrinterName && config.windowsPrinterName.trim() !== '' && config.engine !== 'bluetooth' && config.engine !== 'usb');
-
-      if (useWindows) {
-        const formatter = new TextFormatter(config.paperWidth);
-        const lines: string[] = [];
-        if (isDuplicate) lines.push(formatter.center('*** DUPLICATE RECEIPT ***'));
-        lines.push(formatter.center(restaurantDetails.name || 'SHIFA HOTEL'));
-        if (restaurantDetails.address) lines.push(formatter.center(restaurantDetails.address));
-        if (restaurantDetails.phone) lines.push(formatter.center(`Tel: ${restaurantDetails.phone}`));
-        if (restaurantDetails.gstin || config.gstin) lines.push(formatter.center(`GSTIN: ${restaurantDetails.gstin || config.gstin}`));
-        lines.push(formatter.divider('='));
-        lines.push(formatter.leftRight(`Inv: #${order.invoiceNo || order.id.slice(-6)}`, new Date(order.createdAt).toLocaleDateString()));
-        lines.push(formatter.leftRight(`Table: ${order.tableNumber}`, new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
-        lines.push(formatter.divider('-'));
-        lines.push(formatter.leftRight('ITEM                QTY', 'AMOUNT'));
-        lines.push(formatter.divider('-'));
-        for (const item of order.items) {
-          lines.push(...formatter.formatItemRow(item.name, item.quantity, item.price, item.price * item.quantity));
-        }
-        lines.push(formatter.divider('-'));
-        lines.push(formatter.leftRight('Subtotal:', `Rs.${order.subtotal.toFixed(2)}`));
-        if (order.discountAmount && order.discountAmount > 0) {
-          lines.push(formatter.leftRight('Discount:', `-Rs.${order.discountAmount.toFixed(2)}`));
-        }
-        if (order.taxAmount && order.taxAmount > 0) {
-          lines.push(formatter.leftRight('GST / Tax:', `+Rs.${order.taxAmount.toFixed(2)}`));
-        }
-        lines.push(formatter.divider('='));
-        lines.push(formatter.leftRight('GRAND TOTAL:', `Rs.${order.totalAmount.toFixed(2)}`));
-        lines.push(formatter.divider('-'));
-        lines.push(formatter.center(`Payment: ${order.paymentMode.toUpperCase()}`));
-        lines.push(formatter.center(config.footerMessage || 'Thank you! Visit us again!'));
-        lines.push('\r\n\r\n\r\n');
-        const winRes = await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
-        if (winRes.success) return winRes;
-        console.warn('Direct Windows spooler failed, auto-falling back to Universal Print:', winRes.message);
-      }
-
-      if (config.engine === 'bluetooth') {
-        const generator = new EscPosGenerator(config);
-        const bytes = generator.buildCustomerBill(order, restaurantDetails, isDuplicate);
-        await WebBluetoothDriver.print(bytes);
-        return { success: true };
-      }
-
-      if (config.engine === 'usb') {
-        const generator = new EscPosGenerator(config);
-        const bytes = generator.buildCustomerBill(order, restaurantDetails, isDuplicate);
-        await WebUsbDriver.print(bytes);
-        return { success: true };
-      }
-
-      // Default: Universal Driverless Print
-      const html = await ReceiptRenderer.renderCustomerBillHtml(
-        order,
-        restaurantDetails,
-        config,
-        isDuplicate
-      );
-      await UniversalPrinter.printHtml(html, config.paperWidth);
-      return { success: true };
-    } catch (err: any) {
-      console.warn('Direct printer failed, auto-reverting to Universal Print:', err.message || err);
-      // Ensure configuration reverts to universal to avoid repeat errors
-      saveStoredPrinterConfig({ engine: 'universal' });
       try {
+        const useWindows =
+          config.engine === 'windows-spooler' ||
+          (Boolean(config.windowsPrinterName && config.windowsPrinterName.trim()) &&
+            config.engine !== 'bluetooth' &&
+            config.engine !== 'usb');
+
+        if (useWindows) {
+          const formatter = new TextFormatter(config.paperWidth);
+          const lines: string[] = [];
+          if (isDuplicate) lines.push(formatter.center('*** DUPLICATE RECEIPT ***'));
+          lines.push(formatter.center(restaurantDetails.name || 'SHIFA HOTEL'));
+          if (restaurantDetails.address) lines.push(formatter.center(restaurantDetails.address));
+          if (restaurantDetails.phone) lines.push(formatter.center(`Tel: ${restaurantDetails.phone}`));
+          if (restaurantDetails.gstin || config.gstin) lines.push(formatter.center(`GSTIN: ${restaurantDetails.gstin || config.gstin}`));
+          lines.push(formatter.divider('='));
+          lines.push(formatter.leftRight(`Inv: #${order.invoiceNo || order.id.slice(-6)}`, new Date(order.createdAt).toLocaleDateString()));
+          lines.push(formatter.leftRight(`Table: ${order.tableNumber}`, new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+          lines.push(formatter.divider('-'));
+          lines.push(formatter.leftRight('ITEM                QTY', 'AMOUNT'));
+          lines.push(formatter.divider('-'));
+          for (const item of order.items) {
+            lines.push(...formatter.formatItemRow(item.name, item.quantity, item.price, item.price * item.quantity));
+          }
+          lines.push(formatter.divider('-'));
+          lines.push(formatter.leftRight('Subtotal:', `Rs.${order.subtotal.toFixed(2)}`));
+          if (order.discountAmount && order.discountAmount > 0) {
+            lines.push(formatter.leftRight('Discount:', `-Rs.${order.discountAmount.toFixed(2)}`));
+          }
+          if (order.taxAmount && order.taxAmount > 0) {
+            lines.push(formatter.leftRight('GST / Tax:', `+Rs.${order.taxAmount.toFixed(2)}`));
+          }
+          lines.push(formatter.divider('='));
+          lines.push(formatter.leftRight('GRAND TOTAL:', `Rs.${order.totalAmount.toFixed(2)}`));
+          lines.push(formatter.divider('-'));
+          lines.push(formatter.center(`Payment: ${order.paymentMode.toUpperCase()}`));
+          if (config.upiId) {
+            lines.push(formatter.center(`UPI ID: ${config.upiId}`));
+          }
+          lines.push(formatter.center(config.footerMessage || 'Thank you! Visit us again!'));
+          lines.push('\r\n\r\n\r\n');
+          const winRes = await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
+          if (winRes.success) return winRes;
+          console.warn('Direct Windows spooler failed, auto-falling back to Universal Print:', winRes.message);
+        }
+
+        if (config.engine === 'bluetooth') {
+          const generator = new EscPosGenerator(config);
+          const bytes = generator.buildCustomerBill(order, restaurantDetails, isDuplicate);
+          await WebBluetoothDriver.print(bytes);
+          return { success: true };
+        }
+
+        if (config.engine === 'usb') {
+          const generator = new EscPosGenerator(config);
+          const bytes = generator.buildCustomerBill(order, restaurantDetails, isDuplicate);
+          await WebUsbDriver.print(bytes);
+          return { success: true };
+        }
+
+        // Default & Recommended: Universal Driverless Print (with scannable UPI QR code)
         const html = await ReceiptRenderer.renderCustomerBillHtml(
           order,
           restaurantDetails,
           config,
           isDuplicate
         );
-        await UniversalPrinter.printHtml(html, config.paperWidth);
-        return { success: true, message: 'Printed via System Print' };
-      } catch (fallbackErr: any) {
-        return { success: false, message: fallbackErr.message || 'Print failed' };
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+        return { success };
+      } catch (err: any) {
+        console.warn('Direct printer failed, auto-reverting to Universal Print fallback:', err.message || err);
+        try {
+          const html = await ReceiptRenderer.renderCustomerBillHtml(
+            order,
+            restaurantDetails,
+            config,
+            isDuplicate
+          );
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+          return { success, message: 'Printed via Universal Print' };
+        } catch (fallbackErr: any) {
+          return { success: false, message: fallbackErr.message || 'Print failed' };
+        }
       }
-    }
+    });
   }
 
   /**
@@ -184,40 +234,43 @@ export class PrinterService {
     restaurantName: string,
     overrideConfig?: Partial<PrinterConfig>
   ): Promise<{ success: boolean; message?: string }> {
-    const config = { ...getStoredPrinterConfig(), ...overrideConfig };
+    return this.enqueuePrint(async () => {
+      const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
 
-    try {
-      if (config.engine === 'bluetooth') {
-        const generator = new EscPosGenerator(config);
-        const bytes = generator.buildZReport(report, restaurantName);
-        await WebBluetoothDriver.print(bytes);
-        return { success: true };
-      }
-
-      if (config.engine === 'usb') {
-        const generator = new EscPosGenerator(config);
-        const bytes = generator.buildZReport(report, restaurantName);
-        await WebUsbDriver.print(bytes);
-        return { success: true };
-      }
-
-      const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
-      await UniversalPrinter.printHtml(html, config.paperWidth);
-      return { success: true };
-    } catch (err: any) {
-      console.warn('Direct printer failed, fallback to Universal Print:', err);
       try {
+        if (config.engine === 'bluetooth') {
+          const generator = new EscPosGenerator(config);
+          const bytes = generator.buildZReport(report, restaurantName);
+          await WebBluetoothDriver.print(bytes);
+          return { success: true };
+        }
+
+        if (config.engine === 'usb') {
+          const generator = new EscPosGenerator(config);
+          const bytes = generator.buildZReport(report, restaurantName);
+          await WebUsbDriver.print(bytes);
+          return { success: true };
+        }
+
         const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
-        await UniversalPrinter.printHtml(html, config.paperWidth);
-        return { success: true, message: 'Printed via System Print (Fallback)' };
-      } catch (fallbackErr: any) {
-        return { success: false, message: fallbackErr.message || 'Print failed' };
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+        return { success };
+      } catch (err: any) {
+        console.warn('Direct printer failed, fallback to Universal Print:', err);
+        try {
+          const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+          return { success, message: 'Printed via Universal Print (Fallback)' };
+        } catch (fallbackErr: any) {
+          return { success: false, message: fallbackErr.message || 'Print failed' };
+        }
       }
-    }
+    });
   }
 
   /**
-   * Prints both KOT (Kitchen Ticket) and Customer Bill separately in one operation.
+   * Prints both KOT (Kitchen Ticket) and Customer Bill separately in clean serial succession.
+   * Ensures physical paper cutter completes and printer buffer clears between tickets.
    */
   static async printKOTAndBill(
     kot: KOTBatch,
@@ -231,18 +284,15 @@ export class PrinterService {
     },
     overrideConfig?: Partial<PrinterConfig>
   ): Promise<{ success: boolean; message?: string }> {
-    const config = { ...getStoredPrinterConfig(), ...overrideConfig };
-
     try {
-      // 1. Print Kitchen Ticket (KOT) first
-      const kotRes = await this.printKOT(kot, false, config);
+      // 1. Print Kitchen Ticket (KOT) first via FIFO queue
+      const kotRes = await this.printKOT(kot, false, overrideConfig);
 
-      // Brief delay between jobs to allow hardware paper cut / spooler serialization
-      const delayMs = config.engine === 'windows-spooler' ? 350 : 700;
-      await new Promise(resolve => setTimeout(resolve, delayMs));
+      // Safe pause between jobs to allow hardware paper cut and spooler flush
+      await new Promise(resolve => setTimeout(resolve, 1200));
 
-      // 2. Print Customer Tax Bill second
-      const billRes = await this.printCustomerBill(order, restaurantDetails, false, config);
+      // 2. Print Customer Tax Bill second via FIFO queue
+      const billRes = await this.printCustomerBill(order, restaurantDetails, false, overrideConfig);
 
       return {
         success: kotRes.success && billRes.success,

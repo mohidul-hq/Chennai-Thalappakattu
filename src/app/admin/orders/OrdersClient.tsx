@@ -28,7 +28,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { PrinterService } from '@/lib/printer/PrinterService';
-import { getStoredPrinterConfig, saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import { getStoredPrinterConfig, saveStoredPrinterConfig, syncStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import ZReportModal from '@/components/admin/ZReportModal';
 
 interface ToastItem {
@@ -66,6 +66,7 @@ export default function OrdersClient({ initialOrders }: { initialOrders: any[] }
     gstin: '',
     fssai: '',
   });
+  const [printerConfig, setPrinterConfig] = useState<any>(null);
   const [printingOrderId, setPrintingOrderId] = useState<string | null>(null);
   const [printingAction, setPrintingAction] = useState<'kot' | 'bill' | 'both' | null>(null);
   const [isPrintingZReport, setIsPrintingZReport] = useState(false);
@@ -100,12 +101,15 @@ export default function OrdersClient({ initialOrders }: { initialOrders: any[] }
     const localConfig = getStoredPrinterConfig();
     getSettings().then(s => {
       if (s) {
+        const synced = syncStoredPrinterConfig(s);
+        setPrinterConfig(synced);
+
         setRestaurantDetails({
           name: s.restaurantName || 'SHIFA HOTEL',
           address: s.address || '',
           phone: s.phone || '',
-          gstin: s.gstin || '',
-          fssai: s.fssai || '',
+          gstin: s.gstin || s.printer?.gstin || '',
+          fssai: s.fssai || s.printer?.fssai || '',
         });
 
         // If configured on server or in localStorage, activate autoPrint
@@ -227,7 +231,7 @@ export default function OrdersClient({ initialOrders }: { initialOrders: any[] }
 
               try {
                 // Exactly one copy (isDuplicate = false)
-                const res = await PrinterService.printKOT(kotBatch, false);
+                const res = await PrinterService.printKOT(kotBatch, false, printerConfig);
                 if (res.success) {
                   await recordOrderPrint(order.id, 'kot');
                   addToast('success', `✓ 1 KOT printed for ${tableLabel}`);
@@ -350,7 +354,8 @@ export default function OrdersClient({ initialOrders }: { initialOrders: any[] }
       const res = await PrinterService.printCustomerBill(
         normalizedOrder,
         restaurantDetails,
-        (order.printCount || 0) > 0
+        (order.printCount || 0) > 0,
+        printerConfig
       );
 
       if (res.success) {
@@ -407,7 +412,8 @@ export default function OrdersClient({ initialOrders }: { initialOrders: any[] }
       const res = await PrinterService.printKOTAndBill(
         kotBatch,
         normalizedOrder,
-        restaurantDetails
+        restaurantDetails,
+        printerConfig
       );
 
       if (res.success) {

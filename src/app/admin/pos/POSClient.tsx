@@ -23,11 +23,18 @@ import {
   Coins,
   ChevronLeft,
   ChevronRight,
+  Maximize2,
+  Copy,
+  Check,
+  Download,
 } from 'lucide-react';
+import QRCode from 'qrcode';
 import { placeOrder, getNextInvoiceNumber, recordOrderPrint } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
+import { syncStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import PrintPreviewModal from '@/components/pos/PrintPreviewModal';
+import TableQrModal from '@/components/admin/TableQrModal';
 
 interface POSClientProps {
   categories: any[];
@@ -119,6 +126,18 @@ export default function POSClient({
   const [printModalTab, setPrintModalTab] = useState<'bill' | 'kot'>('bill');
   const [successToast, setSuccessToast] = useState<string>('');
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
+  const [isTableQrModalOpen, setIsTableQrModalOpen] = useState<boolean>(false);
+
+  // Dynamic UPI Payment QR state
+  const configuredUpiId = settings?.printer?.upiId || '';
+  const [upiQrDataUrl, setUpiQrDataUrl] = useState<string | null>(null);
+
+  // Sync server printer settings into local storage on mount (ensures other devices inherit UPI ID & paper width)
+  useEffect(() => {
+    if (settings) {
+      syncStoredPrinterConfig(settings);
+    }
+  }, [settings]);
 
   // Restore draft cart from localStorage on mount and set dynamic page title
   useEffect(() => {
@@ -256,6 +275,26 @@ export default function POSClient({
     return Math.max(0, Math.round(subtotal - discountAmount + taxAmount));
   }, [subtotal, discountAmount, taxAmount]);
 
+  // Generate dynamic scannable UPI QR code whenever cart grandTotal or UPI ID updates
+  useEffect(() => {
+    if (!configuredUpiId || grandTotal <= 0) {
+      setUpiQrDataUrl(null);
+      return;
+    }
+    const upiUrl = `upi://pay?pa=${encodeURIComponent(configuredUpiId)}&pn=${encodeURIComponent(
+      settings?.restaurantName || 'Shifa Hotel'
+    )}&am=${grandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill-${invoiceNo || 'POS'}`)}`;
+
+    QRCode.toDataURL(upiUrl, {
+      width: 280,
+      margin: 1,
+      errorCorrectionLevel: 'M',
+      color: { dark: '#000000', light: '#ffffff' },
+    })
+      .then(setUpiQrDataUrl)
+      .catch(() => setUpiQrDataUrl(null));
+  }, [configuredUpiId, grandTotal, invoiceNo, settings?.restaurantName]);
+
   // Cash change calculations
   const changeDue = useMemo(() => {
     if (typeof cashTendered !== 'number' || cashTendered <= 0) return null;
@@ -336,16 +375,16 @@ export default function POSClient({
           fssai: settings.fssai,
         };
 
-        // Immediate silent print triggers
+        // Immediate silent print triggers (passing authoritative server printer settings)
         if (printType === 'kot') {
-          PrinterService.printKOT(kotData);
+          PrinterService.printKOT(kotData, false, settings?.printer);
           recordOrderPrint(res.orderId, 'kot');
         } else if (printType === 'bill') {
-          PrinterService.printCustomerBill(fullOrder, restaurantDetails, false);
+          PrinterService.printCustomerBill(fullOrder, restaurantDetails, false, settings?.printer);
           recordOrderPrint(res.orderId, 'bill');
         } else if (printType === 'both') {
-          // Prints KOT and Customer Bill both separately at one click
-          PrinterService.printKOTAndBill(kotData, fullOrder, restaurantDetails);
+          // Prints KOT and Customer Bill both separately in clean serialized queue
+          PrinterService.printKOTAndBill(kotData, fullOrder, restaurantDetails, settings?.printer);
           recordOrderPrint(res.orderId, 'kot');
           recordOrderPrint(res.orderId, 'bill');
         }
@@ -589,6 +628,25 @@ export default function POSClient({
             <Keyboard className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Shortcuts</span>
           </button>
+
+          <button
+            onClick={() => setIsTableQrModalOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted font-semibold transition-colors shadow-xs text-blue-600 dark:text-blue-400"
+            title="Generate and print Table QR Codes"
+          >
+            <QrCode className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Table QRs</span>
+          </button>
+
+          <a
+            href="/api/download-app"
+            download="Shifa-Hotel-POS.exe"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 font-semibold transition-colors shadow-xs text-emerald-600 dark:text-emerald-400"
+            title="Download Windows Desktop App (.exe) for silent printing without browser popups"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Desktop App (.exe)</span>
+          </a>
 
           <button
             onClick={() => {
@@ -865,32 +923,34 @@ export default function POSClient({
             )}
           </div>
 
-          {/* Pricing Summary, GST & Discount */}
-          <div className="p-3 border-t border-border bg-muted/10 space-y-2 text-xs shrink-0">
-            <div className="flex justify-between text-muted-foreground">
-              <span>Subtotal:</span>
-              <span className="font-bold text-foreground">₹{subtotal.toFixed(2)}</span>
-            </div>
-
-            {/* Discount Selector */}
-            <div className="flex items-center justify-between gap-2">
+          {/* Compact & Organized Pricing Summary, GST & Discount */}
+          <div className="px-3 py-2 border-t border-border bg-muted/15 space-y-1.5 text-xs shrink-0">
+            {/* Row 1: Subtotal and Inline Discount */}
+            <div className="flex items-center justify-between text-[11px]">
               <div className="flex items-center gap-1 text-muted-foreground">
-                <Percent className="w-3.5 h-3.5" />
-                <span>Discount:</span>
+                <span>Subtotal:</span>
+                <span className="font-bold text-foreground">₹{subtotal.toFixed(2)}</span>
               </div>
+
+              {/* Compact Inline Discount */}
               <div className="flex items-center gap-1">
-                <div className="flex rounded-lg border border-border bg-background p-0.5 text-[10px]">
+                <span className="text-muted-foreground">Discount:</span>
+                <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-[10px]">
                   <button
+                    type="button"
                     onClick={() => setDiscountType('flat')}
-                    className={`px-1.5 py-0.5 rounded font-bold ${discountType === 'flat' ? 'bg-blue-600 text-white' : 'text-muted-foreground'
-                      }`}
+                    className={`px-1.5 py-0.2 rounded font-bold transition-colors ${
+                      discountType === 'flat' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'
+                    }`}
                   >
                     ₹
                   </button>
                   <button
+                    type="button"
                     onClick={() => setDiscountType('percent')}
-                    className={`px-1.5 py-0.5 rounded font-bold ${discountType === 'percent' ? 'bg-blue-600 text-white' : 'text-muted-foreground'
-                      }`}
+                    className={`px-1.5 py-0.2 rounded font-bold transition-colors ${
+                      discountType === 'percent' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'
+                    }`}
                   >
                     %
                   </button>
@@ -901,19 +961,19 @@ export default function POSClient({
                   value={discountValue || ''}
                   onChange={e => setDiscountValue(Number(e.target.value) || 0)}
                   placeholder="0"
-                  className="w-16 bg-background border border-border rounded-lg px-2 py-1 text-xs text-right font-bold focus:outline-hidden"
+                  className="w-14 bg-background border border-border rounded-md px-1.5 py-0.5 text-[11px] text-right font-bold focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                 />
               </div>
             </div>
 
-            {/* Dynamic GST Toggle (initialized from Settings pos.defaultTaxEnabled) */}
-            <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 cursor-pointer text-muted-foreground select-none">
+            {/* Row 2: Dynamic GST Toggle & Calculated Amount */}
+            <div className="flex items-center justify-between text-[11px]">
+              <label className="flex items-center gap-1.5 cursor-pointer text-muted-foreground select-none">
                 <input
                   type="checkbox"
                   checked={taxEnabled}
                   onChange={e => setTaxEnabled(e.target.checked)}
-                  className="rounded border-border text-blue-600 h-4 w-4"
+                  className="rounded border-border text-blue-600 h-3.5 w-3.5"
                 />
                 <span className="font-medium text-foreground">
                   Apply GST ({taxRatePercent}%)
@@ -924,52 +984,67 @@ export default function POSClient({
               )}
             </div>
 
-            {/* Grand Total */}
-            <div className="flex justify-between items-center pt-2 border-t border-border">
-              <span className="font-extrabold text-sm text-foreground">Grand Total:</span>
-              <span className="font-black text-2xl text-blue-600 dark:text-blue-400">
+            {/* Row 3: Grand Total */}
+            <div className="flex justify-between items-center pt-1 border-t border-border/80">
+              <span className="font-extrabold text-xs uppercase tracking-wide text-foreground">Grand Total:</span>
+              <span className="font-black text-xl text-blue-600 dark:text-blue-400">
                 ₹{grandTotal.toFixed(2)}
               </span>
             </div>
           </div>
 
-          {/* Payment Mode Selector (default preselected from Settings pos.defaultPaymentMode) */}
-          <div className="px-3 py-2 border-t border-border bg-muted/20 flex gap-1.5 shrink-0">
+          {/* Compact Payment Mode Selector */}
+          <div className="px-3 py-1.5 border-t border-border bg-muted/20 flex gap-1.5 shrink-0">
             <button
               onClick={() => setPaymentMode('Cash')}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${paymentMode === 'Cash'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-                }`}
+              className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all ${
+                paymentMode === 'Cash'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+              }`}
             >
               <Banknote className="w-3.5 h-3.5" /> Cash
             </button>
             <button
               onClick={() => setPaymentMode('UPI')}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${paymentMode === 'UPI'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-                }`}
+              className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all ${
+                paymentMode === 'UPI'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+              }`}
             >
               <QrCode className="w-3.5 h-3.5" /> UPI QR
             </button>
             <button
               onClick={() => setPaymentMode('Card')}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${paymentMode === 'Card'
-                ? 'bg-purple-600 text-white shadow-xs'
-                : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-                }`}
+              className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all ${
+                paymentMode === 'Card'
+                  ? 'bg-purple-600 text-white shadow-xs'
+                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+              }`}
             >
               <CreditCard className="w-3.5 h-3.5" /> Card
             </button>
           </div>
 
-          {/* Cash Tendered & Change Calculator (Active when Cash is chosen) */}
+          {/* Minimal 1-line note when UPI selected: QR prints directly on receipt */}
+          {paymentMode === 'UPI' && grandTotal > 0 && (
+            <div className="px-3 py-1 border-t border-border bg-blue-500/10 flex items-center justify-between text-[11px] text-blue-600 dark:text-blue-400 font-semibold shrink-0">
+              <span className="flex items-center gap-1">
+                <QrCode className="w-3 h-3" /> UPI Active
+              </span>
+              <span className="text-[10px] text-muted-foreground">
+                QR code will print on receipt
+              </span>
+            </div>
+          )}
+
+          {/* Cash Tendered & Change Calculator (Compact when Cash is chosen) */}
           {paymentMode === 'Cash' && grandTotal > 0 && (
-            <div className="px-3 py-2 border-t border-border bg-emerald-500/5 space-y-1.5 shrink-0">
+            <div className="px-3 py-1.5 border-t border-border bg-emerald-500/5 space-y-1 shrink-0">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-semibold text-muted-foreground flex items-center gap-1">
-                  <Coins className="w-3.5 h-3.5 text-emerald-600" /> Cash Tendered:
+                  <Coins className="w-3.5 h-3.5 text-emerald-600" /> Tendered:
                 </span>
                 <div className="flex items-center gap-1">
                   {cashSuggestions.map(note => (
@@ -994,13 +1069,14 @@ export default function POSClient({
 
               {changeDue !== null && (
                 <div
-                  className={`text-xs font-black px-2 py-1 rounded-md flex justify-between items-center ${changeDue >= 0
-                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                    : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                    }`}
+                  className={`text-[11px] font-black px-2 py-0.5 rounded-md flex justify-between items-center ${
+                    changeDue >= 0
+                      ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                      : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                  }`}
                 >
                   <span>{changeDue >= 0 ? 'Change to Return:' : 'Remaining Due:'}</span>
-                  <span className="text-sm font-extrabold">₹{Math.abs(changeDue).toFixed(0)}</span>
+                  <span className="text-xs font-mono font-black">₹{Math.abs(changeDue).toFixed(2)}</span>
                 </div>
               )}
             </div>
@@ -1115,6 +1191,18 @@ export default function POSClient({
         </div>
       )}
 
+
+
+      {/* Table QR Codes Generator Modal */}
+      {isTableQrModalOpen && (
+        <TableQrModal
+          isOpen={isTableQrModalOpen}
+          onClose={() => setIsTableQrModalOpen(false)}
+          tableCount={configuredTableCount}
+          restaurantName={settings?.restaurantName || 'Shifa Hotel'}
+        />
+      )}
+
       {/* Print Preview & Settings Modal */}
       {printModalOpen && lastPlacedOrder && (
         <PrintPreviewModal
@@ -1122,6 +1210,7 @@ export default function POSClient({
           onClose={() => setPrintModalOpen(false)}
           order={lastPlacedOrder}
           defaultTab={printModalTab}
+          serverPrinterConfig={settings?.printer}
           restaurantDetails={{
             name: settings.restaurantName || 'Hotel',
             address: settings.address,
