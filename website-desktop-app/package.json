@@ -1,7 +1,7 @@
 {
-  "name": "shifa-hotel-pos-desktop",
+  "name": "hotel-pos-desktop",
   "version": "1.0.0",
-  "description": "Shifa Hotel POS Desktop Client with Silent Printing Support",
+  "description": "Hotel POS Desktop Client with Silent Printing Support",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -16,21 +16,22 @@
     "electron",
     "thermal-printer"
   ],
-  "author": "Shifa Hotel",
+  "author": "Hotel POS",
   "license": "MIT",
   "devDependencies": {
     "electron": "^44.7.0",
     "electron-builder": "^26.15.3"
   },
   "build": {
-    "appId": "com.shifahotel.posdesktop",
-    "productName": "Shifa Hotel POS",
-    "copyright": "Copyright © 2026 Shifa Hotel",
+    "appId": "com.hotel.posdesktop",
+    "productName": "Hotel POS",
+    "copyright": "Copyright © 2026 Hotel POS",
     "directories": {
       "output": "dist"
     },
     "files": [
       "main.js",
+      "preload.js",
       "loading.html",
       "icon.png"
     ],
@@ -55,7 +56,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Shifa Hotel POS"
+      "shortcutName": "Hotel POS"
     }
   }
 }

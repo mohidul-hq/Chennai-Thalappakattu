@@ -12,7 +12,6 @@ import {
   Banknote,
   QrCode,
   Percent,
-  Sliders,
   UtensilsCrossed,
   ChefHat,
   ShoppingBag,
@@ -26,7 +25,6 @@ import {
   Maximize2,
   Copy,
   Check,
-  Download,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { placeOrder, getNextInvoiceNumber, recordOrderPrint } from '@/app/actions';
@@ -639,46 +637,6 @@ export default function POSClient({
           >
             <Keyboard className="w-3.5 h-3.5" />
             <span className="hidden sm:inline">Shortcuts</span>
-          </button>
-
-          <button
-            onClick={() => setIsTableQrModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted font-semibold transition-colors shadow-xs text-blue-600 dark:text-blue-400"
-            title="Generate and print Table QR Codes"
-          >
-            <QrCode className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Table QRs</span>
-          </button>
-
-          {(() => {
-            const hotelName = settings?.restaurantName || 'Shifa Hotel';
-            const cleanName = (hotelName || 'Shifa-Hotel').trim().replace(/[^a-zA-Z0-9_\-\s]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-');
-            const posFileName = `${cleanName || 'Restaurant'}-POS.exe`;
-            return (
-              <a
-                href={`/api/download-app?name=${encodeURIComponent(hotelName)}`}
-                download={posFileName}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 font-semibold transition-colors shadow-xs text-emerald-600 dark:text-emerald-400"
-                title={`Download Windows Desktop App for ${hotelName} (silent printing without browser popups)`}
-              >
-                <Download className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Desktop App (.exe)</span>
-              </a>
-            );
-          })()}
-
-          <button
-            onClick={() => {
-              if (lastPlacedOrder) {
-                setPrintModalOpen(true);
-              } else {
-                alert('Place or settle an order first to open receipt console.');
-              }
-            }}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted font-semibold transition-colors shadow-xs"
-          >
-            <Sliders className="w-3.5 h-3.5 text-blue-500" />
-            <span>Printer Console</span>
           </button>
         </div>
       </div>

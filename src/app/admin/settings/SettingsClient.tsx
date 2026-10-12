@@ -272,7 +272,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       fssai,
       footerMessage,
       windowsPrinterName: selectedWindowsPrinter,
-      engine: selectedWindowsPrinter ? 'windows-spooler' : 'universal',
+      engine: 'windows-spooler',
     });
     setSettings(payload);
     alert('Settings saved successfully!');
@@ -736,31 +736,22 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                 </span>
               </div>
               <div className="flex items-center gap-2 flex-wrap">
-                {(() => {
-                  const cleanName = (restaurantName || 'Shifa-Hotel').trim().replace(/[^a-zA-Z0-9_\-\s]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-');
-                  const portableName = `${cleanName || 'Restaurant'}-POS.exe`;
-                  const installerName = `${cleanName || 'Restaurant'}-POS-Setup.exe`;
-                  return (
-                    <>
-                      <a
-                        href={`/api/download-app?type=portable&name=${encodeURIComponent(restaurantName || 'Shifa-Hotel')}`}
-                        download={portableName}
-                        className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        Download Standalone .exe
-                      </a>
-                      <a
-                        href={`/api/download-app?type=installer&name=${encodeURIComponent(restaurantName || 'Shifa-Hotel')}`}
-                        download={installerName}
-                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-background hover:bg-muted text-foreground border border-border font-bold text-xs shadow-xs transition-all"
-                      >
-                        <Monitor className="w-3.5 h-3.5 text-blue-500" />
-                        Download Setup Installer
-                      </a>
-                    </>
-                  );
-                })()}
+                <a
+                  href="/api/download-app?type=portable"
+                  download="Hotel-POS.exe"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download Hotel-POS.exe
+                </a>
+                <a
+                  href="/api/download-app?type=installer"
+                  download="Hotel-POS-Setup.exe"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-background hover:bg-muted text-foreground border border-border font-bold text-xs shadow-xs transition-all"
+                >
+                  <Monitor className="w-3.5 h-3.5 text-blue-500" />
+                  Download Hotel-POS-Setup.exe
+                </a>
               </div>
             </div>
 

@@ -99,33 +99,7 @@ async function handleDownload(request: NextRequest, isHead = false) {
   const isInstaller = type === 'installer' || type === 'setup';
   const forceLightweight = type === 'light' || type === 'launcher';
 
-  // Fetch restaurant name configured in admin panel
-  let restaurantName = 'Shifa Hotel';
-  try {
-    const settings = await getSettings();
-    if (settings?.restaurantName && typeof settings.restaurantName === 'string') {
-      restaurantName = settings.restaurantName;
-    }
-  } catch (err) {
-    console.warn('[download-app] Could not fetch settings restaurant name:', err);
-  }
-
-  const queryName = searchParams.get('name');
-  if (queryName && queryName.trim()) {
-    restaurantName = queryName.trim();
-  }
-
-  const sanitized = restaurantName
-    .trim()
-    .replace(/[^a-zA-Z0-9_\-\s]/g, '')
-    .trim()
-    .replace(/\s+/g, '-')
-    .replace(/-+/g, '-');
-  const baseName = sanitized || 'Restaurant';
-
-  const downloadFileName = isInstaller
-    ? `${baseName}-POS-Setup.exe`
-    : `${baseName}-POS.exe`;
+  const downloadFileName = isInstaller ? 'Hotel-POS-Setup.exe' : 'Hotel-POS.exe';
 
   // 1. If lightweight launcher explicitly requested or fallback needed
   const lightweightPath = path.join(process.cwd(), 'public', 'downloads', 'pos-client.exe');
@@ -136,7 +110,7 @@ async function handleDownload(request: NextRequest, isHead = false) {
 
   // 2. Check for local heavy binary (e.g. running locally or on self-hosted VPS)
   const localFilePath = findLocalExecutable(isInstaller);
-  if (localFilePath && fs.existsSync(localFilePath)) {
+  if (localFilePath && fs.existsSync(/*turbopackIgnore: true*/ localFilePath)) {
     return serveLocalFile(localFilePath, downloadFileName, isHead);
   }
 

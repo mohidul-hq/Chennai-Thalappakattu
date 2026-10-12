@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, dialog, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, shell, ipcMain } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
@@ -43,11 +43,59 @@ function formatAppUrl(inputUrl) {
 // User preferences path
 const configFilePath = path.join(app.getPath('userData'), 'pos-config.json');
 
+// Auto-detect server address from download directory, local text files, or CLI arguments
+function detectServerUrl() {
+  // 1. Check CLI arguments (e.g. Hotel-POS.exe --url=http://192.168.1.10:3000)
+  for (const arg of process.argv) {
+    if (arg && arg.startsWith('--url=')) {
+      return formatAppUrl(arg.split('=')[1]);
+    }
+    if (arg && (arg.startsWith('http://') || arg.startsWith('https://'))) {
+      return formatAppUrl(arg);
+    }
+  }
+
+  // 2. Check local companion files alongside executable or working directory
+  const candidateDirs = [
+    path.dirname(process.execPath),
+    process.cwd(),
+    app.getAppPath(),
+  ];
+
+  for (const d of candidateDirs) {
+    const txtFiles = ['server-url.txt', 'pos-server.txt', 'server.txt'];
+    for (const f of txtFiles) {
+      const p = path.join(d, f);
+      if (fs.existsSync(p)) {
+        try {
+          const content = fs.readFileSync(p, 'utf8').trim();
+          if (content) return formatAppUrl(content);
+        } catch {}
+      }
+    }
+
+    const appCfg = path.join(d, 'app-config.json');
+    if (fs.existsSync(appCfg)) {
+      try {
+        const parsed = JSON.parse(fs.readFileSync(appCfg, 'utf8'));
+        const u = parsed.webAppUrl || parsed.url || parsed.posUrl;
+        if (u) return formatAppUrl(u);
+      } catch {}
+    }
+  }
+
+  return null;
+}
+
 function loadConfig() {
   const defaultConfig = {
     url: 'http://localhost:3000/admin',
     autoStartLocalServer: true,
+    configured: false,
   };
+
+  const detected = detectServerUrl();
+
   try {
     if (fs.existsSync(configFilePath)) {
       const data = fs.readFileSync(configFilePath, 'utf8');
@@ -55,11 +103,17 @@ function loadConfig() {
       return {
         ...defaultConfig,
         ...parsed,
-        url: formatAppUrl(parsed.url || defaultConfig.url),
+        url: formatAppUrl(detected || parsed.url || defaultConfig.url),
+        configured: Boolean(detected || parsed.configured),
       };
     }
   } catch (e) {
     console.error('Error reading config file:', e);
+  }
+
+  if (detected) {
+    defaultConfig.url = detected;
+    defaultConfig.configured = true;
   }
   return defaultConfig;
 }
@@ -73,6 +127,28 @@ function saveConfig(cfg) {
 }
 
 let appConfig = loadConfig();
+
+// IPC handlers to exchange server configuration with loading.html and app
+ipcMain.on('save-server-url', (event, url) => {
+  const formatted = formatAppUrl(url);
+  appConfig.url = formatted;
+  appConfig.configured = true;
+  saveConfig(appConfig);
+});
+
+ipcMain.handle('get-server-url', () => {
+  return appConfig.url;
+});
+
+ipcMain.on('connect-to-server', (event, url) => {
+  const formatted = formatAppUrl(url);
+  appConfig.url = formatted;
+  appConfig.configured = true;
+  saveConfig(appConfig);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.loadURL(formatted);
+  }
+});
 
 function isServerListening(urlStr) {
   return new Promise((resolve) => {
@@ -153,12 +229,13 @@ function createWindow() {
     height: 850,
     minWidth: 1024,
     minHeight: 700,
-    title: 'Shifa Hotel POS - Desktop Client',
+    title: 'Hotel POS - Desktop Client',
     backgroundColor: '#090d16',
     show: true, // Always show immediately so the user sees the window right away
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
+      preload: path.join(__dirname, 'preload.js'),
       sandbox: false,
       spellcheck: false,
     },
@@ -168,26 +245,45 @@ function createWindow() {
 
   buildMenu();
 
-  // Always load local loading.html first (instant 0ms render, no crash, no network block)
-  const loadingHtmlPath = path.join(__dirname, 'loading.html');
-  mainWindow.loadFile(loadingHtmlPath);
-
-  // Check if target URL is already online or launch local server if on localhost
   const targetUrl = formatAppUrl(appConfig.url || 'http://localhost:3000/admin');
 
-  (async () => {
-    const online = await isServerListening(targetUrl);
-    if (online) {
+  // If already configured and saved from previous session, load directly without showing connection screen!
+  if (appConfig.configured) {
+    mainWindow.loadURL(targetUrl).catch((err) => {
+      console.warn('Configured server URL unreachable, falling back to connection screen:', err.message);
       if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.loadURL(targetUrl);
+        mainWindow.loadFile(path.join(__dirname, 'loading.html'));
       }
-    } else {
-      // If localhost is offline and configured, attempt to start server
-      if (appConfig.autoStartLocalServer && (targetUrl.includes('localhost') || targetUrl.includes('127.0.0.1'))) {
-        tryStartLocalServer();
+    });
+  } else {
+    // First time launch: test if detected/default server is active, else show connection screen
+    (async () => {
+      const online = await isServerListening(targetUrl);
+      if (online) {
+        appConfig.configured = true;
+        saveConfig(appConfig);
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.loadURL(targetUrl);
+        }
+      } else {
+        if (appConfig.autoStartLocalServer && (targetUrl.includes('localhost') || targetUrl.includes('127.0.0.1'))) {
+          tryStartLocalServer();
+        }
+        if (mainWindow && !mainWindow.isDestroyed()) {
+          mainWindow.loadFile(path.join(__dirname, 'loading.html'));
+        }
       }
+    })();
+  }
+
+  // Persist visited server address so it connects directly on subsequent launches
+  mainWindow.webContents.on('did-navigate', (event, newUrl) => {
+    if (newUrl && (newUrl.startsWith('http://') || newUrl.startsWith('https://')) && !newUrl.includes('loading.html')) {
+      appConfig.url = newUrl;
+      appConfig.configured = true;
+      saveConfig(appConfig);
     }
-  })();
+  });
 
   // Handle navigation errors safely without infinite recursion
   mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL) => {

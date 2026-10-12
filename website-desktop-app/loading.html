@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Shifa Hotel POS</title>
+  <title>Hotel POS</title>
   <style>
     * { box-sizing: border-box; }
     body {
@@ -161,8 +161,8 @@
 </head>
 <body>
   <div class="card">
-    <div class="logo-badge">SH</div>
-    <h1>Shifa Hotel POS</h1>
+    <div class="logo-badge">POS</div>
+    <h1>Hotel POS</h1>
     <div class="subtitle">Windows Desktop Client • Silent Thermal Printing</div>
 
     <div class="status-container">
@@ -184,7 +184,7 @@
     </div>
 
     <div class="help-hint" id="helpTip">
-      💡 Running locally? Make sure your Next.js server is started on port 3000. It will open <code>/admin</code>.
+      💡 Running locally? Make sure your server is started on port 3000. It will auto-route to <code>/admin</code>.
     </div>
   </div>
 
@@ -211,12 +211,34 @@
       }
     }
 
-    // Load last used URL from localStorage
-    const saved = localStorage.getItem('shifa_pos_custom_url');
-    if (saved && saved.trim()) {
-      input.value = normalizeUrl(saved.trim());
-    } else {
-      input.value = 'http://localhost:3000/admin';
+    // Auto-detect URL from query params, Electron IPC config, or localStorage
+    async function initServerUrl() {
+      // 1. Check query parameter
+      const params = new URLSearchParams(window.location.search);
+      const queryUrl = params.get('url');
+      if (queryUrl) {
+        input.value = normalizeUrl(queryUrl);
+        return;
+      }
+
+      // 2. Check Electron config if available
+      if (window.electronAPI && typeof window.electronAPI.getServerUrl === 'function') {
+        try {
+          const cfgUrl = await window.electronAPI.getServerUrl();
+          if (cfgUrl && cfgUrl.trim()) {
+            input.value = normalizeUrl(cfgUrl);
+            return;
+          }
+        } catch {}
+      }
+
+      // 3. Check localStorage
+      const saved = localStorage.getItem('hotel_pos_server_url') || localStorage.getItem('shifa_pos_custom_url');
+      if (saved && saved.trim()) {
+        input.value = normalizeUrl(saved.trim());
+      } else {
+        input.value = 'http://localhost:3000/admin';
+      }
     }
 
     let isChecking = false;
@@ -251,7 +273,12 @@
 
       const url = normalizeUrl(raw);
       input.value = url;
-      localStorage.setItem('shifa_pos_custom_url', url);
+
+      // Persist entered value in both localStorage and Electron pos-config.json
+      localStorage.setItem('hotel_pos_server_url', url);
+      if (window.electronAPI && typeof window.electronAPI.saveServerUrl === 'function') {
+        window.electronAPI.saveServerUrl(url);
+      }
 
       statusTitle.innerText = "Connecting...";
       statusSubtitle.innerText = "Attempting to reach " + url;
@@ -263,7 +290,11 @@
         statusTitle.innerText = "Connected!";
         statusSubtitle.innerText = "Loading Admin & POS interface...";
         setTimeout(() => {
-          window.location.href = url;
+          if (window.electronAPI && typeof window.electronAPI.connectToServer === 'function') {
+            window.electronAPI.connectToServer(url);
+          } else {
+            window.location.href = url;
+          }
         }, 300);
       } else {
         statusTitle.innerText = "Server Not Reachable";
@@ -275,7 +306,10 @@
 
     function resetDefault() {
       input.value = "http://localhost:3000/admin";
-      localStorage.setItem('shifa_pos_custom_url', input.value);
+      localStorage.setItem('hotel_pos_server_url', input.value);
+      if (window.electronAPI && typeof window.electronAPI.saveServerUrl === 'function') {
+        window.electronAPI.saveServerUrl(input.value);
+      }
       attemptConnect();
     }
 
@@ -289,13 +323,19 @@
         statusTitle.innerText = "Server Detected!";
         statusSubtitle.innerText = "Redirecting to POS counter...";
         setTimeout(() => {
-          window.location.href = url;
+          if (window.electronAPI && typeof window.electronAPI.connectToServer === 'function') {
+            window.electronAPI.connectToServer(url);
+          } else {
+            window.location.href = url;
+          }
         }, 400);
       }
     }, 2000);
 
     // Initial check on load
-    attemptConnect();
+    initServerUrl().then(() => {
+      attemptConnect();
+    });
   </script>
 </body>
 </html>

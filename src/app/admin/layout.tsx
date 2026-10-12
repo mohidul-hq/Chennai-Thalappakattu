@@ -154,24 +154,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </nav>
 
         <div className="mt-auto pt-4 flex flex-col gap-2 border-t border-slate-800">
-          {(() => {
-            const cleanName = (restaurantName || 'Shifa-Hotel').trim().replace(/[^a-zA-Z0-9_\-\s]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-');
-            const downloadFilename = `${cleanName || 'Restaurant'}-POS.exe`;
-            return (
-              <a
-                href={`/api/download-app?name=${encodeURIComponent(restaurantName)}`}
-                download={downloadFilename}
-                className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-800/80 hover:bg-emerald-900/60 hover:text-white transition-all shadow-xs group"
-                title={`Download Windows Desktop App for ${restaurantName} (silent thermal printing without browser popups)`}
-              >
-                <div className="flex items-center gap-2.5 truncate">
-                  <Download className="w-4 h-4 text-emerald-400 shrink-0 group-hover:scale-110 transition-transform" />
-                  <span className="truncate">{restaurantName} (.exe)</span>
-                </div>
-                <span className="text-[10px] bg-emerald-800 text-white font-mono px-1.5 py-0.5 rounded font-bold shrink-0">EXE</span>
-              </a>
-            );
-          })()}
+          <a
+            href="/api/download-app"
+            download="Hotel-POS.exe"
+            className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-800/80 hover:bg-emerald-900/60 hover:text-white transition-all shadow-xs group"
+            title="Download Windows Desktop App (silent thermal printing without browser popups)"
+          >
+            <div className="flex items-center gap-2.5 truncate">
+              <Download className="w-4 h-4 text-emerald-400 shrink-0 group-hover:scale-110 transition-transform" />
+              <span className="truncate">Hotel POS (.exe)</span>
+            </div>
+            <span className="text-[10px] bg-emerald-800 text-white font-mono px-1.5 py-0.5 rounded font-bold shrink-0">EXE</span>
+          </a>
 
           <button 
             onClick={async () => {

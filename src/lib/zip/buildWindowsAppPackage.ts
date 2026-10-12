@@ -38,7 +38,7 @@ echo Web App URL: ${rawUrl}/admin/pos
 echo.
 
 set "TARGET_URL=${rawUrl}/admin/pos"
-set "USER_DATA=%LOCALAPPDATA%\\ShifaHotelPOS\\Profile"
+set "USER_DATA=%LOCALAPPDATA%\\HotelPOS\\Profile"
 
 REM 1. Try Google Chrome 64-bit
 if exist "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" (
@@ -234,6 +234,7 @@ FEATURES:
 `;
 
   const files: ZipFileEntry[] = [
+    { path: `${hotelName}-POS-Client/server-url.txt`, content: `${rawUrl}/admin` },
     { path: `${hotelName}-POS-Client/app-config.json`, content: configJson },
     { path: `${hotelName}-POS-Client/Launch-POS-Billing.bat`, content: launchPosBat },
     { path: `${hotelName}-POS-Client/Launch-Kitchen-Orders.bat`, content: launchOrdersBat },

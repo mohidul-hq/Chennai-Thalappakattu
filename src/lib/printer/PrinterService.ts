@@ -61,9 +61,8 @@ export class PrinterService {
       try {
         const useWindows =
           config.engine === 'windows-spooler' ||
-          (Boolean(config.windowsPrinterName && config.windowsPrinterName.trim()) &&
-            config.engine !== 'bluetooth' &&
-            config.engine !== 'usb');
+          Boolean(config.windowsPrinterName && config.windowsPrinterName.trim()) ||
+          (config.engine !== 'bluetooth' && config.engine !== 'usb');
 
         if (useWindows) {
           const formatter = new TextFormatter(config.paperWidth);
@@ -87,7 +86,11 @@ export class PrinterService {
           lines.push('\r\n\r\n\r\n');
           const winRes = await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
           if (winRes.success) return winRes;
-          console.warn('Direct Windows spooler failed, auto-falling back to Universal Print:', winRes.message);
+          console.warn('Direct Windows spooler message:', winRes.message);
+          // If windows-spooler was chosen or configured, return result directly without popping up browser dialog
+          if (config.engine === 'windows-spooler' || Boolean(config.windowsPrinterName && config.windowsPrinterName.trim())) {
+            return winRes;
+          }
         }
 
         if (config.engine === 'bluetooth') {
@@ -104,12 +107,15 @@ export class PrinterService {
           return { success: true };
         }
 
-        // Default: Universal Driverless Print (Robust isolated rendering)
+        // Universal Driverless Print (only for universal engine)
         const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
         const success = await UniversalPrinter.printHtml(html, config.paperWidth);
         return { success };
       } catch (err: any) {
-        console.warn('Direct printer failed, auto-reverting to Universal Print fallback:', err.message || err);
+        console.warn('Print error:', err.message || err);
+        if (config.engine === 'windows-spooler') {
+          return { success: false, message: err.message || 'Windows direct print failed' };
+        }
         try {
           const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
           const success = await UniversalPrinter.printHtml(html, config.paperWidth);
@@ -142,9 +148,8 @@ export class PrinterService {
       try {
         const useWindows =
           config.engine === 'windows-spooler' ||
-          (Boolean(config.windowsPrinterName && config.windowsPrinterName.trim()) &&
-            config.engine !== 'bluetooth' &&
-            config.engine !== 'usb');
+          Boolean(config.windowsPrinterName && config.windowsPrinterName.trim()) ||
+          (config.engine !== 'bluetooth' && config.engine !== 'usb');
 
         if (useWindows) {
           const formatter = new TextFormatter(config.paperWidth);
@@ -182,7 +187,11 @@ export class PrinterService {
           lines.push('\r\n\r\n\r\n');
           const winRes = await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
           if (winRes.success) return winRes;
-          console.warn('Direct Windows spooler failed, auto-falling back to Universal Print:', winRes.message);
+          console.warn('Direct Windows spooler message:', winRes.message);
+          // If windows-spooler was chosen or configured, return result directly without popping up browser dialog
+          if (config.engine === 'windows-spooler' || Boolean(config.windowsPrinterName && config.windowsPrinterName.trim())) {
+            return winRes;
+          }
         }
 
         if (config.engine === 'bluetooth') {
@@ -199,7 +208,7 @@ export class PrinterService {
           return { success: true };
         }
 
-        // Default & Recommended: Universal Driverless Print (with scannable UPI QR code)
+        // Universal Driverless Print (only for universal engine)
         const html = await ReceiptRenderer.renderCustomerBillHtml(
           order,
           restaurantDetails,
@@ -209,7 +218,10 @@ export class PrinterService {
         const success = await UniversalPrinter.printHtml(html, config.paperWidth);
         return { success };
       } catch (err: any) {
-        console.warn('Direct printer failed, auto-reverting to Universal Print fallback:', err.message || err);
+        console.warn('Print error:', err.message || err);
+        if (config.engine === 'windows-spooler') {
+          return { success: false, message: err.message || 'Windows direct print failed' };
+        }
         try {
           const html = await ReceiptRenderer.renderCustomerBillHtml(
             order,
