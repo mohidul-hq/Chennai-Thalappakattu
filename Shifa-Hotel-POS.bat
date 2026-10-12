@@ -1,16 +1,16 @@
 @echo off
 setlocal enabledelayedexpansion
-title SHIFA HOTEL - POS & Admin Terminal
+title HOTEL POS - POS & Admin Terminal
 
 :: =================================================================
-:: SHIFA HOTEL - ALL-IN-ONE WINDOWS POS DESKTOP APP
+:: HOTEL POS - ALL-IN-ONE WINDOWS POS DESKTOP APP
 :: =================================================================
 
-set "APP_DIR=%LOCALAPPDATA%\ShifaHotelPOS"
+set "APP_DIR=%LOCALAPPDATA%\HotelPOS"
 set "CONFIG_FILE=%APP_DIR%\pos_config.ini"
-set "PERMANENT_BAT=%APP_DIR%\Shifa-Hotel-POS.bat"
+set "PERMANENT_BAT=%APP_DIR%\Hotel-POS.bat"
 set "EMBEDDED_URL=http://localhost:3000"
-set "HOTEL_NAME=SHIFA HOTEL"
+set "HOTEL_NAME=HOTEL POS"
 
 :: Check if user explicitly asked for setup reset
 if "%1"=="--setup" (

@@ -273,7 +273,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
         <header className="flex items-center justify-between py-4 px-4 border-b border-border">
           <Link href="/" className="flex items-center gap-3 hover:opacity-80 transition-opacity">
             <div className="flex flex-col justify-center">
-              <h1 className="text-[16px] font-bold tracking-[0.15em] text-primary leading-none mb-1">{settings.restaurantName || 'SHIFA HOTEL'}</h1>
+              <h1 className="text-[16px] font-bold tracking-[0.15em] text-primary leading-none mb-1">{(settings.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}</h1>
               <p className="text-[10px] text-muted-foreground font-semibold uppercase tracking-[0.2em]">Digital Menu</p>
             </div>
           </Link>
@@ -432,7 +432,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
 
           {/* Footer Info */}
           <section className="mt-8 pt-5 pb-5 px-5 bg-card border border-border rounded-2xl shadow-sm text-center">
-            <h2 className="text-xl font-bold text-primary">{settings.restaurantName || 'Shifa Hotel'}</h2>
+            <h2 className="text-xl font-bold text-primary">{(settings.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}</h2>
             <p className="text-xs font-semibold text-muted-foreground mt-5">Address</p>
             <p className="text-sm leading-5 mt-1">{settings.address || 'Opp. Mahindra Showroom, Bathu Basti, Garacharma, Sri Vijaya Puram, South Andaman'}</p>
             <p className="text-xs font-semibold text-muted-foreground mt-4">Contact</p>
@@ -688,7 +688,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 initialOrder={activeOrderData}
                 onClose={() => setIsTrackerOpen(false)}
                 onClearOrder={handleClearOrderSession}
-                restaurantName={settings?.restaurantName || 'SHIFA HOTEL'}
+                restaurantName={(settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}
                 restaurantPhone={settings?.phone || '+919933205840'}
                 isModal={true}
                 onOrderMore={() => {

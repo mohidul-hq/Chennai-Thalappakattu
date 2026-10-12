@@ -17,7 +17,7 @@ const poppins = Poppins({
 
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSettings();
-  const title = settings?.restaurantName || "Shifa Hotel";
+  const title = (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : "Hotel POS";
   const description = `Discover the delicious menu at ${title}. Authentic and fresh food.`;
   const image = settings?.frontPageImage || "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a";
 
@@ -63,7 +63,7 @@ export default async function RootLayout({
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Restaurant",
-    "name": settings?.restaurantName || "Shifa Hotel",
+    "name": (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : "Hotel POS",
     "image": settings?.frontPageImage || "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a",
     "telephone": settings?.phone || "+919933205840",
     "address": {

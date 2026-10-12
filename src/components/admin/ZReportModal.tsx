@@ -31,7 +31,7 @@ interface ZReportModalProps {
 export default function ZReportModal({
   isOpen,
   onClose,
-  restaurantName = 'SHIFA HOTEL',
+  restaurantName = 'Hotel POS',
   onShiftReset,
   onToast,
 }: ZReportModalProps) {

@@ -65,7 +65,7 @@ export default function LandingClient({ items, settings }: { items: any[], setti
         <section className={`relative h-[420px] w-full overflow-hidden transition-all duration-1000 ${mounted ? 'opacity-100 translate-y-0' : 'opacity-0'}`}>
           <Image 
             src={settings.frontPageImage || "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3ODc2NDd8MHwxfHNlYXJjaHwxfHxwcmVtaXVtJTIwSW5kaWFuJTIwY2hpY2tlbiUyMGJpcnlhbmklMjBicmFzcyUyMGJvd2wlMjByZXN0YXVyYW50fGVufDF8MHx8fDE3OTA2OTU4Mzl8MA&ixlib=rb-4.1.0&q=80&w=400"}
-            alt={`${settings.restaurantName || 'Shifa Hotel'} food`}
+            alt={`${(settings.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'} food`}
             fill
             sizes="(max-width: 480px) 100vw, 480px"
             quality={90}
@@ -81,7 +81,7 @@ export default function LandingClient({ items, settings }: { items: any[], setti
               Digital Menu
             </p>
             <h1 className="text-[36px] font-extrabold tracking-tight text-card-foreground drop-shadow-sm leading-none mb-2">
-              {settings.restaurantName || 'SHIFA HOTEL'}
+              {(settings.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}
             </h1>
           </div>
         </section>

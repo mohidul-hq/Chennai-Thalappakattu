@@ -4,23 +4,27 @@ import path from 'path';
 import { Readable } from 'stream';
 import { getSettings } from '@/app/actions';
 
-// GitHub Release Assets for Shifa Hotel POS Desktop executables
+// GitHub Release Assets for Hotel POS Desktop executables
 const GITHUB_REPO = 'mohidul-hq/MenuCodeBase';
 const ASSET_IDS = {
-  standalone: '633248161', // Shifa-Hotel-POS.exe (111 MB)
-  installer: '633253449',  // Shifa-Hotel-POS-Setup.exe (111 MB)
+  standalone: '634329011', // Hotel-POS.exe (111 MB)
+  installer: '634333229',  // Hotel-POS-Setup.exe (111 MB)
 };
 const DEFAULT_GH_TOKEN = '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';
 
 function findLocalExecutable(isInstaller: boolean): string | null {
   const specificCandidates = isInstaller
     ? [
+        path.join(process.cwd(), 'public', 'downloads', 'Hotel-POS-Setup.exe'),
+        path.join(process.cwd(), 'Hotel-POS-Setup.exe'),
+        path.join(process.cwd(), 'website-desktop-app', 'dist', 'Hotel POS Setup 1.0.0.exe'),
         path.join(process.cwd(), 'public', 'downloads', 'Shifa-Hotel-POS-Setup.exe'),
-        path.join(process.cwd(), 'website-desktop-app', 'dist', 'Shifa Hotel POS Setup 1.0.0.exe'),
       ]
     : [
+        path.join(process.cwd(), 'public', 'downloads', 'Hotel-POS.exe'),
+        path.join(process.cwd(), 'Hotel-POS.exe'),
+        path.join(process.cwd(), 'website-desktop-app', 'dist', 'Hotel POS 1.0.0.exe'),
         path.join(process.cwd(), 'public', 'downloads', 'Shifa-Hotel-POS.exe'),
-        path.join(process.cwd(), 'website-desktop-app', 'dist', 'Shifa Hotel POS 1.0.0.exe'),
       ];
 
   for (const c of specificCandidates) {

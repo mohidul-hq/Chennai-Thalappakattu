@@ -82,7 +82,7 @@ echo Web App URL: ${rawUrl}/admin/orders
 echo.
 
 set "TARGET_URL=${rawUrl}/admin/orders"
-set "USER_DATA=%LOCALAPPDATA%\\ShifaHotelOrders\\Profile"
+set "USER_DATA=%LOCALAPPDATA%\\HotelPOSOrders\\Profile"
 
 REM 1. Try Google Chrome
 if exist "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe" (

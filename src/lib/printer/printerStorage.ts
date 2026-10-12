@@ -1,10 +1,11 @@
 import { PrinterConfig } from './types';
 
-const STORAGE_KEY = 'shifa_hotel_printer_config';
+const STORAGE_KEY = 'hotel_pos_printer_config';
+const LEGACY_STORAGE_KEY = 'shifa_hotel_printer_config';
 
 export const DEFAULT_PRINTER_CONFIG: PrinterConfig = {
   paperWidth: '80mm',
-  engine: 'windows-spooler',
+  engine: 'universal',
   windowsPrinterName: '',
   autoCut: true,
   openCashDrawer: true,
@@ -21,7 +22,7 @@ export function getStoredPrinterConfig(serverFallback?: Partial<PrinterConfig>):
     return { ...DEFAULT_PRINTER_CONFIG, ...serverFallback };
   }
   try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+    const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem(LEGACY_STORAGE_KEY);
     if (!raw) {
       const merged = { ...DEFAULT_PRINTER_CONFIG, ...serverFallback };
       if (serverFallback && Object.keys(serverFallback).length > 0) {

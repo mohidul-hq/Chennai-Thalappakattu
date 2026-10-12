@@ -45,7 +45,7 @@ function timeAgo(isoString: string | number) {
   return `${Math.floor(diff / 3600)}h ago`;
 }
 
-export default function OrdersClient({ initialOrders }: { initialOrders: any[] }) {
+export default function OrdersClient({ initialOrders, initialSettings }: { initialOrders: any[]; initialSettings?: any }) {
   const [orders, setOrders] = useState<any[]>(initialOrders);
   const [lastTimestamp, setLastTimestamp] = useState('0');
   const [soundEnabled, setSoundEnabled] = useState(false);
@@ -60,11 +60,11 @@ export default function OrdersClient({ initialOrders }: { initialOrders: any[] }
 
   // Direct printing state
   const [restaurantDetails, setRestaurantDetails] = useState({
-    name: 'SHIFA HOTEL',
-    address: '',
-    phone: '',
-    gstin: '',
-    fssai: '',
+    name: (initialSettings?.restaurantName && initialSettings.restaurantName !== 'Shifa Hotel' && initialSettings.restaurantName !== 'SHIFA HOTEL') ? initialSettings.restaurantName : 'Hotel POS',
+    address: initialSettings?.address || '',
+    phone: initialSettings?.phone || '',
+    gstin: initialSettings?.gstin || initialSettings?.printer?.gstin || '',
+    fssai: initialSettings?.fssai || initialSettings?.printer?.fssai || '',
   });
   const [printerConfig, setPrinterConfig] = useState<any>(null);
   const [printingOrderId, setPrintingOrderId] = useState<string | null>(null);
@@ -105,7 +105,7 @@ export default function OrdersClient({ initialOrders }: { initialOrders: any[] }
         setPrinterConfig(synced);
 
         setRestaurantDetails({
-          name: s.restaurantName || 'SHIFA HOTEL',
+          name: (s.restaurantName && s.restaurantName !== 'Shifa Hotel' && s.restaurantName !== 'SHIFA HOTEL') ? s.restaurantName : 'Hotel POS',
           address: s.address || '',
           phone: s.phone || '',
           gstin: s.gstin || s.printer?.gstin || '',

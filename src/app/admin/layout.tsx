@@ -9,13 +9,13 @@ import { useEffect, useState } from 'react';
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
-  const [restaurantName, setRestaurantName] = useState('SHIFA HOTEL');
+  const [restaurantName, setRestaurantName] = useState('Hotel POS');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
 
   useEffect(() => {
     getSettings().then((settings) => {
-      if (settings?.restaurantName) {
+      if (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') {
         setRestaurantName(settings.restaurantName);
       }
     });

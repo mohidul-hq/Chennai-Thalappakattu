@@ -57,7 +57,7 @@ export default function OrderStatusTracker({
   initialOrder,
   onClose,
   onClearOrder,
-  restaurantName = 'SHIFA HOTEL',
+  restaurantName = 'Hotel POS',
   restaurantPhone = '+919933205840',
   isModal = false,
   onOrderMore,

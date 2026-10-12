@@ -74,7 +74,7 @@ async function atomicWriteFile(filePath: string, data: string | Buffer): Promise
  * Safe fallback to 'shifa-hotel' so missing env does not crash the server in production.
  */
 function getRedisPrefix(): string {
-  return process.env.RESTAURANT_ID || 'shifa-hotel';
+  return process.env.RESTAURANT_ID || 'hotel-pos';
 }
 
 // Pre-built key helpers — call these inside any function that touches Redis
@@ -112,7 +112,16 @@ export async function getDb(): Promise<any> {
   try {
     const rawData = await redis.get(dbKey());
     if (rawData) {
-      return JSON.parse(rawData);
+      const parsed = JSON.parse(rawData);
+      if (parsed.settings?.restaurantName === 'Shifa Hotel' || parsed.settings?.restaurantName === 'SHIFA HOTEL') {
+        try {
+          const localData = await fs.readFile(DB_PATH, 'utf-8');
+          const localParsed = JSON.parse(localData);
+          parsed.settings.restaurantName = localParsed.settings?.restaurantName || 'Hotel Name';
+          await redis.set(dbKey(), JSON.stringify(parsed));
+        } catch {}
+      }
+      return parsed;
     }
     
     // If Redis has no data for this restaurant yet (first run), seed from data.json
@@ -166,20 +175,24 @@ export async function getItems() {
 
 export async function getSettings() {
   const db = await getDb();
+  let settings = db.settings || {};
+  if (settings.restaurantName === 'Shifa Hotel' || settings.restaurantName === 'SHIFA HOTEL') {
+    settings = { ...settings, restaurantName: 'Hotel Name' };
+  }
   if (redis) {
     try {
       const redisVisitors = await redis.get(`${getRedisPrefix()}:visitors`);
       if (redisVisitors) {
         return {
-          ...db.settings,
-          visitors: parseInt(redisVisitors, 10) || db.settings?.visitors || 0,
+          ...settings,
+          visitors: parseInt(redisVisitors, 10) || settings.visitors || 0,
         };
       }
     } catch {
       // ignore redis error
     }
   }
-  return db.settings;
+  return settings;
 }
 
 export async function getLoyaltySettings() {

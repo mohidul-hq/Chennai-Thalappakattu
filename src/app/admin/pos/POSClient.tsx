@@ -140,12 +140,12 @@ export default function POSClient({
 
   // Restore draft cart from localStorage on mount and set dynamic page title
   useEffect(() => {
-    const hotelName = settings?.restaurantName || 'Hotel';
+    const hotelName = (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS';
     if (typeof document !== 'undefined') {
       document.title = `${hotelName} - POS Billing`;
     }
     try {
-      const savedDraft = localStorage.getItem('shifa_pos_draft_cart');
+      const savedDraft = localStorage.getItem('hotel_pos_draft_cart') || localStorage.getItem('shifa_pos_draft_cart');
       if (savedDraft) {
         const parsed = JSON.parse(savedDraft);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -160,7 +160,7 @@ export default function POSClient({
   // Save draft cart on change
   useEffect(() => {
     try {
-      localStorage.setItem('shifa_pos_draft_cart', JSON.stringify(cart));
+      localStorage.setItem('hotel_pos_draft_cart', JSON.stringify(cart));
     } catch {
       // ignore
     }
@@ -251,6 +251,7 @@ export default function POSClient({
     setCart([]);
     setDiscountValue(0);
     setCashTendered('');
+    localStorage.removeItem('hotel_pos_draft_cart');
     localStorage.removeItem('shifa_pos_draft_cart');
   };
 
@@ -283,7 +284,7 @@ export default function POSClient({
       return;
     }
     const upiUrl = `upi://pay?pa=${encodeURIComponent(configuredUpiId)}&pn=${encodeURIComponent(
-      settings?.restaurantName || 'Shifa Hotel'
+      (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'
     )}&am=${grandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill-${invoiceNo || 'POS'}`)}`;
 
     QRCode.toDataURL(upiUrl, {
@@ -1227,7 +1228,7 @@ export default function POSClient({
           isOpen={isTableQrModalOpen}
           onClose={() => setIsTableQrModalOpen(false)}
           tableCount={configuredTableCount}
-          restaurantName={settings?.restaurantName || 'Shifa Hotel'}
+          restaurantName={(settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}
         />
       )}
 

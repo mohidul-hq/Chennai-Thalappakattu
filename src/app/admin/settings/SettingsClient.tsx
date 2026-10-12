@@ -83,7 +83,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
 
       const blob = await res.blob();
       const downloadLink = window.URL.createObjectURL(blob);
-      const safeName = (restaurantName || 'Shifa_Hotel').replace(/[^a-zA-Z0-9_-]/g, '_');
+      const safeName = (restaurantName || 'Hotel_POS').replace(/[^a-zA-Z0-9_-]/g, '_');
       const a = document.createElement('a');
       a.href = downloadLink;
       a.download = `${safeName}-POS.bat`;
@@ -125,7 +125,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       const downloadLink = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = downloadLink;
-      a.download = `${(restaurantName || 'Shifa_Hotel').replace(/[^a-zA-Z0-9_-]/g, '_')}_POS_Client.zip`;
+      a.download = `${(restaurantName || 'Hotel_POS').replace(/[^a-zA-Z0-9_-]/g, '_')}_POS_Client.zip`;
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -663,7 +663,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                 value={upiId}
                 onChange={e => setUpiId(e.target.value)}
                 type="text"
-                placeholder="e.g. 9933205840@okaxis or shifahotel@okhdfcbank"
+                placeholder="e.g. 9933205840@okaxis or hotelpos@okhdfcbank"
                 className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
               />
               <span className="text-xs text-muted-foreground">
@@ -835,7 +835,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                       className="flex items-center gap-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-5 py-3 rounded-lg font-bold text-sm transition-all shadow-md cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0"
                     >
                       <Terminal className={`w-4 h-4 ${isDownloading ? 'animate-spin' : ''}`} />
-                      <span>{isDownloading ? 'Preparing Windows Script...' : `Download ${(restaurantName || 'Shifa-Hotel').replace(/[^a-zA-Z0-9_-]/g, '_')}-POS.bat`}</span>
+                      <span>{isDownloading ? 'Preparing Windows Script...' : `Download ${(restaurantName || 'Hotel-POS').replace(/[^a-zA-Z0-9_-]/g, '_')}-POS.bat`}</span>
                     </button>
 
                     <button
@@ -959,7 +959,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           isOpen={isTableQrModalOpen}
           onClose={() => setIsTableQrModalOpen(false)}
           tableCount={Number(tableCount) || 10}
-          restaurantName={restaurantName || 'Shifa Hotel'}
+          restaurantName={restaurantName || 'Hotel POS'}
         />
       )}
     </div>

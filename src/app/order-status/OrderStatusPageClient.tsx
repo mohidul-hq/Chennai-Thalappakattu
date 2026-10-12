@@ -73,7 +73,7 @@ export default function OrderStatusPageClient({
             trackingToken={activeToken}
             initialOrder={initialOrder}
             onClearOrder={handleClearOrder}
-            restaurantName={settings?.restaurantName || 'SHIFA HOTEL'}
+            restaurantName={(settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}
             restaurantPhone={settings?.phone || '+919933205840'}
             isModal={false}
           />

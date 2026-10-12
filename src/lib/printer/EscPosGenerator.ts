@@ -155,7 +155,7 @@ export class EscPosGenerator {
       this.bold(true).line('*** DUPLICATE RECEIPT ***').bold(false);
     }
     this.bold(true).doubleHeight(true);
-    this.line(restaurantDetails.name || 'SHIFA HOTEL');
+    this.line(restaurantDetails.name || 'Hotel POS');
     this.doubleHeight(false).bold(false);
 
     if (restaurantDetails.address) {
@@ -262,7 +262,7 @@ export class EscPosGenerator {
     this.bold(true).doubleHeight(true);
     this.line('DAILY SALES REPORT');
     this.doubleHeight(false).bold(false);
-    this.line(restaurantName || 'SHIFA HOTEL');
+    this.line(restaurantName || 'Hotel POS');
     this.line(`Date: ${report.date}`);
     this.line(this.formatter.divider('='));
 

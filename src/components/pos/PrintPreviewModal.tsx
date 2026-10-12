@@ -291,7 +291,7 @@ export default function PrintPreviewModal({
               <span className="font-semibold text-muted-foreground whitespace-nowrap">UPI ID (for QR):</span>
               <input
                 type="text"
-                placeholder="e.g. shifahotel@upi"
+                placeholder="e.g. hotelpos@upi"
                 value={config.upiId || ''}
                 onChange={e => handleConfigChange({ upiId: e.target.value })}
                 className="flex-1 bg-background border border-border rounded-lg px-2.5 py-1 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-blue-500"
@@ -306,7 +306,7 @@ export default function PrintPreviewModal({
           <div>
             <div className="font-bold">Want to print with ZERO popups?</div>
             <div className="mt-0.5 text-[11px] opacity-90">
-              Run <code className="bg-amber-100 dark:bg-amber-900/60 px-1 py-0.5 rounded font-mono font-bold">Start-Shifa-POS-Silent.bat</code> to launch Chrome in Kiosk mode, OR select <strong>Silent Spool</strong> above!
+              Run <code className="bg-amber-100 dark:bg-amber-900/60 px-1 py-0.5 rounded font-mono font-bold">POS-Silent.bat</code> or install the Desktop Client (.exe) for direct silent printing!
             </div>
           </div>
         </div>

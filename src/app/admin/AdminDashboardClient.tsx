@@ -52,7 +52,7 @@ export default function AdminDashboardClient({
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
 
-  const restaurantName = settings?.restaurantName || 'Shifa Hotel';
+  const restaurantName = (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS';
 
   // Metrics computation
   const activeItemsCount = items.filter((i) => i.status === 'Available').length;

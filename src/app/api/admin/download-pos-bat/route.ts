@@ -17,7 +17,7 @@ export async function POST(req: NextRequest) {
     }
 
     const settings = await getSettings();
-    const hotelName = settings?.restaurantName || 'Shifa Hotel';
+    const hotelName = (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS';
 
     const batContent = generateWindowsPOSBat({
       webAppUrl,
@@ -58,7 +58,7 @@ export async function GET(req: NextRequest) {
     }
 
     const settings = await getSettings();
-    const hotelName = settings?.restaurantName || 'Shifa Hotel';
+    const hotelName = (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS';
 
     const batContent = generateWindowsPOSBat({
       webAppUrl,

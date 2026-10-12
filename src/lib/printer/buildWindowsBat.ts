@@ -5,8 +5,8 @@ export interface WindowsBatOptions {
 
 export function generateWindowsPOSBat(options: WindowsBatOptions): string {
   const rawUrl = (options.webAppUrl || 'http://localhost:3000').trim().replace(/\/+$/, '');
-  const hotelName = (options.hotelName || 'SHIFA HOTEL').trim();
-  const safeHotelVar = hotelName.replace(/[^a-zA-Z0-9_\- ]/g, '').trim() || 'SHIFA HOTEL';
+  const hotelName = (options.hotelName || 'Hotel POS').trim();
+  const safeHotelVar = hotelName.replace(/[^a-zA-Z0-9_\- ]/g, '').trim() || 'Hotel POS';
   const filePrefix = safeHotelVar.replace(/\s+/g, '-');
 
   return `@echo off
@@ -17,7 +17,7 @@ title ${safeHotelVar} - POS & Admin Terminal
 :: ${safeHotelVar} - ALL-IN-ONE WINDOWS POS DESKTOP APP
 :: =================================================================
 
-set "APP_DIR=%LOCALAPPDATA%\\ShifaHotelPOS"
+set "APP_DIR=%LOCALAPPDATA%\\HotelPOS"
 set "CONFIG_FILE=%APP_DIR%\\pos_config.ini"
 set "PERMANENT_BAT=%APP_DIR%\\${filePrefix}-POS.bat"
 set "EMBEDDED_URL=${rawUrl}"

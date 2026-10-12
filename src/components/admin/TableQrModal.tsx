@@ -21,7 +21,7 @@ export default function TableQrModal({
   isOpen,
   onClose,
   tableCount = 10,
-  restaurantName = 'SHIFA HOTEL',
+  restaurantName = 'Hotel POS',
 }: TableQrModalProps) {
   const [tableQrs, setTableQrs] = useState<TableQrItem[]>([]);
   const [selectedTable, setSelectedTable] = useState<number | 'all'>('all');

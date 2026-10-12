@@ -1,16 +1,16 @@
 @echo off
-title Shifa Hotel POS - Silent Printing Mode
+title Hotel POS - Silent Printing Mode
 color 0b
 
 echo =================================================================
-echo             SHIFA HOTEL POS - SILENT PRINTING MODE
+echo             HOTEL POS - SILENT PRINTING MODE
 echo =================================================================
 echo.
 echo Launching POS in Isolated Silent Kiosk Printing mode...
 echo (All receipts will print INSTANTLY to your default printer with ZERO POPUPS!)
 echo.
 
-set "POS_DATA=%LOCALAPPDATA%\ShifaHotelPOS\Profile"
+set "POS_DATA=%LOCALAPPDATA%\HotelPOS\Profile"
 
 REM 1. Try Google Chrome 64-bit
 if exist "C:\Program Files\Google\Chrome\Application\chrome.exe" (

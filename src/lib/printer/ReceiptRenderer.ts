@@ -14,7 +14,7 @@ export class ReceiptRenderer {
     if (!upiId) return null;
     try {
       const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
-        restaurantName || 'Shifa Hotel'
+        restaurantName || 'Hotel POS'
       )}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill-${orderId.slice(-6)}`)}`;
 
       return await QRCode.toDataURL(upiUrl, {
@@ -165,7 +165,7 @@ export class ReceiptRenderer {
         ${isDuplicate ? '<div class="center bold" style="font-size: 1.1em; margin-bottom: 4px;">*** DUPLICATE RECEIPT ***</div>' : ''}
 
         <div class="center">
-          <div class="double-size bold">${restaurantDetails.name || 'SHIFA HOTEL'}</div>
+          <div class="double-size bold">${restaurantDetails.name || 'Hotel POS'}</div>
           ${restaurantDetails.address ? `<div style="font-size: 0.9em; margin-top: 2px;">${restaurantDetails.address}</div>` : ''}
           ${restaurantDetails.phone ? `<div style="font-size: 0.9em;">Ph: ${restaurantDetails.phone}</div>` : ''}
           ${gstin ? `<div style="font-size: 0.85em; margin-top: 2px;">GSTIN: ${gstin}</div>` : ''}
@@ -268,7 +268,7 @@ export class ReceiptRenderer {
       <div class="z-report">
         <div class="center">
           <div class="double-size bold">DAILY SALES REPORT</div>
-          <div class="bold" style="margin-top: 2px;">${restaurantName || 'SHIFA HOTEL'}</div>
+          <div class="bold" style="margin-top: 2px;">${restaurantName || 'Hotel POS'}</div>
           <div style="font-size: 0.9em;">Date: ${report.date}</div>
         </div>
 

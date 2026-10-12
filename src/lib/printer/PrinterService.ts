@@ -69,8 +69,7 @@ export class PrinterService {
 
         const useWindows =
           config.engine === 'windows-spooler' ||
-          Boolean(config.windowsPrinterName && config.windowsPrinterName.trim()) ||
-          (config.engine !== 'bluetooth' && config.engine !== 'usb');
+          Boolean(config.windowsPrinterName && config.windowsPrinterName.trim());
 
         if (useWindows) {
           const formatter = new TextFormatter(config.paperWidth);
@@ -94,11 +93,7 @@ export class PrinterService {
           lines.push('\r\n\r\n\r\n');
           const winRes = await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
           if (winRes.success) return winRes;
-          console.warn('Direct Windows spooler message:', winRes.message);
-          // If windows-spooler was chosen or configured, return result directly without popping up browser dialog
-          if (config.engine === 'windows-spooler' || Boolean(config.windowsPrinterName && config.windowsPrinterName.trim())) {
-            return winRes;
-          }
+          console.warn('Direct Windows spooler message:', winRes.message, '- falling back to Universal Print');
         }
 
         if (config.engine === 'bluetooth') {
@@ -169,14 +164,13 @@ export class PrinterService {
 
         const useWindows =
           config.engine === 'windows-spooler' ||
-          Boolean(config.windowsPrinterName && config.windowsPrinterName.trim()) ||
-          (config.engine !== 'bluetooth' && config.engine !== 'usb');
+          Boolean(config.windowsPrinterName && config.windowsPrinterName.trim());
 
         if (useWindows) {
           const formatter = new TextFormatter(config.paperWidth);
           const lines: string[] = [];
           if (isDuplicate) lines.push(formatter.center('*** DUPLICATE RECEIPT ***'));
-          lines.push(formatter.center(restaurantDetails.name || 'SHIFA HOTEL'));
+          lines.push(formatter.center(restaurantDetails.name || 'Hotel POS'));
           if (restaurantDetails.address) lines.push(formatter.center(restaurantDetails.address));
           if (restaurantDetails.phone) lines.push(formatter.center(`Tel: ${restaurantDetails.phone}`));
           if (restaurantDetails.gstin || config.gstin) lines.push(formatter.center(`GSTIN: ${restaurantDetails.gstin || config.gstin}`));
@@ -208,11 +202,7 @@ export class PrinterService {
           lines.push('\r\n\r\n\r\n');
           const winRes = await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
           if (winRes.success) return winRes;
-          console.warn('Direct Windows spooler message:', winRes.message);
-          // If windows-spooler was chosen or configured, return result directly without popping up browser dialog
-          if (config.engine === 'windows-spooler' || Boolean(config.windowsPrinterName && config.windowsPrinterName.trim())) {
-            return winRes;
-          }
+          console.warn('Direct Windows spooler message:', winRes.message, '- falling back to Universal Print');
         }
 
         if (config.engine === 'bluetooth') {
@@ -348,7 +338,7 @@ export class PrinterService {
    * Prints a sample test ticket to verify printer alignment and paper feed.
    */
   static async printTestReceipt(
-    restaurantName = 'SHIFA HOTEL',
+    restaurantName = 'Hotel POS',
     overrideConfig?: Partial<PrinterConfig>
   ): Promise<{ success: boolean; message?: string }> {
     const sampleKot: KOTBatch = {
