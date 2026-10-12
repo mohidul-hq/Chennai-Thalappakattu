@@ -638,15 +638,22 @@ export default function POSClient({
             <span className="hidden sm:inline">Table QRs</span>
           </button>
 
-          <a
-            href="/api/download-app"
-            download="Shifa-Hotel-POS.exe"
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 font-semibold transition-colors shadow-xs text-emerald-600 dark:text-emerald-400"
-            title="Download Windows Desktop App (.exe) for silent printing without browser popups"
-          >
-            <Download className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Desktop App (.exe)</span>
-          </a>
+          {(() => {
+            const hotelName = settings?.restaurantName || 'Shifa Hotel';
+            const cleanName = (hotelName || 'Shifa-Hotel').trim().replace(/[^a-zA-Z0-9_\-\s]/g, '').trim().replace(/\s+/g, '-').replace(/-+/g, '-');
+            const posFileName = `${cleanName || 'Restaurant'}-POS.exe`;
+            return (
+              <a
+                href={`/api/download-app?name=${encodeURIComponent(hotelName)}`}
+                download={posFileName}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 font-semibold transition-colors shadow-xs text-emerald-600 dark:text-emerald-400"
+                title={`Download Windows Desktop App for ${hotelName} (silent printing without browser popups)`}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">Desktop App (.exe)</span>
+              </a>
+            );
+          })()}
 
           <button
             onClick={() => {
