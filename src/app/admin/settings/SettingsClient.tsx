@@ -724,6 +724,37 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               </p>
             </div>
 
+            {/* Direct Instant .EXE Download Banner */}
+            <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
+              <div className="flex flex-col">
+                <span className="text-sm font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
+                  <Laptop className="w-4 h-4 text-emerald-600" />
+                  Instant Download Windows Desktop App (.exe)
+                </span>
+                <span className="text-xs text-muted-foreground mt-0.5">
+                  Pre-configured for silent thermal printing with zero browser popups. Runs on any Windows 10/11 PC.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <a
+                  href="/api/download-app?type=portable"
+                  download="Shifa-Hotel-POS.exe"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Download Standalone .exe
+                </a>
+                <a
+                  href="/api/download-app?type=installer"
+                  download="Shifa-Hotel-POS-Setup.exe"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-background hover:bg-muted text-foreground border border-border font-bold text-xs shadow-xs transition-all"
+                >
+                  <Monitor className="w-3.5 h-3.5 text-blue-500" />
+                  Download Setup Installer
+                </a>
+              </div>
+            </div>
+
             {!isAppUnlocked ? (
               <div className="border border-border/80 rounded-xl p-5 bg-muted/20 flex flex-col gap-3">
                 <div className="flex items-center gap-2 text-sm font-semibold text-foreground">

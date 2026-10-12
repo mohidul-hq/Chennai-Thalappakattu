@@ -46,5 +46,7 @@ next-env.d.ts
 .idea/
 .vscode/
 
-.vercel
-.env*
+# Desktop binaries & build output
+*.exe
+website-desktop-app/dist/
+website-desktop-app/node_modules/

@@ -26,6 +26,7 @@ import {
   Maximize2,
   Copy,
   Check,
+  Download,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { placeOrder, getNextInvoiceNumber, recordOrderPrint } from '@/app/actions';
@@ -130,8 +131,6 @@ export default function POSClient({
   // Dynamic UPI Payment QR state
   const configuredUpiId = settings?.printer?.upiId || '';
   const [upiQrDataUrl, setUpiQrDataUrl] = useState<string | null>(null);
-  const [showFullscreenQr, setShowFullscreenQr] = useState<boolean>(false);
-  const [copiedUpi, setCopiedUpi] = useState<boolean>(false);
 
   // Sync server printer settings into local storage on mount (ensures other devices inherit UPI ID & paper width)
   useEffect(() => {
@@ -639,6 +638,16 @@ export default function POSClient({
             <span className="hidden sm:inline">Table QRs</span>
           </button>
 
+          <a
+            href="/api/download-app"
+            download="Shifa-Hotel-POS.exe"
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-600/40 bg-emerald-500/10 hover:bg-emerald-500/20 font-semibold transition-colors shadow-xs text-emerald-600 dark:text-emerald-400"
+            title="Download Windows Desktop App (.exe) for silent printing without browser popups"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">Desktop App (.exe)</span>
+          </a>
+
           <button
             onClick={() => {
               if (lastPlacedOrder) {
@@ -914,32 +923,34 @@ export default function POSClient({
             )}
           </div>
 
-          {/* Pricing Summary, GST & Discount */}
-          <div className="p-3 border-t border-border bg-muted/10 space-y-2 text-xs shrink-0">
-            <div className="flex justify-between text-muted-foreground">
-              <span>Subtotal:</span>
-              <span className="font-bold text-foreground">₹{subtotal.toFixed(2)}</span>
-            </div>
-
-            {/* Discount Selector */}
-            <div className="flex items-center justify-between gap-2">
+          {/* Compact & Organized Pricing Summary, GST & Discount */}
+          <div className="px-3 py-2 border-t border-border bg-muted/15 space-y-1.5 text-xs shrink-0">
+            {/* Row 1: Subtotal and Inline Discount */}
+            <div className="flex items-center justify-between text-[11px]">
               <div className="flex items-center gap-1 text-muted-foreground">
-                <Percent className="w-3.5 h-3.5" />
-                <span>Discount:</span>
+                <span>Subtotal:</span>
+                <span className="font-bold text-foreground">₹{subtotal.toFixed(2)}</span>
               </div>
+
+              {/* Compact Inline Discount */}
               <div className="flex items-center gap-1">
-                <div className="flex rounded-lg border border-border bg-background p-0.5 text-[10px]">
+                <span className="text-muted-foreground">Discount:</span>
+                <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-[10px]">
                   <button
+                    type="button"
                     onClick={() => setDiscountType('flat')}
-                    className={`px-1.5 py-0.5 rounded font-bold ${discountType === 'flat' ? 'bg-blue-600 text-white' : 'text-muted-foreground'
-                      }`}
+                    className={`px-1.5 py-0.2 rounded font-bold transition-colors ${
+                      discountType === 'flat' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'
+                    }`}
                   >
                     ₹
                   </button>
                   <button
+                    type="button"
                     onClick={() => setDiscountType('percent')}
-                    className={`px-1.5 py-0.5 rounded font-bold ${discountType === 'percent' ? 'bg-blue-600 text-white' : 'text-muted-foreground'
-                      }`}
+                    className={`px-1.5 py-0.2 rounded font-bold transition-colors ${
+                      discountType === 'percent' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'
+                    }`}
                   >
                     %
                   </button>
@@ -950,19 +961,19 @@ export default function POSClient({
                   value={discountValue || ''}
                   onChange={e => setDiscountValue(Number(e.target.value) || 0)}
                   placeholder="0"
-                  className="w-16 bg-background border border-border rounded-lg px-2 py-1 text-xs text-right font-bold focus:outline-hidden"
+                  className="w-14 bg-background border border-border rounded-md px-1.5 py-0.5 text-[11px] text-right font-bold focus:outline-hidden focus:ring-1 focus:ring-blue-500"
                 />
               </div>
             </div>
 
-            {/* Dynamic GST Toggle (initialized from Settings pos.defaultTaxEnabled) */}
-            <div className="flex items-center justify-between">
-              <label className="flex items-center gap-2 cursor-pointer text-muted-foreground select-none">
+            {/* Row 2: Dynamic GST Toggle & Calculated Amount */}
+            <div className="flex items-center justify-between text-[11px]">
+              <label className="flex items-center gap-1.5 cursor-pointer text-muted-foreground select-none">
                 <input
                   type="checkbox"
                   checked={taxEnabled}
                   onChange={e => setTaxEnabled(e.target.checked)}
-                  className="rounded border-border text-blue-600 h-4 w-4"
+                  className="rounded border-border text-blue-600 h-3.5 w-3.5"
                 />
                 <span className="font-medium text-foreground">
                   Apply GST ({taxRatePercent}%)
@@ -973,102 +984,67 @@ export default function POSClient({
               )}
             </div>
 
-            {/* Grand Total */}
-            <div className="flex justify-between items-center pt-2 border-t border-border">
-              <span className="font-extrabold text-sm text-foreground">Grand Total:</span>
-              <span className="font-black text-2xl text-blue-600 dark:text-blue-400">
+            {/* Row 3: Grand Total */}
+            <div className="flex justify-between items-center pt-1 border-t border-border/80">
+              <span className="font-extrabold text-xs uppercase tracking-wide text-foreground">Grand Total:</span>
+              <span className="font-black text-xl text-blue-600 dark:text-blue-400">
                 ₹{grandTotal.toFixed(2)}
               </span>
             </div>
           </div>
 
-          {/* Payment Mode Selector (default preselected from Settings pos.defaultPaymentMode) */}
-          <div className="px-3 py-2 border-t border-border bg-muted/20 flex gap-1.5 shrink-0">
+          {/* Compact Payment Mode Selector */}
+          <div className="px-3 py-1.5 border-t border-border bg-muted/20 flex gap-1.5 shrink-0">
             <button
               onClick={() => setPaymentMode('Cash')}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${paymentMode === 'Cash'
-                ? 'bg-emerald-600 text-white shadow-xs'
-                : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-                }`}
+              className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all ${
+                paymentMode === 'Cash'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+              }`}
             >
               <Banknote className="w-3.5 h-3.5" /> Cash
             </button>
             <button
               onClick={() => setPaymentMode('UPI')}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${paymentMode === 'UPI'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-                }`}
+              className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all ${
+                paymentMode === 'UPI'
+                  ? 'bg-blue-600 text-white shadow-xs'
+                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+              }`}
             >
               <QrCode className="w-3.5 h-3.5" /> UPI QR
             </button>
             <button
               onClick={() => setPaymentMode('Card')}
-              className={`flex-1 py-1.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1 transition-all ${paymentMode === 'Card'
-                ? 'bg-purple-600 text-white shadow-xs'
-                : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-                }`}
+              className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1 transition-all ${
+                paymentMode === 'Card'
+                  ? 'bg-purple-600 text-white shadow-xs'
+                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+              }`}
             >
               <CreditCard className="w-3.5 h-3.5" /> Card
             </button>
           </div>
 
-          {/* Dynamic UPI QR Code Display (Active when UPI is chosen & cart has items) */}
+          {/* Minimal 1-line note when UPI selected: QR prints directly on receipt */}
           {paymentMode === 'UPI' && grandTotal > 0 && (
-            <div className="px-3 py-2 border-t border-border bg-blue-500/5 flex items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-2.5">
-                {upiQrDataUrl ? (
-                  <button
-                    type="button"
-                    onClick={() => setShowFullscreenQr(true)}
-                    className="relative group p-1 bg-white rounded-lg border border-border shadow-xs hover:border-blue-500 transition-all cursor-pointer"
-                    title="Click to Enlarge QR Code for Customer"
-                  >
-                    <img src={upiQrDataUrl} alt="UPI QR" className="w-14 h-14 object-contain" />
-                    <div className="absolute inset-0 bg-black/40 rounded-lg opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity text-white text-[9px] font-bold">
-                      Enlarge
-                    </div>
-                  </button>
-                ) : (
-                  <div className="w-14 h-14 bg-muted/60 rounded-lg flex items-center justify-center text-[10px] text-muted-foreground text-center p-1 font-semibold">
-                    Set UPI ID in Settings
-                  </div>
-                )}
-                <div className="flex flex-col text-left">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-bold text-blue-600 dark:text-blue-400">Scan & Pay via UPI</span>
-                    <span className="text-[10px] bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 font-extrabold px-1.5 py-0.2 rounded-full">
-                      ₹{grandTotal.toFixed(0)}
-                    </span>
-                  </div>
-                  <span className="text-[11px] font-mono text-muted-foreground truncate max-w-[170px]" title={configuredUpiId}>
-                    {configuredUpiId || 'No UPI ID set'}
-                  </span>
-                  <span className="text-[10px] text-muted-foreground/80 mt-0.5">
-                    GPay • PhonePe • Paytm • BHIM
-                  </span>
-                </div>
-              </div>
-
-              {upiQrDataUrl && (
-                <button
-                  type="button"
-                  onClick={() => setShowFullscreenQr(true)}
-                  className="px-2 py-1 rounded-md bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-bold shrink-0 shadow-xs flex items-center gap-1 transition-colors"
-                >
-                  <Maximize2 className="w-3 h-3" />
-                  <span>Show QR</span>
-                </button>
-              )}
+            <div className="px-3 py-1 border-t border-border bg-blue-500/10 flex items-center justify-between text-[11px] text-blue-600 dark:text-blue-400 font-semibold shrink-0">
+              <span className="flex items-center gap-1">
+                <QrCode className="w-3 h-3" /> UPI Active
+              </span>
+              <span className="text-[10px] text-muted-foreground">
+                QR code will print on receipt
+              </span>
             </div>
           )}
 
-          {/* Cash Tendered & Change Calculator (Active when Cash is chosen) */}
+          {/* Cash Tendered & Change Calculator (Compact when Cash is chosen) */}
           {paymentMode === 'Cash' && grandTotal > 0 && (
-            <div className="px-3 py-2 border-t border-border bg-emerald-500/5 space-y-1.5 shrink-0">
+            <div className="px-3 py-1.5 border-t border-border bg-emerald-500/5 space-y-1 shrink-0">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-semibold text-muted-foreground flex items-center gap-1">
-                  <Coins className="w-3.5 h-3.5 text-emerald-600" /> Cash Tendered:
+                  <Coins className="w-3.5 h-3.5 text-emerald-600" /> Tendered:
                 </span>
                 <div className="flex items-center gap-1">
                   {cashSuggestions.map(note => (
@@ -1093,13 +1069,14 @@ export default function POSClient({
 
               {changeDue !== null && (
                 <div
-                  className={`text-xs font-black px-2 py-1 rounded-md flex justify-between items-center ${changeDue >= 0
-                    ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                    : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
-                    }`}
+                  className={`text-[11px] font-black px-2 py-0.5 rounded-md flex justify-between items-center ${
+                    changeDue >= 0
+                      ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                      : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                  }`}
                 >
                   <span>{changeDue >= 0 ? 'Change to Return:' : 'Remaining Due:'}</span>
-                  <span className="text-sm font-extrabold">₹{Math.abs(changeDue).toFixed(0)}</span>
+                  <span className="text-xs font-mono font-black">₹{Math.abs(changeDue).toFixed(2)}</span>
                 </div>
               )}
             </div>
@@ -1214,83 +1191,7 @@ export default function POSClient({
         </div>
       )}
 
-      {/* Fullscreen Customer UPI QR Modal */}
-      {showFullscreenQr && upiQrDataUrl && (
-        <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-3xl p-6 sm:p-8 max-w-sm w-full text-center shadow-2xl flex flex-col items-center gap-4 relative animate-in fade-in zoom-in-95 duration-150">
-            <button
-              onClick={() => setShowFullscreenQr(false)}
-              className="absolute top-4 right-4 p-2 rounded-full hover:bg-muted text-muted-foreground transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
 
-            <div className="flex flex-col items-center">
-              <span className="text-xs font-bold text-muted-foreground uppercase tracking-wider">
-                {settings?.restaurantName || 'Shifa Hotel'}
-              </span>
-              <span className="text-xl font-black text-foreground mt-0.5">
-                Scan to Pay ₹{grandTotal.toFixed(2)}
-              </span>
-              <span className="text-xs text-muted-foreground">
-                Table {tableNumber} • Inv #{invoiceNo}
-              </span>
-            </div>
-
-            {/* High-Resolution Dynamic QR Display */}
-            <div className="bg-white p-4 rounded-2xl border-2 border-slate-200 shadow-md">
-              <img
-                src={upiQrDataUrl}
-                alt="UPI Payment QR Code"
-                className="w-56 h-56 object-contain"
-              />
-            </div>
-
-            {/* UPI ID Info with copy shortcut */}
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-muted/60 border border-border text-xs w-full justify-between">
-              <span className="font-mono text-muted-foreground truncate">{configuredUpiId}</span>
-              <button
-                type="button"
-                onClick={() => {
-                  if (navigator?.clipboard && configuredUpiId) {
-                    navigator.clipboard.writeText(configuredUpiId);
-                    setCopiedUpi(true);
-                    setTimeout(() => setCopiedUpi(false), 2000);
-                  }
-                }}
-                className="text-primary hover:underline text-[11px] font-bold flex items-center gap-1 shrink-0"
-              >
-                {copiedUpi ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                <span>{copiedUpi ? 'Copied' : 'Copy'}</span>
-              </button>
-            </div>
-
-            <div className="text-[11px] text-muted-foreground">
-              Accepts Google Pay, PhonePe, Paytm, BHIM, Cred & Banking UPI apps
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 w-full pt-2">
-              <button
-                type="button"
-                onClick={() => setShowFullscreenQr(false)}
-                className="py-2.5 rounded-xl bg-muted hover:bg-muted/80 text-foreground font-bold text-xs transition-colors"
-              >
-                Close
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowFullscreenQr(false);
-                  handleSubmitOrder('Completed', 'bill');
-                }}
-                className="py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-colors shadow-xs"
-              >
-                Paid & Settle (F4)
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Table QR Codes Generator Modal */}
       {isTableQrModalOpen && (
