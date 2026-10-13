@@ -9,17 +9,18 @@ import {
   Bell,
   Utensils,
   Phone,
-  Sparkles,
   ArrowLeft,
   X,
   Share2,
   RefreshCw,
   AlertCircle,
-  Flame,
-  Coffee,
-  HeartHandshake,
   Receipt,
-  Plus
+  Plus,
+  Volume2,
+  VolumeX,
+  Copy,
+  Check,
+  UserCheck
 } from 'lucide-react';
 
 export interface OrderStatusData {
@@ -49,6 +50,7 @@ interface OrderStatusTrackerProps {
   restaurantPhone?: string;
   isModal?: boolean;
   onOrderMore?: () => void;
+  onStatusUpdate?: (order: OrderStatusData) => void;
 }
 
 export default function OrderStatusTracker({
@@ -61,47 +63,20 @@ export default function OrderStatusTracker({
   restaurantPhone = '+919933205840',
   isModal = false,
   onOrderMore,
+  onStatusUpdate,
 }: OrderStatusTrackerProps) {
   const [order, setOrder] = useState<OrderStatusData | null>(initialOrder || null);
   const [isLoading, setIsLoading] = useState(!initialOrder);
   const [error, setError] = useState<string>('');
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [tipIndex, setTipIndex] = useState(0);
-  const [showItemDetails, setShowItemDetails] = useState(false);
+  const [copiedId, setCopiedId] = useState(false);
+  const [showItemDetails, setShowItemDetails] = useState(true);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [waiterCalled, setWaiterCalled] = useState(false);
+  const [currentTime, setCurrentTime] = useState<number>(Date.now());
+
   const lastStatusRef = useRef<string>(initialOrder?.status || '');
-
-  // Comfort tips that cycle every 6 seconds to reassure patrons
-  const comfortTips = [
-    {
-      icon: '🌿',
-      title: 'Crafted Fresh with Care',
-      text: 'Every order is prepared hot from scratch using authentic spices and fresh ingredients.',
-    },
-    {
-      icon: '⏱️',
-      title: 'Standard Prep Time',
-      text: 'Dishes typically take 10 to 15 minutes to cook to perfection. Take a breath and unwind!',
-    },
-    {
-      icon: '💧',
-      title: 'Need Water or Cutlery?',
-      text: 'Our table service staff is nearby. Feel free to wave or tap "Call Staff" below.',
-    },
-    {
-      icon: '👨‍🍳',
-      title: 'Direct Kitchen Link',
-      text: 'Your order was sent directly to our kitchen line the moment you pressed confirm.',
-    },
-  ];
-
-  useEffect(() => {
-    const timer = setInterval(() => {
-      setTipIndex((prev) => (prev + 1) % comfortTips.length);
-    }, 6000);
-    return () => clearInterval(timer);
-  }, [comfortTips.length]);
-
   const orderRef = useRef<OrderStatusData | null>(initialOrder || null);
   const isFetchingRef = useRef(false);
 
@@ -109,8 +84,24 @@ export default function OrderStatusTracker({
     orderRef.current = order;
   }, [order]);
 
-  // Audio chime on status advance
+  // Sync when initialOrder prop updates from parent
+  useEffect(() => {
+    if (initialOrder) {
+      setOrder(initialOrder);
+      orderRef.current = initialOrder;
+      lastStatusRef.current = initialOrder.status || '';
+    }
+  }, [initialOrder]);
+
+  // Update live clock every 10 seconds for clean elapsed time
+  useEffect(() => {
+    const clockTimer = setInterval(() => setCurrentTime(Date.now()), 10000);
+    return () => clearInterval(clockTimer);
+  }, []);
+
+  // Soft sound feedback on status advance
   const playStatusChime = () => {
+    if (!soundEnabled) return;
     try {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioCtx) return;
@@ -118,14 +109,14 @@ export default function OrderStatusTracker({
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
-      osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.3); // A5
-      gain.gain.setValueAtTime(0.15, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+      osc.frequency.setValueAtTime(523.25, ctx.currentTime); // C5
+      osc.frequency.exponentialRampToValueAtTime(783.99, ctx.currentTime + 0.25); // G5
+      gain.gain.setValueAtTime(0.12, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start();
-      osc.stop(ctx.currentTime + 0.45);
+      osc.stop(ctx.currentTime + 0.4);
     } catch {
       // Audio autoplay policy fallback
     }
@@ -143,7 +134,7 @@ export default function OrderStatusTracker({
         cache: 'no-store',
       });
       if (res.status === 403) {
-        throw new Error('🔒 Order Access Protected: Only the device that placed this order can view its details.');
+        throw new Error('This order is tied to another dining session.');
       }
       if (!res.ok) {
         throw new Error('Could not retrieve order details');
@@ -151,15 +142,20 @@ export default function OrderStatusTracker({
       const data = await res.json();
       if (data.success && data.order) {
         const newOrder = data.order as OrderStatusData;
-        if (lastStatusRef.current && lastStatusRef.current !== newOrder.status) {
+        const prevStatus = (lastStatusRef.current || '').toLowerCase().trim();
+        const nextStatus = (newOrder.status || '').toLowerCase().trim();
+
+        if (prevStatus && prevStatus !== nextStatus) {
           playStatusChime();
           if (typeof navigator !== 'undefined' && navigator.vibrate) {
-            navigator.vibrate([100, 50, 100]);
+            navigator.vibrate([80, 40, 80]);
           }
         }
+
         lastStatusRef.current = newOrder.status;
         orderRef.current = newOrder;
         setOrder(newOrder);
+        onStatusUpdate?.(newOrder);
         setError('');
       } else {
         setError(data.error || 'Order not found');
@@ -175,38 +171,61 @@ export default function OrderStatusTracker({
 
   useEffect(() => {
     fetchOrder();
-    // Poll every 3.5 seconds while order is active (New or Preparing)
+    // Poll every 2.5 seconds while order is active (New or Preparing)
     const interval = setInterval(() => {
       const cur = orderRef.current;
-      if (!cur || cur.status === 'New' || cur.status === 'Preparing') {
+      const st = (cur?.status || '').toLowerCase().trim();
+      // Keep polling until completed or cancelled
+      if (!cur || st === 'new' || st === 'preparing' || st === 'cooking' || !st) {
         fetchOrder();
       }
-    }, 3500);
+    }, 2500);
 
     return () => clearInterval(interval);
   }, [orderId, trackingToken]);
 
-  // Elapsed time calculation
-  const getElapsedMinutes = () => {
+  // Elapsed time format
+  const getElapsedString = () => {
     if (!order?.createdAt) return 'Just now';
-    const diff = Math.max(0, Math.floor((Date.now() - new Date(order.createdAt).getTime()) / 1000));
+    const created = new Date(order.createdAt).getTime();
+    const diff = Math.max(0, Math.floor((currentTime - created) / 1000));
     if (diff < 60) return `${diff}s ago`;
     const mins = Math.floor(diff / 60);
     return `${mins} min${mins !== 1 ? 's' : ''} ago`;
   };
 
-  const currentStatus = order?.status || 'New';
+  // Order placed time format (e.g. 1:45 PM)
+  const getPlacedTimeFormatted = () => {
+    if (!order?.createdAt) return '';
+    try {
+      return new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch {
+      return '';
+    }
+  };
+
+  const rawStatus = (order?.status || 'New').trim();
+  const normalizedStatus = rawStatus.toLowerCase();
+
+  // Robust progression index:
+  // 0 = Placed/New
+  // 1 = Preparing/Cooking
+  // 2 = Completed/Served
+  // -1 = Cancelled
+  let currentStageIndex = 0;
+  if (normalizedStatus === 'preparing' || normalizedStatus === 'cooking') {
+    currentStageIndex = 1;
+  } else if (normalizedStatus === 'completed' || normalizedStatus === 'ready' || normalizedStatus === 'served') {
+    currentStageIndex = 2;
+  } else if (normalizedStatus === 'cancelled' || normalizedStatus === 'canceled') {
+    currentStageIndex = -1;
+  }
+
   const tableLabel = order?.tableNumber
     ? order.tableNumber.toLowerCase().includes('takeaway')
       ? 'Takeaway'
       : `Table ${order.tableNumber}`
     : 'Your Table';
-
-  // Determine stage progression (0: New, 1: Preparing, 2: Completed, -1: Cancelled)
-  let currentStageIndex = 0;
-  if (currentStatus === 'Preparing') currentStageIndex = 1;
-  else if (currentStatus === 'Completed') currentStageIndex = 2;
-  else if (currentStatus === 'Cancelled') currentStageIndex = -1;
 
   const handleShare = () => {
     const shareUrl = typeof window !== 'undefined'
@@ -215,26 +234,46 @@ export default function OrderStatusTracker({
     if (navigator.share) {
       navigator.share({
         title: `${restaurantName} - Order #${orderId}`,
-        text: `Track our order for ${tableLabel} at ${restaurantName}`,
+        text: `Live tracking for ${tableLabel} at ${restaurantName}`,
         url: shareUrl,
       }).catch(() => {});
     } else if (navigator.clipboard) {
       navigator.clipboard.writeText(shareUrl).then(() => {
         setCopiedLink(true);
-        setTimeout(() => setCopiedLink(false), 2500);
+        setTimeout(() => setCopiedLink(false), 2000);
       });
     }
   };
 
+  const handleCopyOrderId = () => {
+    if (navigator.clipboard) {
+      navigator.clipboard.writeText(orderId).then(() => {
+        setCopiedId(true);
+        setTimeout(() => setCopiedId(false), 2000);
+      });
+    }
+  };
+
+  const handleCallWaiter = () => {
+    setWaiterCalled(true);
+    if (typeof navigator !== 'undefined' && navigator.vibrate) {
+      navigator.vibrate([50, 50, 50]);
+    }
+    setTimeout(() => setWaiterCalled(false), 4000);
+  };
+
+  const totalItemCount = order?.items?.reduce((sum, item) => sum + (item.quantity || 1), 0) || 0;
+
   return (
-    <div className={`w-full max-w-md mx-auto bg-card text-card-foreground flex flex-col ${isModal ? 'h-full max-h-[92vh] rounded-3xl overflow-hidden shadow-2xl border border-border' : 'min-h-screen'}`}>
-      {/* Top Header */}
-      <header className="px-5 py-4 border-b border-border/80 bg-background/80 backdrop-blur-md sticky top-0 z-20 flex items-center justify-between">
-        <div className="flex items-center gap-2.5">
+    <div className={`w-full max-w-[420px] mx-auto bg-background text-foreground flex flex-col font-sans ${isModal ? 'h-full max-h-[92vh] rounded-[28px] overflow-hidden shadow-2xl border border-border/80' : 'min-h-screen'}`}>
+      
+      {/* Sleek App Header */}
+      <header className="px-4 py-3.5 border-b border-border/60 bg-card/90 backdrop-blur-md sticky top-0 z-20 flex items-center justify-between">
+        <div className="flex items-center gap-2.5 min-w-0">
           {onClose ? (
             <button
               onClick={onClose}
-              className="w-9 h-9 rounded-full bg-muted/60 hover:bg-muted flex items-center justify-center text-foreground transition-transform active:scale-90"
+              className="w-8 h-8 rounded-full bg-muted/80 hover:bg-muted flex items-center justify-center text-foreground transition-all active:scale-95 shrink-0 cursor-pointer"
               aria-label="Back to menu"
             >
               <ArrowLeft className="w-4 h-4" />
@@ -242,47 +281,62 @@ export default function OrderStatusTracker({
           ) : (
             <Link
               href="/menu"
-              className="w-9 h-9 rounded-full bg-muted/60 hover:bg-muted flex items-center justify-center text-foreground transition-transform active:scale-90"
+              className="w-8 h-8 rounded-full bg-muted/80 hover:bg-muted flex items-center justify-center text-foreground transition-all active:scale-95 shrink-0"
             >
               <ArrowLeft className="w-4 h-4" />
             </Link>
           )}
 
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-primary">Live Order Tracker</span>
-              <span className="inline-flex items-center px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 animate-pulse">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <span className="font-extrabold text-sm text-foreground truncate tracking-tight">
+                {tableLabel}
+              </span>
+              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                 Live
               </span>
             </div>
-            <h1 className="text-sm font-extrabold tracking-tight text-foreground">
-              {tableLabel} &bull; <span className="font-mono text-muted-foreground">#{orderId}</span>
-            </h1>
+            <p className="text-[11px] text-muted-foreground truncate font-mono">
+              #{orderId}
+            </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
+        {/* Header Action Tools */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            onClick={() => setSoundEnabled(!soundEnabled)}
+            className="w-8 h-8 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+            title={soundEnabled ? 'Chime sound is ON' : 'Chime sound is MUTED'}
+            aria-label="Toggle chime sound"
+          >
+            {soundEnabled ? <Volume2 className="w-4 h-4 text-primary" /> : <VolumeX className="w-4 h-4 opacity-50" />}
+          </button>
+
           <button
             onClick={() => fetchOrder(true)}
             disabled={isRefreshing}
-            className="w-8 h-8 rounded-full bg-muted/50 hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-            title="Refresh order status"
+            className="w-8 h-8 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
+            title="Refresh status"
+            aria-label="Refresh status"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-primary' : ''}`} />
           </button>
 
           <button
             onClick={handleShare}
-            className="w-8 h-8 rounded-full bg-muted/50 hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+            className="w-8 h-8 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer"
             title="Share tracking link"
+            aria-label="Share tracking link"
           >
-            <Share2 className="w-3.5 h-3.5" />
+            {copiedLink ? <Check className="w-4 h-4 text-emerald-500" /> : <Share2 className="w-3.5 h-3.5" />}
           </button>
 
           {isModal && onClose && (
             <button
               onClick={onClose}
-              className="w-8 h-8 rounded-full bg-muted/50 hover:bg-muted flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              className="w-8 h-8 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer ml-1"
               aria-label="Close"
             >
               <X className="w-4 h-4" />
@@ -291,30 +345,29 @@ export default function OrderStatusTracker({
         </div>
       </header>
 
-      {/* Main Content Area */}
-      <div className="flex-1 overflow-y-auto px-5 py-6 space-y-6">
-        {/* Loading State */}
+      {/* Main Content Scrollable Body */}
+      <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
+        
+        {/* Loading Initial State */}
         {isLoading && (
-          <div className="py-16 flex flex-col items-center justify-center gap-3 text-center">
-            <div className="w-12 h-12 rounded-full border-3 border-primary/20 border-t-primary animate-spin" />
-            <p className="text-sm font-semibold text-muted-foreground">Connecting to kitchen line...</p>
+          <div className="py-20 flex flex-col items-center justify-center gap-3 text-center">
+            <div className="w-8 h-8 border-2 border-primary/30 border-t-primary rounded-full animate-spin" />
+            <p className="text-xs font-medium text-muted-foreground">Checking kitchen line...</p>
           </div>
         )}
 
         {/* Error State */}
         {!isLoading && error && (
-          <div className="p-4 rounded-2xl bg-rose-50 dark:bg-rose-950/30 border border-rose-200 dark:border-rose-900 text-rose-800 dark:text-rose-200 flex items-start gap-3 text-sm">
-            <AlertCircle className="w-5 h-5 shrink-0 mt-0.5 text-rose-500" />
+          <div className="p-4 rounded-2xl bg-destructive/10 border border-destructive/20 text-destructive flex items-start gap-3 text-xs">
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
             <div className="flex-1">
               <p className="font-bold">{error}</p>
-              <p className="text-xs text-rose-600 dark:text-rose-400 mt-1">
-                Please check with restaurant staff or try refreshing.
-              </p>
+              <p className="opacity-90 mt-0.5">Please check with restaurant staff or refresh.</p>
               <button
                 onClick={() => fetchOrder(true)}
-                className="mt-2.5 px-3 py-1 bg-rose-600 text-white rounded-lg font-bold text-xs hover:bg-rose-700 transition-colors"
+                className="mt-2.5 px-3 py-1 bg-destructive text-destructive-foreground rounded-lg font-bold text-[11px] cursor-pointer"
               >
-                Try Again
+                Retry
               </button>
             </div>
           </div>
@@ -322,265 +375,315 @@ export default function OrderStatusTracker({
 
         {!isLoading && order && (
           <>
-            {/* HERO STATUS CARD */}
-            {currentStatus === 'Cancelled' ? (
-              <div className="p-6 rounded-3xl bg-rose-50 dark:bg-rose-950/20 border-2 border-rose-200 dark:border-rose-900 text-center flex flex-col items-center gap-3">
-                <div className="w-16 h-16 rounded-full bg-rose-100 dark:bg-rose-900/50 flex items-center justify-center text-rose-600 dark:text-rose-300">
-                  <X className="w-8 h-8" />
+            {/* 1. HERO KITCHEN STATUS CARD */}
+            {currentStageIndex === -1 ? (
+              <div className="p-5 rounded-2xl bg-rose-500/10 border border-rose-500/20 text-center flex flex-col items-center gap-2.5">
+                <div className="w-11 h-11 rounded-full bg-rose-500/15 text-rose-500 flex items-center justify-center font-bold">
+                  <X className="w-5 h-5" />
                 </div>
                 <div>
-                  <h2 className="text-xl font-extrabold text-rose-900 dark:text-rose-200">Order Cancelled</h2>
-                  <p className="text-xs text-rose-700 dark:text-rose-300 mt-1 max-w-xs">
-                    This order was cancelled by the staff or guest. If this was a mistake, please speak with our captain.
+                  <h2 className="text-base font-bold text-foreground">Order Cancelled</h2>
+                  <p className="text-xs text-muted-foreground mt-0.5 max-w-[280px]">
+                    This order was cancelled by staff. Please speak with your server if you have any questions.
                   </p>
                 </div>
               </div>
             ) : (
-              <div className="relative overflow-hidden rounded-3xl bg-gradient-to-b from-primary/10 via-background to-background border-2 border-primary/20 p-6 shadow-sm flex flex-col items-center text-center">
-                {/* Visual Animated Status Emblem */}
-                <div className="relative mb-4">
-                  {currentStatus === 'New' && (
-                    <div className="relative flex items-center justify-center">
-                      <div className="absolute inset-0 bg-blue-500/20 rounded-full blur-xl animate-pulse" />
-                      <div className="w-20 h-20 rounded-full bg-blue-500/10 border-2 border-blue-500/40 flex items-center justify-center text-blue-600 dark:text-blue-400">
-                        <Bell className="w-10 h-10 animate-bounce" />
-                      </div>
-                    </div>
-                  )}
+              <div className="rounded-2xl border border-border/80 bg-card p-4.5 shadow-xs relative overflow-hidden">
+                {/* Dynamic accent line based on currentStageIndex */}
+                <div className={`absolute top-0 left-0 right-0 h-1 transition-colors duration-300 ${
+                  currentStageIndex === 1
+                    ? 'bg-amber-500'
+                    : currentStageIndex === 2
+                    ? 'bg-emerald-500'
+                    : 'bg-primary'
+                }`} />
 
-                  {currentStatus === 'Preparing' && (
-                    <div className="relative flex items-center justify-center">
-                      <div className="absolute inset-0 bg-amber-500/25 rounded-full blur-xl animate-pulse" />
-                      <div className="w-20 h-20 rounded-full bg-amber-500/15 border-2 border-amber-500/40 flex items-center justify-center text-amber-600 dark:text-amber-400">
-                        <ChefHat className="w-10 h-10 animate-[bounce_1.5s_infinite]" />
-                      </div>
-                      <span className="absolute -bottom-1 -right-1 bg-amber-500 text-white p-1 rounded-full shadow-md animate-pulse">
-                        <Flame className="w-3.5 h-3.5" />
-                      </span>
-                    </div>
-                  )}
-
-                  {currentStatus === 'Completed' && (
-                    <div className="relative flex items-center justify-center">
-                      <div className="absolute inset-0 bg-emerald-500/25 rounded-full blur-xl" />
-                      <div className="w-20 h-20 rounded-full bg-emerald-500/15 border-2 border-emerald-500/40 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-                        <CheckCircle2 className="w-10 h-10" />
-                      </div>
-                      <span className="absolute -top-1 -right-1 bg-emerald-500 text-white p-1 rounded-full shadow-md">
-                        <Sparkles className="w-3.5 h-3.5" />
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Status Title & Friendly Subtext */}
-                <div className="space-y-1.5">
-                  <span className="text-[11px] font-extrabold uppercase tracking-widest text-muted-foreground">
-                    Current Status
-                  </span>
-                  <h2 className="text-2xl font-black tracking-tight text-foreground">
-                    {currentStatus === 'New' && 'Order Received & Queued'}
-                    {currentStatus === 'Preparing' && 'Cooking in Kitchen!'}
-                    {currentStatus === 'Completed' && 'Served & Ready to Enjoy!'}
-                  </h2>
-
-                  <p className="text-xs text-muted-foreground leading-relaxed max-w-xs mx-auto">
-                    {currentStatus === 'New' &&
-                      'The kitchen received your order ticket for Table ' + (order.tableNumber || '') + '. Chef is reviewing items now.'}
-                    {currentStatus === 'Preparing' &&
-                      'Chef has fired up the pans! Your dishes are sizzling and being prepared fresh to order.'}
-                    {currentStatus === 'Completed' &&
-                      'Your order has been served to your table. Please let our staff know if you need anything else!'}
-                  </p>
-                </div>
-
-                {/* Time & Reassurance Badges */}
-                <div className="mt-5 flex items-center justify-center gap-2 flex-wrap text-xs">
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-muted/80 font-medium text-foreground">
-                    <Clock className="w-3.5 h-3.5 text-primary" />
-                    <span>Ordered: <strong>{getElapsedMinutes()}</strong></span>
+                <div className="flex items-start justify-between gap-3 pt-1">
+                  <div>
+                    <span className="text-[10px] font-bold tracking-wider uppercase text-muted-foreground">
+                      Kitchen Status
+                    </span>
+                    <h2 className="text-lg font-extrabold text-foreground tracking-tight mt-0.5">
+                      {currentStageIndex === 0 && 'Order Received'}
+                      {currentStageIndex === 1 && 'Cooking in Kitchen'}
+                      {currentStageIndex === 2 && 'Served at Your Table'}
+                    </h2>
+                    <p className="text-xs text-muted-foreground mt-1 leading-normal">
+                      {currentStageIndex === 0 && `Order sent to kitchen line for ${tableLabel}.`}
+                      {currentStageIndex === 1 && 'Your dishes are currently being prepared fresh.'}
+                      {currentStageIndex === 2 && 'All ordered items have been served. Enjoy your meal!'}
+                    </p>
                   </div>
 
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-primary/10 text-primary font-semibold">
-                    <Sparkles className="w-3.5 h-3.5" />
-                    <span>Est. 10–15 mins</span>
+                  {/* Status Visual Chip */}
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border transition-all duration-300 ${
+                    currentStageIndex === 1
+                      ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
+                      : currentStageIndex === 2
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                      : 'bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400'
+                  }`}>
+                    {currentStageIndex === 1 && <ChefHat className="w-6 h-6 animate-pulse" />}
+                    {currentStageIndex === 2 && <CheckCircle2 className="w-6 h-6" />}
+                    {currentStageIndex === 0 && <Clock className="w-6 h-6" />}
+                  </div>
+                </div>
+
+                {/* Status Metadata Bar */}
+                <div className="mt-4 pt-3 border-t border-border/60 flex items-center justify-between text-[11px] text-muted-foreground font-medium">
+                  <div className="flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-primary" />
+                    <span>Ordered: <strong>{getElapsedString()}</strong></span>
+                    {getPlacedTimeFormatted() && (
+                      <span className="opacity-70">({getPlacedTimeFormatted()})</span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1 font-semibold text-foreground">
+                    <Utensils className="w-3 h-3 text-muted-foreground" />
+                    <span>{totalItemCount} {totalItemCount === 1 ? 'item' : 'items'}</span>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* INTERACTIVE 3-STEP PROGRESS TIMELINE */}
-            {currentStatus !== 'Cancelled' && (
-              <div className="p-5 rounded-3xl border border-border bg-card/60 space-y-4">
-                <span className="text-xs font-bold text-foreground block">Kitchen Progress Timeline</span>
+            {/* 2. REFINED 3-STEP HORIZONTAL PROGRESS BAR */}
+            {currentStageIndex !== -1 && (
+              <div className="rounded-2xl border border-border/80 bg-card p-4 space-y-3.5 shadow-xs">
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-bold text-foreground">Preparation Progress</span>
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    {currentStageIndex === 0 && 'Step 1 of 3: Received'}
+                    {currentStageIndex === 1 && 'Step 2 of 3: Cooking Now'}
+                    {currentStageIndex === 2 && 'Step 3 of 3: Complete'}
+                  </span>
+                </div>
 
-                <div className="relative pl-6 space-y-6 before:absolute before:left-2.5 before:top-3 before:bottom-3 before:w-0.5 before:bg-border">
-                  {/* Step 1: Placed */}
-                  <div className="relative flex items-start gap-3">
-                    <div
-                      className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold border-2 transition-all ${
-                        currentStageIndex >= 0
-                          ? 'bg-blue-600 border-blue-600 text-white ring-4 ring-blue-500/20'
-                          : 'bg-muted border-muted-foreground text-muted-foreground'
-                      }`}
-                    >
-                      ✓
-                    </div>
-                    <div>
-                      <h3 className="text-xs font-bold text-foreground">1. Order Placed & Confirmed</h3>
-                      <p className="text-[11px] text-muted-foreground">Kitchen ticket generated & sent directly to chefs</p>
+                {/* Progress Visual Track */}
+                <div className="grid grid-cols-3 gap-2">
+                  {/* Step 1: Received */}
+                  <div className="space-y-1.5">
+                    <div className="h-1.5 rounded-full bg-primary" />
+                    <div className="flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full bg-primary" />
+                      <span className="text-[11px] font-bold text-foreground truncate">Received</span>
                     </div>
                   </div>
 
                   {/* Step 2: Preparing */}
-                  <div className="relative flex items-start gap-3">
-                    <div
-                      className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold border-2 transition-all ${
-                        currentStageIndex > 1
-                          ? 'bg-amber-500 border-amber-500 text-white'
-                          : currentStageIndex === 1
-                          ? 'bg-amber-500 border-amber-500 text-white ring-4 ring-amber-500/30 animate-pulse'
-                          : 'bg-background border-border text-muted-foreground'
-                      }`}
-                    >
-                      {currentStageIndex > 1 ? '✓' : '2'}
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <h3 className={`text-xs font-bold ${currentStageIndex >= 1 ? 'text-foreground' : 'text-muted-foreground'}`}>
-                          2. Preparing in Kitchen
-                        </h3>
-                        {currentStageIndex === 1 && (
-                          <span className="text-[10px] font-extrabold px-1.5 py-0.2 rounded-full bg-amber-100 dark:bg-amber-950 text-amber-700 dark:text-amber-300">
-                            Active
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-[11px] text-muted-foreground">Dishes cooked fresh to order</p>
+                  <div className="space-y-1.5">
+                    <div className={`h-1.5 rounded-full transition-all duration-300 ${
+                      currentStageIndex >= 1
+                        ? 'bg-amber-500'
+                        : 'bg-muted'
+                    }`} />
+                    <div className="flex items-center gap-1">
+                      <span className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                        currentStageIndex >= 1 ? 'bg-amber-500 animate-pulse' : 'bg-muted-foreground/40'
+                      }`} />
+                      <span className={`text-[11px] font-bold truncate transition-colors ${
+                        currentStageIndex >= 1 ? 'text-foreground font-extrabold' : 'text-muted-foreground'
+                      }`}>
+                        Cooking
+                      </span>
                     </div>
                   </div>
 
-                  {/* Step 3: Ready / Served */}
-                  <div className="relative flex items-start gap-3">
-                    <div
-                      className={`absolute -left-6 top-0.5 w-5 h-5 rounded-full flex items-center justify-center text-[10px] font-bold border-2 transition-all ${
-                        currentStageIndex >= 2
-                          ? 'bg-emerald-600 border-emerald-600 text-white ring-4 ring-emerald-500/20'
-                          : 'bg-background border-border text-muted-foreground'
-                      }`}
-                    >
-                      {currentStageIndex >= 2 ? '✓' : '3'}
-                    </div>
-                    <div>
-                      <h3 className={`text-xs font-bold ${currentStageIndex >= 2 ? 'text-foreground' : 'text-muted-foreground'}`}>
-                        3. Served at {tableLabel}
-                      </h3>
-                      <p className="text-[11px] text-muted-foreground">Food brought to your table for dining</p>
+                  {/* Step 3: Served */}
+                  <div className="space-y-1.5">
+                    <div className={`h-1.5 rounded-full transition-all duration-300 ${
+                      currentStageIndex >= 2
+                        ? 'bg-emerald-500'
+                        : 'bg-muted'
+                    }`} />
+                    <div className="flex items-center gap-1">
+                      <span className={`w-1.5 h-1.5 rounded-full transition-colors ${
+                        currentStageIndex >= 2 ? 'bg-emerald-500' : 'bg-muted-foreground/40'
+                      }`} />
+                      <span className={`text-[11px] font-bold truncate transition-colors ${
+                        currentStageIndex >= 2 ? 'text-foreground font-extrabold' : 'text-muted-foreground'
+                      }`}>
+                        Served
+                      </span>
                     </div>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* STRESS-REDUCTION COMFORT CARD */}
-            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3">
-              <span className="text-2xl shrink-0">{comfortTips[tipIndex].icon}</span>
-              <div className="space-y-0.5 flex-1">
-                <h4 className="text-xs font-bold text-amber-950 dark:text-amber-200">
-                  {comfortTips[tipIndex].title}
-                </h4>
-                <p className="text-[11px] text-amber-800 dark:text-amber-300/90 leading-relaxed">
-                  {comfortTips[tipIndex].text}
-                </p>
-              </div>
-            </div>
+            {/* 3. AUTHENTIC KITCHEN LOG / TIMELINE */}
+            {currentStageIndex !== -1 && (
+              <div className="rounded-2xl border border-border/70 bg-card/60 p-3.5 space-y-2.5">
+                <span className="text-[10px] font-extrabold uppercase tracking-wider text-muted-foreground block">
+                  Kitchen Log
+                </span>
 
-            {/* ORDER ITEMS BREAKDOWN ACCORDION */}
-            <div className="rounded-3xl border border-border bg-card overflow-hidden">
-              <button
-                onClick={() => setShowItemDetails(!showItemDetails)}
-                className="w-full px-5 py-4 flex items-center justify-between text-left hover:bg-muted/40 transition-colors cursor-pointer"
-              >
-                <div className="flex items-center gap-2.5">
-                  <Receipt className="w-4 h-4 text-primary" />
-                  <div>
-                    <h3 className="text-xs font-bold text-foreground">Order Summary</h3>
-                    <p className="text-[11px] text-muted-foreground">
-                      {order.items?.reduce((sum, item) => sum + item.quantity, 0) || 0} items &bull; Total ₹{order.totalAmount}
-                    </p>
+                <div className="space-y-2 text-xs">
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <div className="flex items-center gap-2">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                      <span className="font-medium text-foreground">Order received by system</span>
+                    </div>
+                    <span className="text-[11px] font-mono">{getPlacedTimeFormatted() || '0m ago'}</span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <div className="flex items-center gap-2">
+                      <span className={`w-1.5 h-1.5 rounded-full transition-colors ${currentStageIndex >= 1 ? 'bg-emerald-500' : 'bg-muted-foreground/40'}`} />
+                      <span className={`font-medium ${currentStageIndex >= 1 ? 'text-foreground font-semibold' : 'text-muted-foreground'}`}>
+                        Kitchen ticket confirmed
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono">
+                      {currentStageIndex >= 1 ? '✓ Active' : 'Queued'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center justify-between text-muted-foreground">
+                    <div className="flex items-center gap-2">
+                      <span className={`w-1.5 h-1.5 rounded-full transition-colors ${currentStageIndex >= 2 ? 'bg-emerald-500' : 'bg-muted-foreground/40'}`} />
+                      <span className={`font-medium ${currentStageIndex >= 2 ? 'text-foreground font-semibold' : 'text-muted-foreground'}`}>
+                        Delivered to {tableLabel}
+                      </span>
+                    </div>
+                    <span className="text-[11px] font-mono">
+                      {currentStageIndex >= 2 ? '✓ Served' : 'Pending'}
+                    </span>
                   </div>
                 </div>
-                <span className="text-xs font-bold text-primary">
-                  {showItemDetails ? 'Hide' : 'View'}
-                </span>
+              </div>
+            )}
+
+            {/* 4. ORDER SUMMARY RECEIPT CARD */}
+            <div className="rounded-2xl border border-border/80 bg-card overflow-hidden shadow-xs">
+              <button
+                type="button"
+                onClick={() => setShowItemDetails(!showItemDetails)}
+                className="w-full px-4 py-3 flex items-center justify-between text-left hover:bg-muted/30 transition-colors cursor-pointer"
+              >
+                <div className="flex items-center gap-2">
+                  <Receipt className="w-4 h-4 text-primary" />
+                  <span className="text-xs font-bold text-foreground">
+                    Order Details ({totalItemCount} {totalItemCount === 1 ? 'item' : 'items'})
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-extrabold text-foreground">₹{order.totalAmount}</span>
+                  <span className="text-[11px] font-semibold text-primary">
+                    {showItemDetails ? 'Hide' : 'View'}
+                  </span>
+                </div>
               </button>
 
               {showItemDetails && (
-                <div className="px-5 pb-5 pt-1 border-t border-border/60 divide-y divide-border/40">
-                  {order.items?.map((item, idx) => (
-                    <div key={idx} className="py-2.5 flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="font-extrabold text-[11px] px-1.5 py-0.5 bg-muted rounded min-w-[20px] text-center text-foreground">
-                          {item.quantity}x
+                <div className="px-4 pb-4 pt-1 border-t border-border/60 space-y-2">
+                  <div className="divide-y divide-border/40">
+                    {order.items?.map((item, idx) => (
+                      <div key={idx} className="py-2 flex items-center justify-between text-xs">
+                        <div className="flex items-center gap-2 min-w-0 pr-2">
+                          <span className="font-bold text-[11px] px-1.5 py-0.5 bg-muted rounded text-foreground min-w-[22px] text-center shrink-0">
+                            {item.quantity}×
+                          </span>
+                          <span className="font-semibold text-foreground truncate">
+                            {item.name}
+                          </span>
+                        </div>
+                        <span className="font-bold text-foreground shrink-0">
+                          ₹{item.price * item.quantity}
                         </span>
-                        <span className="font-semibold text-foreground">{item.name}</span>
                       </div>
-                      <span className="font-bold text-foreground">₹{item.price * item.quantity}</span>
-                    </div>
-                  ))}
+                    ))}
+                  </div>
 
-                  <div className="pt-3 flex justify-between items-center text-sm font-extrabold text-foreground">
-                    <span>Total Amount</span>
-                    <span className="text-primary text-base">₹{order.totalAmount}</span>
+                  <div className="pt-2.5 border-t border-border/60 flex items-center justify-between text-xs">
+                    <span className="font-bold text-foreground">Total Bill</span>
+                    <span className="text-sm font-extrabold text-primary">₹{order.totalAmount}</span>
+                  </div>
+
+                  {/* Order Reference Pill */}
+                  <div className="pt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                    <span className="font-mono">ID: {orderId}</span>
+                    <button
+                      type="button"
+                      onClick={handleCopyOrderId}
+                      className="flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                    >
+                      {copiedId ? (
+                        <>
+                          <Check className="w-3 h-3 text-emerald-500" />
+                          <span>Copied</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3 h-3" />
+                          <span>Copy ID</span>
+                        </>
+                      )}
+                    </button>
                   </div>
                 </div>
               )}
             </div>
 
-            {/* ACTION BUTTONS (ORDER MORE & CALL STAFF) */}
-            <div className="space-y-2.5 pt-2">
+            {/* Waiter Service Notification Toast */}
+            {waiterCalled && (
+              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2 animate-[slideUp_0.2s_ease-out]">
+                <UserCheck className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <span>Service requested for {tableLabel}. A waiter is coming to your table!</span>
+              </div>
+            )}
+
+            {/* 5. PRACTICAL DINING ACTIONS */}
+            <div className="space-y-2 pt-1">
+              {/* Order More Dishes Button */}
               {onOrderMore ? (
                 <button
+                  type="button"
                   onClick={onOrderMore}
-                  className="w-full h-12 rounded-2xl bg-primary text-primary-foreground font-bold text-sm flex items-center justify-center gap-2 shadow-md active:scale-98 transition-all hover:opacity-95 cursor-pointer"
+                  className="w-full h-12 rounded-xl bg-primary text-primary-foreground font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-98 transition-all cursor-pointer"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Order More Dishes / Drinks</span>
+                  <span>Add More Items / Drinks</span>
                 </button>
               ) : (
                 <Link
                   href={`/menu${order.tableNumber ? `?table=${encodeURIComponent(order.tableNumber)}` : ''}`}
-                  className="w-full h-12 rounded-2xl bg-primary text-primary-foreground font-bold text-sm flex items-center justify-center gap-2 shadow-md active:scale-98 transition-all hover:opacity-95"
+                  className="w-full h-12 rounded-xl bg-primary text-primary-foreground font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-98 transition-all"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>Order More Dishes / Drinks</span>
+                  <span>Add More Items / Drinks</span>
                 </Link>
               )}
 
-              <div className="grid grid-cols-2 gap-2.5">
+              {/* Utility Row: Call Waiter & Call Staff */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={handleCallWaiter}
+                  className="h-10 rounded-xl border border-border bg-card hover:bg-muted/60 active:scale-98 flex items-center justify-center gap-1.5 text-xs font-bold text-foreground transition-all cursor-pointer"
+                >
+                  <Bell className="w-3.5 h-3.5 text-primary" />
+                  <span>Call Waiter</span>
+                </button>
+
                 <a
                   href={`tel:${restaurantPhone.replace(/\s+/g, '')}`}
-                  className="h-11 rounded-xl border border-border bg-card hover:bg-muted flex items-center justify-center gap-1.5 text-xs font-bold text-foreground transition-colors cursor-pointer"
+                  className="h-10 rounded-xl border border-border bg-card hover:bg-muted/60 active:scale-98 flex items-center justify-center gap-1.5 text-xs font-bold text-foreground transition-all cursor-pointer"
                 >
                   <Phone className="w-3.5 h-3.5 text-primary" />
-                  <span>Call Waiter</span>
+                  <span>Restaurant Call</span>
                 </a>
-
-                <button
-                  onClick={handleShare}
-                  className="h-11 rounded-xl border border-border bg-card hover:bg-muted flex items-center justify-center gap-1.5 text-xs font-bold text-foreground transition-colors cursor-pointer"
-                >
-                  <Share2 className="w-3.5 h-3.5 text-primary" />
-                  <span>{copiedLink ? 'Link Copied!' : 'Share Status'}</span>
-                </button>
               </div>
 
+              {/* Dismiss / Finished Dining Option */}
               {onClearOrder && (
                 <button
+                  type="button"
                   onClick={onClearOrder}
-                  className="w-full py-2.5 rounded-xl border border-border/70 hover:bg-muted/40 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-center"
+                  className="w-full py-2 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-center"
                 >
-                  Finished dining? Start a Fresh Order
+                  Finished dining? Start a new order
                 </button>
               )}
             </div>
@@ -588,10 +691,9 @@ export default function OrderStatusTracker({
         )}
       </div>
 
-      {/* Footer reassurance */}
-      <footer className="px-5 py-3 border-t border-border/60 bg-muted/20 text-center text-[10px] text-muted-foreground flex items-center justify-center gap-1.5">
-        <HeartHandshake className="w-3.5 h-3.5 text-rose-500" />
-        <span>Thank you for dining at {restaurantName}. We are happy to serve you!</span>
+      {/* Clean Footnote */}
+      <footer className="px-4 py-2.5 border-t border-border/60 bg-muted/20 text-center text-[10px] text-muted-foreground">
+        <span>{restaurantName} &bull; Live Dining System</span>
       </footer>
     </div>
   );

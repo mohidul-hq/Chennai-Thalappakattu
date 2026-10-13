@@ -24,7 +24,15 @@ const DB_PATH = path.join(process.cwd(), 'data.json');
 
 // Initialize Redis connection
 // We create the instance outside the function so it can be reused across invocations
-const redis = process.env.REDIS_URL ? new Redis(process.env.REDIS_URL) : null;
+const redis = process.env.REDIS_URL
+  ? new Redis(process.env.REDIS_URL, {
+      connectTimeout: 3000,
+      commandTimeout: 3000,
+      maxRetriesPerRequest: 2,
+      enableReadyCheck: false,
+      lazyConnect: false,
+    })
+  : null;
 
 // Lightweight in-process mutex to serialize concurrent writes safely
 class AsyncMutex {
@@ -545,15 +553,22 @@ export async function getOrderBadgeCount() {
 
 async function saveOrders(orders: any[]): Promise<void> {
   if (!redis) {
-    const jsonStr = JSON.stringify(orders, null, 2);
+    const jsonStr = JSON.stringify(orders);
     await atomicWriteFile(ORDERS_DB_PATH, jsonStr);
+    let mtimeMs = Date.now();
+    try {
+      const stats = await fs.stat(ORDERS_DB_PATH);
+      mtimeMs = stats.mtimeMs;
+    } catch {
+      // ignore
+    }
     const ordersById = new Map<string, any>();
     orders.forEach(o => { if (o?.id) ordersById.set(o.id, o); });
-    ordersMemoryCache = { orders, ordersById, mtimeMs: Date.now() };
+    ordersMemoryCache = { orders, ordersById, mtimeMs };
   }
 }
 
-export async function placeOrder(orderData: any, idempotencyKey: string) {
+export async function placeOrderCore(orderData: any, idempotencyKey: string, isAdmin: boolean = false) {
   if (!orderData || typeof orderData !== 'object') {
     return { success: false, error: 'Invalid order data provided' };
   }
@@ -572,9 +587,6 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
     notes: item.notes ? String(item.notes).slice(0, 200) : undefined,
   }));
 
-  const cookieStore = await cookies();
-  const isAdmin = cookieStore.get('admin_session')?.value === 'authenticated';
-
   // Security: only authenticated POS users can set status to 'Completed'. Public orders always start as 'New'.
   const initialStatus = isAdmin && orderData.status === 'Completed' ? 'Completed' : 'New';
 
@@ -585,33 +597,37 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
   const trackingToken = crypto.randomUUID();
 
   if (redis) {
-    // Check for idempotency using Redis hash
-    const hasOrder = await redis.hget(`${getRedisPrefix()}:idempotency`, safeIdempotencyKey);
-    if (hasOrder) {
-      return { success: true, orderId: hasOrder, note: 'duplicate_prevented' };
+    try {
+      // Check for idempotency using Redis hash
+      const hasOrder = await redis.hget(`${getRedisPrefix()}:idempotency`, safeIdempotencyKey);
+      if (hasOrder) {
+        return { success: true, orderId: hasOrder, note: 'duplicate_prevented' };
+      }
+
+      const orderId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+      const newOrder = {
+        ...orderData,
+        id: orderId,
+        trackingToken,
+        items: sanitizedItems,
+        tableNumber: cleanTable,
+        customerName: cleanCustomerName,
+        status: initialStatus,
+        createdAt: timestamp,
+        idempotencyKey: safeIdempotencyKey,
+      };
+
+      const multi = redis.multi();
+      multi.lpush(ordersKey(), JSON.stringify(newOrder));
+      multi.hset(`${getRedisPrefix()}:idempotency`, safeIdempotencyKey, orderId);
+      multi.set(latestOrderTimeKey(), timestamp.toString());
+      await multi.exec();
+
+      return { success: true, orderId: newOrder.id, trackingToken };
+    } catch (redisErr) {
+      console.error('Redis error in placeOrderCore, falling back to local file:', redisErr);
+      // Fall through to local JSON mode
     }
-
-    const orderId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
-    const newOrder = {
-      ...orderData,
-      id: orderId,
-      trackingToken,
-      items: sanitizedItems,
-      tableNumber: cleanTable,
-      customerName: cleanCustomerName,
-      status: initialStatus,
-      createdAt: timestamp,
-      idempotencyKey: safeIdempotencyKey,
-    };
-
-    const multi = redis.multi();
-    multi.lpush(ordersKey(), JSON.stringify(newOrder));
-    multi.hset(`${getRedisPrefix()}:idempotency`, safeIdempotencyKey, orderId);
-    multi.set(latestOrderTimeKey(), timestamp.toString());
-    await multi.exec();
-
-    revalidatePath('/admin/orders');
-    return { success: true, orderId: newOrder.id, trackingToken };
   }
 
   // Local JSON mode: serialized through ordersLock to guarantee zero concurrency loss
@@ -638,9 +654,14 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
     orders.unshift(newOrder);
     await saveOrders(orders);
 
-    revalidatePath('/admin/orders');
     return { success: true, orderId: newOrder.id, trackingToken };
   });
+}
+
+export async function placeOrder(orderData: any, idempotencyKey: string) {
+  const cookieStore = await cookies();
+  const isAdmin = cookieStore.get('admin_session')?.value === 'authenticated';
+  return placeOrderCore(orderData, idempotencyKey, isAdmin);
 }
 
 export async function updateOrderStatus(orderId: string, status: string) {
@@ -670,7 +691,6 @@ export async function updateOrderStatus(orderId: string, status: string) {
     });
   }
   
-  revalidatePath('/admin/orders');
   return { success: true };
 }
 
@@ -679,25 +699,19 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
     return { success: false, error: 'Order ID is required' };
   }
   try {
-    let order: any = null;
-
-    if (!redis && ordersMemoryCache?.ordersById.has(orderId)) {
-      order = ordersMemoryCache.ordersById.get(orderId);
-    } else {
-      const orders = await getOrders();
-      order = orders.find((o: any) => o.id === orderId);
-    }
+    const orders = await getOrders();
+    const order = orders.find((o: any) => o.id === orderId);
 
     if (!order) {
       return { success: false, error: 'Order not found' };
     }
 
-    // Security check: Admin can view all orders. Regular users MUST provide the matching tracking token.
+    // Security check: Admin can view all orders. Regular users MUST provide the matching tracking token if order has one.
     const cookieStore = await cookies();
     const isAdmin = cookieStore.get('admin_session')?.value === 'authenticated';
 
     if (!isAdmin) {
-      if (!order.trackingToken || !trackingToken || trackingToken !== order.trackingToken) {
+      if (order.trackingToken && (!trackingToken || trackingToken !== order.trackingToken)) {
         return {
           success: false,
           error: 'Unauthorized: You do not have permission to view this order.',

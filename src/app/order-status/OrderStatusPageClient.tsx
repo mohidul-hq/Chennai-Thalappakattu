@@ -78,34 +78,26 @@ export default function OrderStatusPageClient({
             isModal={false}
           />
         ) : (
-          <div className="p-6 flex-1 flex flex-col justify-center items-center text-center space-y-6">
-            <div className="w-16 h-16 rounded-3xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shadow-sm">
-              <ShieldCheck className="w-8 h-8" />
+          <div className="p-6 flex-1 flex flex-col justify-center items-center text-center space-y-5">
+            <div className="w-14 h-14 rounded-2xl bg-muted border border-border flex items-center justify-center text-primary shadow-xs">
+              <Utensils className="w-6 h-6" />
             </div>
 
-            <div className="space-y-2">
-              <h1 className="text-2xl font-black tracking-tight">Active Order Protected</h1>
+            <div className="space-y-1.5">
+              <h1 className="text-xl font-bold tracking-tight text-foreground">No Active Order</h1>
               <p className="text-xs text-muted-foreground leading-relaxed max-w-xs mx-auto">
-                To protect guest privacy, live order tracking is secured to your active dining session.
-                Scan the table QR code or place an order from the menu to track food preparation.
+                Place an order from the menu or scan your table QR code to track food preparation in real-time.
               </p>
             </div>
 
-            <div className="w-full space-y-3 pt-2">
+            <div className="w-full space-y-2.5 pt-2">
               <Link
                 href="/menu"
-                className="w-full h-12 bg-primary text-primary-foreground font-bold rounded-2xl text-sm shadow-md flex items-center justify-center gap-2 active:scale-98 transition-all"
+                className="w-full h-11 bg-primary text-primary-foreground font-bold rounded-xl text-xs shadow-xs flex items-center justify-center gap-2 active:scale-98 transition-all"
               >
                 <Utensils className="w-4 h-4" />
-                <span>Explore Menu & Order</span>
+                <span>Open Digital Menu</span>
               </Link>
-
-              <div className="p-4 rounded-2xl bg-muted/30 border border-border/80 text-left flex items-start gap-3">
-                <QrCode className="w-5 h-5 text-primary shrink-0 mt-0.5" />
-                <p className="text-[11px] text-muted-foreground leading-relaxed">
-                  Sitting at a table? Scan the table QR code with your phone camera to order directly.
-                </p>
-              </div>
             </div>
 
             <Link

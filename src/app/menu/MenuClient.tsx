@@ -172,7 +172,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
     };
 
     pollStatus();
-    const interval = setInterval(pollStatus, 4000);
+    const interval = setInterval(pollStatus, 2500);
     return () => {
       isSubscribed = false;
       clearInterval(interval);
@@ -198,8 +198,12 @@ export default function MenuClient({ items, categories, settings }: { items: any
   const getCartItemQuantity = (id: number) => cart.find(i => i.id === id)?.quantity || 0;
 
   const handlePlaceOrder = async () => {
+    if (isSubmitting) return;
     if (!tableNumber.trim()) {
       alert("Please enter a Table Number.");
+      return;
+    }
+    if (cart.length === 0) {
       return;
     }
     
@@ -211,8 +215,30 @@ export default function MenuClient({ items, categories, settings }: { items: any
     };
     
     try {
-      const res = await placeOrder(orderData, idempotencyKey);
-      if (res.success && res.orderId) {
+      // 1. Direct high-speed REST API call (~15-30ms, bypasses heavy Next.js RSC re-renders)
+      let res: any = null;
+      try {
+        const response = await fetch('/api/orders', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ orderData, idempotencyKey }),
+          cache: 'no-store',
+        });
+        if (response.ok) {
+          res = await response.json();
+        }
+      } catch (fetchErr) {
+        console.warn('Direct order API failed, falling back to server action:', fetchErr);
+      }
+
+      // 2. Safe fallback to placeOrder server action if API was unreachable
+      if (!res || !res.success) {
+        res = await placeOrder(orderData, idempotencyKey);
+      }
+
+      if (res && res.success && res.orderId) {
         const newOrderId = res.orderId;
         const newToken = res.trackingToken || '';
         
@@ -243,9 +269,11 @@ export default function MenuClient({ items, categories, settings }: { items: any
         setCart([]);
         setIsCheckoutOpen(false);
         setIdempotencyKey(crypto.randomUUID()); // Reset for next order
+      } else {
+        alert(res?.error || "Failed to place order. Please try again.");
       }
-    } catch (err) {
-      alert("Failed to place order. Please try again.");
+    } catch (err: any) {
+      alert(err?.message || "Failed to place order. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -602,12 +630,15 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 <button 
                   onClick={handlePlaceOrder}
                   disabled={isSubmitting || cart.length === 0}
-                  className="w-full bg-primary text-primary-foreground font-bold text-[16px] rounded-xl py-4 shadow-[0_8px_20px_rgba(var(--primary),0.3)] active:scale-[0.98] transition-all disabled:opacity-50 disabled:shadow-none flex justify-center items-center gap-2"
+                  className="w-full bg-primary text-primary-foreground font-bold text-[16px] rounded-xl py-4 shadow-[0_8px_20px_rgba(var(--primary),0.3)] active:scale-[0.98] transition-all disabled:opacity-75 disabled:cursor-not-allowed flex justify-center items-center gap-2.5 cursor-pointer"
                 >
                   {isSubmitting ? (
-                    <div className="w-5 h-5 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin"></div>
+                    <>
+                      <div className="w-5 h-5 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin shrink-0"></div>
+                      <span>Placing Order...</span>
+                    </>
                   ) : (
-                    <>Confirm Order &mdash; ₹{getCartTotal()} <Sparkles className="w-5 h-5" /></>
+                    <>Confirm Order &mdash; ₹{getCartTotal()} <Sparkles className="w-5 h-5 shrink-0" /></>
                   )}
                 </button>
               </div>
@@ -621,43 +652,48 @@ export default function MenuClient({ items, categories, settings }: { items: any
             <div className="w-full max-w-[420px] pointer-events-auto flex items-center gap-2">
               <button
                 onClick={() => setIsTrackerOpen(true)}
-                className="flex-1 bg-card/95 hover:bg-card border-2 border-primary/40 text-foreground p-3 rounded-2xl shadow-xl backdrop-blur-md flex items-center justify-between gap-2.5 active:scale-98 transition-all cursor-pointer group"
+                className="flex-1 bg-card/95 hover:bg-card border border-border shadow-xl backdrop-blur-md p-3 rounded-2xl flex items-center justify-between gap-3 active:scale-98 transition-all cursor-pointer group"
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
-                    activeOrderData?.status === 'Preparing'
-                      ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30'
-                      : activeOrderData?.status === 'Completed'
-                      ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30'
-                      : 'bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30'
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 border ${
+                    (() => {
+                      const st = (activeOrderData?.status || '').toLowerCase().trim();
+                      if (st === 'preparing' || st === 'cooking') return 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30';
+                      if (st === 'completed' || st === 'ready' || st === 'served') return 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30';
+                      if (st === 'cancelled' || st === 'canceled') return 'bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30';
+                      return 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30';
+                    })()
                   }`}>
-                    {activeOrderData?.status === 'Preparing' ? (
-                      <ChefHat className="w-5 h-5 animate-bounce" />
-                    ) : activeOrderData?.status === 'Completed' ? (
-                      <CheckCircle2 className="w-5 h-5" />
-                    ) : (
-                      <Bell className="w-5 h-5 animate-pulse" />
-                    )}
+                    {(() => {
+                      const st = (activeOrderData?.status || '').toLowerCase().trim();
+                      if (st === 'preparing' || st === 'cooking') return <ChefHat className="w-4.5 h-4.5" />;
+                      if (st === 'completed' || st === 'ready' || st === 'served') return <CheckCircle2 className="w-4.5 h-4.5" />;
+                      if (st === 'cancelled' || st === 'canceled') return <X className="w-4.5 h-4.5" />;
+                      return <Clock className="w-4.5 h-4.5" />;
+                    })()}
                   </div>
 
                   <div className="text-left min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="text-[11px] font-extrabold uppercase tracking-wider text-primary truncate">
-                        {activeOrderData?.tableNumber ? (activeOrderData.tableNumber.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${activeOrderData.tableNumber}`) : 'Your Order'}
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground truncate">
+                        {activeOrderData?.tableNumber ? (activeOrderData.tableNumber.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${activeOrderData.tableNumber}`) : 'Dining'}
                       </span>
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-ping inline-block shrink-0" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse inline-block shrink-0" />
                     </div>
                     <p className="text-xs font-bold text-foreground truncate">
-                      {activeOrderData?.status === 'Preparing' && '🔥 Cooking in Kitchen...'}
-                      {activeOrderData?.status === 'Completed' && '✨ Ready & Served at Table!'}
-                      {(!activeOrderData || activeOrderData.status === 'New') && '📋 Received & Sent to Kitchen...'}
-                      {activeOrderData?.status === 'Cancelled' && '⚠️ Order Cancelled'}
+                      {(() => {
+                        const st = (activeOrderData?.status || '').toLowerCase().trim();
+                        if (st === 'preparing' || st === 'cooking') return 'Cooking in Kitchen';
+                        if (st === 'completed' || st === 'ready' || st === 'served') return 'Served at Your Table';
+                        if (st === 'cancelled' || st === 'canceled') return 'Order Cancelled';
+                        return 'Order Confirmed';
+                      })()}
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-1 text-xs font-bold text-primary group-hover:translate-x-0.5 transition-transform shrink-0">
-                  <span>View</span>
+                  <span>Track</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </div>
               </button>
@@ -668,8 +704,8 @@ export default function MenuClient({ items, categories, settings }: { items: any
                   e.stopPropagation();
                   handleClearOrderSession();
                 }}
-                className="h-[56px] px-3 bg-card/95 hover:bg-destructive/10 text-muted-foreground hover:text-destructive border-2 border-border/70 hover:border-destructive/40 rounded-2xl shadow-xl backdrop-blur-md transition-all flex items-center justify-center cursor-pointer shrink-0"
-                title="Dismiss & start fresh order"
+                className="h-[52px] w-[52px] bg-card/95 hover:bg-destructive/10 text-muted-foreground hover:text-destructive border border-border hover:border-destructive/40 rounded-2xl shadow-xl backdrop-blur-md transition-all flex items-center justify-center cursor-pointer shrink-0"
+                title="Dismiss tracking"
                 aria-label="Dismiss order tracker"
               >
                 <X className="w-4 h-4" />
@@ -688,6 +724,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 initialOrder={activeOrderData}
                 onClose={() => setIsTrackerOpen(false)}
                 onClearOrder={handleClearOrderSession}
+                onStatusUpdate={(ord) => setActiveOrderData(ord)}
                 restaurantName={(settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}
                 restaurantPhone={settings?.phone || '+919933205840'}
                 isModal={true}
