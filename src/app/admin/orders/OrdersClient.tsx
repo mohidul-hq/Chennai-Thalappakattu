@@ -30,6 +30,7 @@ import {
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { getStoredPrinterConfig, saveStoredPrinterConfig, syncStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import ZReportModal from '@/components/admin/ZReportModal';
+import { getBusinessDateKey } from '@/lib/reports';
 
 interface ToastItem {
   id: string;
@@ -40,13 +41,24 @@ interface ToastItem {
 function timeAgo(isoString: string | number) {
   if (!isoString) return '';
   const diff = Math.floor((Date.now() - new Date(isoString).getTime()) / 1000);
+  if (diff < 0) return 'Just now';
   if (diff < 60) return `${diff}s ago`;
   if (diff < 3600) return `${Math.floor(diff / 60)}m ago`;
   return `${Math.floor(diff / 3600)}h ago`;
 }
 
-export default function OrdersClient({ initialOrders, initialSettings }: { initialOrders: any[]; initialSettings?: any }) {
+export default function OrdersClient({
+  initialOrders,
+  initialSettings,
+  initialDailySummary,
+}: {
+  initialOrders: any[];
+  initialSettings?: any;
+  initialDailySummary?: any;
+}) {
   const [orders, setOrders] = useState<any[]>(initialOrders);
+  const [dailySummary, setDailySummary] = useState<any>(initialDailySummary || null);
+  const [showAllCompleted, setShowAllCompleted] = useState(false);
   const [lastTimestamp, setLastTimestamp] = useState('0');
   const [soundEnabled, setSoundEnabled] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -293,17 +305,29 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
   }, [initialOrders]);
 
   const handleUpdateStatus = async (id: string, newStatus: string) => {
-    setOrders(prev => prev.map(o => (o.id === id ? { ...o, status: newStatus } : o)));
+    const now = Date.now();
+    setOrders(prev => prev.map(o => (o.id === id ? { ...o, status: newStatus, updatedAt: now } : o)));
     await updateOrderStatus(id, newStatus);
     addToast('info', `Order status updated to ${newStatus}`);
   };
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
-    const freshOrders = await getOrders();
-    setOrders(freshOrders);
-    setIsRefreshing(false);
-    addToast('info', 'Orders refreshed');
+    try {
+      const [freshOrders, freshSummary] = await Promise.all([
+        getOrders(),
+        getDailySalesSummary(),
+      ]);
+      setOrders(freshOrders);
+      setDailySummary(freshSummary);
+      addToast('info', 'Orders and shift metrics refreshed');
+    } catch {
+      const freshOrders = await getOrders();
+      setOrders(freshOrders);
+      addToast('info', 'Orders refreshed');
+    } finally {
+      setIsRefreshing(false);
+    }
   };
 
   const enableSound = () => {
@@ -492,140 +516,205 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
     }
   };
 
-  const newOrders = orders.filter(o => o.status === 'New');
-  const preparingOrders = orders.filter(o => o.status === 'Preparing');
-  const completedOrders = orders.filter(o => o.status === 'Completed').slice(0, 20);
+  const isNewStatus = (s?: string) => String(s || '').toLowerCase().trim() === 'new';
+  const isPreparingStatus = (s?: string) => String(s || '').toLowerCase().trim() === 'preparing';
+  const isCompletedStatus = (s?: string) => {
+    const str = String(s || '').toLowerCase().trim();
+    return str === 'completed' || str === 'ready' || str === 'served';
+  };
 
-  const renderOrderCard = (order: any) => (
-    <div key={order.id} className="bg-background border border-border rounded-2xl shadow-sm overflow-hidden flex flex-col">
-      {/* Top Banner */}
+  const newOrders = orders.filter(o => isNewStatus(o.status));
+  const preparingOrders = orders.filter(o => isPreparingStatus(o.status));
+
+  // All completed orders, sorted by most recently finished/updated first
+  const allCompletedOrders = orders
+    .filter(o => isCompletedStatus(o.status))
+    .sort((a, b) => {
+      const timeB = Number(b.updatedAt || b.createdAt || 0);
+      const timeA = Number(a.updatedAt || a.createdAt || 0);
+      return timeB - timeA;
+    });
+
+  // Calculate orders completed in today's business shift (2:00 AM local rollover)
+  const currentBusinessDate = getBusinessDateKey();
+  const completedTodayInSession = allCompletedOrders.filter(o => {
+    const t = o.updatedAt || o.createdAt;
+    if (!t) return true;
+    return getBusinessDateKey(t) === currentBusinessDate;
+  });
+
+  // Authoritative total Done Today count (combines live session orders and server daily shift metrics)
+  const totalDoneTodayCount = Math.max(
+    completedTodayInSession.length,
+    Number(dailySummary?.completedOrders) || 0
+  );
+
+  const totalDoneTodayRevenue = completedTodayInSession.reduce(
+    (sum, o) => sum + (Number(o.totalAmount) || 0),
+    0
+  );
+
+  // Latest 10 card previews
+  const latestCompletedPreviews = showAllCompleted
+    ? allCompletedOrders
+    : allCompletedOrders.slice(0, 10);
+
+  const renderOrderCard = (order: any) => {
+    const isCompleted = isCompletedStatus(order.status);
+    const isPrep = isPreparingStatus(order.status);
+    const isNew = isNewStatus(order.status);
+
+    return (
       <div
-        className={`flex items-center justify-between px-4 py-3 border-b border-border ${
-          order.status === 'New'
-            ? 'bg-blue-50/60 dark:bg-blue-950/20'
-            : order.status === 'Preparing'
-            ? 'bg-amber-50/60 dark:bg-amber-950/20'
-            : 'bg-green-50/40 dark:bg-green-950/10'
+        key={order.id}
+        className={`bg-background border rounded-2xl shadow-sm overflow-hidden flex flex-col transition-all ${
+          isCompleted
+            ? 'border-green-200/80 dark:border-green-900/40 hover:border-green-400/80'
+            : 'border-border'
         }`}
       >
-        <div className="flex items-center gap-2">
-          <TableProperties className="w-4 h-4 text-muted-foreground" />
-          <span className="font-bold text-base tracking-wide">
-            {order.tableNumber?.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${order.tableNumber}`}
-          </span>
-          {order.invoiceNo && (
-            <span className="text-[10px] font-mono bg-muted text-muted-foreground px-1.5 py-0.5 rounded">
-              #{order.invoiceNo}
+        {/* Top Banner */}
+        <div
+          className={`flex items-center justify-between px-4 py-3 border-b ${
+            isNew
+              ? 'bg-blue-50/60 dark:bg-blue-950/20 border-border'
+              : isPrep
+              ? 'bg-amber-50/60 dark:bg-amber-950/20 border-border'
+              : 'bg-green-50/70 dark:bg-green-950/30 border-green-200/60 dark:border-green-900/40'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            <TableProperties className="w-4 h-4 text-muted-foreground" />
+            <span className="font-bold text-base tracking-wide">
+              {order.tableNumber?.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${order.tableNumber}`}
             </span>
-          )}
-        </div>
-        <div className="flex items-center gap-3">
-          {order.createdAt && (
-            <span className="flex items-center gap-1 text-[11px] text-muted-foreground">
-              <Clock className="w-3 h-3" />
-              {timeAgo(order.createdAt)}
-            </span>
-          )}
-          <span className="font-bold text-base text-primary">₹{order.totalAmount}</span>
-        </div>
-      </div>
-
-      {/* Items List */}
-      <div className="px-4 py-3 space-y-1.5 flex-1">
-        {order.items?.map((item: any, idx: number) => (
-          <div key={idx} className="flex justify-between items-center text-sm">
-            <span className="flex items-center gap-2">
-              <span className="bg-muted text-muted-foreground font-bold text-[11px] px-1.5 py-0.5 rounded min-w-[22px] text-center">
-                {item.quantity}x
+            {order.invoiceNo && (
+              <span className="text-[10px] font-mono bg-muted text-muted-foreground px-1.5 py-0.5 rounded">
+                #{order.invoiceNo}
               </span>
-              <span className="font-medium">{item.name}</span>
-            </span>
-            <span className="text-muted-foreground text-[13px]">₹{item.price * item.quantity}</span>
+            )}
+            {isCompleted && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-green-100 dark:bg-green-900/50 text-green-700 dark:text-green-300 px-1.5 py-0.5 rounded shadow-2xs">
+                <CheckCircle className="w-2.5 h-2.5" /> Done
+              </span>
+            )}
           </div>
-        ))}
-      </div>
-
-      {/* Direct Thermal Print Toolbar */}
-      <div className="px-4 py-2 border-t border-border/60 bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
-        <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
-          {order.kotPrintCount ? (
-            <span className="bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-medium px-2 py-0.5 rounded-md">
-              KOT x{order.kotPrintCount}
-            </span>
-          ) : null}
-          {order.printCount ? (
-            <span className="bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-medium px-2 py-0.5 rounded-md">
-              Bill x{order.printCount}
-            </span>
-          ) : null}
-          {!order.kotPrintCount && !order.printCount && (
-            <span className="text-muted-foreground/80 font-medium text-[11px]">Direct Print</span>
-          )}
+          <div className="flex items-center gap-3">
+            {(order.updatedAt || order.createdAt) && (
+              <span
+                className="flex items-center gap-1 text-[11px] text-muted-foreground"
+                title={new Date(order.updatedAt || order.createdAt).toLocaleTimeString()}
+              >
+                <Clock className="w-3 h-3" />
+                {timeAgo(order.updatedAt || order.createdAt)}
+              </span>
+            )}
+            <span className="font-bold text-base text-primary">₹{order.totalAmount}</span>
+          </div>
         </div>
 
-        <div className="flex items-center gap-1.5 ml-auto">
-          <button
-            onClick={() => handleDirectPrintKOT(order)}
-            disabled={printingOrderId === order.id}
-            className="px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 hover:bg-amber-100 font-semibold text-xs flex items-center gap-1 transition-colors disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
-            title="Direct Print 1 copy of Kitchen Ticket (KOT)"
-          >
-            <Printer className={`w-3.5 h-3.5 ${printingOrderId === order.id && printingAction === 'kot' ? 'animate-spin' : ''}`} />
-            <span>KOT</span>
-          </button>
-          <button
-            onClick={() => handleDirectPrintBill(order)}
-            disabled={printingOrderId === order.id}
-            className="px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 text-blue-800 dark:text-blue-200 hover:bg-blue-100 font-semibold text-xs flex items-center gap-1 transition-colors disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
-            title="Direct Print 1 copy of Customer Bill"
-          >
-            <Receipt className={`w-3.5 h-3.5 ${printingOrderId === order.id && printingAction === 'bill' ? 'animate-spin' : ''}`} />
-            <span>Bill</span>
-          </button>
-          <button
-            onClick={() => handleDirectPrintBoth(order)}
-            disabled={printingOrderId === order.id}
-            className="px-2.5 py-1.5 rounded-lg border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/30 text-purple-800 dark:text-purple-200 hover:bg-purple-100 font-semibold text-xs flex items-center gap-1 transition-colors disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
-            title="Direct Print Both KOT & Bill (1 copy each)"
-          >
-            <Zap className={`w-3.5 h-3.5 ${printingOrderId === order.id && printingAction === 'both' ? 'animate-spin' : ''}`} />
-            <span>Both</span>
-          </button>
+        {/* Items List */}
+        <div className="px-4 py-3 space-y-1.5 flex-1">
+          {order.items?.map((item: any, idx: number) => (
+            <div key={idx} className="flex justify-between items-center text-sm">
+              <span className="flex items-center gap-2">
+                <span className="bg-muted text-muted-foreground font-bold text-[11px] px-1.5 py-0.5 rounded min-w-[22px] text-center">
+                  {item.quantity}x
+                </span>
+                <span className="font-medium">{item.name}</span>
+              </span>
+              <span className="text-muted-foreground text-[13px]">₹{item.price * item.quantity}</span>
+            </div>
+          ))}
         </div>
-      </div>
 
-      {/* Status Controls */}
-      {(order.status === 'New' || order.status === 'Preparing') && (
-        <div className="flex gap-2 px-4 pb-4 pt-2">
-          {order.status === 'New' && (
+        {/* Direct Thermal Print Toolbar */}
+        <div className="px-4 py-2 border-t border-border/60 bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            {order.paymentMode && (
+              <span className="bg-muted px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                {order.paymentMode}
+              </span>
+            )}
+            {order.kotPrintCount ? (
+              <span className="bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-medium px-2 py-0.5 rounded-md">
+                KOT x{order.kotPrintCount}
+              </span>
+            ) : null}
+            {order.printCount ? (
+              <span className="bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-medium px-2 py-0.5 rounded-md">
+                Bill x{order.printCount}
+              </span>
+            ) : null}
+            {!order.kotPrintCount && !order.printCount && !order.paymentMode && (
+              <span className="text-muted-foreground/80 font-medium text-[11px]">Direct Print</span>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 ml-auto">
             <button
-              onClick={() => handleUpdateStatus(order.id, 'Preparing')}
-              className="flex-1 bg-amber-500 hover:bg-amber-600 text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 active:scale-95 transition-all shadow-sm cursor-pointer"
+              onClick={() => handleDirectPrintKOT(order)}
+              disabled={printingOrderId === order.id}
+              className="px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 hover:bg-amber-100 font-semibold text-xs flex items-center gap-1 transition-colors disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
+              title="Direct Print 1 copy of Kitchen Ticket (KOT)"
             >
-              <ChefHat className="w-4 h-4" /> Start Preparing
+              <Printer className={`w-3.5 h-3.5 ${printingOrderId === order.id && printingAction === 'kot' ? 'animate-spin' : ''}`} />
+              <span>KOT</span>
             </button>
-          )}
-          {order.status === 'Preparing' && (
             <button
-              onClick={() => handleUpdateStatus(order.id, 'Completed')}
-              className="flex-1 bg-green-500 hover:bg-green-600 text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 active:scale-95 transition-all shadow-sm cursor-pointer"
+              onClick={() => handleDirectPrintBill(order)}
+              disabled={printingOrderId === order.id}
+              className="px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 text-blue-800 dark:text-blue-200 hover:bg-blue-100 font-semibold text-xs flex items-center gap-1 transition-colors disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
+              title="Direct Print 1 copy of Customer Bill"
             >
-              <CheckCircle className="w-4 h-4" /> Mark Completed
+              <Receipt className={`w-3.5 h-3.5 ${printingOrderId === order.id && printingAction === 'bill' ? 'animate-spin' : ''}`} />
+              <span>Bill</span>
             </button>
-          )}
-          <button
-            onClick={() => {
-              if (confirm('Cancel this order?')) handleUpdateStatus(order.id, 'Cancelled');
-            }}
-            className="w-10 h-10 flex items-center justify-center border border-red-200 text-red-500 rounded-xl hover:bg-red-50 active:scale-95 transition-all shrink-0 cursor-pointer"
-            title="Cancel Order"
-          >
-            <X className="w-4 h-4" />
-          </button>
+            <button
+              onClick={() => handleDirectPrintBoth(order)}
+              disabled={printingOrderId === order.id}
+              className="px-2.5 py-1.5 rounded-lg border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/30 text-purple-800 dark:text-purple-200 hover:bg-purple-100 font-semibold text-xs flex items-center gap-1 transition-colors disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
+              title="Direct Print Both KOT & Bill (1 copy each)"
+            >
+              <Zap className={`w-3.5 h-3.5 ${printingOrderId === order.id && printingAction === 'both' ? 'animate-spin' : ''}`} />
+              <span>Both</span>
+            </button>
+          </div>
         </div>
-      )}
-    </div>
-  );
+
+        {/* Status Controls */}
+        {(isNew || isPrep) && (
+          <div className="flex gap-2 px-4 pb-4 pt-2">
+            {isNew && (
+              <button
+                onClick={() => handleUpdateStatus(order.id, 'Preparing')}
+                className="flex-1 bg-amber-500 hover:bg-amber-600 text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 active:scale-95 transition-all shadow-sm cursor-pointer"
+              >
+                <ChefHat className="w-4 h-4" /> Start Preparing
+              </button>
+            )}
+            {isPrep && (
+              <button
+                onClick={() => handleUpdateStatus(order.id, 'Completed')}
+                className="flex-1 bg-green-500 hover:bg-green-600 text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 active:scale-95 transition-all shadow-sm cursor-pointer"
+              >
+                <CheckCircle className="w-4 h-4" /> Mark Completed
+              </button>
+            )}
+            <button
+              onClick={() => {
+                if (confirm('Cancel this order?')) handleUpdateStatus(order.id, 'Cancelled');
+              }}
+              className="w-10 h-10 flex items-center justify-center border border-red-200 text-red-500 rounded-xl hover:bg-red-50 active:scale-95 transition-all shrink-0 cursor-pointer"
+              title="Cancel Order"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-6">
@@ -708,9 +797,9 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
       </div>
 
       {/* Stats Bar */}
-      <div className="grid grid-cols-3 gap-4">
-        <div className="bg-blue-50 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/30 rounded-2xl px-5 py-4 flex items-center gap-4">
-          <div className="bg-blue-500 text-white w-10 h-10 rounded-xl flex items-center justify-center shrink-0">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="bg-blue-50 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/30 rounded-2xl px-5 py-4 flex items-center gap-4 shadow-2xs">
+          <div className="bg-blue-500 text-white w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs">
             <Bell className="w-5 h-5" />
           </div>
           <div>
@@ -718,8 +807,8 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
             <p className="text-xs font-semibold text-blue-600/70 dark:text-blue-400/70">New Orders</p>
           </div>
         </div>
-        <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/30 rounded-2xl px-5 py-4 flex items-center gap-4">
-          <div className="bg-amber-500 text-white w-10 h-10 rounded-xl flex items-center justify-center shrink-0">
+        <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/30 rounded-2xl px-5 py-4 flex items-center gap-4 shadow-2xs">
+          <div className="bg-amber-500 text-white w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs">
             <ChefHat className="w-5 h-5" />
           </div>
           <div>
@@ -727,12 +816,19 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
             <p className="text-xs font-semibold text-amber-600/70 dark:text-amber-400/70">In Kitchen</p>
           </div>
         </div>
-        <div className="bg-green-50 dark:bg-green-950/20 border border-green-100 dark:border-green-900/30 rounded-2xl px-5 py-4 flex items-center gap-4">
-          <div className="bg-green-500 text-white w-10 h-10 rounded-xl flex items-center justify-center shrink-0">
+        <div className="bg-green-50 dark:bg-green-950/20 border border-green-100 dark:border-green-900/30 rounded-2xl px-5 py-4 flex items-center gap-4 shadow-2xs">
+          <div className="bg-green-500 text-white w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs">
             <CheckCircle className="w-5 h-5" />
           </div>
-          <div>
-            <p className="text-2xl font-bold text-green-700 dark:text-green-400">{completedOrders.length}</p>
+          <div className="min-w-0">
+            <div className="flex items-baseline gap-2">
+              <p className="text-2xl font-bold text-green-700 dark:text-green-400">{totalDoneTodayCount}</p>
+              {totalDoneTodayRevenue > 0 && (
+                <span className="text-xs font-semibold text-green-600/80 dark:text-green-400/80 truncate">
+                  (₹{totalDoneTodayRevenue.toLocaleString('en-IN')})
+                </span>
+              )}
+            </div>
             <p className="text-xs font-semibold text-green-600/70 dark:text-green-400/70">Done Today</p>
           </div>
         </div>
@@ -753,7 +849,7 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
           {newOrders.length === 0 ? (
             <div className="border-2 border-dashed border-border rounded-2xl py-12 flex flex-col items-center justify-center text-muted-foreground gap-2">
               <Bell className="w-6 h-6 opacity-30" />
-              <p className="text-sm">No new orders</p>
+              <p className="text-sm font-medium">No new orders</p>
             </div>
           ) : (
             newOrders.map(renderOrderCard)
@@ -773,7 +869,7 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
           {preparingOrders.length === 0 ? (
             <div className="border-2 border-dashed border-border rounded-2xl py-12 flex flex-col items-center justify-center text-muted-foreground gap-2">
               <ChefHat className="w-6 h-6 opacity-30" />
-              <p className="text-sm">Nothing being prepared</p>
+              <p className="text-sm font-medium">Nothing being prepared</p>
             </div>
           ) : (
             preparingOrders.map(renderOrderCard)
@@ -783,21 +879,43 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
         {/* Completed */}
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between px-1">
-            <h2 className="font-bold text-base flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-green-500"></span> Completed
-            </h2>
-            <span className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 font-bold px-2.5 py-0.5 rounded-full text-xs">
-              {completedOrders.length}
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-green-500"></span>
+              <h2 className="font-bold text-base">Completed</h2>
+              <span className="text-[11px] font-semibold text-muted-foreground bg-muted px-2 py-0.5 rounded-md">
+                Latest 10 Previews
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <span
+                className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 font-bold px-2.5 py-0.5 rounded-full text-xs shadow-2xs"
+                title={`${totalDoneTodayCount} total orders completed today`}
+              >
+                {totalDoneTodayCount} Done Today
+              </span>
+            </div>
           </div>
-          {completedOrders.length === 0 ? (
+          {allCompletedOrders.length === 0 ? (
             <div className="border-2 border-dashed border-border rounded-2xl py-12 flex flex-col items-center justify-center text-muted-foreground gap-2">
               <CheckCircle className="w-6 h-6 opacity-30" />
-              <p className="text-sm">No completed orders yet</p>
+              <p className="text-sm font-medium">No completed orders yet</p>
+              <p className="text-xs text-muted-foreground/70">Orders marked completed will preview here in real time</p>
             </div>
           ) : (
-            <div className="flex flex-col gap-3 opacity-80 hover:opacity-100 transition-opacity">
-              {completedOrders.map(renderOrderCard)}
+            <div className="flex flex-col gap-3">
+              {latestCompletedPreviews.map(renderOrderCard)}
+
+              {allCompletedOrders.length > 10 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllCompleted(prev => !prev)}
+                  className="w-full py-2.5 px-3 text-xs font-semibold rounded-xl border border-dashed border-green-300 dark:border-green-800 text-green-700 dark:text-green-400 bg-green-50/40 dark:bg-green-950/20 hover:bg-green-100/60 dark:hover:bg-green-900/30 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                >
+                  {showAllCompleted
+                    ? 'Show Latest 10 Previews Only'
+                    : `View All ${allCompletedOrders.length} Completed Orders`}
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -838,8 +956,12 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
         onClose={() => setIsZModalOpen(false)}
         restaurantName={restaurantDetails.name}
         onShiftReset={async () => {
-          const fresh = await getOrders();
+          const [fresh, freshSummary] = await Promise.all([
+            getOrders(),
+            getDailySalesSummary(),
+          ]);
           setOrders(fresh);
+          setDailySummary(freshSummary);
         }}
         onToast={addToast}
       />

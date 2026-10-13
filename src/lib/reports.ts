@@ -34,9 +34,12 @@ export interface DailyReportsStore {
  */
 export function getBusinessDateKey(timestamp: number | string = Date.now()): string {
   const d = new Date(timestamp);
-  // Subtract 2 hours so that 00:00 to 01:59 maps to the previous date
+  // Subtract 2 hours so that 00:00 to 01:59 maps to the previous date in local restaurant time
   const adjusted = new Date(d.getTime() - 2 * 60 * 60 * 1000);
-  return adjusted.toISOString().slice(0, 10); // "YYYY-MM-DD"
+  const yyyy = adjusted.getFullYear();
+  const mm = String(adjusted.getMonth() + 1).padStart(2, '0');
+  const dd = String(adjusted.getDate()).padStart(2, '0');
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 /**
@@ -61,11 +64,12 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
   const itemMap = new Map<string, { quantity: number; totalAmount: number }>();
 
   matchingOrders.forEach((o: any) => {
-    if (o.status === 'Cancelled') {
+    const s = String(o.status || '').toLowerCase().trim();
+    if (s === 'cancelled') {
       cancelledOrders++;
       return;
     }
-    if (o.status === 'Completed') {
+    if (s === 'completed' || s === 'ready' || s === 'served') {
       completedOrders++;
     }
 

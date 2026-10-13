@@ -844,7 +844,7 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
 export async function updateOrderStatus(orderId: string, status: string) {
   const cleanId = String(orderId || '').trim();
   await ordersLock.runExclusive(async () => {
-    const orders = await getOrders();
+    const orders = await getOrders(true);
     const index = orders.findIndex((o: any) => {
       if (!o?.id) return false;
       const oid = String(o.id).trim().toUpperCase();
@@ -857,6 +857,8 @@ export async function updateOrderStatus(orderId: string, status: string) {
       await saveOrders(orders);
     }
   });
+  revalidatePath('/admin');
+  revalidatePath('/admin/orders');
   revalidatePath('/order-status');
   return { success: true };
 }
@@ -1049,17 +1051,25 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
     store.lastResetBusinessDate = currentBusinessDate;
     await saveDailyReportsStore(store);
 
-    // Auto-clean at 2:00 AM: archive completed/cancelled orders and start operational shift fresh
+    // Auto-clean at 2:00 AM: archive completed/cancelled orders from previous shifts.
+    // ALWAYS preserve all active orders (New, Preparing) AND orders from the new/current business day!
     const freshOrders = orders.filter((o: any) => {
-      return o.status === 'New' || o.status === 'Preparing';
+      const s = String(o.status || '').toLowerCase().trim();
+      const isActive = s === 'new' || s === 'preparing';
+      if (isActive) return true;
+      return getBusinessDateKey(o.createdAt) === currentBusinessDate;
     });
 
     if (freshOrders.length !== orders.length) {
       await saveOrders(freshOrders);
     }
 
-    revalidatePath('/admin');
-    revalidatePath('/admin/orders');
+    try {
+      revalidatePath('/admin');
+      revalidatePath('/admin/orders');
+    } catch {
+      // Ignore during Server Component render phase (Next.js App Router design)
+    }
     return true;
   }
   return false;
@@ -1151,7 +1161,27 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
   await checkAndAutoResetShift();
   const dateKey = targetDateKey || getBusinessDateKey();
   const orders = await getOrders();
-  const report = computeZReportFromOrders(orders, dateKey);
+  const store = await getDailyReportsStore();
+  const archivedToday = store.reports.find(r => r.dateKey === dateKey);
+  const liveShiftReport = computeZReportFromOrders(orders, dateKey);
+
+  const report: DailyReportSummary = archivedToday
+    ? {
+        ...archivedToday,
+        totalOrders: archivedToday.totalOrders + liveShiftReport.totalOrders,
+        dineInOrders: archivedToday.dineInOrders + liveShiftReport.dineInOrders,
+        takeawayOrders: archivedToday.takeawayOrders + liveShiftReport.takeawayOrders,
+        completedOrders: archivedToday.completedOrders + liveShiftReport.completedOrders,
+        cancelledOrders: archivedToday.cancelledOrders + liveShiftReport.cancelledOrders,
+        totalRevenue: archivedToday.totalRevenue + liveShiftReport.totalRevenue,
+        cashRevenue: archivedToday.cashRevenue + liveShiftReport.cashRevenue,
+        upiRevenue: archivedToday.upiRevenue + liveShiftReport.upiRevenue,
+        cardRevenue: archivedToday.cardRevenue + liveShiftReport.cardRevenue,
+        totalDiscount: archivedToday.totalDiscount + liveShiftReport.totalDiscount,
+        totalTax: archivedToday.totalTax + liveShiftReport.totalTax,
+        itemsSold: liveShiftReport.itemsSold.length > 0 ? liveShiftReport.itemsSold : archivedToday.itemsSold,
+      }
+    : liveShiftReport;
 
   return {
     date: report.formattedDate,
@@ -1167,7 +1197,7 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
     cardRevenue: report.cardRevenue,
     totalDiscount: report.totalDiscount,
     totalTax: report.totalTax,
-    topSellingItems: report.itemsSold.slice(0, 10).map((it) => ({
+    topSellingItems: (report.itemsSold || []).slice(0, 10).map((it: any) => ({
       name: it.name,
       quantity: it.quantity,
       amount: it.totalAmount,
