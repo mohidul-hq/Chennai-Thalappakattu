@@ -181,7 +181,17 @@ export default function OrderStatusTracker({
       }
     }, 2500);
 
-    return () => clearInterval(interval);
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        fetchOrder();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [orderId, trackingToken]);
 
   // Elapsed time format

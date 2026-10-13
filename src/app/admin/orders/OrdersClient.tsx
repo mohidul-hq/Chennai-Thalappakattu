@@ -57,6 +57,10 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
   // Tracks orders that have already been printed in this browser session to strictly guarantee 1 copy
   const autoPrintedIdsRef = useRef<Set<string>>(new Set());
   const isPollingRef = useRef<boolean>(false);
+  const lastTimestampRef = useRef<string>('0');
+  const soundEnabledRef = useRef(soundEnabled);
+  const autoPrintEnabledRef = useRef(autoPrintEnabled);
+  const printerConfigRef = useRef<any>(null);
 
   // Direct printing state
   const [restaurantDetails, setRestaurantDetails] = useState({
@@ -127,6 +131,18 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
     return () => clearInterval(t);
   }, []);
 
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  useEffect(() => {
+    autoPrintEnabledRef.current = autoPrintEnabled;
+  }, [autoPrintEnabled]);
+
+  useEffect(() => {
+    printerConfigRef.current = printerConfig;
+  }, [printerConfig]);
+
   const initAudio = () => {
     if (!audioCtxRef.current) {
       audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
@@ -134,7 +150,7 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
   };
 
   const playSound = () => {
-    if (soundEnabled && audioCtxRef.current) {
+    if (soundEnabledRef.current && audioCtxRef.current) {
       const ctx = audioCtxRef.current;
       [880, 1100, 1320].forEach((freq, i) => {
         const osc = ctx.createOscillator();
@@ -189,19 +205,20 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
 
       try {
         const currentTimestamp = await getLatestOrderTimestamp();
-        const isFirstPoll = lastTimestamp === '0';
+        const prevTimestamp = lastTimestampRef.current;
+        const isFirstPoll = prevTimestamp === '0';
 
-        if (isFirstPoll || currentTimestamp !== lastTimestamp) {
+        if (isFirstPoll || currentTimestamp !== prevTimestamp) {
           const freshOrders = await getOrders();
           if (!isMounted) return;
           setOrders(freshOrders);
 
-          if (!isFirstPoll && currentTimestamp !== lastTimestamp) {
+          if (!isFirstPoll && currentTimestamp !== prevTimestamp) {
             playSound();
           }
 
           // Identify unprinted New orders needing 1 copy of KOT
-          if (autoPrintEnabled && freshOrders && freshOrders.length > 0) {
+          if (autoPrintEnabledRef.current && freshOrders && freshOrders.length > 0) {
             const unprintedOrders = freshOrders.filter(
               (o: any) =>
                 o.status === 'New' &&
@@ -231,7 +248,7 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
 
               try {
                 // Exactly one copy (isDuplicate = false)
-                const res = await PrinterService.printKOT(kotBatch, false, printerConfig);
+                const res = await PrinterService.printKOT(kotBatch, false, printerConfigRef.current);
                 if (res.success) {
                   await recordOrderPrint(order.id, 'kot');
                   addToast('success', `✓ 1 KOT printed for ${tableLabel}`);
@@ -244,6 +261,7 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
             }
           }
 
+          lastTimestampRef.current = currentTimestamp;
           setLastTimestamp(currentTimestamp);
         }
       } catch (e) {
@@ -253,15 +271,22 @@ export default function OrdersClient({ initialOrders, initialSettings }: { initi
       }
     };
 
-    if (lastTimestamp === '0') {
-      checkOrdersAndAutoPrint();
-    }
+    checkOrdersAndAutoPrint();
     const interval = setInterval(checkOrdersAndAutoPrint, 4000);
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        checkOrdersAndAutoPrint();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
     return () => {
       isMounted = false;
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [lastTimestamp, soundEnabled, autoPrintEnabled]);
+  }, []);
 
   useEffect(() => {
     setOrders(initialOrders);

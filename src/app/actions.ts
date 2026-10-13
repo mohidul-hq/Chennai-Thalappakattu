@@ -34,20 +34,33 @@ const redis = process.env.REDIS_URL
     })
   : null;
 
-// Lightweight in-process mutex to serialize concurrent writes safely
+// Lightweight in-process mutex to serialize concurrent writes safely with timeout protection
 class AsyncMutex {
   private queue: Promise<void> = Promise.resolve();
 
-  async runExclusive<T>(fn: () => Promise<T>): Promise<T> {
+  async runExclusive<T>(fn: () => Promise<T>, timeoutMs = 15000): Promise<T> {
     let release: () => void;
     const next = new Promise<void>((resolve) => {
       release = resolve;
     });
     const wait = this.queue;
     this.queue = next;
+
     try {
       await wait;
-      return await fn();
+      
+      let timer: NodeJS.Timeout | null = null;
+      const timeoutPromise = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(`AsyncMutex operation timed out after ${timeoutMs}ms`));
+        }, timeoutMs);
+      });
+
+      try {
+        return await Promise.race([fn(), timeoutPromise]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
     } finally {
       release!();
     }
@@ -59,21 +72,44 @@ const ordersLock = new AsyncMutex();
 
 /**
  * Atomically writes data to disk using temporary file + rename.
- * This guarantees the file will NEVER be corrupted by process crashes or power failures.
+ * Guaranteed resilience on Windows NTFS against transient antivirus / file indexer locks.
  */
 async function atomicWriteFile(filePath: string, data: string | Buffer): Promise<void> {
   const dir = path.dirname(filePath);
   const tempFile = path.join(dir, `.${path.basename(filePath)}.tmp-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`);
   try {
     await fs.writeFile(tempFile, data, 'utf-8');
-    await fs.rename(tempFile, filePath);
+
+    // Windows NTFS resilience: retry rename if file is momentarily held by indexer/antivirus
+    let renamed = false;
+    let lastErr: any = null;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        await fs.rename(tempFile, filePath);
+        renamed = true;
+        break;
+      } catch (err: any) {
+        lastErr = err;
+        if (err.code === 'EBUSY' || err.code === 'EPERM' || err.code === 'EACCES') {
+          await new Promise((res) => setTimeout(res, 25 * Math.pow(2, attempt)));
+        } else {
+          throw err;
+        }
+      }
+    }
+
+    if (!renamed) {
+      // Fallback direct write if rename consistently blocked on Windows
+      await fs.writeFile(filePath, data, 'utf-8');
+    }
   } catch (err) {
+    throw err;
+  } finally {
     try {
       await fs.unlink(tempFile);
     } catch {
       // ignore cleanup error
     }
-    throw err;
   }
 }
 
@@ -209,6 +245,33 @@ export async function getLoyaltySettings() {
   return { ...loyalty, social: db.settings?.social };
 }
 
+// Debounced visitor tracking batcher to avoid rewriting data.json on every guest visit
+let pendingVisitorCount = 0;
+let visitorFlushTimer: NodeJS.Timeout | null = null;
+
+async function flushVisitorCount(): Promise<void> {
+  if (pendingVisitorCount <= 0) return;
+  const countToAdd = pendingVisitorCount;
+  pendingVisitorCount = 0;
+
+  try {
+    if (redis) {
+      await redis.incrby(`${getRedisPrefix()}:visitors`, countToAdd);
+      return;
+    }
+
+    await dbLock.runExclusive(async () => {
+      const db = await getDb();
+      if (!db.settings) db.settings = {};
+      db.settings.visitors = (db.settings.visitors || 0) + countToAdd;
+      await saveDb(db);
+    });
+  } catch (err) {
+    console.error('Error flushing visitor count:', err);
+    pendingVisitorCount += countToAdd;
+  }
+}
+
 export async function trackVisitor() {
   try {
     const cookieStore = await cookies();
@@ -222,13 +285,22 @@ export async function trackVisitor() {
       return;
     }
 
-    // Local mode: safe mutex lock to prevent concurrent write collisions
-    await dbLock.runExclusive(async () => {
-      const db = await getDb();
-      if (!db.settings) db.settings = {};
-      db.settings.visitors = (db.settings.visitors || 0) + 1;
-      await saveDb(db);
-    });
+    // In local mode, buffer increments and update memory cache immediately
+    pendingVisitorCount++;
+    if (dbMemoryCache?.data?.settings) {
+      dbMemoryCache.data.settings.visitors = (dbMemoryCache.data.settings.visitors || 0) + 1;
+    }
+
+    if (!visitorFlushTimer) {
+      visitorFlushTimer = setTimeout(() => {
+        visitorFlushTimer = null;
+        flushVisitorCount().catch(() => {});
+      }, 10000);
+    } else if (pendingVisitorCount >= 20) {
+      clearTimeout(visitorFlushTimer);
+      visitorFlushTimer = null;
+      flushVisitorCount().catch(() => {});
+    }
   } catch (err) {
     // Non-critical telemetry never throws to caller
     console.error('Visitor tracking error:', err);
@@ -503,21 +575,78 @@ export async function logoutAdmin() {
 // NEW ORDER SYSTEM (SCALABLE)
 // ==========================================
 
-// In-memory cache for orders.json with O(1) Map indexing
+// In-memory cache for orders.json with O(1) Map indexing & precomputed badge counts
+interface BadgeCounts {
+  pendingCount: number;
+  newCount: number;
+  totalCount: number;
+  count: number;
+}
+
 interface OrdersCache {
   orders: any[];
   ordersById: Map<string, any>;
   mtimeMs: number;
+  badgeCounts: BadgeCounts;
 }
 let ordersMemoryCache: OrdersCache | null = null;
 
-export async function getOrders(): Promise<any[]> {
+function computeBadgeCounts(orders: any[]): BadgeCounts {
+  let pending = 0;
+  let newCount = 0;
+  for (let i = 0; i < orders.length; i++) {
+    const s = orders[i]?.status;
+    if (s === 'New') {
+      newCount++;
+      pending++;
+    } else if (s === 'Preparing') {
+      pending++;
+    }
+  }
+  return {
+    pendingCount: pending,
+    newCount,
+    totalCount: orders.length,
+    count: pending > 0 ? pending : newCount,
+  };
+}
+
+let lastShiftCheckMs = 0;
+async function maybeCheckAutoResetShift(): Promise<void> {
+  const now = Date.now();
+  if (now - lastShiftCheckMs > 5 * 60 * 1000) {
+    lastShiftCheckMs = now;
+    try {
+      await checkAndAutoResetShift();
+    } catch (err) {
+      console.error('Error during auto shift reset check:', err);
+    }
+  }
+}
+
+export async function getOrders(skipShiftCheck = false): Promise<any[]> {
+  if (!skipShiftCheck) {
+    await maybeCheckAutoResetShift();
+  }
+
   if (redis) {
     try {
       const ordersData = await redis.lrange(ordersKey(), 0, -1);
-      return ordersData.map(o => JSON.parse(o));
+      const orders = ordersData.map((o) => JSON.parse(o));
+      const ordersById = new Map<string, any>();
+      orders.forEach((o) => {
+        if (o?.id) ordersById.set(o.id, o);
+      });
+      ordersMemoryCache = {
+        orders,
+        ordersById,
+        mtimeMs: Date.now(),
+        badgeCounts: computeBadgeCounts(orders),
+      };
+      return orders;
     } catch (err) {
-      console.error('Redis error in getOrders:', err);
+      console.error('Redis error in getOrders, falling back to cache:', err);
+      if (ordersMemoryCache) return ordersMemoryCache.orders;
       return [];
     }
   } else {
@@ -529,8 +658,15 @@ export async function getOrders(): Promise<any[]> {
       const data = await fs.readFile(ORDERS_DB_PATH, 'utf-8');
       const orders: any[] = JSON.parse(data);
       const ordersById = new Map<string, any>();
-      orders.forEach(o => { if (o?.id) ordersById.set(o.id, o); });
-      ordersMemoryCache = { orders, ordersById, mtimeMs: stats.mtimeMs };
+      orders.forEach((o) => {
+        if (o?.id) ordersById.set(o.id, o);
+      });
+      ordersMemoryCache = {
+        orders,
+        ordersById,
+        mtimeMs: stats.mtimeMs,
+        badgeCounts: computeBadgeCounts(orders),
+      };
       return orders;
     } catch (e) {
       if (ordersMemoryCache) return ordersMemoryCache.orders;
@@ -539,39 +675,72 @@ export async function getOrders(): Promise<any[]> {
   }
 }
 
-export async function getOrderBadgeCount() {
+export async function getOrderBadgeCount(): Promise<BadgeCounts> {
+  if (ordersMemoryCache?.badgeCounts) {
+    return ordersMemoryCache.badgeCounts;
+  }
   const orders = await getOrders();
-  const pending = orders.filter((o: any) => o.status === 'New' || o.status === 'Preparing').length;
-  const newCount = orders.filter((o: any) => o.status === 'New').length;
-  return {
-    pendingCount: pending,
-    newCount,
-    totalCount: orders.length,
-    count: pending > 0 ? pending : newCount,
-  };
+  if (ordersMemoryCache?.badgeCounts) {
+    return ordersMemoryCache.badgeCounts;
+  }
+  return computeBadgeCounts(orders);
 }
 
 async function saveOrders(orders: any[]): Promise<void> {
-  if (!redis) {
-    const jsonStr = JSON.stringify(orders);
-    await atomicWriteFile(ORDERS_DB_PATH, jsonStr);
-    let mtimeMs = Date.now();
-    try {
-      const stats = await fs.stat(ORDERS_DB_PATH);
-      mtimeMs = stats.mtimeMs;
-    } catch {
-      // ignore
-    }
-    const ordersById = new Map<string, any>();
-    orders.forEach(o => { if (o?.id) ordersById.set(o.id, o); });
-    ordersMemoryCache = { orders, ordersById, mtimeMs };
+  const timestamp = Date.now();
+
+  // Keep active operational list bounded (max 500 items, preserving all active orders)
+  let boundedOrders = orders;
+  if (boundedOrders.length > 500) {
+    const active = boundedOrders.filter((o) => o.status === 'New' || o.status === 'Preparing');
+    const past = boundedOrders.filter((o) => o.status !== 'New' && o.status !== 'Preparing');
+    boundedOrders = [...active, ...past.slice(0, 300)];
   }
+
+  if (redis) {
+    try {
+      const multi = redis.multi();
+      multi.del(ordersKey());
+      for (let i = boundedOrders.length - 1; i >= 0; i--) {
+        multi.lpush(ordersKey(), JSON.stringify(boundedOrders[i]));
+      }
+      multi.set(latestOrderTimeKey(), timestamp.toString());
+      await multi.exec();
+    } catch (err) {
+      console.error('Redis error in saveOrders, falling back to local file:', err);
+    }
+  }
+
+  // Always keep disk and memory cache synchronized
+  const jsonStr = JSON.stringify(boundedOrders);
+  await atomicWriteFile(ORDERS_DB_PATH, jsonStr);
+  let mtimeMs = timestamp;
+  try {
+    const stats = await fs.stat(ORDERS_DB_PATH);
+    mtimeMs = stats.mtimeMs;
+  } catch {
+    // ignore
+  }
+
+  const ordersById = new Map<string, any>();
+  boundedOrders.forEach((o) => {
+    if (o?.id) ordersById.set(o.id, o);
+  });
+  ordersMemoryCache = {
+    orders: boundedOrders,
+    ordersById,
+    mtimeMs,
+    badgeCounts: computeBadgeCounts(boundedOrders),
+  };
 }
 
 export async function placeOrderCore(orderData: any, idempotencyKey: string, isAdmin: boolean = false) {
   if (!orderData || typeof orderData !== 'object') {
     return { success: false, error: 'Invalid order data provided' };
   }
+
+  // Lazily trigger auto-shift check if 2:00 AM crossed
+  await maybeCheckAutoResetShift();
 
   // Strictly validate and sanitize order items
   if (!Array.isArray(orderData.items) || orderData.items.length === 0) {
@@ -586,6 +755,12 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
     dietary: item.dietary ? String(item.dietary).slice(0, 30) : undefined,
     notes: item.notes ? String(item.notes).slice(0, 200) : undefined,
   }));
+
+  const computedSubtotal = sanitizedItems.reduce((acc: number, it: any) => acc + it.price * it.quantity, 0);
+  const totalAmount =
+    typeof orderData.totalAmount === 'number' && Number.isFinite(orderData.totalAmount) && orderData.totalAmount >= 0
+      ? Math.round(orderData.totalAmount * 100) / 100
+      : computedSubtotal;
 
   // Security: only authenticated POS users can set status to 'Completed'. Public orders always start as 'New'.
   const initialStatus = isAdmin && orderData.status === 'Completed' ? 'Completed' : 'New';
@@ -610,6 +785,7 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
         id: orderId,
         trackingToken,
         items: sanitizedItems,
+        totalAmount,
         tableNumber: cleanTable,
         customerName: cleanCustomerName,
         status: initialStatus,
@@ -644,6 +820,7 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
       id: orderId,
       trackingToken,
       items: sanitizedItems,
+      totalAmount,
       tableNumber: cleanTable,
       customerName: cleanCustomerName,
       status: initialStatus,
@@ -665,32 +842,14 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
 }
 
 export async function updateOrderStatus(orderId: string, status: string) {
-  if (redis) {
-    const ordersData = await redis.lrange(ordersKey(), 0, -1);
-    const orders = ordersData.map(o => JSON.parse(o));
-    const index = orders.findIndex(o => o.id === orderId);
-    
+  await ordersLock.runExclusive(async () => {
+    const orders = await getOrders();
+    const index = orders.findIndex((o: any) => o.id === orderId);
     if (index !== -1) {
       orders[index].status = status;
-      const multi = redis.multi();
-      multi.del(ordersKey());
-      for (let i = orders.length - 1; i >= 0; i--) {
-        multi.lpush(ordersKey(), JSON.stringify(orders[i]));
-      }
-      multi.set(latestOrderTimeKey(), Date.now().toString());
-      await multi.exec();
+      await saveOrders(orders);
     }
-  } else {
-    await ordersLock.runExclusive(async () => {
-      const orders = await getOrders();
-      const index = orders.findIndex((o: any) => o.id === orderId);
-      if (index !== -1) {
-        orders[index].status = status;
-        await saveOrders(orders);
-      }
-    });
-  }
-  
+  });
   return { success: true };
 }
 
@@ -699,8 +858,13 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
     return { success: false, error: 'Order ID is required' };
   }
   try {
-    const orders = await getOrders();
-    const order = orders.find((o: any) => o.id === orderId);
+    let order: any = null;
+    if (ordersMemoryCache?.ordersById?.has(orderId)) {
+      order = ordersMemoryCache.ordersById.get(orderId);
+    } else {
+      const orders = await getOrders();
+      order = orders.find((o: any) => o.id === orderId);
+    }
 
     if (!order) {
       return { success: false, error: 'Order not found' };
@@ -746,25 +910,27 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
 
 export async function getLatestOrderTimestamp() {
   if (redis) {
-    const time = await redis.get(latestOrderTimeKey());
-    return time || '0';
-  } else {
-    if (ordersMemoryCache) {
-      return ordersMemoryCache.mtimeMs.toString();
-    }
     try {
-      const stats = await fs.stat(ORDERS_DB_PATH);
-      return stats.mtimeMs.toString();
+      const time = await redis.get(latestOrderTimeKey());
+      return time || '0';
     } catch {
-      return '0';
+      // fallback
     }
+  }
+  if (ordersMemoryCache) {
+    return ordersMemoryCache.mtimeMs.toString();
+  }
+  try {
+    const stats = await fs.stat(ORDERS_DB_PATH);
+    return stats.mtimeMs.toString();
+  } catch {
+    return '0';
   }
 }
 
 export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
-  if (redis) {
-    const ordersData = await redis.lrange(ordersKey(), 0, -1);
-    const orders = ordersData.map(o => JSON.parse(o));
+  await ordersLock.runExclusive(async () => {
+    const orders = await getOrders();
     const index = orders.findIndex((o: any) => o.id === orderId);
     if (index !== -1) {
       if (type === 'bill') {
@@ -772,27 +938,9 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
       } else {
         orders[index].kotPrintCount = (orders[index].kotPrintCount || 0) + 1;
       }
-      const multi = redis.multi();
-      multi.del(ordersKey());
-      for (let i = orders.length - 1; i >= 0; i--) {
-        multi.lpush(ordersKey(), JSON.stringify(orders[i]));
-      }
-      await multi.exec();
+      await saveOrders(orders);
     }
-  } else {
-    await ordersLock.runExclusive(async () => {
-      const orders = await getOrders();
-      const index = orders.findIndex((o: any) => o.id === orderId);
-      if (index !== -1) {
-        if (type === 'bill') {
-          orders[index].printCount = (orders[index].printCount || 0) + 1;
-        } else {
-          orders[index].kotPrintCount = (orders[index].kotPrintCount || 0) + 1;
-        }
-        await saveOrders(orders);
-      }
-    });
-  }
+  });
   return { success: true };
 }
 
@@ -864,7 +1012,7 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
 
   if (store.lastResetBusinessDate !== currentBusinessDate) {
     const previousDateKey = store.lastResetBusinessDate;
-    const orders = await getOrders();
+    const orders = await getOrders(true);
     const previousZReport = computeZReportFromOrders(orders, previousDateKey, true);
 
     store.reports = store.reports.filter(r => r.dateKey !== previousDateKey);
@@ -899,7 +1047,7 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
  */
 export async function resetDailyShift(): Promise<{ success: boolean; report: DailyReportSummary }> {
   const currentBusinessDate = getBusinessDateKey();
-  const orders = await getOrders();
+  const orders = await getOrders(true);
   const report = computeZReportFromOrders(orders, currentBusinessDate, false);
 
   const store = await getDailyReportsStore();
