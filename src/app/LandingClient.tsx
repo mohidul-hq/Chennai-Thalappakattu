@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, MapPin, Phone, ChefHat } from 'lucide-react';
+import { ArrowRight, MapPin, Phone, ChefHat, Clock } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 import { trackVisitor } from '@/app/actions';
@@ -109,7 +109,7 @@ export default function LandingClient({ items, settings }: { items: any[], setti
             </Link>
           </div>
 
-          {activeOrderId && mounted && (
+          {activeOrderId && mounted ? (
             <Link 
               href={`/order-status?id=${activeOrderId}${activeOrderToken ? `&token=${encodeURIComponent(activeOrderToken)}` : ''}`}
               className="relative w-full max-w-[320px] flex items-center justify-between bg-card border-2 border-primary/50 text-foreground p-4 rounded-xl shadow-md hover:bg-muted/50 transition-all -mt-4 group animate-pulse"
@@ -127,7 +127,15 @@ export default function LandingClient({ items, settings }: { items: any[], setti
                 Track
               </div>
             </Link>
-          )}
+          ) : mounted ? (
+            <Link
+              href="/order-status"
+              className="w-full max-w-[320px] h-12 rounded-xl bg-card border border-border hover:border-primary/50 text-foreground flex items-center justify-center gap-2 text-xs font-semibold shadow-xs hover:bg-muted/40 transition-all -mt-4"
+            >
+              <Clock className="w-4 h-4 text-primary" />
+              <span>Track Order / Check Bill</span>
+            </Link>
+          ) : null}
 
           {settings?.loyalty?.enabled && mounted && (
             <Link 

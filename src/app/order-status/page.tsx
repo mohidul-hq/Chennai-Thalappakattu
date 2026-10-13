@@ -8,11 +8,13 @@ export default async function OrderStatusPage({
   searchParams: Promise<{ id?: string; token?: string }>;
 }) {
   const { id, token } = await searchParams;
+  const cleanId = id ? decodeURIComponent(id).trim() : '';
+  const cleanToken = token ? decodeURIComponent(token).trim() : '';
   const settings = await getSettings();
 
   let initialOrder = null;
-  if (id) {
-    const res = await getOrderStatus(id, token);
+  if (cleanId) {
+    const res = await getOrderStatus(cleanId, cleanToken);
     if (res.success && res.order) {
       initialOrder = res.order;
     }
@@ -25,8 +27,8 @@ export default async function OrderStatusPage({
       </div>
     }>
       <OrderStatusPageClient
-        orderId={id || ''}
-        trackingToken={token || ''}
+        orderId={cleanId}
+        trackingToken={cleanToken}
         initialOrder={initialOrder}
         settings={settings}
       />

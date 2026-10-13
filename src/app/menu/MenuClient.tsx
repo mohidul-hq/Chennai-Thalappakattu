@@ -96,8 +96,10 @@ export default function MenuClient({ items, categories, settings }: { items: any
         setTableNumber(urlTable);
         setTableFromUrl(true);
 
-        // Security / Isolation: If stored session belongs to a DIFFERENT table, wipe it immediately
-        if (session && session.tableNumber && session.tableNumber !== urlTable) {
+        const cleanSessionTable = String(session?.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim();
+        const cleanUrlTable = urlTable.toLowerCase().replace(/^table\s*/, '').trim();
+        // Only clear session if definitely assigned to a different non-empty table
+        if (session && cleanSessionTable && cleanUrlTable && cleanSessionTable !== cleanUrlTable) {
           localStorage.removeItem('shifa_active_order_session');
           localStorage.removeItem('shifa_last_order_id');
           session = null;
@@ -107,8 +109,8 @@ export default function MenuClient({ items, categories, settings }: { items: any
         }
       }
 
-      // Check 2: Expire session after 45 minutes
-      if (session && Date.now() - session.placedAt > 45 * 60 * 1000) {
+      // Check 2: Expire session only after 4 hours
+      if (session && session.placedAt && Date.now() - session.placedAt > 4 * 60 * 60 * 1000) {
         localStorage.removeItem('shifa_active_order_session');
         localStorage.removeItem('shifa_last_order_id');
         session = null;
@@ -129,7 +131,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
     }
   }, [searchParams]);
 
-  // Real-time polling with token authorization & auto-dismiss on completion
+  // Real-time polling for floating status bar
   useEffect(() => {
     if (!activeOrderId) return;
     let isSubscribed = true;
@@ -145,19 +147,14 @@ export default function MenuClient({ items, categories, settings }: { items: any
           cache: 'no-store',
         });
 
-        // If unauthorized or order does not exist, wipe session immediately
-        if (res.status === 403 || res.status === 404) {
-          if (isSubscribed) handleClearOrderSession();
-          return;
-        }
-
         if (res.ok) {
           const data = await res.json();
           if (data.success && data.order && isSubscribed) {
             const ord = data.order;
-            // If order completed or cancelled more than 10 minutes ago, auto-dismiss
-            const elapsed = Date.now() - new Date(ord.createdAt).getTime();
-            if ((ord.status === 'Completed' || ord.status === 'Cancelled') && elapsed > 10 * 60 * 1000) {
+            // Only auto-dismiss if completed or cancelled more than 3 hours ago
+            const completedTime = ord.updatedAt || new Date(ord.createdAt).getTime();
+            const elapsed = Date.now() - completedTime;
+            if ((ord.status === 'Completed' || ord.status === 'Cancelled') && elapsed > 3 * 60 * 60 * 1000) {
               handleClearOrderSession();
               return;
             }
@@ -165,7 +162,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
           }
         }
       } catch {
-        // silent catch
+        // Silent catch for polling resilience
       } finally {
         isFetching = false;
       }
@@ -306,7 +303,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
             </div>
           </Link>
           <div className="flex items-center gap-2">
-            {activeOrderId && (
+            {activeOrderId ? (
               <button 
                 onClick={() => setIsTrackerOpen(true)}
                 className="flex items-center gap-1.5 bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded-full text-[11px] font-bold px-3 py-1.5 hover:bg-amber-500/25 active:scale-95 transition-all shadow-2xs shrink-0 cursor-pointer animate-pulse"
@@ -317,6 +314,15 @@ export default function MenuClient({ items, categories, settings }: { items: any
                   {activeOrderData?.status === 'Preparing' ? 'Cooking' : activeOrderData?.status === 'Completed' ? 'Served' : 'Kitchen'}
                 </span>
               </button>
+            ) : (
+              <Link
+                href="/order-status"
+                className="flex items-center gap-1.5 bg-muted/80 hover:bg-muted border border-border/80 text-foreground rounded-full text-[11px] font-semibold px-3 py-1.5 active:scale-95 transition-all shrink-0"
+                title="Track order status"
+              >
+                <Clock className="w-3.5 h-3.5 text-primary" />
+                <span>Track</span>
+              </Link>
             )}
             <a 
               href={`tel:${settings.phone?.replace(/\s+/g, '') || '+919933205840'}`}

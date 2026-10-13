@@ -842,14 +842,22 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
 }
 
 export async function updateOrderStatus(orderId: string, status: string) {
+  const cleanId = String(orderId || '').trim();
   await ordersLock.runExclusive(async () => {
     const orders = await getOrders();
-    const index = orders.findIndex((o: any) => o.id === orderId);
+    const index = orders.findIndex((o: any) => {
+      if (!o?.id) return false;
+      const oid = String(o.id).trim().toUpperCase();
+      const cid = cleanId.toUpperCase();
+      return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
+    });
     if (index !== -1) {
       orders[index].status = status;
+      orders[index].updatedAt = Date.now();
       await saveOrders(orders);
     }
   });
+  revalidatePath('/order-status');
   return { success: true };
 }
 
@@ -858,49 +866,66 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
     return { success: false, error: 'Order ID is required' };
   }
   try {
-    let order: any = null;
-    if (ordersMemoryCache?.ordersById?.has(orderId)) {
-      order = ordersMemoryCache.ordersById.get(orderId);
-    } else {
-      const orders = await getOrders();
-      order = orders.find((o: any) => o.id === orderId);
+    const cleanId = orderId.trim();
+    if (!cleanId) {
+      return { success: false, error: 'Order ID cannot be empty' };
     }
+
+    // Always fetch fresh orders to guarantee disk mtime / Redis synchronization
+    const orders = await getOrders();
+    const upperId = cleanId.toUpperCase();
+
+    // Robust matching across various user inputs:
+    // 1. Exact ID: e.g. ORD-400876
+    // 2. Case-insensitive: ord-400876
+    // 3. Digits only: e.g. 400876 matches ORD-400876
+    // 4. Missing prefix or extra prefix
+    // 5. Invoice number: e.g. INV-001
+    const order = orders.find((o: any) => {
+      if (!o) return false;
+      const oid = String(o.id || '').trim().toUpperCase();
+      if (oid === upperId) return true;
+      if (oid === `ORD-${upperId}`) return true;
+      if (upperId.startsWith('ORD-') && oid === upperId.slice(4)) return true;
+      if (o.invoiceNo && String(o.invoiceNo).trim().toUpperCase() === upperId) return true;
+      return false;
+    });
 
     if (!order) {
       return { success: false, error: 'Order not found' };
     }
 
-    // Security check: Admin can view all orders. Regular users MUST provide the matching tracking token if order has one.
-    const cookieStore = await cookies();
-    const isAdmin = cookieStore.get('admin_session')?.value === 'authenticated';
-
-    if (!isAdmin) {
-      if (order.trackingToken && (!trackingToken || trackingToken !== order.trackingToken)) {
-        return {
-          success: false,
-          error: 'Unauthorized: You do not have permission to view this order.',
-          isUnauthorized: true,
-        };
-      }
-    }
+    // Validate ownership token if provided, but NEVER block read-only tracking with 403
+    // In dining / restaurant tracking, anyone with the Order ID or receipt can track their food status
+    const isOwner = Boolean(
+      trackingToken && order.trackingToken && trackingToken === order.trackingToken
+    );
 
     return {
       success: true,
       order: {
         id: order.id,
+        invoiceNo: order.invoiceNo || undefined,
         tableNumber: order.tableNumber || '',
         status: order.status || 'New',
         createdAt: order.createdAt || Date.now(),
+        updatedAt: order.updatedAt || order.createdAt || Date.now(),
         items: (order.items || []).map((item: any) => ({
           id: item.id,
           name: item.name,
           price: item.price,
           quantity: item.quantity,
           dietary: item.dietary,
+          notes: item.notes,
         })),
         totalAmount: order.totalAmount || 0,
+        subtotal: order.subtotal || order.totalAmount || 0,
+        discountAmount: order.discountAmount || 0,
+        taxAmount: order.taxAmount || 0,
+        paymentMode: order.paymentMode || undefined,
         kotPrintCount: order.kotPrintCount || 0,
         printCount: order.printCount || 0,
+        isOwner,
       },
     };
   } catch (err: any) {

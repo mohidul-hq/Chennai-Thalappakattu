@@ -46,6 +46,7 @@ interface OrderStatusTrackerProps {
   initialOrder?: OrderStatusData | null;
   onClose?: () => void;
   onClearOrder?: () => void;
+  onTrackAnother?: () => void;
   restaurantName?: string;
   restaurantPhone?: string;
   isModal?: boolean;
@@ -59,6 +60,7 @@ export default function OrderStatusTracker({
   initialOrder,
   onClose,
   onClearOrder,
+  onTrackAnother,
   restaurantName = 'Hotel POS',
   restaurantPhone = '+919933205840',
   isModal = false,
@@ -133,11 +135,11 @@ export default function OrderStatusTracker({
       const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}?t=${Date.now()}${tokenQuery}`, {
         cache: 'no-store',
       });
-      if (res.status === 403) {
-        throw new Error('This order is tied to another dining session.');
-      }
       if (!res.ok) {
-        throw new Error('Could not retrieve order details');
+        if (!orderRef.current) {
+          throw new Error('Order not found. Please check your Order ID.');
+        }
+        return;
       }
       const data = await res.json();
       if (data.success && data.order) {
@@ -157,11 +159,13 @@ export default function OrderStatusTracker({
         setOrder(newOrder);
         onStatusUpdate?.(newOrder);
         setError('');
-      } else {
+      } else if (!orderRef.current) {
         setError(data.error || 'Order not found');
       }
     } catch (err: any) {
-      setError(err.message || 'Error updating order status');
+      if (!orderRef.current) {
+        setError(err.message || 'Error updating order status');
+      }
     } finally {
       isFetchingRef.current = false;
       setIsLoading(false);
@@ -239,7 +243,7 @@ export default function OrderStatusTracker({
 
   const handleShare = () => {
     const shareUrl = typeof window !== 'undefined'
-      ? `${window.location.origin}/order-status?id=${orderId}${trackingToken ? `&token=${encodeURIComponent(trackingToken)}` : ''}`
+      ? `${window.location.origin}/order-status?id=${encodeURIComponent(orderId)}`
       : '';
     if (navigator.share) {
       navigator.share({
@@ -417,12 +421,12 @@ export default function OrderStatusTracker({
                     <h2 className="text-lg font-extrabold text-foreground tracking-tight mt-0.5">
                       {currentStageIndex === 0 && 'Order Received'}
                       {currentStageIndex === 1 && 'Cooking in Kitchen'}
-                      {currentStageIndex === 2 && 'Served at Your Table'}
+                      {currentStageIndex === 2 && (tableLabel === 'Takeaway' ? 'Ready for Pickup' : 'Served at Your Table')}
                     </h2>
                     <p className="text-xs text-muted-foreground mt-1 leading-normal">
                       {currentStageIndex === 0 && `Order sent to kitchen line for ${tableLabel}.`}
                       {currentStageIndex === 1 && 'Your dishes are currently being prepared fresh.'}
-                      {currentStageIndex === 2 && 'All ordered items have been served. Enjoy your meal!'}
+                      {currentStageIndex === 2 && (tableLabel === 'Takeaway' ? 'Your takeaway meal is packed and ready for pickup at the counter.' : 'All ordered items have been served. Enjoy your meal!')}
                     </p>
                   </div>
 
@@ -686,16 +690,27 @@ export default function OrderStatusTracker({
                 </a>
               </div>
 
-              {/* Dismiss / Finished Dining Option */}
-              {onClearOrder && (
-                <button
-                  type="button"
-                  onClick={onClearOrder}
-                  className="w-full py-2 text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-center"
-                >
-                  Finished dining? Start a new order
-                </button>
-              )}
+              {/* Dining Session Navigation */}
+              <div className="flex items-center justify-center gap-4 pt-1">
+                {onTrackAnother && (
+                  <button
+                    type="button"
+                    onClick={onTrackAnother}
+                    className="text-[11px] font-semibold text-primary hover:underline transition-colors cursor-pointer text-center"
+                  >
+                    Track another order
+                  </button>
+                )}
+                {onClearOrder && (
+                  <button
+                    type="button"
+                    onClick={onClearOrder}
+                    className="text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-center"
+                  >
+                    {onTrackAnother ? '&bull; Start new order' : 'Finished dining? Start a new order'}
+                  </button>
+                )}
+              </div>
             </div>
           </>
         )}
