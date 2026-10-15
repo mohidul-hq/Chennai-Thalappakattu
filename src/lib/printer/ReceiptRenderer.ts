@@ -249,6 +249,16 @@ export class ReceiptRenderer {
             : ''
         }
 
+        <div class="divider-dash"></div>
+
+        <div class="center" style="margin: 8px 0;">
+          <div style="font-size: 1.2em; letter-spacing: 3px; font-weight: bold;">&#9733; &#9733; &#9733; &#9733; &#9733;</div>
+          <div style="font-size: 0.9em; font-weight: bold; margin-top: 3px; text-transform: uppercase;">Please Rate Us 5 Stars!</div>
+          <div style="font-size: 0.78em; color: #444; margin-top: 1px;">We love serving you! Leave us a review</div>
+        </div>
+
+        <div class="divider-dash"></div>
+
         <div class="center" style="margin-top: 6px; font-size: 0.9em;">
           ${config.footerMessage || 'Thank you for dining with us! Visit again.'}
         </div>

@@ -401,4 +401,63 @@ export class PrinterService {
 
     return this.printKOT(sampleKot, false, overrideConfig);
   }
+
+  /**
+   * Dynamically retrieves all available printers attached to this device at that time.
+   * Leverages real-time desktop app (Electron) IPC, system API, or common presets.
+   */
+  static async getDevicePrinters(): Promise<string[]> {
+    const list = new Set<string>();
+
+    // 1. Electron Desktop App environment (directly queries Windows OS API in real time)
+    if (typeof window !== 'undefined' && (window as any).electronAPI?.getPrinters) {
+      try {
+        const electronPrinters = await (window as any).electronAPI.getPrinters();
+        if (Array.isArray(electronPrinters) && electronPrinters.length > 0) {
+          electronPrinters.forEach((p: any) => {
+            const name = typeof p === 'string' ? p : p?.name || p?.displayName;
+            if (name && typeof name === 'string' && name.trim()) {
+              list.add(name.trim());
+            }
+          });
+        }
+      } catch (err) {
+        console.warn('Failed querying Electron printers:', err);
+      }
+    }
+
+    // 2. Server-side / local machine detected printers
+    if (list.size === 0) {
+      try {
+        const { getInstalledWindowsPrinters } = await import('@/app/actions');
+        const sPrinters = await getInstalledWindowsPrinters();
+        if (Array.isArray(sPrinters) && sPrinters.length > 0) {
+          sPrinters.forEach(p => {
+            if (p && p.trim()) list.add(p.trim());
+          });
+        }
+      } catch {
+        // Safe fallback in offline / remote cloud mode
+      }
+    }
+
+    // 3. Fallback commonly installed thermal printer drivers
+    const presets = [
+      'POS-80',
+      'POS-58',
+      'Thermal Receipt Printer',
+      'EPSON TM-T82 Receipt',
+      'TVS RP 3160 STAR',
+      'Everycom 80mm Series',
+      'Xprinter XP-80C',
+      'Microsoft Print to PDF',
+    ];
+
+    if (list.size === 0) {
+      return presets;
+    }
+
+    return Array.from(list);
+  }
 }
+

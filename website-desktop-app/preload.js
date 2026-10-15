@@ -8,6 +8,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   printHtml: (html, options) => ipcRenderer.invoke('print-html', { html, ...options }),
   getPrinters: () => ipcRenderer.invoke('get-printers'),
   setPrinter: (name) => ipcRenderer.send('set-printer', name),
+  launchOfflineMode: () => ipcRenderer.send('launch-offline-mode'),
   onServerStatus: (callback) => {
     const handler = (event, data) => callback(data);
     ipcRenderer.on('server-status', handler);

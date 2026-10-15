@@ -6,7 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Search, Sparkles, Phone, Gift, ShoppingCart, Plus, Minus, X, CheckCircle2, ReceiptText, Utensils, Lock, ChefHat, Clock, Flame, Bell, ArrowRight } from 'lucide-react';
 import { trackVisitor, placeOrder } from '@/app/actions';
-import OrderStatusTracker, { OrderStatusData } from '@/components/OrderStatusTracker';
+import FoodCookingScreen, { CookingOrderData } from '@/components/FoodCookingScreen';
 
 const shimmer = (w: number, h: number) => `
 <svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
@@ -49,7 +49,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
   // Live Order Tracking state
   const [activeOrderId, setActiveOrderId] = useState<string>('');
   const [activeOrderToken, setActiveOrderToken] = useState<string>('');
-  const [activeOrderData, setActiveOrderData] = useState<OrderStatusData | null>(null);
+  const [activeOrderData, setActiveOrderData] = useState<CookingOrderData | null>(null);
   const [isTrackerOpen, setIsTrackerOpen] = useState(false);
   
   // Idempotency key per cart session
@@ -684,22 +684,17 @@ export default function MenuClient({ items, categories, settings }: { items: any
                       <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground truncate">
                         {activeOrderData?.tableNumber ? (activeOrderData.tableNumber.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${activeOrderData.tableNumber}`) : 'Dining'}
                       </span>
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse inline-block shrink-0" />
+                      <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse inline-block shrink-0" />
                     </div>
-                    <p className="text-xs font-bold text-foreground truncate">
-                      {(() => {
-                        const st = (activeOrderData?.status || '').toLowerCase().trim();
-                        if (st === 'preparing' || st === 'cooking') return 'Cooking in Kitchen';
-                        if (st === 'completed' || st === 'ready' || st === 'served') return 'Served at Your Table';
-                        if (st === 'cancelled' || st === 'canceled') return 'Order Cancelled';
-                        return 'Order Confirmed';
-                      })()}
+                    <p className="text-xs font-bold text-foreground truncate flex items-center gap-1">
+                      <span>Food Cooking in Kitchen</span>
+                      <span>👨‍🍳</span>
                     </p>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-1 text-xs font-bold text-primary group-hover:translate-x-0.5 transition-transform shrink-0">
-                  <span>Track</span>
+                  <span>View</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </div>
               </button>
@@ -711,8 +706,8 @@ export default function MenuClient({ items, categories, settings }: { items: any
                   handleClearOrderSession();
                 }}
                 className="h-[52px] w-[52px] bg-card/95 hover:bg-destructive/10 text-muted-foreground hover:text-destructive border border-border hover:border-destructive/40 rounded-2xl shadow-xl backdrop-blur-md transition-all flex items-center justify-center cursor-pointer shrink-0"
-                title="Dismiss tracking"
-                aria-label="Dismiss order tracker"
+                title="Dismiss status"
+                aria-label="Dismiss order status"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -720,23 +715,19 @@ export default function MenuClient({ items, categories, settings }: { items: any
           </div>
         )}
 
-        {/* Live Order Tracker Modal */}
-        {isTrackerOpen && activeOrderId && (
+        {/* Food Cooking Screen & Order Summary Modal */}
+        {isTrackerOpen && activeOrderData && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-md animate-[slideUp_0.25s_ease-out]">
-            <div className="w-full max-w-[420px] h-[92vh] max-h-[820px] flex flex-col">
-              <OrderStatusTracker
-                orderId={activeOrderId}
-                trackingToken={activeOrderToken}
-                initialOrder={activeOrderData}
-                onClose={() => setIsTrackerOpen(false)}
-                onClearOrder={handleClearOrderSession}
-                onStatusUpdate={(ord) => setActiveOrderData(ord)}
+            <div className="w-full max-w-[420px] max-h-[90vh] flex flex-col">
+              <FoodCookingScreen
+                order={activeOrderData}
                 restaurantName={(settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}
                 restaurantPhone={settings?.phone || '+919933205840'}
-                isModal={true}
-                onOrderMore={() => {
+                onClose={() => setIsTrackerOpen(false)}
+                onExploreMore={() => {
                   setIsTrackerOpen(false);
                 }}
+                isModal={true}
               />
             </div>
           </div>

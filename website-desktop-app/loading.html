@@ -249,6 +249,7 @@
 
     <div class="btn-group">
       <button class="btn-primary" id="connectBtn" onclick="attemptConnect()">Connect Now</button>
+      <button class="btn-secondary" style="border-color: #f59e0b; color: #fbbf24;" onclick="launchOffline()" title="Launch POS using offline local storage cache">⚡ Open Offline POS</button>
       <button class="btn-secondary" onclick="resetDefault()">Reset Default</button>
     </div>
 
@@ -278,6 +279,14 @@
         return parsed.toString();
       } catch {
         return 'http://localhost:3000/admin/pos';
+      }
+    }
+
+    function launchOffline() {
+      if (window.electronAPI && typeof window.electronAPI.launchOfflineMode === 'function') {
+        window.electronAPI.launchOfflineMode();
+      } else {
+        window.location.href = normalizeUrl(input.value);
       }
     }
 

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, UtensilsCrossed, Building2, Zap, ArrowRight } from 'lucide-react';
+import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword } from '@/app/actions';
 import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
@@ -47,8 +47,22 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [defaultTaxEnabled, setDefaultTaxEnabled] = useState<boolean>(settings.pos?.defaultTaxEnabled ?? false);
   const [taxRate, setTaxRate] = useState<number>(settings.pos?.taxRate ?? 5);
 
+  const [isScanningPrinters, setIsScanningPrinters] = useState<boolean>(false);
+
+  const refreshPrinters = async () => {
+    setIsScanningPrinters(true);
+    try {
+      const p = await PrinterService.getDevicePrinters();
+      setAvailablePrinters(p);
+    } catch {
+      getInstalledWindowsPrinters().then(setAvailablePrinters);
+    } finally {
+      setIsScanningPrinters(false);
+    }
+  };
+
   useEffect(() => {
-    getInstalledWindowsPrinters().then(setAvailablePrinters);
+    refreshPrinters();
     if (typeof window !== 'undefined') {
       setAppUrl(window.location.origin);
     }
@@ -629,6 +643,17 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                 </p>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={refreshPrinters}
+              disabled={isScanningPrinters}
+              className="flex items-center gap-1.5 py-1.5 px-3 rounded-lg border border-border bg-background hover:bg-muted text-xs font-bold transition-all shadow-2xs cursor-pointer disabled:opacity-50 shrink-0"
+              title="Scan all thermal and USB printers connected to this device"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${isScanningPrinters ? 'animate-spin text-blue-500' : ''}`} />
+              <span>{isScanningPrinters ? 'Scanning...' : 'Detect Device Printers'}</span>
+            </button>
           </div>
 
           <div className="p-6 flex flex-col gap-6">

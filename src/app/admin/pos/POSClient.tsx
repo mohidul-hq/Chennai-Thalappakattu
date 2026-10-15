@@ -33,11 +33,12 @@ import QRCode from 'qrcode';
 import { placeOrder, getNextInvoiceNumber, recordOrderPrint } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
-import { syncStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import { syncStoredPrinterConfig, getStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 import { OfflineOrder } from '@/lib/offline/types';
 import PrintPreviewModal from '@/components/pos/PrintPreviewModal';
+import PrinterSelectionModal from '@/components/pos/PrinterSelectionModal';
 import TableQrModal from '@/components/admin/TableQrModal';
 
 interface POSClientProps {
@@ -129,6 +130,8 @@ export default function POSClient({
   const [lastPlacedOrder, setLastPlacedOrder] = useState<any | null>(null);
   const [printModalOpen, setPrintModalOpen] = useState<boolean>(false);
   const [printModalTab, setPrintModalTab] = useState<'bill' | 'kot'>('bill');
+  const [showPrinterSelectorModal, setShowPrinterSelectorModal] = useState<boolean>(false);
+  const [currentDevicePrinter, setCurrentDevicePrinter] = useState<string>('');
   const [successToast, setSuccessToast] = useState<string>('');
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
   const [isTableQrModalOpen, setIsTableQrModalOpen] = useState<boolean>(false);
@@ -172,6 +175,8 @@ export default function POSClient({
     if (settings) {
       syncStoredPrinterConfig(settings);
     }
+    const cfg = getStoredPrinterConfig();
+    setCurrentDevicePrinter(cfg.frontDeskPrinterName || cfg.windowsPrinterName || '');
   }, [settings]);
 
   // Restore draft cart from localStorage on mount and set dynamic page title
@@ -179,6 +184,9 @@ export default function POSClient({
     const hotelName = (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS';
     if (typeof document !== 'undefined') {
       document.title = `${hotelName} - POS Billing`;
+    }
+    if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
     try {
       const savedDraft = localStorage.getItem('hotel_pos_draft_cart') || localStorage.getItem('shifa_pos_draft_cart');
@@ -786,6 +794,18 @@ export default function POSClient({
             </span>
           </div>
 
+          {/* Active Device Printer Selector Button */}
+          <button
+            onClick={() => setShowPrinterSelectorModal(true)}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-blue-500/20 bg-blue-500/5 hover:bg-blue-500/15 text-blue-700 dark:text-blue-300 font-bold transition-all cursor-pointer shadow-2xs"
+            title="Select & configure thermal printer for this device"
+          >
+            <Printer className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <span className="max-w-[110px] truncate text-[11px]">
+              {currentDevicePrinter || 'Select Printer'}
+            </span>
+          </button>
+
           <button
             onClick={() => setShowShortcutsModal(true)}
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground font-medium transition-colors cursor-pointer"
@@ -1387,23 +1407,35 @@ export default function POSClient({
         />
       )}
 
-      {/* Print Preview & Settings Modal */}
-      {printModalOpen && lastPlacedOrder && (
-        <PrintPreviewModal
-          isOpen={printModalOpen}
-          onClose={() => setPrintModalOpen(false)}
-          order={lastPlacedOrder}
-          defaultTab={printModalTab}
-          serverPrinterConfig={settings?.printer}
-          restaurantDetails={{
-            name: settings.restaurantName || 'Hotel',
-            address: settings.address,
-            phone: settings.phone,
-            gstin: settings.gstin,
-            fssai: settings.fssai,
-          }}
-        />
-      )}
-    </div>
-  );
+        {/* Print Preview & Settings Modal */}
+        {printModalOpen && lastPlacedOrder && (
+          <PrintPreviewModal
+            isOpen={printModalOpen}
+            onClose={() => setPrintModalOpen(false)}
+            order={lastPlacedOrder}
+            defaultTab={printModalTab}
+            serverPrinterConfig={settings?.printer}
+            restaurantDetails={{
+              name: settings.restaurantName || 'Hotel',
+              address: settings.address,
+              phone: settings.phone,
+              gstin: settings.gstin,
+              fssai: settings.fssai,
+            }}
+          />
+        )}
+
+        {/* Real-time Device Printer Selection Modal */}
+        {showPrinterSelectorModal && (
+          <PrinterSelectionModal
+            isOpen={showPrinterSelectorModal}
+            onClose={() => setShowPrinterSelectorModal(false)}
+            restaurantName={(settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}
+            onPrinterSaved={(updated) => {
+              setCurrentDevicePrinter(updated.frontDeskPrinterName || updated.windowsPrinterName || '');
+            }}
+          />
+        )}
+      </div>
+    );
 }

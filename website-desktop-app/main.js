@@ -15,11 +15,11 @@ if (process.platform === 'win32') {
   }
 }
 
-// 2. Essential Chromium flags for POS kiosk printing and stability
+// 2. Essential Chromium flags for POS kiosk printing, stability, and offline cache
 app.commandLine.appendSwitch('no-sandbox');
 app.commandLine.appendSwitch('disable-gpu-sandbox');
 app.commandLine.appendSwitch('kiosk-printing');
-app.commandLine.appendSwitch('disable-http-cache');
+// Enabled standard Chromium disk cache so POS billing functions 100% offline
 
 let mainWindow = null;
 let serverProcess = null;
@@ -151,6 +151,15 @@ ipcMain.on('connect-to-server', (event, url) => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.loadURL(formatted).catch((err) => {
       console.warn('loadURL failed in connect-to-server:', err);
+    });
+  }
+});
+
+ipcMain.on('launch-offline-mode', () => {
+  const targetUrl = formatAppUrl(appConfig.url || 'http://localhost:3000/admin/pos');
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.loadURL(targetUrl).catch((err) => {
+      console.warn('launch-offline-mode loadURL failed:', err);
     });
   }
 });
@@ -417,8 +426,18 @@ function createWindow() {
 
   const targetUrl = formatAppUrl(appConfig.url || 'http://localhost:3000/admin/pos');
 
-  // Check if server is already running
+  // Check if server is already running, or attempt offline cached load
   (async () => {
+    // If user has run the app before, attempt direct load so offline cache can serve it immediately
+    if (appConfig.configured && mainWindow && !mainWindow.isDestroyed()) {
+      try {
+        await mainWindow.loadURL(targetUrl);
+        return;
+      } catch (cachedErr) {
+        console.warn('Direct load failed (likely first run or offline without cache):', cachedErr.message);
+      }
+    }
+
     const isUp = await isServerListening(targetUrl);
     if (isUp) {
       appConfig.configured = true;

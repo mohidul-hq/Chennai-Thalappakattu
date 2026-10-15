@@ -119,12 +119,12 @@ export default function LandingClient({ items, settings }: { items: any[], setti
                   <ChefHat className="w-5 h-5" />
                 </div>
                 <div className="flex flex-col text-left">
-                  <span className="font-bold text-sm leading-tight text-primary">Active Order in Kitchen</span>
+                  <span className="font-bold text-sm leading-tight text-primary">Food Cooking in Kitchen 👨‍🍳</span>
                   <span className="text-muted-foreground text-xs font-mono">#{activeOrderId}</span>
                 </div>
               </div>
               <div className="relative z-10 bg-primary text-primary-foreground px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-sm">
-                Track
+                View
               </div>
             </Link>
           ) : mounted ? (
@@ -132,8 +132,8 @@ export default function LandingClient({ items, settings }: { items: any[], setti
               href="/order-status"
               className="w-full max-w-[320px] h-12 rounded-xl bg-card border border-border hover:border-primary/50 text-foreground flex items-center justify-center gap-2 text-xs font-semibold shadow-xs hover:bg-muted/40 transition-all -mt-4"
             >
-              <Clock className="w-4 h-4 text-primary" />
-              <span>Track Order / Check Bill</span>
+              <ChefHat className="w-4 h-4 text-primary" />
+              <span>Check Order Status</span>
             </Link>
           ) : null}
 

@@ -238,6 +238,16 @@ export class EscPosGenerator {
     this.line(`Payment: ${order.paymentMode.toUpperCase()} (${order.status === 'Completed' ? 'PAID' : 'DUE'})`);
     this.bold(false);
 
+    // 5-Star Rating Section
+    this.line(this.formatter.divider('-'));
+    this.align('center');
+    this.line('* * * * *');
+    this.bold(true);
+    this.line('PLEASE RATE US 5 STARS!');
+    this.bold(false);
+    this.line('We love serving you!');
+    this.line(this.formatter.divider('-'));
+
     // Footer custom messages
     if (this.config.footerMessage) {
       const footerLines = this.formatter.wrapText(this.config.footerMessage, this.formatter.width);

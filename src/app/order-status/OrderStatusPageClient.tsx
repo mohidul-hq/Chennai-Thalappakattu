@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
+import FoodCookingScreen from '@/components/FoodCookingScreen';
 import OrderStatusTracker, { OrderStatusData } from '@/components/OrderStatusTracker';
 import {
   ArrowLeft,
@@ -165,18 +166,16 @@ export default function OrderStatusPageClient({
   return (
     <div className="w-full bg-background text-foreground min-h-screen font-sans selection:bg-primary/20">
       <main className="mx-auto max-w-[440px] min-h-screen flex flex-col">
-        {activeOrderId ? (
-          <OrderStatusTracker
-            orderId={activeOrderId}
-            trackingToken={activeToken}
-            initialOrder={orderData}
-            onClearOrder={handleClearOrder}
-            onTrackAnother={handleTrackAnother}
-            onStatusUpdate={(ord) => setOrderData(ord)}
-            restaurantName={restaurantDisplayName}
-            restaurantPhone={settings?.phone || '+919933205840'}
-            isModal={false}
-          />
+        {activeOrderId && orderData ? (
+          <div className="p-4 flex-1 flex flex-col justify-center">
+            <FoodCookingScreen
+              order={orderData}
+              restaurantName={restaurantDisplayName}
+              restaurantPhone={settings?.phone || '+919933205840'}
+              onClose={handleClearOrder}
+              isModal={false}
+            />
+          </div>
         ) : (
           /* Live Order Search & Lookup View */
           <div className="flex-1 flex flex-col justify-between p-5 space-y-6">
