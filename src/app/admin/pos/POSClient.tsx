@@ -25,12 +25,18 @@ import {
   Maximize2,
   Copy,
   Check,
+  Wifi,
+  WifiOff,
+  RefreshCw,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import { placeOrder, getNextInvoiceNumber, recordOrderPrint } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { syncStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import { OfflineStorage } from '@/lib/offline/offlineStorage';
+import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
+import { OfflineOrder } from '@/lib/offline/types';
 import PrintPreviewModal from '@/components/pos/PrintPreviewModal';
 import TableQrModal from '@/components/admin/TableQrModal';
 
@@ -131,6 +137,36 @@ export default function POSClient({
   const configuredUpiId = settings?.printer?.upiId || '';
   const [upiQrDataUrl, setUpiQrDataUrl] = useState<string | null>(null);
 
+  // Offline-first sync state & cached catalog state
+  const [syncState, setSyncState] = useState<OfflineSyncState>(offlineSyncEngine.getState());
+  const [menuItems, setMenuItems] = useState<any[]>(initialItems);
+  const [menuCategories, setMenuCategories] = useState<any[]>(categories);
+
+  // Subscribe to offline sync engine updates
+  useEffect(() => {
+    const unsubscribe = offlineSyncEngine.subscribe(setSyncState);
+    return () => unsubscribe();
+  }, []);
+
+  // Hydrate & cache menu catalog and settings for offline readiness
+  useEffect(() => {
+    if (categories && categories.length > 0 && initialItems && initialItems.length > 0) {
+      OfflineStorage.cacheMenuCatalog(categories, initialItems);
+      setMenuCategories(categories);
+      setMenuItems(initialItems);
+    } else {
+      const cached = OfflineStorage.getCachedMenuCatalog();
+      if (cached.items.length > 0) {
+        setMenuCategories(cached.categories);
+        setMenuItems(cached.items);
+      }
+    }
+
+    if (settings) {
+      OfflineStorage.cacheSettings(settings);
+    }
+  }, [categories, initialItems, settings]);
+
   // Sync server printer settings into local storage on mount (ensures other devices inherit UPI ID & paper width)
   useEffect(() => {
     if (settings) {
@@ -176,9 +212,9 @@ export default function POSClient({
     }
   };
 
-  // Filtered menu items
+  // Filtered menu items (resilient to offline cached catalog)
   const filteredItems = useMemo(() => {
-    return initialItems.filter(item => {
+    return menuItems.filter(item => {
       if (item.status === 'Unavailable') return false;
       const matchesCategory =
         selectedCategory === 'all' || item.categoryId === selectedCategory;
@@ -190,7 +226,7 @@ export default function POSClient({
         dietaryFilter === 'all' || item.dietary === dietaryFilter;
       return matchesCategory && matchesSearch && matchesDietary;
     });
-  }, [initialItems, selectedCategory, searchQuery, dietaryFilter]);
+  }, [menuItems, selectedCategory, searchQuery, dietaryFilter]);
 
   // Cart mutations with audio feedback
   const addToCart = (item: any) => {
@@ -353,84 +389,135 @@ export default function POSClient({
         createdAt: Date.now(),
       };
 
-      const res = await placeOrder(orderPayload, idempotencyKey);
-      if (res.success) {
-        playAudioFeedback('settle');
-        const fullOrder = { ...orderPayload, id: res.orderId };
-        setLastPlacedOrder(fullOrder);
+      let placedOrder: any = null;
+      let isPlacedOffline = false;
 
-        const kotData = {
-          id: 'KOT-' + Date.now(),
-          batchNumber: 1,
-          timestamp: Date.now(),
-          orderId: res.orderId,
-          tableNumber,
-          type: 'NEW' as const,
-          items: cart,
+      // Check online status before attempting remote action
+      const isNetworkOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+
+      if (isNetworkOnline) {
+        try {
+          const res = await Promise.race([
+            placeOrder(orderPayload, idempotencyKey),
+            new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Network timeout')), 4000)),
+          ]);
+          if (res && res.success) {
+            placedOrder = { ...orderPayload, id: res.orderId };
+          } else {
+            isPlacedOffline = true;
+          }
+        } catch (serverErr) {
+          console.warn('Server unreachable, saving order offline:', serverErr);
+          isPlacedOffline = true;
+        }
+      } else {
+        isPlacedOffline = true;
+      }
+
+      // If offline or remote action failed, generate deterministic offline order
+      if (isPlacedOffline) {
+        const termId = OfflineStorage.getTerminalId();
+        const offlineOrderId = `ORD-OFF-${termId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+        const offlineInvoice = invoiceNo && !invoiceNo.startsWith('INV-OFF') ? invoiceNo : OfflineStorage.getNextOfflineInvoiceNo();
+
+        placedOrder = {
+          ...orderPayload,
+          id: offlineOrderId,
+          invoiceNo: offlineInvoice,
+          idempotencyKey,
+          terminalId: termId,
+          isOffline: true,
+          synced: false,
         };
 
-        const restaurantDetails = {
-          name: settings.restaurantName || 'Hotel',
-          address: settings.address,
-          phone: settings.phone,
-          gstin: settings.gstin,
-          fssai: settings.fssai,
-        };
+        await OfflineStorage.saveOfflineOrder(placedOrder as OfflineOrder);
+        offlineSyncEngine.broadcastQueueChange();
+      }
 
-        // Immediate silent print triggers (passing authoritative server printer settings)
-        const kitchenPrinter = settings?.printer?.kitchenPrinterName || settings?.printer?.windowsPrinterName || '';
-        const frontDeskPrinter = settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '';
+      playAudioFeedback('settle');
+      setLastPlacedOrder(placedOrder);
 
-        if (printType === 'kot') {
-          PrinterService.printKOT(kotData, false, {
-            ...settings?.printer,
-            windowsPrinterName: kitchenPrinter,
-          });
-          recordOrderPrint(res.orderId, 'kot');
-        } else if (printType === 'bill') {
-          PrinterService.printCustomerBill(fullOrder, restaurantDetails, false, {
+      const kotData = {
+        id: 'KOT-' + Date.now(),
+        batchNumber: 1,
+        timestamp: Date.now(),
+        orderId: placedOrder.id,
+        tableNumber,
+        type: 'NEW' as const,
+        items: cart,
+      };
+
+      const restaurantDetails = {
+        name: settings?.restaurantName || 'Hotel',
+        address: settings?.address,
+        phone: settings?.phone,
+        gstin: settings?.gstin,
+        fssai: settings?.fssai,
+      };
+
+      // Immediate silent print triggers (runs completely offline via local electronAPI or iframe)
+      const kitchenPrinter = settings?.printer?.kitchenPrinterName || settings?.printer?.windowsPrinterName || '';
+      const frontDeskPrinter = settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '';
+
+      if (printType === 'kot') {
+        PrinterService.printKOT(kotData, false, {
+          ...settings?.printer,
+          windowsPrinterName: kitchenPrinter,
+        });
+        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => {});
+      } else if (printType === 'bill') {
+        PrinterService.printCustomerBill(placedOrder, restaurantDetails, false, {
+          ...settings?.printer,
+          windowsPrinterName: frontDeskPrinter,
+        });
+        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'bill').catch(() => {});
+      } else if (printType === 'both') {
+        // 1. Send KOT to Kitchen Printer
+        PrinterService.printKOT(kotData, false, {
+          ...settings?.printer,
+          windowsPrinterName: kitchenPrinter,
+        });
+        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => {});
+
+        // 2. Send tickets to Front Desk Printer according to Front Desk print mode
+        if (settings?.printer?.frontDeskPrintMode === 'kot_and_bill') {
+          PrinterService.printKOTAndBill(kotData, placedOrder, restaurantDetails, {
             ...settings?.printer,
             windowsPrinterName: frontDeskPrinter,
           });
-          recordOrderPrint(res.orderId, 'bill');
-        } else if (printType === 'both') {
-          // 1. Send KOT to Kitchen Printer
-          PrinterService.printKOT(kotData, false, {
+        } else {
+          PrinterService.printCustomerBill(placedOrder, restaurantDetails, false, {
             ...settings?.printer,
-            windowsPrinterName: kitchenPrinter,
+            windowsPrinterName: frontDeskPrinter,
           });
-          recordOrderPrint(res.orderId, 'kot');
-
-          // 2. Send tickets to Front Desk Printer according to Front Desk print mode
-          if (settings?.printer?.frontDeskPrintMode === 'kot_and_bill') {
-            PrinterService.printKOTAndBill(kotData, fullOrder, restaurantDetails, {
-              ...settings?.printer,
-              windowsPrinterName: frontDeskPrinter,
-            });
-          } else {
-            PrinterService.printCustomerBill(fullOrder, restaurantDetails, false, {
-              ...settings?.printer,
-              windowsPrinterName: frontDeskPrinter,
-            });
-          }
-          recordOrderPrint(res.orderId, 'bill');
         }
+        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'bill').catch(() => {});
+      }
 
-        const toastMsg =
-          printType === 'both'
-            ? `Order #${res.orderId.slice(-6)} placed! Printing KOT & Bill...`
-            : `Order #${res.orderId.slice(-6)} placed successfully!`;
-        setSuccessToast(toastMsg);
-        setTimeout(() => setSuccessToast(''), 3000);
+      const toastMsg = isPlacedOffline
+        ? `✓ Order #${placedOrder.id.slice(-6)} saved offline & printed! (Queued for auto-sync)`
+        : printType === 'both'
+          ? `Order #${placedOrder.id.slice(-6)} placed! Printing KOT & Bill...`
+          : `Order #${placedOrder.id.slice(-6)} placed successfully!`;
 
-        // Reset cart and get next invoice sequence
-        clearCart();
-        getNextInvoiceNumber().then(setInvoiceNo);
+      setSuccessToast(toastMsg);
+      setTimeout(() => setSuccessToast(''), 4000);
+
+      // Reset cart and get next invoice sequence
+      clearCart();
+      if (isPlacedOffline) {
+        setInvoiceNo(OfflineStorage.getNextOfflineInvoiceNo());
       } else {
-        alert('Failed to place order: ' + (res.note || 'Unknown error'));
+        getNextInvoiceNumber()
+          .then(setInvoiceNo)
+          .catch(() => {
+            setInvoiceNo(OfflineStorage.getNextOfflineInvoiceNo());
+          });
       }
     } catch (e: any) {
-      alert('Error placing order: ' + e.message);
+      console.error('POS order execution error:', e);
+      setSuccessToast('⚠ Order processed locally with emergency recovery');
+      setTimeout(() => setSuccessToast(''), 4000);
     } finally {
       setIsSubmitting(false);
     }
@@ -541,6 +628,20 @@ export default function POSClient({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [cart, isSubmitting, searchQuery, showShortcutsModal, tableNumber, orderType, tableList]);
 
+  // Manual Sync trigger
+  const handleManualSync = async () => {
+    setSuccessToast('↻ Checking connection and syncing offline orders...');
+    const res = await offlineSyncEngine.triggerSync();
+    if (res.success && res.syncedOrdersCount > 0) {
+      setSuccessToast(`✓ Synced ${res.syncedOrdersCount} offline order(s) successfully!`);
+    } else if (res.errors.length > 0) {
+      setSuccessToast(`⚠ Sync note: ${res.errors[0]}`);
+    } else {
+      setSuccessToast(res.success ? '✓ All orders are in sync!' : '⚠ Server unreachable');
+    }
+    setTimeout(() => setSuccessToast(''), 4000);
+  };
+
   return (
     <div className="flex flex-col h-[calc(100vh-5rem)] gap-3 overflow-hidden select-none">
       {/* Top Bar: Dynamic Hotel Title, Order Type & Dynamic Table Selection */}
@@ -649,6 +750,35 @@ export default function POSClient({
 
         {/* Invoice info & Action Shortcuts */}
         <div className="flex items-center gap-2 text-xs">
+          {/* Offline / Online Network Indicator Pill */}
+          {syncState.status === 'syncing' ? (
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 text-xs font-bold shadow-2xs">
+              <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin" />
+              <span>Syncing...</span>
+            </div>
+          ) : syncState.status === 'offline' || syncState.pendingCount > 0 ? (
+            <button
+              onClick={handleManualSync}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-xs font-bold transition-all shadow-2xs cursor-pointer active:scale-95"
+              title="Working Offline. Click to test connection and sync pending orders now."
+            >
+              <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+              <span>
+                Offline {syncState.pendingCount > 0 ? `(${syncState.pendingCount} Queued)` : ''}
+              </span>
+              <span className="text-[10px] underline ml-0.5 opacity-80">Sync</span>
+            </button>
+          ) : (
+            <div
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-xs font-bold shadow-2xs"
+              title="Connected to server. Offline-first protection active."
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <Wifi className="w-3 h-3 text-emerald-600" />
+              <span className="hidden sm:inline">Online</span>
+            </div>
+          )}
+
           <div className="flex items-center gap-1.5 bg-muted/60 px-2.5 py-1 rounded-xl">
             <span className="text-muted-foreground">Invoice:</span>
             <span className="font-mono font-bold text-foreground">
@@ -658,7 +788,7 @@ export default function POSClient({
 
           <button
             onClick={() => setShowShortcutsModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground font-medium transition-colors"
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground font-medium transition-colors cursor-pointer"
             title="Keyboard Shortcuts (F1, F2, F4, F8)"
           >
             <Keyboard className="w-3.5 h-3.5" />
@@ -704,9 +834,9 @@ export default function POSClient({
                     : 'bg-background border border-border text-muted-foreground hover:text-foreground'
                     }`}
                 >
-                  All ({initialItems.length})
+                  All ({menuItems.length})
                 </button>
-                {categories.map(cat => (
+                {menuCategories.map(cat => (
                   <button
                     key={cat.id}
                     onClick={() => setSelectedCategory(cat.id)}

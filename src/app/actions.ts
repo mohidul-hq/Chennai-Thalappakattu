@@ -863,6 +863,160 @@ export async function updateOrderStatus(orderId: string, status: string) {
   return { success: true };
 }
 
+export async function syncOfflineOrders(offlineOrders: any[]) {
+  if (!Array.isArray(offlineOrders) || offlineOrders.length === 0) {
+    return { success: true, syncedIds: [], alreadyExistsIds: [], errors: [] };
+  }
+
+  await maybeCheckAutoResetShift();
+
+  const syncedIds: string[] = [];
+  const alreadyExistsIds: string[] = [];
+  const errors: string[] = [];
+
+  return await ordersLock.runExclusive(async () => {
+    const orders = await getOrders(true);
+    let ordersModified = false;
+
+    for (const rawOrder of offlineOrders) {
+      if (!rawOrder || typeof rawOrder !== 'object') continue;
+
+      const idempotencyKey = String(rawOrder.idempotencyKey || rawOrder.id || '').trim();
+      const orderId = String(rawOrder.id || `ORD-OFF-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`).trim();
+
+      const existing = orders.find(
+        (o: any) =>
+          (idempotencyKey && o.idempotencyKey === idempotencyKey) ||
+          String(o.id).toUpperCase() === orderId.toUpperCase()
+      );
+
+      if (existing) {
+        alreadyExistsIds.push(orderId);
+        continue;
+      }
+
+      const sanitizedItems = Array.isArray(rawOrder.items)
+        ? rawOrder.items.slice(0, 100).map((item: any) => ({
+            id: item.id ?? undefined,
+            name: String(item.name || 'Item').slice(0, 100),
+            price: Math.max(0, Number(item.price) || 0),
+            quantity: Math.max(1, Math.min(99, Math.floor(Number(item.quantity) || 1))),
+            dietary: item.dietary ? String(item.dietary).slice(0, 30) : undefined,
+            notes: item.notes ? String(item.notes).slice(0, 200) : undefined,
+          }))
+        : [];
+
+      if (sanitizedItems.length === 0) {
+        errors.push(`Order ${orderId} has empty items`);
+        continue;
+      }
+
+      const totalAmount =
+        typeof rawOrder.totalAmount === 'number' && Number.isFinite(rawOrder.totalAmount) && rawOrder.totalAmount >= 0
+          ? Math.round(rawOrder.totalAmount * 100) / 100
+          : sanitizedItems.reduce((acc: number, it: any) => acc + it.price * it.quantity, 0);
+
+      const cleanTable = String(rawOrder.tableNumber || 'Takeaway').trim().slice(0, 50);
+      const cleanCustomerName = String(rawOrder.customerName || 'Guest').trim().slice(0, 60);
+
+      const newOrder = {
+        ...rawOrder,
+        id: orderId,
+        invoiceNo: rawOrder.invoiceNo || undefined,
+        items: sanitizedItems,
+        totalAmount,
+        tableNumber: cleanTable,
+        customerName: cleanCustomerName,
+        status: rawOrder.status || 'Completed',
+        createdAt: Number(rawOrder.createdAt) || Date.now(),
+        idempotencyKey,
+        isOfflineSync: true,
+        syncedAt: Date.now(),
+      };
+
+      orders.unshift(newOrder);
+      ordersModified = true;
+      syncedIds.push(orderId);
+
+      if (redis) {
+        try {
+          const multi = redis.multi();
+          multi.lpush(ordersKey(), JSON.stringify(newOrder));
+          if (idempotencyKey) {
+            multi.hset(`${getRedisPrefix()}:idempotency`, idempotencyKey, orderId);
+          }
+          await multi.exec();
+        } catch (rErr) {
+          console.error('Redis error syncing offline order:', rErr);
+        }
+      }
+    }
+
+    if (ordersModified) {
+      await saveOrders(orders);
+      if (redis) {
+        try {
+          await redis.set(latestOrderTimeKey(), Date.now().toString());
+        } catch {}
+      }
+    }
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/orders');
+
+    return {
+      success: true,
+      syncedIds,
+      alreadyExistsIds,
+      errors,
+    };
+  });
+}
+
+export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
+  if (!Array.isArray(statusUpdates) || statusUpdates.length === 0) {
+    return { success: true, syncedIds: [] };
+  }
+
+  const syncedIds: string[] = [];
+
+  await ordersLock.runExclusive(async () => {
+    const orders = await getOrders(true);
+    let modified = false;
+
+    for (const update of statusUpdates) {
+      if (!update?.orderId || !update?.status) continue;
+      const cleanId = String(update.orderId).trim().toUpperCase();
+      const index = orders.findIndex((o: any) => {
+        if (!o?.id) return false;
+        const oid = String(o.id).trim().toUpperCase();
+        return oid === cleanId || oid === `ORD-${cleanId}` || cleanId === `ORD-${oid}`;
+      });
+
+      if (index !== -1) {
+        const currentUpdated = orders[index].updatedAt || orders[index].createdAt || 0;
+        if (!update.timestamp || update.timestamp >= currentUpdated) {
+          orders[index].status = update.status;
+          orders[index].updatedAt = update.timestamp || Date.now();
+          modified = true;
+        }
+        syncedIds.push(update.id);
+      } else {
+        syncedIds.push(update.id);
+      }
+    }
+
+    if (modified) {
+      await saveOrders(orders);
+    }
+  });
+
+  revalidatePath('/admin');
+  revalidatePath('/admin/orders');
+  return { success: true, syncedIds };
+}
+
+
 export async function getOrderStatus(orderId: string, trackingToken?: string) {
   if (!orderId || typeof orderId !== 'string') {
     return { success: false, error: 'Order ID is required' };

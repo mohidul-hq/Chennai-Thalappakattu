@@ -27,9 +27,13 @@ import {
   Sliders,
   Zap,
   Building2,
+  Wifi,
+  WifiOff,
 } from 'lucide-react';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { getStoredPrinterConfig, saveStoredPrinterConfig, syncStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import { OfflineStorage } from '@/lib/offline/offlineStorage';
+import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 import ZReportModal from '@/components/admin/ZReportModal';
 import { getBusinessDateKey } from '@/lib/reports';
 
@@ -65,8 +69,28 @@ export default function OrdersClient({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [autoPrintKitchenEnabled, setAutoPrintKitchenEnabled] = useState(false);
   const [autoPrintFrontDeskEnabled, setAutoPrintFrontDeskEnabled] = useState(false);
+  const [syncState, setSyncState] = useState<OfflineSyncState>(offlineSyncEngine.getState());
   const [tick, setTick] = useState(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
+
+  // Subscribe to offline sync state updates
+  useEffect(() => {
+    const unsub = offlineSyncEngine.subscribe(setSyncState);
+    return () => unsub();
+  }, []);
+
+  // Merges server orders with pending offline orders so chefs and cashiers see local orders immediately
+  const mergeWithOfflineOrders = async (serverOrders: any[]) => {
+    try {
+      const offlineQueue = await OfflineStorage.getOfflineOrdersQueue();
+      if (!offlineQueue || offlineQueue.length === 0) return serverOrders;
+      const existingIds = new Set((serverOrders || []).map((o: any) => String(o.id || '').toUpperCase()));
+      const unSynced = offlineQueue.filter((off: any) => !existingIds.has(String(off.id || '').toUpperCase()));
+      return [...unSynced, ...serverOrders];
+    } catch {
+      return serverOrders;
+    }
+  };
 
   // Tracks orders that have already been printed in this browser session to strictly guarantee 1 copy
   const autoPrintedIdsRef = useRef<Set<string>>(new Set());
@@ -257,14 +281,22 @@ export default function OrdersClient({
       isPollingRef.current = true;
 
       try {
+        const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+        if (!isOnline) {
+          const merged = await mergeWithOfflineOrders(orders);
+          if (isMounted) setOrders(merged);
+          return;
+        }
+
         const currentTimestamp = await getLatestOrderTimestamp();
         const prevTimestamp = lastTimestampRef.current;
         const isFirstPoll = prevTimestamp === '0';
 
         if (isFirstPoll || currentTimestamp !== prevTimestamp) {
           const freshOrders = await getOrders();
+          const merged = await mergeWithOfflineOrders(freshOrders);
           if (!isMounted) return;
-          setOrders(freshOrders);
+          setOrders(merged);
 
           if (!isFirstPoll && currentTimestamp !== prevTimestamp) {
             playSound();
@@ -418,30 +450,73 @@ export default function OrdersClient({
   }, []);
 
   useEffect(() => {
-    setOrders(initialOrders);
+    mergeWithOfflineOrders(initialOrders).then(setOrders);
   }, [initialOrders]);
 
   const handleUpdateStatus = async (id: string, newStatus: string) => {
     const now = Date.now();
+    // 1. Optimistic UI update
     setOrders(prev => prev.map(o => (o.id === id ? { ...o, status: newStatus, updatedAt: now } : o)));
-    await updateOrderStatus(id, newStatus);
-    addToast('info', `Order status updated to ${newStatus}`);
+
+    // 2. Check if this is an offline order pending in local queue
+    try {
+      const offlineOrders = await OfflineStorage.getOfflineOrdersQueue();
+      const offlineMatch = offlineOrders.find(o => o.id === id);
+      if (offlineMatch) {
+        offlineMatch.status = newStatus as any;
+        await OfflineStorage.saveOfflineOrder(offlineMatch);
+        offlineSyncEngine.broadcastQueueChange();
+        addToast('info', `✓ Order status updated locally to ${newStatus}`);
+        return;
+      }
+    } catch {
+      // ignore
+    }
+
+    // 3. Update server order or queue offline update if unreachable
+    const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+    if (isOnline) {
+      try {
+        await updateOrderStatus(id, newStatus);
+        addToast('info', `Order status updated to ${newStatus}`);
+      } catch (err) {
+        console.warn('updateOrderStatus failed, queuing offline status update:', err);
+        await OfflineStorage.queueOfflineStatusUpdate(id, newStatus);
+        offlineSyncEngine.broadcastQueueChange();
+        addToast('info', `Status updated offline (Queued for sync)`);
+      }
+    } else {
+      await OfflineStorage.queueOfflineStatusUpdate(id, newStatus);
+      offlineSyncEngine.broadcastQueueChange();
+      addToast('info', `Status updated offline (Queued for sync)`);
+    }
   };
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
     try {
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        await offlineSyncEngine.triggerSync();
+      }
       const [freshOrders, freshSummary] = await Promise.all([
         getOrders(),
         getDailySalesSummary(),
       ]);
-      setOrders(freshOrders);
+      const merged = await mergeWithOfflineOrders(freshOrders);
+      setOrders(merged);
       setDailySummary(freshSummary);
       addToast('info', 'Orders and shift metrics refreshed');
     } catch {
-      const freshOrders = await getOrders();
-      setOrders(freshOrders);
-      addToast('info', 'Orders refreshed');
+      try {
+        const freshOrders = await getOrders();
+        const merged = await mergeWithOfflineOrders(freshOrders);
+        setOrders(merged);
+        addToast('info', 'Orders refreshed');
+      } catch {
+        const merged = await mergeWithOfflineOrders(orders);
+        setOrders(merged);
+        addToast('info', 'Viewing local orders (Offline)');
+      }
     } finally {
       setIsRefreshing(false);
     }
@@ -743,6 +818,11 @@ export default function OrdersClient({
                 #{order.invoiceNo}
               </span>
             )}
+            {(order.isOffline || (order.id && String(order.id).startsWith('ORD-OFF'))) && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded shadow-2xs">
+                <WifiOff className="w-2.5 h-2.5 text-amber-600" /> Offline
+              </span>
+            )}
             {isCompleted && (
               <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-green-100 dark:bg-green-900/50 text-green-700 dark:text-green-300 px-1.5 py-0.5 rounded shadow-2xs">
                 <CheckCircle className="w-2.5 h-2.5" /> Done
@@ -875,6 +955,35 @@ export default function OrdersClient({
           <p className="text-muted-foreground mt-1 text-sm">Direct thermal printing and real-time kitchen queue</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {/* Offline / Online Network Indicator Pill & Sync Action */}
+          {syncState.status === 'syncing' ? (
+            <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 text-xs font-bold shadow-xs">
+              <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin" />
+              <span>Syncing...</span>
+            </div>
+          ) : syncState.status === 'offline' || syncState.pendingCount > 0 ? (
+            <button
+              onClick={handleManualRefresh}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95"
+              title="Working Offline. Click to test connection and sync pending orders now."
+            >
+              <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+              <span>
+                Offline {syncState.pendingCount > 0 ? `(${syncState.pendingCount} Queued)` : ''}
+              </span>
+              <span className="text-[10px] underline ml-0.5 opacity-80">Sync</span>
+            </button>
+          ) : (
+            <div
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-xs font-bold shadow-xs"
+              title="Connected to server. Offline-first protection active."
+            >
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <Wifi className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Online</span>
+            </div>
+          )}
+
           {/* Quick Auto-Print Toggle for Kitchen KOT */}
           <button
             onClick={handleToggleAutoPrintKitchen}
