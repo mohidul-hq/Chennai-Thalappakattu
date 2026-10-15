@@ -4,13 +4,19 @@ export type PrintEngine = 'universal' | 'windows-spooler' | 'bluetooth' | 'usb';
 
 export type PaymentMethod = 'Cash' | 'UPI' | 'Card' | 'Pending';
 
+export type FrontDeskPrintMode = 'kot_and_bill' | 'bill_only';
+
 export interface PrinterConfig {
   paperWidth: PaperWidth;
   engine: PrintEngine;
   windowsPrinterName?: string;
+  kitchenPrinterName?: string;
+  frontDeskPrinterName?: string;
   autoCut: boolean;
   openCashDrawer: boolean;
   autoPrintKot: boolean;
+  autoPrintFrontDesk?: boolean;
+  frontDeskPrintMode?: FrontDeskPrintMode;
   upiId?: string;
   gstin?: string;
   fssai?: string;

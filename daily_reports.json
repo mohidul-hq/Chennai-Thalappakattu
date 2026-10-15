@@ -1,6 +1,35 @@
 {
-  "lastResetBusinessDate": "2026-10-13",
+  "lastResetBusinessDate": "2026-10-15",
   "reports": [
+    {
+      "dateKey": "2026-10-13",
+      "formattedDate": "13 Oct 2026",
+      "closedAt": 1792033143638,
+      "isAutoClosed": true,
+      "totalOrders": 6,
+      "dineInOrders": 6,
+      "takeawayOrders": 0,
+      "completedOrders": 3,
+      "cancelledOrders": 0,
+      "totalRevenue": 1680,
+      "cashRevenue": 1680,
+      "upiRevenue": 0,
+      "cardRevenue": 0,
+      "totalDiscount": 0,
+      "totalTax": 0,
+      "itemsSold": [
+        {
+          "name": "Chicken Manchurian",
+          "quantity": 7,
+          "totalAmount": 1400
+        },
+        {
+          "name": "Chicken Burbura",
+          "quantity": 1,
+          "totalAmount": 280
+        }
+      ]
+    },
     {
       "dateKey": "2026-10-12",
       "formattedDate": "12 Oct 2026",

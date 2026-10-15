@@ -1248,7 +1248,7 @@
     "theme": "default",
     "frontPageImage": "/uploads/1790744935544-1b44525f_c385_488d_ad2c_440256f6ce2f_930803.avif",
     "mapUrl": "",
-    "visitors": 9,
+    "visitors": 11,
     "isMaintenanceMode": false,
     "loyalty": {
       "enabled": false,
@@ -1270,9 +1270,13 @@
     "printer": {
       "paperWidth": "80mm",
       "autoPrintKot": false,
+      "autoPrintFrontDesk": true,
+      "frontDeskPrintMode": "kot_and_bill",
+      "kitchenPrinterName": "",
+      "frontDeskPrinterName": "",
+      "windowsPrinterName": "",
       "upiId": "mohidulh71-2@okhdfcbank",
-      "footerMessage": "Thank you for dining with us! Visit again.",
-      "windowsPrinterName": ""
+      "footerMessage": "Thank you for dining with us! Visit again."
     },
     "pos": {
       "tableCount": 10,

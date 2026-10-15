@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard } from 'lucide-react';
+import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, UtensilsCrossed, Building2, Zap, ArrowRight } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword } from '@/app/actions';
 import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
@@ -18,12 +18,28 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [gstin, setGstin] = useState(settings.gstin || '');
   const [fssai, setFssai] = useState(settings.fssai || '');
   const [printerPaperWidth, setPrinterPaperWidth] = useState<'58mm' | '80mm'>(settings.printer?.paperWidth || '80mm');
-  const [printerAutoPrint, setPrinterAutoPrint] = useState<boolean>(settings.printer?.autoPrintKot ?? false);
+  const [kitchenAutoPrint, setKitchenAutoPrint] = useState<boolean>(settings.printer?.autoPrintKot ?? false);
+  const [selectedKitchenPrinter, setSelectedKitchenPrinter] = useState<string>(
+    settings.printer?.kitchenPrinterName !== undefined
+      ? settings.printer.kitchenPrinterName
+      : (settings.printer?.windowsPrinterName || '')
+  );
+
+  const [frontDeskAutoPrint, setFrontDeskAutoPrint] = useState<boolean>(settings.printer?.autoPrintFrontDesk ?? false);
+  const [frontDeskPrintMode, setFrontDeskPrintMode] = useState<'kot_and_bill' | 'bill_only'>(
+    settings.printer?.frontDeskPrintMode || 'kot_and_bill'
+  );
+  const [selectedFrontDeskPrinter, setSelectedFrontDeskPrinter] = useState<string>(
+    settings.printer?.frontDeskPrinterName !== undefined
+      ? settings.printer.frontDeskPrinterName
+      : (settings.printer?.windowsPrinterName || '')
+  );
+
   const [upiId, setUpiId] = useState<string>(settings.printer?.upiId || '');
   const [footerMessage, setFooterMessage] = useState<string>(settings.printer?.footerMessage || 'Thank you for dining with us! Visit again.');
-  const [selectedWindowsPrinter, setSelectedWindowsPrinter] = useState<string>(settings.printer?.windowsPrinterName || '');
   const [availablePrinters, setAvailablePrinters] = useState<string[]>([]);
-  const [isTestingPrint, setIsTestingPrint] = useState<boolean>(false);
+  const [isTestingKitchen, setIsTestingKitchen] = useState<boolean>(false);
+  const [isTestingFrontDesk, setIsTestingFrontDesk] = useState<boolean>(false);
 
   // POS Preferences state
   const [tableCount, setTableCount] = useState<number>(settings.pos?.tableCount ?? 10);
@@ -201,23 +217,43 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
     }
   };
 
-  const handleTestPrint = async () => {
-    setIsTestingPrint(true);
+  const handleTestPrintKitchen = async () => {
+    setIsTestingKitchen(true);
+    try {
+      const res = await PrinterService.printTestReceipt(restaurantName, {
+        paperWidth: printerPaperWidth,
+        windowsPrinterName: selectedKitchenPrinter,
+      }, 'KITCHEN');
+      if (res.success) {
+        alert(`✓ Kitchen test ticket sent to: ${selectedKitchenPrinter || 'Default Printer'}!`);
+      } else {
+        alert('Kitchen test print failed: ' + res.message);
+      }
+    } catch (err: any) {
+      alert('Error printing kitchen test ticket: ' + err.message);
+    } finally {
+      setIsTestingKitchen(false);
+    }
+  };
+
+  const handleTestPrintFrontDesk = async () => {
+    setIsTestingFrontDesk(true);
     try {
       const res = await PrinterService.printTestReceipt(restaurantName, {
         paperWidth: printerPaperWidth,
         upiId,
         footerMessage,
-      });
+        windowsPrinterName: selectedFrontDeskPrinter,
+      }, 'FRONT DESK');
       if (res.success) {
-        alert('Test receipt sent to printer!');
+        alert(`✓ Front Desk test receipt sent to: ${selectedFrontDeskPrinter || 'Default Printer'}!`);
       } else {
-        alert('Print failed: ' + res.message);
+        alert('Front Desk test print failed: ' + res.message);
       }
     } catch (err: any) {
-      alert('Error printing test receipt: ' + err.message);
+      alert('Error printing front desk test receipt: ' + err.message);
     } finally {
-      setIsTestingPrint(false);
+      setIsTestingFrontDesk(false);
     }
   };
 
@@ -242,10 +278,14 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       },
       printer: {
         paperWidth: printerPaperWidth,
-        autoPrintKot: printerAutoPrint,
+        autoPrintKot: kitchenAutoPrint,
+        autoPrintFrontDesk: frontDeskAutoPrint,
+        frontDeskPrintMode,
+        kitchenPrinterName: selectedKitchenPrinter,
+        frontDeskPrinterName: selectedFrontDeskPrinter,
+        windowsPrinterName: selectedKitchenPrinter || selectedFrontDeskPrinter || '',
         upiId,
         footerMessage,
-        windowsPrinterName: selectedWindowsPrinter,
       },
       loyalty: {
         enabled: loyaltyEnabled,
@@ -266,12 +306,16 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
     await updateSettings(payload);
     saveStoredPrinterConfig({
       paperWidth: printerPaperWidth,
-      autoPrintKot: printerAutoPrint,
+      autoPrintKot: kitchenAutoPrint,
+      autoPrintFrontDesk: frontDeskAutoPrint,
+      frontDeskPrintMode,
+      kitchenPrinterName: selectedKitchenPrinter,
+      frontDeskPrinterName: selectedFrontDeskPrinter,
+      windowsPrinterName: selectedKitchenPrinter || selectedFrontDeskPrinter || '',
       upiId,
       gstin,
       fssai,
       footerMessage,
-      windowsPrinterName: selectedWindowsPrinter,
       engine: 'windows-spooler',
     });
     setSettings(payload);
@@ -571,134 +615,319 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           </div>
         </section>
 
-        {/* Thermal Printer & POS Section */}
+        {/* Thermal Printer & Multi-Station POS Section */}
         <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
-          <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <Printer className="w-5 h-5 text-blue-600" />
-              <h2 className="font-semibold text-lg">Thermal Printer & POS Settings</h2>
+          <div className="border-b border-border bg-muted/20 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 rounded-lg">
+                <Printer className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="font-semibold text-lg">Thermal Printers & Multi-Station Routing</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Configure independent printers for Kitchen Cook Station and Front Desk Cashier
+                </p>
+              </div>
             </div>
-            <button
-              onClick={handleTestPrint}
-              disabled={isTestingPrint}
-              className="text-xs bg-blue-600 hover:bg-blue-700 text-white font-bold px-3 py-1.5 rounded-md transition-colors flex items-center gap-1.5"
-            >
-              <Printer className="w-3.5 h-3.5" />
-              {isTestingPrint ? 'Printing...' : 'Print Test Ticket'}
-            </button>
           </div>
 
-          <div className="p-6 flex flex-col gap-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">Default Paper Roll Size</label>
-                <div className="flex rounded-md border border-border p-1 bg-muted/20">
-                  <button
-                    type="button"
-                    onClick={() => setPrinterPaperWidth('58mm')}
-                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
-                      printerPaperWidth === '58mm' ? 'bg-blue-600 text-white shadow-xs' : 'text-muted-foreground'
-                    }`}
-                  >
-                    58mm (2-Inch Roll)
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPrinterPaperWidth('80mm')}
-                    className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
-                      printerPaperWidth === '80mm' ? 'bg-blue-600 text-white shadow-xs' : 'text-muted-foreground'
-                    }`}
-                  >
-                    80mm (3-Inch Roll)
-                  </button>
+          <div className="p-6 flex flex-col gap-6">
+            {/* Visual Multi-Station Routing Banner */}
+            <div className="p-4 rounded-xl bg-gradient-to-r from-amber-500/10 via-blue-500/10 to-emerald-500/10 border border-blue-500/20 text-xs flex flex-col gap-2">
+              <span className="font-bold text-foreground flex items-center gap-1.5">
+                <Zap className="w-4 h-4 text-amber-500" />
+                Automated Order Routing System
+              </span>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-1">
+                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-background/80 border border-border shadow-2xs">
+                  <div className="p-1.5 rounded-md bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300">
+                    <ChefHat className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="font-bold text-foreground">1. Kitchen Station</div>
+                    <div className="text-[11px] text-muted-foreground">Auto-prints Kitchen Order Ticket (KOT) for chefs</div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-background/80 border border-border shadow-2xs">
+                  <div className="p-1.5 rounded-md bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300">
+                    <Building2 className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="font-bold text-foreground">2. Front Desk Station</div>
+                    <div className="text-[11px] text-muted-foreground">Auto-prints KOT + Customer Bill (or Bill Only)</div>
+                  </div>
                 </div>
               </div>
+            </div>
 
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">Auto-Print Kitchen Ticket (KOT)</label>
-                <div className="flex items-center h-full pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
+            {/* Station 1 & Station 2 Cards Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+              {/* Station 1: Kitchen Printer Card */}
+              <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-900/40 bg-amber-50/20 dark:bg-amber-950/10 flex flex-col gap-4">
+                <div className="flex items-center justify-between border-b border-amber-200/60 dark:border-amber-900/40 pb-3">
+                  <div className="flex items-center gap-2">
+                    <div className="p-1.5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200">
+                      <ChefHat className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-sm text-foreground">👨‍🍳 Kitchen Printer</h3>
+                      <p className="text-[11px] text-muted-foreground">Dedicated Cook Station Printer</p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
+                    KOT Station
+                  </span>
+                </div>
+
+                {/* Printer Selection */}
+                <div className="grid gap-1.5">
+                  <label className="text-xs font-semibold text-foreground">Select Kitchen Printer</label>
+                  <select
+                    value={selectedKitchenPrinter}
+                    onChange={e => setSelectedKitchenPrinter(e.target.value)}
+                    className="border border-border rounded-lg px-3 py-2 bg-background text-xs outline-none focus:border-amber-500 font-medium"
+                  >
+                    <option value="">Default Windows Printer</option>
+                    {availablePrinters.map(p => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[11px] text-muted-foreground">
+                    Device for printing tickets directly into the kitchen
+                  </span>
+                </div>
+
+                {/* Kitchen Auto-Print Toggle */}
+                <div className="p-3 rounded-lg bg-background border border-border">
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
                     <input
                       type="checkbox"
-                      checked={printerAutoPrint}
-                      onChange={e => setPrinterAutoPrint(e.target.checked)}
-                      className="rounded border-border text-blue-600 h-4 w-4"
+                      checked={kitchenAutoPrint}
+                      onChange={e => setKitchenAutoPrint(e.target.checked)}
+                      className="mt-0.5 rounded border-border text-amber-600 h-4 w-4 shrink-0 focus:ring-amber-500"
                     />
-                    <span className="text-sm">Auto-print KOT when order arrives from QR menu</span>
+                    <div>
+                      <span className="text-xs font-bold text-foreground block">Auto-Print Kitchen Ticket (KOT)</span>
+                      <span className="text-[11px] text-muted-foreground leading-relaxed block mt-0.5">
+                        Immediately print 1 KOT copy to Kitchen when customer places order
+                      </span>
+                    </div>
                   </label>
                 </div>
+
+                {/* Test Kitchen Printer Button */}
+                <button
+                  type="button"
+                  onClick={handleTestPrintKitchen}
+                  disabled={isTestingKitchen}
+                  className="mt-auto flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-100/60 dark:bg-amber-900/30 hover:bg-amber-100 text-amber-900 dark:text-amber-200 text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-2xs"
+                >
+                  <Printer className={`w-3.5 h-3.5 ${isTestingKitchen ? 'animate-spin' : ''}`} />
+                  <span>{isTestingKitchen ? 'Printing Test...' : 'Test Kitchen Printer'}</span>
+                </button>
+              </div>
+
+              {/* Station 2: Front Desk / Cashier Printer Card */}
+              <div className="p-4 rounded-xl border border-blue-200 dark:border-blue-900/40 bg-blue-50/20 dark:bg-blue-950/10 flex flex-col gap-4">
+                <div className="flex items-center justify-between border-b border-blue-200/60 dark:border-blue-900/40 pb-3">
+                  <div className="flex items-center gap-2">
+                    <div className="p-1.5 rounded-md bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-200">
+                      <Building2 className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-sm text-foreground">🏢 Front Desk Printer</h3>
+                      <p className="text-[11px] text-muted-foreground">Cashier & Reception Counter</p>
+                    </div>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-800">
+                    Front Counter
+                  </span>
+                </div>
+
+                {/* Printer Selection */}
+                <div className="grid gap-1.5">
+                  <label className="text-xs font-semibold text-foreground">Select Front Desk Printer</label>
+                  <select
+                    value={selectedFrontDeskPrinter}
+                    onChange={e => setSelectedFrontDeskPrinter(e.target.value)}
+                    className="border border-border rounded-lg px-3 py-2 bg-background text-xs outline-none focus:border-blue-500 font-medium"
+                  >
+                    <option value="">Default Windows Printer</option>
+                    {availablePrinters.map(p => (
+                      <option key={p} value={p}>
+                        {p}
+                      </option>
+                    ))}
+                  </select>
+                  <span className="text-[11px] text-muted-foreground">
+                    Device for front desk receipts, customer bills & duplicate tickets
+                  </span>
+                </div>
+
+                {/* Front Desk Auto-Print Toggle */}
+                <div className="p-3 rounded-lg bg-background border border-border">
+                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={frontDeskAutoPrint}
+                      onChange={e => setFrontDeskAutoPrint(e.target.checked)}
+                      className="mt-0.5 rounded border-border text-blue-600 h-4 w-4 shrink-0 focus:ring-blue-500"
+                    />
+                    <div>
+                      <span className="text-xs font-bold text-foreground block">Auto-Print to Front Desk</span>
+                      <span className="text-[11px] text-muted-foreground leading-relaxed block mt-0.5">
+                        Immediately print at front desk when any order is received
+                      </span>
+                    </div>
+                  </label>
+                </div>
+
+                {/* Front Desk Print Behavior: KOT + Bill vs Bill Only */}
+                <div className="grid gap-1.5">
+                  <label className="text-xs font-semibold text-foreground">Front Desk Print Mode</label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setFrontDeskPrintMode('kot_and_bill')}
+                      className={`p-2.5 rounded-lg border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+                        frontDeskPrintMode === 'kot_and_bill'
+                          ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 shadow-xs'
+                          : 'border-border bg-background hover:bg-muted/50 text-muted-foreground'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className={`text-xs font-bold ${frontDeskPrintMode === 'kot_and_bill' ? 'text-blue-700 dark:text-blue-300' : 'text-foreground'}`}>
+                          KOT + Bill
+                        </span>
+                        {frontDeskPrintMode === 'kot_and_bill' && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
+                        )}
+                      </div>
+                      <span className="text-[10px] text-muted-foreground leading-tight">
+                        Prints 1 Kitchen ticket + 1 Customer Bill
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setFrontDeskPrintMode('bill_only')}
+                      className={`p-2.5 rounded-lg border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+                        frontDeskPrintMode === 'bill_only'
+                          ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 shadow-xs'
+                          : 'border-border bg-background hover:bg-muted/50 text-muted-foreground'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className={`text-xs font-bold ${frontDeskPrintMode === 'bill_only' ? 'text-blue-700 dark:text-blue-300' : 'text-foreground'}`}>
+                          Bill Only
+                        </span>
+                        {frontDeskPrintMode === 'bill_only' && (
+                          <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
+                        )}
+                      </div>
+                      <span className="text-[10px] text-muted-foreground leading-tight">
+                        Prints Customer Tax Bill only
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {/* Test Front Desk Printer Button */}
+                <button
+                  type="button"
+                  onClick={handleTestPrintFrontDesk}
+                  disabled={isTestingFrontDesk}
+                  className="mt-auto flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-100/60 dark:bg-blue-900/30 hover:bg-blue-100 text-blue-900 dark:text-blue-200 text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-2xs"
+                >
+                  <Printer className={`w-3.5 h-3.5 ${isTestingFrontDesk ? 'animate-spin' : ''}`} />
+                  <span>{isTestingFrontDesk ? 'Printing Test...' : 'Test Front Desk Printer'}</span>
+                </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">GSTIN / Tax Number (Printed on Bill)</label>
+            {/* Common Format & Receipt Styling */}
+            <div className="border-t border-border pt-4">
+              <h3 className="font-semibold text-sm mb-3 text-foreground">Common Paper & Receipt Options</h3>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium">Paper Roll Size</label>
+                  <div className="flex rounded-md border border-border p-1 bg-muted/20">
+                    <button
+                      type="button"
+                      onClick={() => setPrinterPaperWidth('58mm')}
+                      className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
+                        printerPaperWidth === '58mm' ? 'bg-blue-600 text-white shadow-xs' : 'text-muted-foreground'
+                      }`}
+                    >
+                      58mm (2-Inch Roll)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPrinterPaperWidth('80mm')}
+                      className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
+                        printerPaperWidth === '80mm' ? 'bg-blue-600 text-white shadow-xs' : 'text-muted-foreground'
+                      }`}
+                    >
+                      80mm (3-Inch Roll)
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium">Receipt Footer Message</label>
+                  <input
+                    value={footerMessage}
+                    onChange={e => setFooterMessage(e.target.value)}
+                    type="text"
+                    placeholder="e.g. Thank you for dining with us! Visit again."
+                    className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium">GSTIN / Tax Number (Printed on Bill)</label>
+                  <input
+                    value={gstin}
+                    onChange={e => setGstin(e.target.value)}
+                    type="text"
+                    placeholder="e.g. 35AAAAA0000A1Z5"
+                    className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+                  />
+                </div>
+
+                <div className="grid gap-2">
+                  <label className="text-sm font-medium">FSSAI License No. (Printed on Bill)</label>
+                  <input
+                    value={fssai}
+                    onChange={e => setFssai(e.target.value)}
+                    type="text"
+                    placeholder="e.g. 10020031000123"
+                    className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-2 mt-4">
+                <label className="text-sm font-medium flex items-center gap-1.5">
+                  <QrCode className="w-4 h-4 text-blue-600" />
+                  UPI ID for Dynamic Payment QR Code
+                </label>
                 <input
-                  value={gstin}
-                  onChange={e => setGstin(e.target.value)}
+                  value={upiId}
+                  onChange={e => setUpiId(e.target.value)}
                   type="text"
-                  placeholder="e.g. 35AAAAA0000A1Z5"
+                  placeholder="e.g. 9933205840@okaxis or hotelpos@okhdfcbank"
                   className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
                 />
+                <span className="text-xs text-muted-foreground">
+                  When provided, a scannable payment QR code will be generated on every customer bill.
+                </span>
               </div>
-
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">FSSAI License No. (Printed on Bill)</label>
-                <input
-                  value={fssai}
-                  onChange={e => setFssai(e.target.value)}
-                  type="text"
-                  placeholder="e.g. 10020031000123"
-                  className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
-                />
-              </div>
-            </div>
-
-            <div className="grid gap-2">
-              <label className="text-sm font-medium flex items-center gap-1.5">
-                <QrCode className="w-4 h-4 text-blue-600" />
-                UPI ID for Dynamic Payment QR Code
-              </label>
-              <input
-                value={upiId}
-                onChange={e => setUpiId(e.target.value)}
-                type="text"
-                placeholder="e.g. 9933205840@okaxis or hotelpos@okhdfcbank"
-                className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
-              />
-              <span className="text-xs text-muted-foreground">
-                When provided, a scannable payment QR code will be generated on every customer bill.
-              </span>
-            </div>
-
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Silent Windows Printer (Direct Spooler)</label>
-              <select
-                value={selectedWindowsPrinter}
-                onChange={e => setSelectedWindowsPrinter(e.target.value)}
-                className="border border-border rounded-md px-3 py-2 bg-background text-sm outline-none focus:border-primary"
-              >
-                <option value="">Default Windows Printer</option>
-                {availablePrinters.map(p => (
-                  <option key={p} value={p}>
-                    {p}
-                  </option>
-                ))}
-              </select>
-              <span className="text-xs text-muted-foreground">
-                Select your printer (e.g. EPSON or Thermal printer) to enable zero-popup direct spooling.
-              </span>
-            </div>
-
-            <div className="grid gap-2">
-              <label className="text-sm font-medium">Receipt Footer Message</label>
-              <input
-                value={footerMessage}
-                onChange={e => setFooterMessage(e.target.value)}
-                type="text"
-                placeholder="e.g. Thank you for dining with us! Visit again."
-                className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
-              />
             </div>
           </div>
         </section>

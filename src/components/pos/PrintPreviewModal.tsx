@@ -286,6 +286,16 @@ export default function PrintPreviewModal({
               </div>
             </div>
 
+            {/* Active Destination Station indicator */}
+            <div className="flex items-center justify-between p-2 rounded-lg bg-background border border-border text-[11px]">
+              <span className="text-muted-foreground font-medium">Printer Destination:</span>
+              <span className="font-semibold text-foreground flex items-center gap-1">
+                {activeTab === 'kot'
+                  ? `👨‍🍳 Kitchen (${config.kitchenPrinterName || config.windowsPrinterName || 'Default Printer'})`
+                  : `🏢 Front Desk (${config.frontDeskPrinterName || config.windowsPrinterName || 'Default Printer'})`}
+              </span>
+            </div>
+
             {/* UPI ID setting */}
             <div className="flex items-center gap-2">
               <span className="font-semibold text-muted-foreground whitespace-nowrap">UPI ID (for QR):</span>

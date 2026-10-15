@@ -57,19 +57,22 @@ export class PrinterService {
   ): Promise<{ success: boolean; message?: string }> {
     return this.enqueuePrint(async () => {
       const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
+      const targetPrinter = overrideConfig?.windowsPrinterName !== undefined
+        ? overrideConfig.windowsPrinterName
+        : (config.kitchenPrinterName || config.windowsPrinterName || '');
 
       try {
         // 1. If running in Electron desktop client (.exe), use native silent printing (zero popups)
         const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI?.isElectron);
         if (isElectron) {
           const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
           return { success };
         }
 
         const useWindows =
           config.engine === 'windows-spooler' ||
-          Boolean(config.windowsPrinterName && config.windowsPrinterName.trim());
+          Boolean(targetPrinter && targetPrinter.trim());
 
         if (useWindows) {
           const formatter = new TextFormatter(config.paperWidth);
@@ -91,7 +94,7 @@ export class PrinterService {
           lines.push(formatter.divider('='));
           lines.push(formatter.center(`Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`));
           lines.push('\r\n\r\n\r\n');
-          const winRes = await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
+          const winRes = await printSilentViaWindows(lines.join('\r\n'), targetPrinter);
           if (winRes.success) return winRes;
           console.warn('Direct Windows spooler message:', winRes.message, '- falling back to Universal Print');
         }
@@ -112,7 +115,7 @@ export class PrinterService {
 
         // Universal Driverless Print (only for universal engine)
         const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
-        const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
         return { success };
       } catch (err: any) {
         console.warn('Print error:', err.message || err);
@@ -121,7 +124,7 @@ export class PrinterService {
         }
         try {
           const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
           return { success, message: 'Printed via Universal Print' };
         } catch (fallbackErr: any) {
           return { success: false, message: fallbackErr.message || 'Print failed' };
@@ -147,6 +150,9 @@ export class PrinterService {
   ): Promise<{ success: boolean; message?: string }> {
     return this.enqueuePrint(async () => {
       const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
+      const targetPrinter = overrideConfig?.windowsPrinterName !== undefined
+        ? overrideConfig.windowsPrinterName
+        : (config.frontDeskPrinterName || config.windowsPrinterName || '');
 
       try {
         // 1. If running in Electron desktop client (.exe), use native silent printing (zero popups)
@@ -158,13 +164,13 @@ export class PrinterService {
             config,
             isDuplicate
           );
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
           return { success };
         }
 
         const useWindows =
           config.engine === 'windows-spooler' ||
-          Boolean(config.windowsPrinterName && config.windowsPrinterName.trim());
+          Boolean(targetPrinter && targetPrinter.trim());
 
         if (useWindows) {
           const formatter = new TextFormatter(config.paperWidth);
@@ -200,7 +206,7 @@ export class PrinterService {
           }
           lines.push(formatter.center(config.footerMessage || 'Thank you! Visit us again!'));
           lines.push('\r\n\r\n\r\n');
-          const winRes = await printSilentViaWindows(lines.join('\r\n'), config.windowsPrinterName);
+          const winRes = await printSilentViaWindows(lines.join('\r\n'), targetPrinter);
           if (winRes.success) return winRes;
           console.warn('Direct Windows spooler message:', winRes.message, '- falling back to Universal Print');
         }
@@ -226,7 +232,7 @@ export class PrinterService {
           config,
           isDuplicate
         );
-        const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
         return { success };
       } catch (err: any) {
         console.warn('Print error:', err.message || err);
@@ -240,7 +246,7 @@ export class PrinterService {
             config,
             isDuplicate
           );
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
           return { success, message: 'Printed via Universal Print' };
         } catch (fallbackErr: any) {
           return { success: false, message: fallbackErr.message || 'Print failed' };
@@ -259,12 +265,15 @@ export class PrinterService {
   ): Promise<{ success: boolean; message?: string }> {
     return this.enqueuePrint(async () => {
       const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
+      const targetPrinter = overrideConfig?.windowsPrinterName !== undefined
+        ? overrideConfig.windowsPrinterName
+        : (config.frontDeskPrinterName || config.windowsPrinterName || '');
 
       try {
         const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI?.isElectron);
         if (isElectron) {
           const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
           return { success };
         }
 
@@ -283,13 +292,13 @@ export class PrinterService {
         }
 
         const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
-        const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
         return { success };
       } catch (err: any) {
         console.warn('Direct printer failed, fallback to Universal Print:', err);
         try {
           const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
           return { success, message: 'Printed via Universal Print (Fallback)' };
         } catch (fallbackErr: any) {
           return { success: false, message: fallbackErr.message || 'Print failed' };
@@ -335,22 +344,58 @@ export class PrinterService {
   }
 
   /**
+   * Prints Front Desk tickets based on configured frontDeskPrintMode:
+   * - 'kot_and_bill': prints KOT copy followed by Customer Bill to Front Desk printer
+   * - 'bill_only': prints Customer Bill only to Front Desk printer
+   */
+  static async printFrontDeskOrder(
+    order: POSOrder,
+    kot: KOTBatch,
+    restaurantDetails: {
+      name: string;
+      address?: string;
+      phone?: string;
+      gstin?: string;
+      fssai?: string;
+    },
+    overrideConfig?: Partial<PrinterConfig>
+  ): Promise<{ success: boolean; message?: string }> {
+    const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
+    const frontDeskPrinter = overrideConfig?.windowsPrinterName !== undefined
+      ? overrideConfig.windowsPrinterName
+      : (config.frontDeskPrinterName || config.windowsPrinterName || '');
+    const mode = config.frontDeskPrintMode || 'kot_and_bill';
+
+    const targetConfig: Partial<PrinterConfig> = {
+      ...config,
+      windowsPrinterName: frontDeskPrinter,
+    };
+
+    if (mode === 'kot_and_bill') {
+      return this.printKOTAndBill(kot, order, restaurantDetails, targetConfig);
+    } else {
+      return this.printCustomerBill(order, restaurantDetails, false, targetConfig);
+    }
+  }
+
+  /**
    * Prints a sample test ticket to verify printer alignment and paper feed.
    */
   static async printTestReceipt(
     restaurantName = 'Hotel POS',
-    overrideConfig?: Partial<PrinterConfig>
+    overrideConfig?: Partial<PrinterConfig>,
+    stationTitle = 'TEST'
   ): Promise<{ success: boolean; message?: string }> {
     const sampleKot: KOTBatch = {
       id: 'TEST-' + Date.now(),
       batchNumber: 1,
       timestamp: Date.now(),
       orderId: 'TEST-001',
-      tableNumber: 'TEST',
+      tableNumber: stationTitle,
       type: 'NEW',
       items: [
-        { name: 'Thermal Printer Test Item 1', quantity: 2, notes: 'Crispy & Hot' },
-        { name: 'Paper Alignment Test 2', quantity: 1, notes: 'OK' },
+        { name: `${stationTitle} Printer OK`, quantity: 1, notes: `${restaurantName} Alignment Test` },
+        { name: 'Paper Cutter Test', quantity: 1, notes: 'Auto-cut check' },
       ],
     };
 

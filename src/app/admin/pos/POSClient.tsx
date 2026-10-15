@@ -378,16 +378,41 @@ export default function POSClient({
         };
 
         // Immediate silent print triggers (passing authoritative server printer settings)
+        const kitchenPrinter = settings?.printer?.kitchenPrinterName || settings?.printer?.windowsPrinterName || '';
+        const frontDeskPrinter = settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '';
+
         if (printType === 'kot') {
-          PrinterService.printKOT(kotData, false, settings?.printer);
+          PrinterService.printKOT(kotData, false, {
+            ...settings?.printer,
+            windowsPrinterName: kitchenPrinter,
+          });
           recordOrderPrint(res.orderId, 'kot');
         } else if (printType === 'bill') {
-          PrinterService.printCustomerBill(fullOrder, restaurantDetails, false, settings?.printer);
+          PrinterService.printCustomerBill(fullOrder, restaurantDetails, false, {
+            ...settings?.printer,
+            windowsPrinterName: frontDeskPrinter,
+          });
           recordOrderPrint(res.orderId, 'bill');
         } else if (printType === 'both') {
-          // Prints KOT and Customer Bill both separately in clean serialized queue
-          PrinterService.printKOTAndBill(kotData, fullOrder, restaurantDetails, settings?.printer);
+          // 1. Send KOT to Kitchen Printer
+          PrinterService.printKOT(kotData, false, {
+            ...settings?.printer,
+            windowsPrinterName: kitchenPrinter,
+          });
           recordOrderPrint(res.orderId, 'kot');
+
+          // 2. Send tickets to Front Desk Printer according to Front Desk print mode
+          if (settings?.printer?.frontDeskPrintMode === 'kot_and_bill') {
+            PrinterService.printKOTAndBill(kotData, fullOrder, restaurantDetails, {
+              ...settings?.printer,
+              windowsPrinterName: frontDeskPrinter,
+            });
+          } else {
+            PrinterService.printCustomerBill(fullOrder, restaurantDetails, false, {
+              ...settings?.printer,
+              windowsPrinterName: frontDeskPrinter,
+            });
+          }
           recordOrderPrint(res.orderId, 'bill');
         }
 

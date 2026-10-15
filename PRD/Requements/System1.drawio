@@ -1,0 +1,140 @@
+<mxfile host="65bd71144e">
+    <diagram id="client_presentation" name="Simple Client Flow">
+        <mxGraphModel dx="1400" dy="900" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1450" pageHeight="950" background="#f8fafc" math="0" shadow="0">
+            <root>
+                <mxCell id="0"/>
+                <mxCell id="1" parent="0"/>
+
+                <!-- ========================================== -->
+                <!-- HEADER TITLE BAR                           -->
+                <!-- ========================================== -->
+                <mxCell id="header" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1e293b;strokeColor=#0f172a;shadow=1;" vertex="1" parent="1">
+                    <mxGeometry x="40" y="25" width="1370" height="70" as="geometry"/>
+                </mxCell>
+                <mxCell id="header_text" value="&lt;font color=&quot;#ffffff&quot;&gt;&lt;b style=&quot;font-size: 20px;&quot;&gt;SHIFA HOTEL — HOW THE SMART RESTAURANT SYSTEM WORKS&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size: 13px; color: #94a3b8;&quot;&gt;Simple 3-Step Flow: From Customer Order ➔ Central POS Screen ➔ Instant Kitchen Cooking &amp;amp; Bill&lt;/span&gt;&lt;/font&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;spacingLeft=15;" vertex="1" parent="1">
+                    <mxGeometry x="50" y="30" width="850" height="60" as="geometry"/>
+                </mxCell>
+                <mxCell id="header_pills" value="&lt;span style=&quot;background-color:#0f172a; color:#38bdf8; padding:6px 12px; border-radius:15px; font-weight:bold; font-size:12px;&quot;&gt;⚡ Easy to Use&lt;/span&gt;   &lt;span style=&quot;background-color:#0f172a; color:#4ade80; padding:6px 12px; border-radius:15px; font-weight:bold; font-size:12px;&quot;&gt;● Works Offline&lt;/span&gt;   &lt;span style=&quot;background-color:#0f172a; color:#fbbf24; padding:6px 12px; border-radius:15px; font-weight:bold; font-size:12px;&quot;&gt;🖨️ Auto-Print KOT&lt;/span&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=right;verticalAlign=middle;whiteSpace=wrap;rounded=0;spacingRight=15;" vertex="1" parent="1">
+                    <mxGeometry x="920" y="35" width="470" height="50" as="geometry"/>
+                </mxCell>
+
+                <!-- ========================================== -->
+                <!-- STEP 1: HOW ORDERS COME IN (LEFT COLUMN)   -->
+                <!-- ========================================== -->
+                <mxCell id="step1_container" value="STEP 1: WHERE ORDERS COME FROM" style="swimlane;whiteSpace=wrap;html=1;fillColor=#f1f5f9;strokeColor=#cbd5e1;fontStyle=1;fontSize=13;fontColor=#0f172a;rounded=1;shadow=1;startSize=30;" vertex="1" parent="1">
+                    <mxGeometry x="40" y="115" width="370" height="520" as="geometry"/>
+                </mxCell>
+
+                <!-- Card 1A: Dine-In QR -->
+                <mxCell id="card_dinein" value="&lt;div style=&quot;text-align:left; padding:5px;&quot;&gt;&lt;b style=&quot;font-size:15px; color:#0284c7;&quot;&gt;📱 1. Dine-In (Table QR Code)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11.5px; color:#334155; line-height:1.5;&quot;&gt;• Guest sits at any table (e.g. Table 4)&lt;br&gt;• Scans QR code with camera phone&lt;br&gt;• Digital menu opens instantly (no app download)&lt;br&gt;• Selects food items &amp;amp; taps &lt;b style=&quot;color:#0284c7;&quot;&gt;Order Now&lt;/b&gt;&lt;br&gt;&lt;b style=&quot;color:#16a34a;&quot;&gt;✔ No waiting for a busy waiter!&lt;/b&gt;&lt;/span&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#e0f2fe;strokeColor=#38bdf8;fontColor=#0f172a;shadow=1;" vertex="1" parent="step1_container">
+                    <mxGeometry x="20" y="45" width="330" height="115" as="geometry"/>
+                </mxCell>
+
+                <!-- Card 1B: Swiggy & Zomato -->
+                <mxCell id="card_aggregators" value="&lt;div style=&quot;text-align:left; padding:5px;&quot;&gt;&lt;b style=&quot;font-size:15px; color:#ea580c;&quot;&gt;🛵 2. Swiggy &amp;amp; Zomato Orders&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11.5px; color:#334155; line-height:1.5;&quot;&gt;• Online customer orders from app&lt;br&gt;• Notification pops up on POS screen&lt;br&gt;• Cashier clicks &lt;b style=&quot;color:#16a34a;&quot;&gt;[ACCEPT]&lt;/b&gt; (or auto-accepts)&lt;br&gt;• In case rush / sold out ➔ Click &lt;b style=&quot;color:#dc2626;&quot;&gt;[REJECT]&lt;/b&gt;&lt;br&gt;&lt;b style=&quot;color:#ea580c;&quot;&gt;✔ Zero missed online food orders!&lt;/b&gt;&lt;/span&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffedd5;strokeColor=#fb923c;fontColor=#0f172a;shadow=1;" vertex="1" parent="step1_container">
+                    <mxGeometry x="20" y="175" width="330" height="115" as="geometry"/>
+                </mxCell>
+
+                <!-- Card 1C: Counter & Phone Walk-in -->
+                <mxCell id="card_counter" value="&lt;div style=&quot;text-align:left; padding:5px;&quot;&gt;&lt;b style=&quot;font-size:15px; color:#0f766e;&quot;&gt;🚶 3. Counter Walk-In &amp;amp; Takeaway&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11.5px; color:#334155; line-height:1.5;&quot;&gt;• Customer walks up to front desk&lt;br&gt;• Cashier taps items on touch screen&lt;br&gt;• Selects Dine-In Table or Parcel / Takeaway&lt;br&gt;• Adds custom notes (&lt;i&gt;&quot;Less spicy, extra gravy&quot;&lt;/i&gt;)&lt;br&gt;&lt;b style=&quot;color:#0f766e;&quot;&gt;✔ Fast billing in under 10 seconds!&lt;/b&gt;&lt;/span&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ccfbf1;strokeColor=#2dd4bf;fontColor=#0f172a;shadow=1;" vertex="1" parent="step1_container">
+                    <mxGeometry x="20" y="305" width="330" height="115" as="geometry"/>
+                </mxCell>
+
+                <!-- Note at Bottom of Step 1 -->
+                <mxCell id="step1_note" value="&lt;b style=&quot;color:#0f172a;&quot;&gt;ALL 3 CHANNELS FLOW AUTOMATICALLY INTO 1 CENTRAL SYSTEM&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;fontColor=#0f172a;fontSize=10.5;fontStyle=1;align=center;" vertex="1" parent="step1_container">
+                    <mxGeometry x="20" y="440" width="330" height="45" as="geometry"/>
+                </mxCell>
+
+                <!-- ========================================== -->
+                <!-- STEP 2: POS CENTRAL BRAIN (CENTER COLUMN)  -->
+                <!-- ========================================== -->
+                <mxCell id="step2_container" value="STEP 2: THE RESTAURANT BRAIN (CENTRAL POS SCREEN)" style="swimlane;whiteSpace=wrap;html=1;fillColor=#f8fafc;strokeColor=#cbd5e1;fontStyle=1;fontSize=13;fontColor=#0f172a;rounded=1;shadow=1;startSize=30;" vertex="1" parent="1">
+                    <mxGeometry x="450" y="115" width="460" height="520" as="geometry"/>
+                </mxCell>
+
+                <!-- Center Dashboard Screen Card -->
+                <mxCell id="pos_brain" value="&lt;div style=&quot;text-align:left; padding:8px;&quot;&gt;&lt;b style=&quot;font-size:16px; color:#1e40af;&quot;&gt;🖥️ Smart POS Dashboard Screen&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px; color:#64748b;&quot;&gt;Runs on Front Desk PC, Tablet, or Laptop&lt;/span&gt;&lt;br&gt;&lt;hr style=&quot;border:0; border-top:1px solid #bfdbfe; margin:8px 0;&quot;&gt;&lt;div style=&quot;font-size:12px; color:#1e293b; line-height:1.6;&quot;&gt;&lt;b style=&quot;color:#2563eb;&quot;&gt;🔊 Loud Sound Alert (Chime):&lt;/b&gt;&lt;br&gt;Rings instantly whenever any new order arrives.&lt;br&gt;&lt;br&gt;&lt;b style=&quot;color:#059669;&quot;&gt;📊 Live Order Status Tracker:&lt;/b&gt;&lt;br&gt;Color-coded: &lt;span style=&quot;color:#2563eb;&quot;&gt;New&lt;/span&gt; ➔ &lt;span style=&quot;color:#d97706;&quot;&gt;Preparing in Kitchen&lt;/span&gt; ➔ &lt;span style=&quot;color:#16a34a;&quot;&gt;Completed&lt;/span&gt;&lt;br&gt;&lt;br&gt;&lt;b style=&quot;color:#7c3aed;&quot;&gt;🚫 Instant Out-of-Stock Toggle (Item 86):&lt;/b&gt;&lt;br&gt;If biryani is finished, switch off with 1 click so nobody orders it.&lt;br&gt;&lt;br&gt;&lt;b style=&quot;color:#db2777;&quot;&gt;💳 Smart Payment &amp;amp; Change Calculator:&lt;/b&gt;&lt;br&gt;Shows exact cash change due + generates Dynamic UPI QR.&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#eff6ff;strokeColor=#60a5fa;fontColor=#0f172a;shadow=1;" vertex="1" parent="step2_container">
+                    <mxGeometry x="25" y="45" width="410" height="255" as="geometry"/>
+                </mxCell>
+
+                <!-- Box: 3 Ways Swiggy & Zomato Connect -->
+                <mxCell id="swiggy_box" value="&lt;div style=&quot;text-align:left; padding:8px;&quot;&gt;&lt;b style=&quot;font-size:13.5px; color:#9a3412;&quot;&gt;💡 How Swiggy &amp;amp; Zomato Connect to the System:&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:11px; color:#475569; line-height:1.5;&quot;&gt;&lt;b style=&quot;color:#ea580c;&quot;&gt;Option 1 (Best): Automatic Middleware Hub&lt;/b&gt;&lt;br&gt;All Swiggy &amp;amp; Zomato orders drop straight into POS &amp;amp; kitchen automatically.&lt;br&gt;&lt;b style=&quot;color:#0284c7;&quot;&gt;Option 2: Direct API Keys&lt;/b&gt; (Direct link using partner credentials)&lt;br&gt;&lt;b style=&quot;color:#64748b;&quot;&gt;Option 3: Manual Entry&lt;/b&gt; (Cashier taps order from tablet into POS)&lt;/span&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fff7ed;strokeColor=#fdba74;fontColor=#0f172a;shadow=1;" vertex="1" parent="step2_container">
+                    <mxGeometry x="25" y="320" width="410" height="100" as="geometry"/>
+                </mxCell>
+
+                <!-- Note at Bottom of Step 2 -->
+                <mxCell id="step2_note" value="&lt;b style=&quot;color:#15803d;&quot;&gt;WORKS OFFLINE — SAVES DATA LOCALLY IF INTERNET DROPS&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dcfce7;strokeColor=#86efac;fontColor=#15803d;fontSize=10.5;fontStyle=1;align=center;" vertex="1" parent="step2_container">
+                    <mxGeometry x="25" y="440" width="410" height="45" as="geometry"/>
+                </mxCell>
+
+                <!-- ========================================== -->
+                <!-- STEP 3: INSTANT ACTION & PRINTING (RIGHT)  -->
+                <!-- ========================================== -->
+                <mxCell id="step3_container" value="STEP 3: INSTANT COOKING &amp; BILLING" style="swimlane;whiteSpace=wrap;html=1;fillColor=#f1f5f9;strokeColor=#cbd5e1;fontStyle=1;fontSize=13;fontColor=#0f172a;rounded=1;shadow=1;startSize=30;" vertex="1" parent="1">
+                    <mxGeometry x="950" y="115" width="460" height="520" as="geometry"/>
+                </mxCell>
+
+                <!-- Kitchen Printer Card -->
+                <mxCell id="kitchen_card" value="&lt;div style=&quot;text-align:left; padding:8px;&quot;&gt;&lt;b style=&quot;font-size:16px; color:#854d0e;&quot;&gt;👨‍🍳 1. In the Kitchen (Cook Station)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px; color:#713f12;&quot;&gt;Dedicated 80mm Thermal Kitchen Printer&lt;/span&gt;&lt;br&gt;&lt;hr style=&quot;border:0; border-top:1px solid #fde047; margin:6px 0;&quot;&gt;&lt;div style=&quot;font-size:12px; color:#713f12; line-height:1.5;&quot;&gt;&lt;b style=&quot;color:#854d0e;&quot;&gt;🖨️ Auto-Prints Kitchen Ticket (KOT) Immediately:&lt;/b&gt;&lt;br&gt;• Big, clear text for cooks to read from far away&lt;br&gt;• Shows Table Number (or &lt;b&gt;SWIGGY / ZOMATO #Code&lt;/b&gt;)&lt;br&gt;• Lists dishes &amp;amp; exact quantities&lt;br&gt;• Prints special customer instructions clearly&lt;br&gt;&lt;b style=&quot;color:#15803d;&quot;&gt;✔ Chefs start cooking in seconds with ZERO confusion!&lt;/b&gt;&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#fef9c3;strokeColor=#fde047;fontColor=#0f172a;shadow=1;" vertex="1" parent="step3_container">
+                    <mxGeometry x="25" y="45" width="410" height="175" as="geometry"/>
+                </mxCell>
+
+                <!-- Front Desk Bill Card -->
+                <mxCell id="bill_card" value="&lt;div style=&quot;text-align:left; padding:8px;&quot;&gt;&lt;b style=&quot;font-size:16px; color:#1e293b;&quot;&gt;🧾 2. At the Front Desk (Customer Bill)&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:12px; color:#64748b;&quot;&gt;Professional Tax Invoice &amp;amp; Payment Slip&lt;/span&gt;&lt;br&gt;&lt;hr style=&quot;border:0; border-top:1px solid #cbd5e1; margin:6px 0;&quot;&gt;&lt;div style=&quot;font-size:12px; color:#334155; line-height:1.5;&quot;&gt;&lt;b style=&quot;color:#0f172a;&quot;&gt;🖨️ Clean Professional Receipt:&lt;/b&gt;&lt;br&gt;• Restaurant Name, Address, Phone, GSTIN &amp;amp; FSSAI&lt;br&gt;• Itemized food prices + 5% GST tax calculation&lt;br&gt;• &lt;b style=&quot;color:#2563eb;&quot;&gt;Scannable UPI QR Code on Bill:&lt;/b&gt; Customer scans from phone &amp;amp; pays in 5 seconds&lt;br&gt;&lt;b style=&quot;color:#15803d;&quot;&gt;✔ No cash errors, no missing money!&lt;/b&gt;&lt;/div&gt;&lt;/div&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;fontColor=#0f172a;shadow=1;" vertex="1" parent="step3_container">
+                    <mxGeometry x="25" y="240" width="410" height="180" as="geometry"/>
+                </mxCell>
+
+                <!-- Note at Bottom of Step 3 -->
+                <mxCell id="step3_note" value="&lt;b style=&quot;color:#0f172a;&quot;&gt;HAPPY CUSTOMERS • FASTER TABLE TURNOVER • ZERO MISTAKES&lt;/b&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#94a3b8;fontColor=#0f172a;fontSize=10.5;fontStyle=1;align=center;" vertex="1" parent="step3_container">
+                    <mxGeometry x="25" y="440" width="410" height="45" as="geometry"/>
+                </mxCell>
+
+                <!-- ========================================== -->
+                <!-- ARROWS CONNECTING STEPS 1 ➔ 2 ➔ 3          -->
+                <!-- ========================================== -->
+                <mxCell id="arr_step1_to_2" value="&lt;b style=&quot;color:#2563eb; font-size:12px;&quot;&gt;Instant Order Push&lt;/b&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#2563eb;strokeWidth=3;fontSize=11;" edge="1" parent="1" source="step1_container" target="step2_container">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+                <mxCell id="arr_step2_to_3" value="&lt;b style=&quot;color:#16a34a; font-size:12px;&quot;&gt;Auto-Print KOT &amp;amp; Bill&lt;/b&gt;" style="edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;strokeColor=#16a34a;strokeWidth=3;fontSize=11;" edge="1" parent="1" source="step2_container" target="step3_container">
+                    <mxGeometry relative="1" as="geometry"/>
+                </mxCell>
+
+                <!-- ========================================== -->
+                <!-- BOTTOM BANNER: TOP 5 BENEFITS FOR OWNER    -->
+                <!-- ========================================== -->
+                <mxCell id="benefits_box" value="" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#0f172a;strokeColor=#1e293b;shadow=1;" vertex="1" parent="1">
+                    <mxGeometry x="40" y="660" width="1370" height="195" as="geometry"/>
+                </mxCell>
+                <mxCell id="ben_title" value="&lt;font color=&quot;#ffffff&quot;&gt;&lt;b style=&quot;font-size: 15px;&quot;&gt;⭐ TOP 5 REASONS RESTAURANT OWNERS LOVE THIS SYSTEM&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size: 11px; color: #94a3b8;&quot;&gt;Key Business Benefits Explained Simply for You and Your Staff&lt;/span&gt;&lt;/font&gt;" style="text;html=1;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;whiteSpace=wrap;rounded=0;spacingLeft=15;" vertex="1" parent="1">
+                    <mxGeometry x="50" y="665" width="700" height="40" as="geometry"/>
+                </mxCell>
+
+                <!-- Benefit 1 -->
+                <mxCell id="ben_1" value="&lt;b style=&quot;font-size:13px; color:#38bdf8;&quot;&gt;⚡ 2x Faster Billing&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10.5px; color:#cbd5e1; line-height:1.4;&quot;&gt;Customers order directly from phone QR. Waiters don't run back and forth writing paper slips.&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1e293b;strokeColor=#334155;fontColor=#ffffff;align=left;spacingLeft=10;verticalAlign=top;spacingTop=8;" vertex="1" parent="1">
+                    <mxGeometry x="55" y="715" width="250" height="120" as="geometry"/>
+                </mxCell>
+
+                <!-- Benefit 2 -->
+                <mxCell id="ben_2" value="&lt;b style=&quot;font-size:13px; color:#fbbf24;&quot;&gt;🚫 Zero Lost Orders&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10.5px; color:#cbd5e1; line-height:1.4;&quot;&gt;Loud sound chime alerts the cashier, and kitchen printer automatically cuts the ticket immediately.&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1e293b;strokeColor=#334155;fontColor=#ffffff;align=left;spacingLeft=10;verticalAlign=top;spacingTop=8;" vertex="1" parent="1">
+                    <mxGeometry x="325" y="715" width="250" height="120" as="geometry"/>
+                </mxCell>
+
+                <!-- Benefit 3 -->
+                <mxCell id="ben_3" value="&lt;b style=&quot;font-size:13px; color:#4ade80;&quot;&gt;📱 Touch &amp;amp; Scan UPI&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10.5px; color:#cbd5e1; line-height:1.4;&quot;&gt;Instant scannable UPI QR code printed directly on customer bill &amp;amp; POS screen. Zero cashier math mistakes.&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1e293b;strokeColor=#334155;fontColor=#ffffff;align=left;spacingLeft=10;verticalAlign=top;spacingTop=8;" vertex="1" parent="1">
+                    <mxGeometry x="595" y="715" width="250" height="120" as="geometry"/>
+                </mxCell>
+
+                <!-- Benefit 4 -->
+                <mxCell id="ben_4" value="&lt;b style=&quot;font-size:13px; color:#f472b6;&quot;&gt;📈 Daily 2:00 AM Z-Report&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10.5px; color:#cbd5e1; line-height:1.4;&quot;&gt;Automatic end-of-day sales audit. Clean breakdown of Cash vs UPI vs Card revenue and top-selling dishes.&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1e293b;strokeColor=#334155;fontColor=#ffffff;align=left;spacingLeft=10;verticalAlign=top;spacingTop=8;" vertex="1" parent="1">
+                    <mxGeometry x="865" y="715" width="250" height="120" as="geometry"/>
+                </mxCell>
+
+                <!-- Benefit 5 -->
+                <mxCell id="ben_5" value="&lt;b style=&quot;font-size:13px; color:#a78bfa;&quot;&gt;🔒 Works 100% Offline&lt;/b&gt;&lt;br&gt;&lt;span style=&quot;font-size:10.5px; color:#cbd5e1; line-height:1.4;&quot;&gt;If internet cable cuts or Wi-Fi drops, the counter and kitchen keep running locally without stopping.&lt;/span&gt;" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#1e293b;strokeColor=#334155;fontColor=#ffffff;align=left;spacingLeft=10;verticalAlign=top;spacingTop=8;" vertex="1" parent="1">
+                    <mxGeometry x="1135" y="715" width="255" height="120" as="geometry"/>
+                </mxCell>
+
+            </root>
+        </mxGraphModel>
+    </diagram>
+</mxfile>
