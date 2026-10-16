@@ -196,16 +196,31 @@ export async function saveDb(data: any): Promise<void> {
       } catch {
         dbMemoryCache = { data, mtimeMs: Date.now() };
       }
+      catalogVersion = Date.now();
     });
     return;
   }
 
   try {
     await redis.set(dbKey(), JSON.stringify(data));
+    catalogVersion = Date.now();
   } catch (error) {
     console.error("Redis Error in saveDb:", error);
     throw new Error("Failed to save to Redis.");
   }
+}
+
+let catalogVersion = Date.now();
+
+export async function getCatalogVersion(): Promise<{ version: number; businessDate: string }> {
+  return {
+    version: catalogVersion,
+    businessDate: getBusinessDateKey(),
+  };
+}
+
+export async function notifyCatalogUpdated(): Promise<void> {
+  catalogVersion = Date.now();
 }
 
 export async function getCategories() {
@@ -880,6 +895,62 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
       return { success: true, orderId: existing.id, trackingToken: existing.trackingToken, note: 'duplicate_prevented' };
     }
 
+    // RUNNING TABLE SESSION HANDLING (Add-ons):
+    // If this is a Dine-In table order (e.g. Table 4) and an active order already exists on this table:
+    // Append the new items as an Add-on KOT batch so Table 4 has ONE unified running bill!
+    const isDineIn = !cleanTable.toLowerCase().includes('takeaway') &&
+                     !cleanTable.toLowerCase().includes('parcel') &&
+                     !cleanTable.toLowerCase().includes('delivery');
+    const normalizedIncomingTable = cleanTable.toLowerCase().replace(/^table\s*/, '').trim();
+
+    const activeTableOrder = isDineIn && normalizedIncomingTable
+      ? orders.find((o: any) => {
+          if (!o || o.status === 'Completed' || o.status === 'Cancelled') return false;
+          const oTable = String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim();
+          return oTable && oTable === normalizedIncomingTable;
+        })
+      : null;
+
+    if (activeTableOrder) {
+      // Merge into existing running table session!
+      const currentBatches = Array.isArray(activeTableOrder.kotBatches) ? activeTableOrder.kotBatches : [
+        { batchNumber: 1, timestamp: activeTableOrder.createdAt, items: [...(activeTableOrder.items || [])] }
+      ];
+      const nextBatchNumber = currentBatches.length + 1;
+
+      const newBatch = {
+        batchNumber: nextBatchNumber,
+        timestamp,
+        items: sanitizedItems,
+      };
+      activeTableOrder.kotBatches = [...currentBatches, newBatch];
+
+      // Tag items with their batch number
+      const taggedNewItems = sanitizedItems.map((it: any) => ({ ...it, batchNumber: nextBatchNumber }));
+      activeTableOrder.items = [...(activeTableOrder.items || []), ...taggedNewItems];
+
+      // Recalculate financial totals for unified bill
+      const mergedSubtotal = activeTableOrder.items.reduce((acc: number, it: any) => acc + (it.price * it.quantity), 0);
+      activeTableOrder.subtotal = Math.round(mergedSubtotal * 100) / 100;
+      const mergedDiscount = Number(activeTableOrder.discountAmount) || 0;
+      const taxable = Math.max(0, activeTableOrder.subtotal - mergedDiscount);
+      activeTableOrder.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
+      activeTableOrder.totalAmount = Math.round((taxable + activeTableOrder.taxAmount) * 100) / 100;
+      activeTableOrder.updatedAt = timestamp;
+      // Mark pending new batch for kitchen auto-print
+      activeTableOrder.pendingKotBatch = newBatch;
+      activeTableOrder.billPrintCount = 0; // Unified bill to be printed on checkout
+
+      await saveOrders(orders);
+      return {
+        success: true,
+        orderId: activeTableOrder.id,
+        trackingToken: activeTableOrder.trackingToken,
+        isAddon: true,
+        batchNumber: nextBatchNumber,
+      };
+    }
+
     const orderId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
     const newOrder = {
       ...orderData,
@@ -895,6 +966,9 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
       status: initialStatus,
       createdAt: timestamp,
       idempotencyKey: safeIdempotencyKey,
+      kotBatches: [
+        { batchNumber: 1, timestamp, items: sanitizedItems }
+      ],
     };
 
     orders.unshift(newOrder);
@@ -988,10 +1062,24 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
       const cleanTable = String(rawOrder.tableNumber || 'Takeaway').trim().slice(0, 50);
       const cleanCustomerName = String(rawOrder.customerName || 'Guest').trim().slice(0, 60);
 
+      let finalInvoiceNo = rawOrder.invoiceNo ? String(rawOrder.invoiceNo).trim() : '';
+      const isTemporaryOffline = finalInvoiceNo.startsWith('INV-OFF-');
+      const isDuplicateOnServer = Boolean(
+        finalInvoiceNo && orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === finalInvoiceNo.toUpperCase())
+      );
+
+      // Reconcile GST invoice number:
+      // If missing, temporary offline, or colliding with an existing server invoice:
+      // Allocate the guaranteed-unique sequential canonical official invoice number
+      if (!finalInvoiceNo || isTemporaryOffline || isDuplicateOnServer) {
+        finalInvoiceNo = await getNextInvoiceNumber();
+      }
+
       const newOrder = {
         ...rawOrder,
         id: orderId,
-        invoiceNo: rawOrder.invoiceNo || undefined,
+        invoiceNo: finalInvoiceNo,
+        offlineInvoiceNo: rawOrder.invoiceNo || undefined,
         items: sanitizedItems,
         totalAmount,
         tableNumber: cleanTable,
@@ -1106,7 +1194,7 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
     // 3. Digits only: e.g. 400876 matches ORD-400876
     // 4. Missing prefix or extra prefix
     // 5. Invoice number: e.g. INV-001
-    const order = orders.find((o: any) => {
+    let matchedOrder = orders.find((o: any) => {
       if (!o) return false;
       const oid = String(o.id || '').trim().toUpperCase();
       if (oid === upperId) return true;
@@ -1116,9 +1204,28 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
       return false;
     });
 
-    if (!order) {
+    // If not in active memory, check the permanent orders history archive
+    if (!matchedOrder) {
+      try {
+        const archived = await getArchivedOrders(5000);
+        matchedOrder = archived.find((o: any) => {
+          if (!o) return false;
+          const oid = String(o.id || '').trim().toUpperCase();
+          if (oid === upperId) return true;
+          if (oid === `ORD-${upperId}`) return true;
+          if (upperId.startsWith('ORD-') && oid === upperId.slice(4)) return true;
+          if (o.invoiceNo && String(o.invoiceNo).trim().toUpperCase() === upperId) return true;
+          return false;
+        });
+      } catch {
+        // ignore
+      }
+    }
+
+    if (!matchedOrder) {
       return { success: false, error: 'Order not found' };
     }
+    const order = matchedOrder;
 
     // Validate ownership token if provided, but NEVER block read-only tracking with 403
     // In dining / restaurant tracking, anyone with the Order ID or receipt can track their food status
@@ -1156,6 +1263,40 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
   } catch (err: any) {
     return { success: false, error: err.message || 'Failed to fetch order status' };
   }
+}
+
+/**
+ * Searches orders across both active operational memory and historical archive.
+ * Guarantees cashiers and managers can find and reprint past orders even from days ago.
+ */
+export async function searchOrdersAcrossHistory(query: string, limit = 50): Promise<any[]> {
+  const cleanQ = String(query || '').trim().toLowerCase();
+  const activeOrders = await getOrders(true);
+  const archivedOrders = await getArchivedOrders(5000);
+
+  const all = [...activeOrders, ...archivedOrders];
+  const seenIds = new Set<string>();
+  const results: any[] = [];
+
+  for (const o of all) {
+    if (!o?.id || seenIds.has(o.id)) continue;
+    seenIds.add(o.id);
+
+    if (!cleanQ) {
+      results.push(o);
+    } else {
+      const matchId = String(o.id).toLowerCase().includes(cleanQ);
+      const matchInv = o.invoiceNo && String(o.invoiceNo).toLowerCase().includes(cleanQ);
+      const matchTable = o.tableNumber && String(o.tableNumber).toLowerCase().includes(cleanQ);
+      const matchCustomer = o.customerName && String(o.customerName).toLowerCase().includes(cleanQ);
+      if (matchId || matchInv || matchTable || matchCustomer) {
+        results.push(o);
+      }
+    }
+    if (results.length >= limit) break;
+  }
+
+  return results;
 }
 
 export async function getLatestOrderTimestamp() {

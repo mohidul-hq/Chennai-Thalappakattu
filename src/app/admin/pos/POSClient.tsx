@@ -30,7 +30,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import { placeOrder, getNextInvoiceNumber, recordOrderPrint, getOrders, updateOrderStatus } from '@/app/actions';
+import { placeOrder, getNextInvoiceNumber, recordOrderPrint, getOrders, updateOrderStatus, getCatalogVersion, getCategories, getItems } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { syncStoredPrinterConfig, getStoredPrinterConfig } from '@/lib/printer/printerStorage';
@@ -205,6 +205,55 @@ export default function POSClient({
       OfflineStorage.cacheSettings(settings);
     }
   }, [categories, initialItems, settings]);
+
+  const lastCatalogVersionRef = useRef<number>(Date.now());
+
+  // Prevent stale reads across shifts: auto-refresh catalog/pricing when manager updates menu
+  useEffect(() => {
+    let isMounted = true;
+    const checkCatalogFreshness = async () => {
+      try {
+        const { version } = await getCatalogVersion();
+        if (version > lastCatalogVersionRef.current) {
+          lastCatalogVersionRef.current = version;
+          const [freshCats, freshItems] = await Promise.all([
+            getCategories(),
+            getItems(),
+          ]);
+          if (isMounted && freshCats && freshItems) {
+            setMenuCategories(freshCats);
+            setMenuItems(freshItems);
+            OfflineStorage.cacheMenuCatalog(freshCats, freshItems);
+          }
+        }
+      } catch {
+        // ignore
+      }
+    };
+
+    const interval = setInterval(checkCatalogFreshness, 20000);
+    window.addEventListener('focus', checkCatalogFreshness);
+
+    // Instant cross-tab update broadcast
+    let bc: BroadcastChannel | null = null;
+    try {
+      if ('BroadcastChannel' in window) {
+        bc = new BroadcastChannel('hotel_pos_catalog');
+        bc.onmessage = () => {
+          checkCatalogFreshness();
+        };
+      }
+    } catch {
+      // ignore
+    }
+
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+      window.removeEventListener('focus', checkCatalogFreshness);
+      if (bc) bc.close();
+    };
+  }, []);
 
   // Sync server printer settings into local storage on mount (ensures other devices inherit UPI ID & paper width)
   useEffect(() => {
