@@ -984,6 +984,32 @@ export default function OrdersClient({
           </button>
 
           <button
+            onClick={handleToggleAutoPrintKitchen}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all shadow-xs cursor-pointer ${
+              autoPrintKitchenEnabled
+                ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
+                : 'border-border bg-card text-muted-foreground hover:bg-muted'
+            }`}
+            title="Auto-Print KOT to Kitchen Printer on Order Arrival"
+          >
+            <ChefHat className={`w-4 h-4 ${autoPrintKitchenEnabled ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`} />
+            <span>Auto KOT: {autoPrintKitchenEnabled ? 'ON' : 'OFF'}</span>
+          </button>
+
+          <button
+            onClick={handleToggleAutoPrintFrontDesk}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all shadow-xs cursor-pointer ${
+              autoPrintFrontDeskEnabled
+                ? 'border-blue-500/50 bg-blue-500/15 text-blue-700 dark:text-blue-300 hover:bg-blue-500/25'
+                : 'border-border bg-card text-muted-foreground hover:bg-muted'
+            }`}
+            title="Auto-Print Front Desk Customer Bill on Order Arrival"
+          >
+            <Receipt className={`w-4 h-4 ${autoPrintFrontDeskEnabled ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground'}`} />
+            <span>Auto Bill: {autoPrintFrontDeskEnabled ? 'ON' : 'OFF'}</span>
+          </button>
+
+          <button
             onClick={handleTestPrint}
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card text-foreground hover:bg-muted text-xs font-bold transition-all shadow-xs cursor-pointer"
             title="Direct Print Test Receipt"

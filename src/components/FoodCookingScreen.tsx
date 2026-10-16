@@ -27,6 +27,7 @@ export interface CookingOrderData {
     price: number;
     quantity: number;
     dietary?: string;
+    batchNumber?: number;
   }>;
   totalAmount: number;
 }
@@ -208,6 +209,11 @@ export default function FoodCookingScreen({
                 <div className="flex items-center gap-2 truncate">
                   <span className="font-bold text-foreground font-mono text-[11px]">{item.quantity}x</span>
                   <span className="text-foreground/90 truncate">{item.name}</span>
+                  {item.batchNumber && item.batchNumber > 1 && (
+                    <span className="text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1 py-0.5 rounded font-mono shrink-0">
+                      Add-on #{item.batchNumber}
+                    </span>
+                  )}
                 </div>
                 <span className="text-muted-foreground font-mono shrink-0 ml-2">₹{(item.price * item.quantity).toFixed(0)}</span>
               </div>

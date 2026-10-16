@@ -4,7 +4,7 @@ import { useState, useEffect, useId, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Search, Sparkles, Phone, Gift, ShoppingCart, Plus, Minus, X, CheckCircle2, ReceiptText, Utensils, Lock, ChefHat, Clock, Flame, Bell, ArrowRight } from 'lucide-react';
+import { Search, Sparkles, Phone, Gift, ShoppingCart, Plus, Minus, X, CheckCircle2, ReceiptText, Utensils, UtensilsCrossed, Lock, ChefHat, Clock, Flame, Bell, ArrowRight } from 'lucide-react';
 import { trackVisitor, placeOrder } from '@/app/actions';
 import FoodCookingScreen, { CookingOrderData } from '@/components/FoodCookingScreen';
 
@@ -127,18 +127,21 @@ export default function MenuClient({ items, categories, settings }: { items: any
       } else if (session) {
         setActiveOrderId(session.orderId);
         setActiveOrderToken(session.trackingToken || '');
+        if (session.tableNumber && !urlTable) {
+          setTableNumber(session.tableNumber);
+        }
       }
     }
   }, [searchParams]);
 
-  // Real-time polling for floating status bar
+  // Real-time polling for floating status bar & live modal sync
   useEffect(() => {
     if (!activeOrderId) return;
     let isSubscribed = true;
     let isFetching = false;
 
     const pollStatus = async () => {
-      if (isFetching || isTrackerOpen) return;
+      if (isFetching) return;
       isFetching = true;
 
       try {
@@ -174,7 +177,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
       isSubscribed = false;
       clearInterval(interval);
     };
-  }, [activeOrderId, activeOrderToken, isTrackerOpen]);
+  }, [activeOrderId, activeOrderToken]);
 
   const addToCart = (item: any) => {
     setCart(prev => {
@@ -205,10 +208,13 @@ export default function MenuClient({ items, categories, settings }: { items: any
     }
     
     setIsSubmitting(true);
+    const finalTable = (tableNumber.trim() || activeOrderData?.tableNumber || '').trim();
     const orderData = {
-      tableNumber,
+      tableNumber: finalTable,
+      existingOrderId: activeOrderId || undefined,
+      activeOrderId: activeOrderId || undefined,
       items: cart,
-      totalAmount: getCartTotal()
+      totalAmount: getCartTotal(),
     };
     
     try {
@@ -237,19 +243,21 @@ export default function MenuClient({ items, categories, settings }: { items: any
 
       if (res && res.success && res.orderId) {
         const newOrderId = res.orderId;
-        const newToken = res.trackingToken || '';
+        const newToken = res.trackingToken || activeOrderToken || '';
         
         const newSession = {
           orderId: newOrderId,
           trackingToken: newToken,
-          tableNumber: tableNumber.trim(),
+          tableNumber: finalTable,
           placedAt: Date.now(),
         };
 
         if (typeof window !== 'undefined') {
           localStorage.setItem('shifa_active_order_session', JSON.stringify(newSession));
           localStorage.setItem('shifa_last_order_id', newOrderId);
-          localStorage.setItem('shifa_table_number', tableNumber.trim());
+          if (finalTable) {
+            localStorage.setItem('shifa_table_number', finalTable);
+          }
 
           try {
             if ('BroadcastChannel' in window) {
@@ -262,20 +270,49 @@ export default function MenuClient({ items, categories, settings }: { items: any
           }
         }
 
+        // Keep all existing items and append new items into the bill!
+        if (res.order) {
+          setActiveOrderData(res.order);
+        } else if (res.isAddon && activeOrderData) {
+          setActiveOrderData({
+            ...activeOrderData,
+            items: [...(activeOrderData.items || []), ...cart],
+            totalAmount: (Number(activeOrderData.totalAmount) || 0) + getCartTotal(),
+          });
+        } else {
+          setActiveOrderData({
+            id: newOrderId,
+            tableNumber: finalTable,
+            status: 'New',
+            createdAt: Date.now(),
+            items: [...cart],
+            totalAmount: getCartTotal(),
+          });
+        }
+
         setActiveOrderId(newOrderId);
-        setActiveOrderToken(newToken);
-        setActiveOrderData({
-          id: newOrderId,
-          tableNumber,
-          status: 'New',
-          createdAt: Date.now(),
-          items: [...cart],
-          totalAmount: getCartTotal(),
-        });
+        if (newToken) setActiveOrderToken(newToken);
         setIsTrackerOpen(true);
         setCart([]);
         setIsCheckoutOpen(false);
         setIdempotencyKey(crypto.randomUUID()); // Reset for next order
+
+        // Authoritative background refresh from API
+        try {
+          const tokenQuery = newToken ? `?token=${encodeURIComponent(newToken)}` : '';
+          fetch(`/api/orders/${encodeURIComponent(newOrderId)}${tokenQuery}`, {
+            cache: 'no-store',
+          })
+            .then((r) => r.json())
+            .then((data) => {
+              if (data?.success && data?.order) {
+                setActiveOrderData(data.order);
+              }
+            })
+            .catch(() => {});
+        } catch {
+          // ignore
+        }
       } else {
         alert(res?.error || "Failed to place order. Please try again.");
       }
@@ -299,6 +336,13 @@ export default function MenuClient({ items, categories, settings }: { items: any
   });
 
   const specialItems = items.filter(item => item.status === 'Available' && item.isSpecial);
+
+  const hasActiveOrder = Boolean(
+    activeOrderId &&
+    activeOrderData &&
+    activeOrderData.status !== 'Completed' &&
+    activeOrderData.status !== 'Cancelled'
+  );
 
   return (
     <div className="w-full bg-background text-foreground min-h-screen">
@@ -567,16 +611,18 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 className="w-full bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-between rounded-2xl p-4 shadow-xl active:scale-[0.98] transition-all cursor-pointer"
               >
                 <div className="flex items-center gap-3">
-                  <div className="bg-white/20 w-10 h-10 rounded-full flex items-center justify-center font-bold">
+                  <div className="bg-white/20 w-10 h-10 rounded-full flex items-center justify-center font-bold font-mono">
                     {getCartCount()}
                   </div>
                   <div className="text-left">
-                    <p className="text-xs opacity-90 font-medium">Total Amount</p>
-                    <p className="font-bold text-lg">₹{getCartTotal()}</p>
+                    <p className="text-xs opacity-90 font-medium">
+                      {hasActiveOrder ? 'Add-on Total' : 'Total Amount'}
+                    </p>
+                    <p className="font-bold text-lg font-mono">₹{getCartTotal()}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 font-bold bg-white/20 px-4 py-2 rounded-xl">
-                  Checkout <ShoppingCart className="w-4 h-4" />
+                <div className="flex items-center gap-2 font-bold bg-white/20 px-4 py-2 rounded-xl text-xs">
+                  {hasActiveOrder ? 'Add to Bill' : 'Checkout'} <ShoppingCart className="w-4 h-4" />
                 </div>
               </button>
             </div>
@@ -592,25 +638,58 @@ export default function MenuClient({ items, categories, settings }: { items: any
                   <div className="bg-primary/10 p-2 rounded-full text-primary">
                     <ReceiptText className="w-5 h-5" />
                   </div>
-                  <h2 className="text-xl font-bold tracking-tight">Order Summary</h2>
+                  <h2 className="text-xl font-bold tracking-tight">
+                    {hasActiveOrder ? 'Add to Running Bill' : 'Order Summary'}
+                  </h2>
                 </div>
                 <button onClick={() => setIsCheckoutOpen(false)} className="p-2 bg-muted hover:bg-muted/80 transition-colors rounded-full text-foreground"><X className="w-5 h-5" /></button>
               </header>
               
               <div className="flex-1 overflow-y-auto p-5 pb-24">
                 
+                {/* Active Running Bill Banner */}
+                {hasActiveOrder && (
+                  <div className="bg-amber-500/10 border border-amber-500/30 rounded-2xl p-4 mb-4 flex items-start gap-3">
+                    <div className="p-2 bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded-xl shrink-0 mt-0.5">
+                      <UtensilsCrossed className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-bold text-xs text-amber-800 dark:text-amber-300">
+                          Adding to Running Bill
+                        </span>
+                        <span className="text-[10px] font-mono bg-amber-500/20 text-amber-800 dark:text-amber-200 px-1.5 py-0.5 rounded font-bold">
+                          #{activeOrderId.slice(-6)}
+                        </span>
+                        <span className="text-[10px] font-semibold text-muted-foreground">
+                          ({activeOrderData?.tableNumber ? (activeOrderData.tableNumber.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${activeOrderData.tableNumber}`) : 'Dining'})
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground mt-1 leading-snug">
+                        Your previous ordered items remain safely recorded. These new items will be appended into your table&apos;s unified running bill.
+                      </p>
+                      <div className="mt-2 text-xs font-semibold text-foreground flex items-center justify-between pt-1.5 border-t border-amber-500/20">
+                        <span className="text-muted-foreground">Previous: ₹{activeOrderData?.totalAmount}</span>
+                        <span className="font-bold text-emerald-600 dark:text-emerald-400 font-mono">
+                          Combined: ₹{(Number(activeOrderData?.totalAmount) || 0) + getCartTotal()}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 <div className="bg-card border border-border rounded-2xl p-1 shadow-sm mb-6">
                   {cart.map((item, idx) => (
                     <div key={item.id} className={`flex justify-between items-center p-3 ${idx !== cart.length - 1 ? 'border-b border-border border-dashed' : ''}`}>
                       <div className="flex-1 min-w-0 pr-3">
                         <p className="font-semibold text-[15px] text-foreground leading-tight">{item.name}</p>
                         <p className="text-muted-foreground font-medium mt-1 text-[13px]">
-                          ₹{item.price} <span className="mx-1 text-[11px]">x</span> {item.quantity} <span className="mx-1 text-[11px]">=</span> <span className="text-primary font-bold text-sm">₹{item.price * item.quantity}</span>
+                          ₹{item.price} <span className="mx-1 text-[11px]">x</span> {item.quantity} <span className="mx-1 text-[11px]">=</span> <span className="text-primary font-bold text-sm font-mono">₹{item.price * item.quantity}</span>
                         </p>
                       </div>
                       <div className="flex items-center gap-3 bg-muted/50 rounded-lg p-1 border border-border">
                         <button onClick={() => removeFromCart(item.id)} className="w-7 h-7 flex items-center justify-center bg-background rounded text-muted-foreground shadow-sm active:scale-95"><Minus className="w-3.5 h-3.5" /></button>
-                        <span className="font-bold text-[13px] min-w-[16px] text-center">{item.quantity}</span>
+                        <span className="font-bold text-[13px] min-w-[16px] text-center font-mono">{item.quantity}</span>
                         <button onClick={() => addToCart(item)} className="w-7 h-7 flex items-center justify-center bg-background rounded text-primary shadow-sm active:scale-95"><Plus className="w-3.5 h-3.5" /></button>
                       </div>
                     </div>
@@ -644,10 +723,31 @@ export default function MenuClient({ items, categories, settings }: { items: any
                   </p>
                 </div>
 
-                {/* Total Amount */}
-                <div className="bg-muted/40 border border-border rounded-2xl p-4 flex justify-between items-center text-foreground font-bold text-base mb-6">
-                  <span>Total Amount</span>
-                  <span className="text-emerald-600 text-lg font-extrabold">₹{getCartTotal()}</span>
+                {/* Total Breakdown */}
+                <div className="bg-muted/40 border border-border rounded-2xl p-4 flex flex-col gap-2 mb-6">
+                  {hasActiveOrder ? (
+                    <>
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>New Items to Add</span>
+                        <span className="font-mono font-bold text-foreground">+₹{getCartTotal()}</span>
+                      </div>
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>Previous Order Total</span>
+                        <span className="font-mono font-bold text-foreground">₹{activeOrderData?.totalAmount}</span>
+                      </div>
+                      <div className="border-t border-border/80 pt-2 flex justify-between items-center text-foreground font-bold text-base">
+                        <span>Combined Bill Total</span>
+                        <span className="text-emerald-600 text-lg font-extrabold font-mono">
+                          ₹{(Number(activeOrderData?.totalAmount) || 0) + getCartTotal()}
+                        </span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="flex justify-between items-center text-foreground font-bold text-base">
+                      <span>Total Amount</span>
+                      <span className="text-emerald-600 text-lg font-extrabold font-mono">₹{getCartTotal()}</span>
+                    </div>
+                  )}
                 </div>
 
               </div>
@@ -661,8 +761,10 @@ export default function MenuClient({ items, categories, settings }: { items: any
                   {isSubmitting ? (
                     <>
                       <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0"></div>
-                      <span>Placing Order...</span>
+                      <span>Adding to Bill...</span>
                     </>
+                  ) : hasActiveOrder ? (
+                    <>Add to Active Bill (+₹{getCartTotal()}) <Sparkles className="w-5 h-5 shrink-0" /></>
                   ) : (
                     <>Confirm Order &mdash; ₹{getCartTotal()} <Sparkles className="w-5 h-5 shrink-0" /></>
                   )}

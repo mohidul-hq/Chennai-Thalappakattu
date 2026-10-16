@@ -895,21 +895,34 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
       return { success: true, orderId: existing.id, trackingToken: existing.trackingToken, note: 'duplicate_prevented' };
     }
 
-    // RUNNING TABLE SESSION HANDLING (Add-ons):
-    // If this is a Dine-In table order (e.g. Table 4) and an active order already exists on this table:
-    // Append the new items as an Add-on KOT batch so Table 4 has ONE unified running bill!
-    const isDineIn = !cleanTable.toLowerCase().includes('takeaway') &&
-                     !cleanTable.toLowerCase().includes('parcel') &&
-                     !cleanTable.toLowerCase().includes('delivery');
-    const normalizedIncomingTable = cleanTable.toLowerCase().replace(/^table\s*/, '').trim();
+    // RUNNING TABLE & SAME-DEVICE SESSION HANDLING (Add-ons):
+    // 1. Direct match by candidate active/existing order ID (from same user device)
+    const candidateId = String(orderData.existingOrderId || orderData.activeOrderId || '').trim().toUpperCase();
+    let activeTableOrder: any = null;
 
-    const activeTableOrder = isDineIn && normalizedIncomingTable
-      ? orders.find((o: any) => {
+    if (candidateId) {
+      activeTableOrder = orders.find((o: any) => {
+        if (!o || o.status === 'Completed' || o.status === 'Cancelled') return false;
+        const oid = String(o.id || '').trim().toUpperCase();
+        return oid === candidateId || oid === `ORD-${candidateId}` || (candidateId.startsWith('ORD-') && oid === candidateId.slice(4));
+      });
+    }
+
+    // 2. Fallback to Dine-In table match if not matched by ID
+    if (!activeTableOrder) {
+      const isDineIn = !cleanTable.toLowerCase().includes('takeaway') &&
+                       !cleanTable.toLowerCase().includes('parcel') &&
+                       !cleanTable.toLowerCase().includes('delivery');
+      const normalizedIncomingTable = cleanTable.toLowerCase().replace(/^table\s*/, '').trim();
+
+      if (isDineIn && normalizedIncomingTable) {
+        activeTableOrder = orders.find((o: any) => {
           if (!o || o.status === 'Completed' || o.status === 'Cancelled') return false;
           const oTable = String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim();
           return oTable && oTable === normalizedIncomingTable;
-        })
-      : null;
+        });
+      }
+    }
 
     if (activeTableOrder) {
       // Merge into existing running table session!
@@ -937,6 +950,9 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
       activeTableOrder.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
       activeTableOrder.totalAmount = Math.round((taxable + activeTableOrder.taxAmount) * 100) / 100;
       activeTableOrder.updatedAt = timestamp;
+      if (activeTableOrder.status === 'Completed' || activeTableOrder.status === 'Ready') {
+        activeTableOrder.status = 'Preparing';
+      }
       // Mark pending new batch for kitchen auto-print
       activeTableOrder.pendingKotBatch = newBatch;
       activeTableOrder.billPrintCount = 0; // Unified bill to be printed on checkout
@@ -948,6 +964,21 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
         trackingToken: activeTableOrder.trackingToken,
         isAddon: true,
         batchNumber: nextBatchNumber,
+        order: {
+          id: activeTableOrder.id,
+          invoiceNo: activeTableOrder.invoiceNo || undefined,
+          tableNumber: activeTableOrder.tableNumber,
+          customerName: activeTableOrder.customerName,
+          status: activeTableOrder.status,
+          createdAt: activeTableOrder.createdAt,
+          updatedAt: activeTableOrder.updatedAt,
+          items: activeTableOrder.items,
+          subtotal: activeTableOrder.subtotal,
+          discountAmount: activeTableOrder.discountAmount || 0,
+          taxAmount: activeTableOrder.taxAmount,
+          totalAmount: activeTableOrder.totalAmount,
+          kotBatches: activeTableOrder.kotBatches,
+        },
       };
     }
 
@@ -974,7 +1005,24 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
     orders.unshift(newOrder);
     await saveOrders(orders);
 
-    return { success: true, orderId: newOrder.id, trackingToken };
+    return {
+      success: true,
+      orderId: newOrder.id,
+      trackingToken,
+      order: {
+        id: newOrder.id,
+        tableNumber: newOrder.tableNumber,
+        customerName: newOrder.customerName,
+        status: newOrder.status,
+        createdAt: newOrder.createdAt,
+        items: newOrder.items,
+        subtotal: newOrder.subtotal,
+        discountAmount: newOrder.discountAmount || 0,
+        taxAmount: newOrder.taxAmount,
+        totalAmount: newOrder.totalAmount,
+        kotBatches: newOrder.kotBatches,
+      },
+    };
   });
 }
 
@@ -1249,6 +1297,7 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
           quantity: item.quantity,
           dietary: item.dietary,
           notes: item.notes,
+          batchNumber: item.batchNumber,
         })),
         totalAmount: order.totalAmount || 0,
         subtotal: order.subtotal || order.totalAmount || 0,
@@ -1257,6 +1306,7 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
         paymentMode: order.paymentMode || undefined,
         kotPrintCount: order.kotPrintCount || 0,
         printCount: order.printCount || 0,
+        kotBatches: order.kotBatches || undefined,
         isOwner,
       },
     };
@@ -1329,6 +1379,7 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
         orders[index].billPrintCount = (orders[index].billPrintCount || 0) + 1;
       } else {
         orders[index].kotPrintCount = (orders[index].kotPrintCount || 0) + 1;
+        orders[index].pendingKotBatch = null;
       }
       await saveOrders(orders);
     }

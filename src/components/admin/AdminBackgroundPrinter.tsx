@@ -3,6 +3,7 @@
 import { useEffect, useRef } from 'react';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { getStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import { KOTBatch } from '@/lib/printer/types';
 import {
   getOrders,
   getLatestOrderTimestamp,
@@ -12,7 +13,8 @@ import {
 } from '@/app/actions';
 import { mergeWithOfflineOrders } from '@/lib/offline/offlineSync';
 
-const LS_AUTO_PRINTED_KEY = 'hotel_pos_auto_printed_ids';
+const LS_AUTO_PRINTED_BILL_KEY = 'hotel_pos_auto_printed_ids';
+const LS_AUTO_PRINTED_KOT_KEY = 'hotel_pos_auto_printed_kot_batches';
 const MAX_AUTO_PRINT_AGE_MS = 15 * 60 * 1000; // 15 mins freshness window (ignores stale/yesterday orders)
 const PREPARATION_AUTO_COMPLETE_MS = 15 * 60 * 1000; // 15 mins cooking duration
 const FAST_POLL_INTERVAL_MS = 2000; // 2s polling ensures auto-printing within 2-4 seconds (< 15s)
@@ -20,19 +22,28 @@ const FAST_POLL_INTERVAL_MS = 2000; // 2s polling ensures auto-printing within 2
 export default function AdminBackgroundPrinter() {
   const isPollingRef = useRef(false);
   const lastTimestampRef = useRef('0');
-  const autoPrintedIdsRef = useRef<Set<string>>(new Set());
+  const autoPrintedBillIdsRef = useRef<Set<string>>(new Set());
+  const autoPrintedKotBatchesRef = useRef<Set<string>>(new Set());
   const processedTransitionsRef = useRef<Set<string>>(new Set());
   const restaurantDetailsRef = useRef<any>({ name: 'Hotel POS' });
-  const prevAutoPrintEnabledRef = useRef<boolean>(false);
+  const prevFrontDeskAutoRef = useRef<boolean>(false);
+  const prevKotAutoRef = useRef<boolean>(false);
 
   // Load printed IDs from localStorage on mount
   useEffect(() => {
     try {
-      const saved = localStorage.getItem(LS_AUTO_PRINTED_KEY);
-      if (saved) {
-        const arr = JSON.parse(saved);
+      const savedBills = localStorage.getItem(LS_AUTO_PRINTED_BILL_KEY);
+      if (savedBills) {
+        const arr = JSON.parse(savedBills);
         if (Array.isArray(arr)) {
-          arr.forEach((id: string) => autoPrintedIdsRef.current.add(id));
+          arr.forEach((id: string) => autoPrintedBillIdsRef.current.add(id));
+        }
+      }
+      const savedKots = localStorage.getItem(LS_AUTO_PRINTED_KOT_KEY);
+      if (savedKots) {
+        const arr = JSON.parse(savedKots);
+        if (Array.isArray(arr)) {
+          arr.forEach((k: string) => autoPrintedKotBatchesRef.current.add(k));
         }
       }
     } catch {
@@ -55,9 +66,9 @@ export default function AdminBackgroundPrinter() {
   }, []);
 
   // Multi-tab atomic lock: guarantees only ONE tab prints an order even with multiple windows open
-  const tryAcquirePrintLock = (orderId: string): boolean => {
+  const tryAcquirePrintLock = (jobId: string, channel: 'bill' | 'kot'): boolean => {
     try {
-      const lockKey = `hotel_pos_print_lock_${orderId}`;
+      const lockKey = `hotel_pos_print_lock_${channel}_${jobId}`;
       const now = Date.now();
       const existing = localStorage.getItem(lockKey);
       if (existing && now - Number(existing) < 25000) {
@@ -71,20 +82,30 @@ export default function AdminBackgroundPrinter() {
     }
   };
 
-  const releasePrintLock = (orderId: string) => {
+  const releasePrintLock = (jobId: string, channel: 'bill' | 'kot') => {
     try {
-      const lockKey = `hotel_pos_print_lock_${orderId}`;
+      const lockKey = `hotel_pos_print_lock_${channel}_${jobId}`;
       localStorage.removeItem(lockKey);
     } catch {
       // ignore
     }
   };
 
-  const commitOrderPrinted = (orderId: string) => {
+  const commitBillPrinted = (orderId: string) => {
     try {
-      autoPrintedIdsRef.current.add(orderId);
-      const list = Array.from(autoPrintedIdsRef.current).slice(-200);
-      localStorage.setItem(LS_AUTO_PRINTED_KEY, JSON.stringify(list));
+      autoPrintedBillIdsRef.current.add(orderId);
+      const list = Array.from(autoPrintedBillIdsRef.current).slice(-200);
+      localStorage.setItem(LS_AUTO_PRINTED_BILL_KEY, JSON.stringify(list));
+    } catch {
+      // ignore
+    }
+  };
+
+  const commitKotBatchPrinted = (batchKey: string) => {
+    try {
+      autoPrintedKotBatchesRef.current.add(batchKey);
+      const list = Array.from(autoPrintedKotBatchesRef.current).slice(-200);
+      localStorage.setItem(LS_AUTO_PRINTED_KOT_KEY, JSON.stringify(list));
     } catch {
       // ignore
     }
@@ -108,11 +129,16 @@ export default function AdminBackgroundPrinter() {
 
         const cfg = getStoredPrinterConfig();
         const isFrontDeskAuto = Boolean(cfg.autoPrintFrontDesk);
-        const wasAutoPrintOff = !prevAutoPrintEnabledRef.current;
-        prevAutoPrintEnabledRef.current = isFrontDeskAuto;
+        const isKotAuto = Boolean(cfg.autoPrintKot);
+        const isAnyAuto = isFrontDeskAuto || isKotAuto;
 
-        // Detect if auto-print was just toggled from OFF to ON
-        const autoPrintJustEnabled = isFrontDeskAuto && wasAutoPrintOff;
+        const wasFrontDeskOff = !prevFrontDeskAutoRef.current;
+        const wasKotOff = !prevKotAutoRef.current;
+        prevFrontDeskAutoRef.current = isFrontDeskAuto;
+        prevKotAutoRef.current = isKotAuto;
+
+        // Detect if either auto-print was just toggled from OFF to ON
+        const autoPrintJustEnabled = (isFrontDeskAuto && wasFrontDeskOff) || (isKotAuto && wasKotOff);
 
         const currentTimestamp = await getLatestOrderTimestamp();
         const prevTimestamp = lastTimestampRef.current;
@@ -125,7 +151,7 @@ export default function AdminBackgroundPrinter() {
         // 3. User just turned Auto-Print ON (must check for pending unprinted orders that arrived while OFF!)
         // 4. Forced sweep from visibility change or broadcast event
         // 5. Periodic fallback check every 8 seconds (every 4 ticks) when auto-print is ON, guaranteeing no order ever stays unprinted
-        const isPeriodicSweep = isFrontDeskAuto && pollCountRef.current % 4 === 0;
+        const isPeriodicSweep = isAnyAuto && pollCountRef.current % 4 === 0;
 
         if (isFirstPoll || hasNewOrderOnServer || autoPrintJustEnabled || forceSweep || isPeriodicSweep) {
           const freshOrders = await getOrders();
@@ -135,13 +161,125 @@ export default function AdminBackgroundPrinter() {
           const restaurantDetails = restaurantDetailsRef.current;
           const now = Date.now();
 
-          // If Front Desk Auto-Print is ON:
+          // ---------------------------------------------------------------
+          // 1. KITCHEN AUTO-PRINT (KOT): Auto-prints tickets to Kitchen Printer
+          // ---------------------------------------------------------------
+          if (isKotAuto) {
+            const kitchenPrinter = cfg.kitchenPrinterName || cfg.windowsPrinterName || '';
+
+            // A. Initial Order KOTs (orders with 0 KOT prints)
+            const initialKotOrders = merged.filter((order) => {
+              if (!order || !order.id) return false;
+              const createdAt = Number(order.createdAt) || now;
+              const isRecent = now - createdAt <= MAX_AUTO_PRINT_AGE_MS;
+              const isActive = order.status !== 'Completed' && order.status !== 'Cancelled';
+              const isKotUnprinted =
+                (!order.kotPrintCount || order.kotPrintCount === 0) &&
+                !autoPrintedKotBatchesRef.current.has(`${order.id}_initial`);
+              return isRecent && isActive && isKotUnprinted;
+            });
+
+            initialKotOrders.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+
+            for (const order of initialKotOrders) {
+              const lockKey = `${order.id}_initial`;
+              if (!tryAcquirePrintLock(lockKey, 'kot')) continue;
+
+              const initialBatch: KOTBatch = {
+                id: `${order.id}-b1`,
+                batchNumber: 1,
+                timestamp: Number(order.createdAt) || now,
+                orderId: order.id,
+                tableNumber: String(order.tableNumber || 'Takeaway'),
+                type: 'NEW',
+                items: (order.items || []).map((it: any) => ({
+                  id: it.id,
+                  name: it.name,
+                  quantity: it.quantity,
+                  notes: it.notes,
+                  dietary: it.dietary,
+                })),
+              };
+
+              try {
+                const res = await PrinterService.printKOT(initialBatch, false, {
+                  ...cfg,
+                  windowsPrinterName: kitchenPrinter,
+                });
+                if (res.success) {
+                  commitKotBatchPrinted(lockKey);
+                  await recordOrderPrint(order.id, 'kot');
+                } else {
+                  releasePrintLock(lockKey, 'kot');
+                }
+              } catch (err) {
+                console.warn('Background Kitchen auto-print KOT error:', err);
+                releasePrintLock(lockKey, 'kot');
+              }
+
+              // Auto-transition to Preparing after KOT is sent to kitchen
+              const transitionKey = `${order.id}-Preparing`;
+              if (!processedTransitionsRef.current.has(transitionKey)) {
+                processedTransitionsRef.current.add(transitionKey);
+                updateOrderStatus(order.id, 'Preparing').catch(() => {});
+              }
+            }
+
+            // B. Add-On Batch KOTs (orders with pendingKotBatch from running tables/devices)
+            const addonKotOrders = merged.filter((order) => {
+              if (!order || !order.id || !order.pendingKotBatch) return false;
+              const isActive = order.status !== 'Completed' && order.status !== 'Cancelled';
+              const batchNum = order.pendingKotBatch.batchNumber || 2;
+              const batchKey = `${order.id}_b${batchNum}`;
+              return isActive && !autoPrintedKotBatchesRef.current.has(batchKey);
+            });
+
+            for (const order of addonKotOrders) {
+              const pending = order.pendingKotBatch;
+              const batchNum = pending.batchNumber || 2;
+              const lockKey = `${order.id}_b${batchNum}`;
+              if (!tryAcquirePrintLock(lockKey, 'kot')) continue;
+
+              const addonBatch: KOTBatch = {
+                id: `${order.id}-b${batchNum}`,
+                batchNumber: batchNum,
+                timestamp: Number(pending.timestamp) || now,
+                orderId: order.id,
+                tableNumber: String(order.tableNumber || 'Takeaway'),
+                type: 'RUNNING',
+                items: (pending.items || []).map((it: any) => ({
+                  id: it.id,
+                  name: it.name,
+                  quantity: it.quantity,
+                  notes: it.notes,
+                  dietary: it.dietary,
+                })),
+              };
+
+              try {
+                const res = await PrinterService.printKOT(addonBatch, false, {
+                  ...cfg,
+                  windowsPrinterName: kitchenPrinter,
+                });
+                if (res.success) {
+                  commitKotBatchPrinted(lockKey);
+                  await recordOrderPrint(order.id, 'kot');
+                } else {
+                  releasePrintLock(lockKey, 'kot');
+                }
+              } catch (err) {
+                console.warn('Background Kitchen add-on KOT error:', err);
+                releasePrintLock(lockKey, 'kot');
+              }
+            }
+          }
+
+          // ---------------------------------------------------------------
+          // 2. FRONT DESK AUTO-PRINT: Prints 1 copy of Customer Bill
+          // ---------------------------------------------------------------
           if (isFrontDeskAuto) {
-            // Find all eligible unprinted orders:
-            // - Created within the last 15 minutes (protects against printing stale yesterday orders)
-            // - Active order (not Completed or Cancelled)
-            // - Not already printed (printCount === 0 and billPrintCount === 0)
-            // - Not claimed in memory or localStorage
+            const frontDeskPrinter = cfg.frontDeskPrinterName || cfg.windowsPrinterName || '';
+
             const unprintedEligibleOrders = merged.filter((order) => {
               if (!order || !order.id) return false;
               const createdAt = Number(order.createdAt) || now;
@@ -150,17 +288,15 @@ export default function AdminBackgroundPrinter() {
               const isUnprinted =
                 (!order.billPrintCount || order.billPrintCount === 0) &&
                 (!order.printCount || order.printCount === 0) &&
-                !autoPrintedIdsRef.current.has(order.id);
+                !autoPrintedBillIdsRef.current.has(order.id);
 
               return isRecent && isActive && isUnprinted;
             });
 
-            // Sort oldest first so backlog orders print in chronological sequence
             unprintedEligibleOrders.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
 
             for (const order of unprintedEligibleOrders) {
-              // Attempt atomic multi-tab claim
-              const lockAcquired = tryAcquirePrintLock(order.id);
+              const lockAcquired = tryAcquirePrintLock(order.id, 'bill');
               if (!lockAcquired) continue;
 
               const subtotal = Number(order.subtotal) || Number(order.totalAmount) || 0;
@@ -183,8 +319,6 @@ export default function AdminBackgroundPrinter() {
                 createdAt: order.createdAt || Date.now(),
               };
 
-              // Front Desk Auto-Print: ONLY ONE COPY OF CUSTOMER BILL
-              const frontDeskPrinter = cfg.frontDeskPrinterName || cfg.windowsPrinterName || '';
               try {
                 const res = await PrinterService.printCustomerBill(
                   normalizedOrder,
@@ -196,15 +330,14 @@ export default function AdminBackgroundPrinter() {
                   }
                 );
                 if (res.success) {
-                  commitOrderPrinted(order.id);
+                  commitBillPrinted(order.id);
                   await recordOrderPrint(order.id, 'bill');
                 } else {
-                  // Print failed or spooler unavailable: release lock so it can retry
-                  releasePrintLock(order.id);
+                  releasePrintLock(order.id, 'bill');
                 }
               } catch (err) {
                 console.warn('Background Front Desk auto-print bill error:', err);
-                releasePrintLock(order.id);
+                releasePrintLock(order.id, 'bill');
               }
 
               // Auto-transition to Preparing after printing
@@ -214,7 +347,6 @@ export default function AdminBackgroundPrinter() {
                 updateOrderStatus(order.id, 'Preparing').catch(() => {});
               }
 
-              // Small delay between multiple backlog prints to avoid thermal spooler buffer choke
               if (unprintedEligibleOrders.length > 1) {
                 await new Promise((r) => setTimeout(r, 600));
               }
@@ -296,7 +428,11 @@ export default function AdminBackgroundPrinter() {
     };
     window.addEventListener('hotel_pos_printer_config_changed', handleConfigEvent);
     window.addEventListener('storage', (e) => {
-      if (e.key === 'hotel_pos_printer_config' || e.key === LS_AUTO_PRINTED_KEY) {
+      if (
+        e.key === 'hotel_pos_printer_config' ||
+        e.key === LS_AUTO_PRINTED_BILL_KEY ||
+        e.key === LS_AUTO_PRINTED_KOT_KEY
+      ) {
         backgroundPrintLoop(true);
       }
     });
