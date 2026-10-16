@@ -191,9 +191,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
   };
   
   const getCartCount = () => cart.reduce((acc, i) => acc + i.quantity, 0);
-  const getCartSubtotal = () => cart.reduce((acc, i) => acc + (i.price * i.quantity), 0);
-  const getCartTax = () => Math.round(getCartSubtotal() * 0.05 * 100) / 100; // 5% GST
-  const getCartTotal = () => Math.round((getCartSubtotal() + getCartTax()) * 100) / 100;
+  const getCartTotal = () => cart.reduce((acc, i) => acc + (i.price * i.quantity), 0);
   const getCartItemQuantity = (id: number) => cart.find(i => i.id === id)?.quantity || 0;
 
   const handlePlaceOrder = async () => {
@@ -210,8 +208,6 @@ export default function MenuClient({ items, categories, settings }: { items: any
     const orderData = {
       tableNumber,
       items: cart,
-      subtotal: getCartSubtotal(),
-      taxAmount: getCartTax(),
       totalAmount: getCartTotal()
     };
     
@@ -638,20 +634,10 @@ export default function MenuClient({ items, categories, settings }: { items: any
                   </p>
                 </div>
 
-                {/* Bill Breakdown with 5% GST */}
-                <div className="bg-muted/40 border border-border rounded-2xl p-4 space-y-2 text-sm mb-6">
-                  <div className="flex justify-between text-muted-foreground">
-                    <span>Items Subtotal</span>
-                    <span className="font-semibold text-foreground">₹{getCartSubtotal().toFixed(2)}</span>
-                  </div>
-                  <div className="flex justify-between text-emerald-600 font-medium">
-                    <span>GST (5%)</span>
-                    <span className="font-bold">+₹{getCartTax().toFixed(2)}</span>
-                  </div>
-                  <div className="border-t border-border/80 pt-2 flex justify-between items-center text-foreground font-bold text-base">
-                    <span>Grand Total</span>
-                    <span className="text-emerald-600 text-lg font-extrabold">₹{getCartTotal().toFixed(2)}</span>
-                  </div>
+                {/* Total Amount */}
+                <div className="bg-muted/40 border border-border rounded-2xl p-4 flex justify-between items-center text-foreground font-bold text-base mb-6">
+                  <span>Total Amount</span>
+                  <span className="text-emerald-600 text-lg font-extrabold">₹{getCartTotal()}</span>
                 </div>
 
               </div>
