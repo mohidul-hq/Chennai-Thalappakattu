@@ -47,6 +47,21 @@ export function saveStoredPrinterConfig(config: Partial<PrinterConfig>): Printer
     const current = getStoredPrinterConfig();
     const updated = { ...current, ...config };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(updated));
+
+    // Notify all listeners in the current window
+    window.dispatchEvent(new CustomEvent('hotel_pos_printer_config_changed', { detail: updated }));
+
+    // Notify all other browser tabs/windows immediately
+    try {
+      if ('BroadcastChannel' in window) {
+        const bc = new BroadcastChannel('hotel_pos_auto_print');
+        bc.postMessage({ type: 'CONFIG_CHANGED', config: updated, timestamp: Date.now() });
+        bc.close();
+      }
+    } catch {
+      // ignore
+    }
+
     return updated;
   } catch {
     return DEFAULT_PRINTER_CONFIG;

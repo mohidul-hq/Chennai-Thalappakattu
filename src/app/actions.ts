@@ -1140,6 +1140,7 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
     if (index !== -1) {
       if (type === 'bill') {
         orders[index].printCount = (orders[index].printCount || 0) + 1;
+        orders[index].billPrintCount = (orders[index].billPrintCount || 0) + 1;
       } else {
         orders[index].kotPrintCount = (orders[index].kotPrintCount || 0) + 1;
       }

@@ -250,6 +250,16 @@ export default function MenuClient({ items, categories, settings }: { items: any
           localStorage.setItem('shifa_active_order_session', JSON.stringify(newSession));
           localStorage.setItem('shifa_last_order_id', newOrderId);
           localStorage.setItem('shifa_table_number', tableNumber.trim());
+
+          try {
+            if ('BroadcastChannel' in window) {
+              const bc = new BroadcastChannel('hotel_pos_auto_print');
+              bc.postMessage({ type: 'ORDER_CREATED', orderId: newOrderId });
+              bc.close();
+            }
+          } catch {
+            // ignore
+          }
         }
 
         setActiveOrderId(newOrderId);

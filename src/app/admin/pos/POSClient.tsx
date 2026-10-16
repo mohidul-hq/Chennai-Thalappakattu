@@ -518,6 +518,16 @@ export default function POSClient({
       setSuccessToast(toastMsg);
       setTimeout(() => setSuccessToast(''), 4000);
 
+      try {
+        if ('BroadcastChannel' in window) {
+          const bc = new BroadcastChannel('hotel_pos_auto_print');
+          bc.postMessage({ type: 'ORDER_CREATED', orderId: placedOrder.id });
+          bc.close();
+        }
+      } catch {
+        // ignore
+      }
+
       // Reset cart and get next invoice sequence
       clearCart();
       if (isPlacedOffline) {
