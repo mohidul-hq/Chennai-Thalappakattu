@@ -1,6 +1,24 @@
 {
-  "lastResetBusinessDate": "2026-10-15",
+  "lastResetBusinessDate": "2026-10-16",
   "reports": [
+    {
+      "dateKey": "2026-10-15",
+      "formattedDate": "15 Oct 2026",
+      "closedAt": 1792136707999,
+      "isAutoClosed": true,
+      "totalOrders": 0,
+      "dineInOrders": 0,
+      "takeawayOrders": 0,
+      "completedOrders": 0,
+      "cancelledOrders": 0,
+      "totalRevenue": 0,
+      "cashRevenue": 0,
+      "upiRevenue": 0,
+      "cardRevenue": 0,
+      "totalDiscount": 0,
+      "totalTax": 0,
+      "itemsSold": []
+    },
     {
       "dateKey": "2026-10-13",
       "formattedDate": "13 Oct 2026",
