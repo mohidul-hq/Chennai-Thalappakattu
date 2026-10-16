@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Printer, X, Settings2, Check, RefreshCw, Bluetooth, Usb, Globe, Sliders, Zap } from 'lucide-react';
+import { Printer, X, Settings2, Check, RefreshCw, Bluetooth, Usb, Globe, Sliders, Zap, Receipt, ChefHat, Building2 } from 'lucide-react';
 import { POSOrder, KOTBatch, PrinterConfig, PaperWidth, PrintEngine } from '@/lib/printer/types';
 import { getStoredPrinterConfig, saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
@@ -289,10 +289,18 @@ export default function PrintPreviewModal({
             {/* Active Destination Station indicator */}
             <div className="flex items-center justify-between p-2 rounded-lg bg-background border border-border text-[11px]">
               <span className="text-muted-foreground font-medium">Printer Destination:</span>
-              <span className="font-semibold text-foreground flex items-center gap-1">
-                {activeTab === 'kot'
-                  ? `👨‍🍳 Kitchen (${config.kitchenPrinterName || config.windowsPrinterName || 'Default Printer'})`
-                  : `🏢 Front Desk (${config.frontDeskPrinterName || config.windowsPrinterName || 'Default Printer'})`}
+              <span className="font-semibold text-foreground flex items-center gap-1.5">
+                {activeTab === 'kot' ? (
+                  <>
+                    <ChefHat className="w-3.5 h-3.5 text-amber-500" />
+                    Kitchen ({config.kitchenPrinterName || config.windowsPrinterName || 'Default Printer'})
+                  </>
+                ) : (
+                  <>
+                    <Building2 className="w-3.5 h-3.5 text-blue-500" />
+                    Front Desk ({config.frontDeskPrinterName || config.windowsPrinterName || 'Default Printer'})
+                  </>
+                )}
               </span>
             </div>
 
@@ -312,7 +320,7 @@ export default function PrintPreviewModal({
 
         {/* Zero-Popup Tip Banner */}
         <div className="mx-6 mt-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
-          <span className="text-base leading-none">⚡</span>
+          <Zap className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
           <div>
             <div className="font-bold">Want to print with ZERO popups?</div>
             <div className="mt-0.5 text-[11px] opacity-90">
@@ -325,23 +333,25 @@ export default function PrintPreviewModal({
         <div className="flex items-center gap-2 px-6 pt-3">
           <button
             onClick={() => setActiveTab('bill')}
-            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all ${
+            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all flex items-center justify-center gap-1.5 ${
               activeTab === 'bill'
                 ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 shadow-xs'
                 : 'border-border bg-background text-muted-foreground hover:bg-muted'
             }`}
           >
-            🧾 Customer Bill / Tax Invoice
+            <Receipt className="w-3.5 h-3.5" />
+            Customer Bill / Tax Invoice
           </button>
           <button
             onClick={() => setActiveTab('kot')}
-            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all ${
+            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all flex items-center justify-center gap-1.5 ${
               activeTab === 'kot'
                 ? 'border-amber-600 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 shadow-xs'
                 : 'border-border bg-background text-muted-foreground hover:bg-muted'
             }`}
           >
-            🔥 Kitchen Order Ticket (KOT)
+            <ChefHat className="w-3.5 h-3.5" />
+            Kitchen Order Ticket (KOT)
           </button>
         </div>
 

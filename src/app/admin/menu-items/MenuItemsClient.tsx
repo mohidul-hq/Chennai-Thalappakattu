@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Plus, Search, Filter, Edit, Trash2 } from 'lucide-react';
+import { Plus, Search, Filter, Edit, Trash2, UtensilsCrossed } from 'lucide-react';
 import Image from 'next/image';
 import { addItem, updateMenuItem, deleteItem, uploadImage } from '@/app/actions';
 
@@ -185,8 +185,8 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                   className="object-cover transition-transform duration-300 group-hover:scale-105" 
                 />
               ) : (
-                <div className="flex flex-col items-center justify-center text-muted-foreground/60 gap-1 p-4 text-center">
-                  <span className="text-2xl">🍲</span>
+                <div className="flex flex-col items-center justify-center text-muted-foreground/60 gap-1.5 p-4 text-center">
+                  <UtensilsCrossed className="w-8 h-8 text-muted-foreground/40" />
                   <span className="text-xs font-bold text-muted-foreground">{item.name}</span>
                 </div>
               )}

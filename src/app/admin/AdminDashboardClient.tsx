@@ -250,9 +250,15 @@ export default function AdminDashboardClient({
               {todayOrdersCount}
             </span>
             <div className="flex items-center gap-1.5 mt-2 text-[11px] text-muted-foreground font-semibold">
-              <span className="px-1.5 py-0.5 rounded-md bg-muted border border-border/60">🍽️ {dineInCount} Dine-In</span>
+              <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-muted border border-border/60">
+                <UtensilsCrossed className="w-3 h-3 text-muted-foreground" />
+                <span>{dineInCount} Dine-In</span>
+              </span>
               <span>&bull;</span>
-              <span className="px-1.5 py-0.5 rounded-md bg-muted border border-border/60">🥡 {takeawayCount} Parcel</span>
+              <span className="flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-muted border border-border/60">
+                <ShoppingBag className="w-3 h-3 text-muted-foreground" />
+                <span>{takeawayCount} Parcel</span>
+              </span>
             </div>
           </div>
         </div>
@@ -386,7 +392,8 @@ export default function AdminDashboardClient({
                 const isNew = order.status === 'New';
 
                 const payMode = String(order.paymentMethod || order.paymentMode || 'Cash').toLowerCase();
-                const payIcon = payMode.includes('upi') ? '📱' : payMode.includes('card') ? '💳' : '💵';
+                const isUpi = payMode.includes('upi');
+                const isCard = payMode.includes('card');
 
                 return (
                   <div
@@ -395,14 +402,21 @@ export default function AdminDashboardClient({
                   >
                     <div className="flex items-start sm:items-center gap-3 min-w-0">
                       <div
-                        className={`w-10 h-10 rounded-xl flex items-center justify-center font-mono font-black text-xs shrink-0 shadow-2xs ${
+                        className={`w-10 h-10 rounded-xl flex items-center justify-center font-mono font-bold text-xs shrink-0 shadow-2xs ${
                           isDineIn
                             ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25'
                             : 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/25'
                         }`}
                         title={isDineIn ? `Dine-In Table #${order.tableNumber}` : 'Takeaway Parcel'}
                       >
-                        {isDineIn ? `🍽️ ${order.tableNumber}` : '🥡'}
+                        {isDineIn ? (
+                          <div className="text-center leading-none">
+                            <span className="text-[9px] block text-muted-foreground font-sans uppercase font-bold">T</span>
+                            <span className="font-black text-xs font-mono">{order.tableNumber}</span>
+                          </div>
+                        ) : (
+                          <ShoppingBag className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                        )}
                       </div>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -421,7 +435,17 @@ export default function AdminDashboardClient({
                             {order.status}
                           </span>
                           <span className="text-[10px] text-muted-foreground font-medium flex items-center gap-1">
-                            <span>{isDineIn ? '🍽️ Dine-In' : '🥡 Takeaway'}</span>
+                            {isDineIn ? (
+                              <>
+                                <UtensilsCrossed className="w-3 h-3 text-muted-foreground/70" />
+                                <span>Table #{order.tableNumber}</span>
+                              </>
+                            ) : (
+                              <>
+                                <ShoppingBag className="w-3 h-3 text-muted-foreground/70" />
+                                <span>Takeaway Parcel</span>
+                              </>
+                            )}
                           </span>
                         </div>
 
@@ -458,7 +482,13 @@ export default function AdminDashboardClient({
                         ₹{Number(order.totalAmount || 0).toFixed(2)}
                       </span>
                       <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider flex items-center justify-end gap-1 mt-0.5">
-                        <span className="text-xs select-none">{payIcon}</span>
+                        {isUpi ? (
+                          <QrCode className="w-3 h-3 text-blue-500" />
+                        ) : isCard ? (
+                          <CreditCard className="w-3 h-3 text-purple-500" />
+                        ) : (
+                          <Banknote className="w-3 h-3 text-emerald-500" />
+                        )}
                         <span>{order.paymentMethod || order.paymentMode || 'Cash'}</span>
                       </span>
                     </div>
@@ -507,16 +537,16 @@ export default function AdminDashboardClient({
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2.5 min-w-0">
-                          <span className={`w-5 h-5 rounded-full flex items-center justify-center font-black text-[10px] shrink-0 ${
+                          <span className={`w-5 h-5 rounded-md flex items-center justify-center font-black text-[10px] shrink-0 ${
                             index === 0
-                              ? 'bg-amber-400 text-black shadow-xs'
+                              ? 'bg-amber-500 text-white shadow-2xs'
                               : index === 1
-                              ? 'bg-slate-300 text-black'
+                              ? 'bg-slate-500 text-white'
                               : index === 2
                               ? 'bg-amber-700 text-white'
                               : 'bg-muted text-muted-foreground'
                           }`}>
-                            {index === 0 ? '🥇' : index === 1 ? '🥈' : index === 2 ? '🥉' : index + 1}
+                            {index + 1}
                           </span>
                           <span className="font-extrabold text-foreground truncate max-w-[140px] sm:max-w-[200px]">
                             {dish.name}

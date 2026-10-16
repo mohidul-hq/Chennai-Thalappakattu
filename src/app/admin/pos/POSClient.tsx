@@ -510,7 +510,7 @@ export default function POSClient({
       }
 
       const toastMsg = isPlacedOffline
-        ? `✓ Order #${placedOrder.id.slice(-6)} saved offline & printed! (Queued for auto-sync)`
+        ? `Order #${placedOrder.id.slice(-6)} saved offline & printed! (Queued for auto-sync)`
         : printType === 'both'
           ? `Order #${placedOrder.id.slice(-6)} placed! Printing KOT & Bill...`
           : `Order #${placedOrder.id.slice(-6)} placed successfully!`;
@@ -531,7 +531,7 @@ export default function POSClient({
       }
     } catch (e: any) {
       console.error('POS order execution error:', e);
-      setSuccessToast('⚠ Order processed locally with emergency recovery');
+      setSuccessToast('Order processed locally with emergency recovery');
       setTimeout(() => setSuccessToast(''), 4000);
     } finally {
       setIsSubmitting(false);
@@ -645,14 +645,14 @@ export default function POSClient({
 
   // Manual Sync trigger
   const handleManualSync = async () => {
-    setSuccessToast('↻ Checking connection and syncing offline orders...');
+    setSuccessToast('Checking connection and syncing offline orders...');
     const res = await offlineSyncEngine.triggerSync();
     if (res.success && res.syncedOrdersCount > 0) {
-      setSuccessToast(`✓ Synced ${res.syncedOrdersCount} offline order(s) successfully!`);
+      setSuccessToast(`Synced ${res.syncedOrdersCount} offline order(s) successfully!`);
     } else if (res.errors.length > 0) {
-      setSuccessToast(`⚠ Sync note: ${res.errors[0]}`);
+      setSuccessToast(`Sync note: ${res.errors[0]}`);
     } else {
-      setSuccessToast(res.success ? '✓ All orders are in sync!' : '⚠ Server unreachable');
+      setSuccessToast(res.success ? 'All orders are in sync!' : 'Server unreachable');
     }
     setTimeout(() => setSuccessToast(''), 4000);
   };
@@ -682,21 +682,23 @@ export default function POSClient({
           <div className="flex bg-muted/80 p-0.5 rounded-xl border border-border">
             <button
               onClick={() => handleOrderTypeChange('Dine-In')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${orderType === 'Dine-In'
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${orderType === 'Dine-In'
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
                 }`}
             >
-              🍽️ Dine-In
+              <UtensilsCrossed className="w-3.5 h-3.5" />
+              <span>Dine-In</span>
             </button>
             <button
               onClick={() => handleOrderTypeChange('Takeaway')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-black transition-all ${orderType === 'Takeaway'
+              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${orderType === 'Takeaway'
                 ? 'bg-amber-600 text-white shadow-xs'
                 : 'text-muted-foreground hover:text-foreground'
                 }`}
             >
-              🥡 Takeaway
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>Takeaway</span>
             </button>
           </div>
 
@@ -752,8 +754,9 @@ export default function POSClient({
             </div>
           ) : (
             <div className="flex items-center gap-2">
-              <div className="bg-amber-500/10 text-amber-600 dark:text-amber-400 px-3 py-1 rounded-xl text-xs font-black border border-amber-500/30 shadow-2xs flex items-center gap-1">
-                <span>🥡 Parcel Order</span>
+              <div className="bg-amber-500/10 text-amber-600 dark:text-amber-400 px-3 py-1 rounded-xl text-xs font-bold border border-amber-500/30 shadow-2xs flex items-center gap-1.5">
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>Parcel Order</span>
               </div>
               <input
                 type="text"
@@ -894,27 +897,31 @@ export default function POSClient({
                 </button>
                 <button
                   onClick={() => setDietaryFilter('Veg')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
                     dietaryFilter === 'Veg'
                       ? 'bg-emerald-600 text-white shadow-2xs'
                       : 'text-emerald-600 dark:text-emerald-400 hover:text-emerald-700'
                   }`}
                   title="Show Veg items only"
                 >
-                  <span className="text-xs">🌿</span>
-                  Veg
+                  <span className={`w-3 h-3 rounded-xs border flex items-center justify-center p-0.5 ${dietaryFilter === 'Veg' ? 'border-white' : 'border-emerald-600'}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${dietaryFilter === 'Veg' ? 'bg-white' : 'bg-emerald-600'}`} />
+                  </span>
+                  <span>Veg</span>
                 </button>
                 <button
                   onClick={() => setDietaryFilter('Non-Veg')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-black flex items-center gap-1.5 transition-all ${
+                  className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
                     dietaryFilter === 'Non-Veg'
                       ? 'bg-red-600 text-white shadow-2xs'
                       : 'text-red-600 dark:text-red-400 hover:text-red-700'
                   }`}
                   title="Show Non-Veg items only"
                 >
-                  <span className="text-xs">🍗</span>
-                  Non-Veg
+                  <span className={`w-3 h-3 rounded-xs border flex items-center justify-center p-0.5 ${dietaryFilter === 'Non-Veg' ? 'border-white' : 'border-red-600'}`}>
+                    <span className={`w-1.5 h-1.5 rounded-full ${dietaryFilter === 'Non-Veg' ? 'bg-white' : 'bg-red-600'}`} />
+                  </span>
+                  <span>Non-Veg</span>
                 </button>
               </div>
             </div>
@@ -952,10 +959,12 @@ export default function POSClient({
                       <div>
                         <div className="flex items-center justify-between mb-1.5 gap-1">
                           <span
-                            className="inline-flex items-center gap-1 text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-muted/60"
+                            className="inline-flex items-center gap-1.5 text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-muted/60"
                             title={item.dietary || 'Non-Veg'}
                           >
-                            <span>{isVeg ? '🌿' : '🍗'}</span>
+                            <span className={`w-3 h-3 rounded-xs border flex items-center justify-center p-0.5 shrink-0 ${isVeg ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/30' : 'border-red-600 bg-red-50 dark:bg-red-950/30'}`}>
+                              <span className={`w-1.5 h-1.5 rounded-full ${isVeg ? 'bg-emerald-600' : 'bg-red-600'}`} />
+                            </span>
                             <span className={isVeg ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}>
                               {isVeg ? 'Veg' : 'Non-Veg'}
                             </span>
@@ -1017,14 +1026,22 @@ export default function POSClient({
           {/* Cart Header */}
           <div className="p-3 border-b border-border bg-muted/30 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2">
-              <span className={`px-2.5 py-1 rounded-xl text-xs font-black border shadow-2xs ${
+              <span className={`px-2.5 py-1 rounded-xl text-xs font-bold border shadow-2xs flex items-center gap-1.5 ${
                 orderType === 'Dine-In'
                   ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30'
                   : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
               }`}>
-                {orderType === 'Dine-In'
-                  ? `🍽️ Table #${tableNumber}`
-                  : `🥡 Parcel ${customerName ? `(${customerName})` : ''}`}
+                {orderType === 'Dine-In' ? (
+                  <>
+                    <UtensilsCrossed className="w-3.5 h-3.5" />
+                    <span>Table #{tableNumber}</span>
+                  </>
+                ) : (
+                  <>
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    <span>Parcel {customerName ? `(${customerName})` : ''}</span>
+                  </>
+                )}
               </span>
               <span className="text-xs font-bold text-muted-foreground">
                 ({cart.reduce((a, b) => a + b.quantity, 0)} {cart.reduce((a, b) => a + b.quantity, 0) === 1 ? 'item' : 'items'})
@@ -1058,14 +1075,16 @@ export default function POSClient({
                   key={item.id}
                   className="bg-card border-2 border-border/80 hover:border-blue-500/60 rounded-xl p-3 space-y-2.5 shadow-xs transition-all"
                 >
-                  {/* Item Title, Realistic Dietary Icon, Prominent QTY Badge & Price */}
+                  {/* Item Title, FSSAI Dietary Badge, Prominent QTY Badge & Price */}
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="flex items-start gap-2 flex-1 min-w-0">
                       <span
-                        className="text-sm shrink-0 mt-0.5 select-none"
+                        className={`w-3.5 h-3.5 rounded-xs border flex items-center justify-center p-0.5 shrink-0 mt-0.5 ${
+                          item.dietary === 'Veg' ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/30' : 'border-red-600 bg-red-50 dark:bg-red-950/30'
+                        }`}
                         title={item.dietary || 'Non-Veg'}
                       >
-                        {item.dietary === 'Veg' ? '🌿' : '🍗'}
+                        <span className={`w-1.5 h-1.5 rounded-full ${item.dietary === 'Veg' ? 'bg-emerald-600' : 'bg-red-600'}`} />
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -1242,7 +1261,8 @@ export default function POSClient({
                   : 'bg-background border border-border text-muted-foreground hover:text-foreground'
               }`}
             >
-              <span className="text-sm select-none">💵</span> Cash
+              <Banknote className="w-3.5 h-3.5" />
+              <span>Cash</span>
             </button>
             <button
               onClick={() => setPaymentMode('UPI')}
@@ -1252,7 +1272,8 @@ export default function POSClient({
                   : 'bg-background border border-border text-muted-foreground hover:text-foreground'
               }`}
             >
-              <span className="text-sm select-none">📱</span> UPI QR
+              <QrCode className="w-3.5 h-3.5" />
+              <span>UPI QR</span>
             </button>
             <button
               onClick={() => setPaymentMode('Card')}
@@ -1262,7 +1283,8 @@ export default function POSClient({
                   : 'bg-background border border-border text-muted-foreground hover:text-foreground'
               }`}
             >
-              <span className="text-sm select-none">💳</span> Card
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>Card</span>
             </button>
           </div>
 
@@ -1331,7 +1353,7 @@ export default function POSClient({
               title="Settle order in Cash and print both KOT and Bill separately at one click (Alt+Q)"
             >
               <Zap className="w-4 h-4 fill-current text-emerald-200 group-hover:scale-110 transition-transform" />
-              <span>⚡ Quick Cash Settle (Print KOT + Bill)</span>
+              <span>Quick Cash Settle (Print KOT + Bill)</span>
               <kbd className="hidden sm:inline-block px-1.5 py-0.2 bg-emerald-800 text-white text-[10px] font-mono rounded font-bold">
                 Alt+Q
               </kbd>
@@ -1412,7 +1434,7 @@ export default function POSClient({
                 <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">F2</kbd>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
-                <span className="text-muted-foreground">⚡ Quick Settle (KOT + Bill)</span>
+                <span className="text-muted-foreground">Quick Settle (KOT + Bill)</span>
                 <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">Alt + Q</kbd>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">

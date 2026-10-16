@@ -97,9 +97,9 @@ export default function PrinterSelectionModal({
       );
 
       if (res.success) {
-        setStatusMessage(`✓ Test ticket sent to ${targetPrinter || 'Default Printer'}!`);
+        setStatusMessage(`Test ticket sent to ${targetPrinter || 'Default Printer'}!`);
       } else {
-        setStatusMessage(`⚠ Test print: ${res.message || 'Check printer connection'}`);
+        setStatusMessage(`Test print: ${res.message || 'Check printer connection'}`);
       }
     } catch (e: any) {
       setStatusMessage(`Error: ${e.message}`);
@@ -190,7 +190,7 @@ export default function PrinterSelectionModal({
                 <option value="">(Default Windows Printer)</option>
                 {availablePrinters.map((p) => (
                   <option key={p} value={p}>
-                    {p} {config.frontDeskPrinterName === p ? '✓ (Active)' : ''}
+                    {p} {config.frontDeskPrinterName === p ? '(Active)' : ''}
                   </option>
                 ))}
               </select>
@@ -242,7 +242,7 @@ export default function PrinterSelectionModal({
                 <option value="">(Default Windows Printer)</option>
                 {availablePrinters.map((p) => (
                   <option key={p} value={p}>
-                    {p} {config.kitchenPrinterName === p ? '✓ (Active)' : ''}
+                    {p} {config.kitchenPrinterName === p ? '(Active)' : ''}
                   </option>
                 ))}
               </select>

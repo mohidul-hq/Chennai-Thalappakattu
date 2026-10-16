@@ -29,6 +29,11 @@ import {
   Building2,
   Wifi,
   WifiOff,
+  ShoppingBag,
+  UtensilsCrossed,
+  Banknote,
+  QrCode,
+  CreditCard,
 } from 'lucide-react';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { getStoredPrinterConfig, saveStoredPrinterConfig, syncStoredPrinterConfig } from '@/lib/printer/printerStorage';
@@ -370,7 +375,7 @@ export default function OrdersClient({
               // 1. Auto-Print Kitchen Ticket (KOT)
               if (isKitchenAuto) {
                 const kitchenPrinter = cfg?.kitchenPrinterName || cfg?.windowsPrinterName || '';
-                addToast('info', `👨‍🍳 Auto-printing Kitchen KOT for ${tableLabel}...`);
+                addToast('info', `Auto-printing Kitchen KOT for ${tableLabel}...`);
                 try {
                   const res = await PrinterService.printKOT(kotBatch, false, {
                     ...cfg,
@@ -378,7 +383,7 @@ export default function OrdersClient({
                   });
                   if (res.success) {
                     await recordOrderPrint(order.id, 'kot');
-                    addToast('success', `✓ Kitchen KOT printed for ${tableLabel}`);
+                    addToast('success', `Kitchen KOT printed for ${tableLabel}`);
                   } else {
                     addToast('error', `Kitchen auto-print failed: ${res.message || 'Printer error'}`);
                   }
@@ -393,7 +398,7 @@ export default function OrdersClient({
                 const mode = cfg?.frontDeskPrintMode || 'kot_and_bill';
 
                 if (mode === 'kot_and_bill') {
-                  addToast('info', `🏢 Auto-printing Front Desk (KOT + Bill) for ${tableLabel}...`);
+                  addToast('info', `Auto-printing Front Desk (KOT + Bill) for ${tableLabel}...`);
                   try {
                     const res = await PrinterService.printKOTAndBill(
                       kotBatch,
@@ -406,7 +411,7 @@ export default function OrdersClient({
                     );
                     if (res.success) {
                       await recordOrderPrint(order.id, 'bill');
-                      addToast('success', `✓ Front Desk KOT + Bill printed for ${tableLabel}`);
+                      addToast('success', `Front Desk KOT + Bill printed for ${tableLabel}`);
                     } else {
                       addToast('error', `Front Desk auto-print failed: ${res.message || 'Printer error'}`);
                     }
@@ -415,7 +420,7 @@ export default function OrdersClient({
                   }
                 } else {
                   // Bill Only
-                  addToast('info', `🏢 Auto-printing Front Desk Bill for ${tableLabel}...`);
+                  addToast('info', `Auto-printing Front Desk Bill for ${tableLabel}...`);
                   try {
                     const res = await PrinterService.printCustomerBill(
                       normalizedOrder,
@@ -428,7 +433,7 @@ export default function OrdersClient({
                     );
                     if (res.success) {
                       await recordOrderPrint(order.id, 'bill');
-                      addToast('success', `✓ Front Desk Bill printed for ${tableLabel}`);
+                      addToast('success', `Front Desk Bill printed for ${tableLabel}`);
                     } else {
                       addToast('error', `Front Desk auto-print failed: ${res.message || 'Printer error'}`);
                     }
@@ -500,7 +505,7 @@ export default function OrdersClient({
         offlineMatch.status = newStatus as any;
         await OfflineStorage.saveOfflineOrder(offlineMatch);
         offlineSyncEngine.broadcastQueueChange();
-        addToast('info', `✓ Order status updated locally to ${newStatus}`);
+        addToast('info', `Order status updated locally to ${newStatus}`);
         return;
       }
     } catch {
@@ -569,7 +574,7 @@ export default function OrdersClient({
     const tableLabel = order.tableNumber?.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${order.tableNumber}`;
     setPrintingOrderId(order.id);
     setPrintingAction('kot');
-    addToast('info', `🖨️ Printing 1 KOT for ${tableLabel}...`);
+    addToast('info', `Printing 1 KOT for ${tableLabel}...`);
 
     try {
       // Mark order so auto-print doesn't duplicate it
@@ -595,7 +600,7 @@ export default function OrdersClient({
         await recordOrderPrint(order.id, 'kot');
         const fresh = await getOrders();
         setOrders(fresh);
-        addToast('success', `✓ 1 KOT directly printed for ${tableLabel} ${kitchenPrinter ? `(${kitchenPrinter})` : ''}`);
+        addToast('success', `1 KOT directly printed for ${tableLabel} ${kitchenPrinter ? `(${kitchenPrinter})` : ''}`);
       } else {
         addToast('error', res.message || 'Failed to print KOT');
       }
@@ -612,7 +617,7 @@ export default function OrdersClient({
     const tableLabel = order.tableNumber?.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${order.tableNumber}`;
     setPrintingOrderId(order.id);
     setPrintingAction('bill');
-    addToast('info', `🧾 Printing Bill for ${tableLabel}...`);
+    addToast('info', `Printing Bill for ${tableLabel}...`);
 
     try {
       const normalizedOrder = {
@@ -645,7 +650,7 @@ export default function OrdersClient({
         await recordOrderPrint(order.id, 'bill');
         const fresh = await getOrders();
         setOrders(fresh);
-        addToast('success', `✓ Customer Bill directly printed for ${tableLabel} ${frontDeskPrinter ? `(${frontDeskPrinter})` : ''}`);
+        addToast('success', `Customer Bill directly printed for ${tableLabel} ${frontDeskPrinter ? `(${frontDeskPrinter})` : ''}`);
       } else {
         addToast('error', res.message || 'Failed to print Bill');
       }
@@ -662,7 +667,7 @@ export default function OrdersClient({
     const tableLabel = order.tableNumber?.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${order.tableNumber}`;
     setPrintingOrderId(order.id);
     setPrintingAction('both');
-    addToast('info', `🖨️ Printing KOT & Bill for ${tableLabel}...`);
+    addToast('info', `Printing KOT & Bill for ${tableLabel}...`);
 
     try {
       autoPrintedIdsRef.current.add(order.id);
@@ -725,11 +730,11 @@ export default function OrdersClient({
       setOrders(fresh);
 
       if (kotRes.success && billRes.success) {
-        addToast('success', `✓ Kitchen KOT & Front Desk Bill printed for ${tableLabel}`);
+        addToast('success', `Kitchen KOT & Front Desk Bill printed for ${tableLabel}`);
       } else if (kotRes.success) {
-        addToast('info', `✓ Kitchen KOT printed (Bill failed or offline)`);
+        addToast('info', `Kitchen KOT printed (Bill failed or offline)`);
       } else if (billRes.success) {
-        addToast('info', `✓ Front Desk Bill printed (Kitchen KOT failed)`);
+        addToast('info', `Front Desk Bill printed (Kitchen KOT failed)`);
       } else {
         addToast('error', 'Failed to print tickets');
       }
@@ -747,7 +752,7 @@ export default function OrdersClient({
     try {
       const res = await PrinterService.printTestReceipt(restaurantDetails.name);
       if (res.success) {
-        addToast('success', '✓ Test ticket printed successfully!');
+        addToast('success', 'Test ticket printed successfully');
       } else {
         addToast('error', res.message || 'Test print failed');
       }
@@ -764,7 +769,7 @@ export default function OrdersClient({
       const summary = await getDailySalesSummary();
       const res = await PrinterService.printZReport(summary, restaurantDetails.name);
       if (res.success) {
-        addToast('success', '✓ Daily Z-Report printed successfully!');
+        addToast('success', 'Daily Z-Report printed successfully');
       } else {
         addToast('error', res.message || 'Failed to print Z-Report');
       }
@@ -845,12 +850,22 @@ export default function OrdersClient({
           }`}
         >
           <div className="flex items-center gap-2 flex-wrap">
-            <span className={`px-2 py-0.5 rounded-lg text-xs font-black font-mono shadow-2xs ${
+            <span className={`px-2 py-0.5 rounded-lg text-xs font-bold font-mono shadow-2xs flex items-center gap-1.5 ${
               order.tableNumber?.toLowerCase().includes('takeaway')
                 ? 'bg-blue-600 text-white'
                 : 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
             }`}>
-              {order.tableNumber?.toLowerCase().includes('takeaway') ? '🥡 Parcel' : `🍽️ T${order.tableNumber}`}
+              {order.tableNumber?.toLowerCase().includes('takeaway') ? (
+                <>
+                  <ShoppingBag className="w-3.5 h-3.5" />
+                  <span>Parcel</span>
+                </>
+              ) : (
+                <>
+                  <UtensilsCrossed className="w-3.5 h-3.5" />
+                  <span>T{order.tableNumber}</span>
+                </>
+              )}
             </span>
             {order.invoiceNo && (
               <span className="text-[10px] font-mono bg-muted/90 text-muted-foreground px-1.5 py-0.5 rounded-md border border-border/60">
@@ -882,7 +897,7 @@ export default function OrdersClient({
           </div>
         </div>
 
-        {/* Items List - Prominent Quantities & Realistic Dietary Icons */}
+        {/* Items List - Prominent Quantities & Professional FSSAI Dietary Badge */}
         <div className="px-4 py-3 space-y-2 flex-1 bg-background/50">
           {order.items?.map((item: any, idx: number) => {
             const isVeg = item.dietary === 'Veg';
@@ -892,8 +907,13 @@ export default function OrdersClient({
                   <span className="bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-mono font-black text-xs px-2 py-0.5 rounded-md min-w-[28px] text-center shrink-0 border border-slate-700 dark:border-slate-300 shadow-2xs">
                     [ {item.quantity}× ]
                   </span>
-                  <span className="text-xs select-none" title={item.dietary || 'Non-Veg'}>
-                    {isVeg ? '🌿' : '🍗'}
+                  <span
+                    className={`w-3.5 h-3.5 rounded-xs border flex items-center justify-center p-0.5 shrink-0 ${
+                      isVeg ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/30' : 'border-red-600 bg-red-50 dark:bg-red-950/30'
+                    }`}
+                    title={item.dietary || 'Non-Veg'}
+                  >
+                    <span className={`w-1.5 h-1.5 rounded-full ${isVeg ? 'bg-emerald-600' : 'bg-red-600'}`} />
                   </span>
                   <span className="font-bold text-foreground truncate">{item.name}</span>
                 </span>
@@ -909,14 +929,14 @@ export default function OrdersClient({
         <div className="px-4 py-2 border-t border-border/80 bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             {order.paymentMode && (
-              <span className="bg-muted px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider text-muted-foreground border border-border/60 flex items-center gap-1">
-                <span>
-                  {String(order.paymentMode).toLowerCase().includes('upi')
-                    ? '📱'
-                    : String(order.paymentMode).toLowerCase().includes('card')
-                    ? '💳'
-                    : '💵'}
-                </span>
+              <span className="bg-muted px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider text-muted-foreground border border-border/60 flex items-center gap-1.5">
+                {String(order.paymentMode).toLowerCase().includes('upi') ? (
+                  <QrCode className="w-3 h-3 text-blue-500" />
+                ) : String(order.paymentMode).toLowerCase().includes('card') ? (
+                  <CreditCard className="w-3 h-3 text-purple-500" />
+                ) : (
+                  <Banknote className="w-3 h-3 text-emerald-500" />
+                )}
                 <span>{order.paymentMode}</span>
               </span>
             )}
@@ -942,7 +962,7 @@ export default function OrdersClient({
               className="px-2.5 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
               title="Direct Print 1 copy of Kitchen Ticket (KOT)"
             >
-              <span>👨‍🍳</span>
+              <Printer className="w-3.5 h-3.5" />
               <span>KOT</span>
             </button>
             <button
@@ -951,7 +971,7 @@ export default function OrdersClient({
               className="px-2.5 py-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
               title="Direct Print 1 copy of Customer Bill"
             >
-              <span>🧾</span>
+              <Receipt className="w-3.5 h-3.5" />
               <span>Bill</span>
             </button>
             <button
@@ -960,7 +980,7 @@ export default function OrdersClient({
               className="px-2.5 py-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 hover:bg-purple-500/20 font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
               title="Direct Print Both KOT & Bill (1 copy each)"
             >
-              <span>⚡</span>
+              <Zap className="w-3.5 h-3.5" />
               <span>Both</span>
             </button>
           </div>

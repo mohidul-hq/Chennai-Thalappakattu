@@ -15,6 +15,8 @@ import {
   AlertTriangle,
   ChevronDown,
   ChevronUp,
+  Banknote,
+  QrCode,
 } from 'lucide-react';
 import { get7DayZReports, resetDailyShift } from '@/app/actions';
 import { type DailyReportSummary } from '@/lib/reports';
@@ -71,7 +73,7 @@ export default function ZReportModal({
     try {
       const res = await resetDailyShift();
       if (res.success) {
-        onToast?.('success', '✓ Shift closed and archived to daily reports! Operational counters reset.');
+        onToast?.('success', 'Shift closed and archived to daily reports! Operational counters reset.');
         onShiftReset?.();
         await fetchReports();
       }
@@ -84,7 +86,7 @@ export default function ZReportModal({
 
   const handlePrintReport = async (report: DailyReportSummary) => {
     setIsPrintingDate(report.dateKey);
-    onToast?.('info', `🖨️ Printing Z-Report for ${report.formattedDate}...`);
+    onToast?.('info', `Printing Z-Report for ${report.formattedDate}...`);
     try {
       const summaryPayload = {
         date: report.formattedDate,
@@ -109,7 +111,7 @@ export default function ZReportModal({
 
       const res = await PrinterService.printZReport(summaryPayload, restaurantName);
       if (res.success) {
-        onToast?.('success', `✓ Z-Report printed for ${report.formattedDate}`);
+        onToast?.('success', `Z-Report printed for ${report.formattedDate}`);
       } else {
         onToast?.('error', res.message || 'Thermal print failed');
       }
@@ -272,11 +274,11 @@ export default function ZReportModal({
                           ₹{report.totalRevenue.toLocaleString('en-IN')}
                         </span>
                         <div className="hidden sm:flex items-center gap-1.5 text-[11px]">
-                          <span className="bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded font-mono">
-                            💵 ₹{report.cashRevenue}
+                          <span className="bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded font-mono inline-flex items-center gap-1">
+                            <Banknote className="w-3 h-3" /> ₹{report.cashRevenue}
                           </span>
-                          <span className="bg-blue-100 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded font-mono">
-                            📱 ₹{report.upiRevenue}
+                          <span className="bg-blue-100 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded font-mono inline-flex items-center gap-1">
+                            <QrCode className="w-3 h-3" /> ₹{report.upiRevenue}
                           </span>
                         </div>
                       </div>

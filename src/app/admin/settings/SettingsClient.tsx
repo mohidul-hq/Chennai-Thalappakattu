@@ -239,7 +239,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
         windowsPrinterName: selectedKitchenPrinter,
       }, 'KITCHEN');
       if (res.success) {
-        alert(`✓ Kitchen test ticket sent to: ${selectedKitchenPrinter || 'Default Printer'}!`);
+        alert(`Kitchen test ticket sent to: ${selectedKitchenPrinter || 'Default Printer'}!`);
       } else {
         alert('Kitchen test print failed: ' + res.message);
       }
@@ -260,7 +260,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
         windowsPrinterName: selectedFrontDeskPrinter,
       }, 'FRONT DESK');
       if (res.success) {
-        alert(`✓ Front Desk test receipt sent to: ${selectedFrontDeskPrinter || 'Default Printer'}!`);
+        alert(`Front Desk test receipt sent to: ${selectedFrontDeskPrinter || 'Default Printer'}!`);
       } else {
         alert('Front Desk test print failed: ' + res.message);
       }
@@ -481,7 +481,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
 
         <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
           <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
-            <h2 className="font-semibold text-lg">🎁 Loyalty Program</h2>
+            <h2 className="font-semibold text-lg">Loyalty Program</h2>
           </div>
           
           <div className="p-6 flex flex-col gap-5">
@@ -531,7 +531,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
 
         <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
           <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
-            <h2 className="font-semibold text-lg">🌐 Social Media & Reviews</h2>
+            <h2 className="font-semibold text-lg">Social Media & Reviews</h2>
           </div>
           
           <div className="p-6 flex flex-col gap-5">
@@ -715,7 +715,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                       <ChefHat className="w-4 h-4" />
                     </div>
                     <div>
-                      <h3 className="font-bold text-sm text-foreground">👨‍🍳 Kitchen Printer</h3>
+                      <h3 className="font-bold text-sm text-foreground">Kitchen Printer</h3>
                       <p className="text-[11px] text-muted-foreground">Dedicated Cook Station Printer</p>
                     </div>
                   </div>
@@ -782,7 +782,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                       <Building2 className="w-4 h-4" />
                     </div>
                     <div>
-                      <h3 className="font-bold text-sm text-foreground">🏢 Front Desk Printer</h3>
+                      <h3 className="font-bold text-sm text-foreground">Front Desk Printer</h3>
                       <p className="text-[11px] text-muted-foreground">Cashier & Reception Counter</p>
                     </div>
                   </div>
@@ -1123,7 +1123,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                   </div>
 
                   <span className="text-xs text-muted-foreground">
-                    ⚡ <strong>Single File:</strong> No extraction required. Includes 1-time printer detector, desktop shortcut creator & silent kiosk printing.
+                    <strong>Single File:</strong> No extraction required. Includes 1-time printer detector, desktop shortcut creator & silent kiosk printing.
                   </span>
                 </div>
 
