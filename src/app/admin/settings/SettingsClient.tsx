@@ -25,9 +25,9 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       : (settings.printer?.windowsPrinterName || '')
   );
 
-  const [frontDeskAutoPrint, setFrontDeskAutoPrint] = useState<boolean>(settings.printer?.autoPrintFrontDesk ?? false);
+  const [frontDeskAutoPrint, setFrontDeskAutoPrint] = useState<boolean>(settings.printer?.autoPrintFrontDesk ?? true);
   const [frontDeskPrintMode, setFrontDeskPrintMode] = useState<'kot_and_bill' | 'bill_only'>(
-    settings.printer?.frontDeskPrintMode || 'kot_and_bill'
+    settings.printer?.frontDeskPrintMode || 'bill_only'
   );
   const [selectedFrontDeskPrinter, setSelectedFrontDeskPrinter] = useState<string>(
     settings.printer?.frontDeskPrinterName !== undefined
@@ -699,7 +699,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                   </div>
                   <div>
                     <div className="font-bold text-foreground">2. Front Desk Station</div>
-                    <div className="text-[11px] text-muted-foreground">Auto-prints KOT + Customer Bill (or Bill Only)</div>
+                    <div className="text-[11px] text-muted-foreground">Auto-prints 1 copy of Customer Bill (Receipt)</div>
                   </div>
                 </div>
               </div>
@@ -823,7 +823,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                     <div>
                       <span className="text-xs font-bold text-foreground block">Auto-Print to Front Desk</span>
                       <span className="text-[11px] text-muted-foreground leading-relaxed block mt-0.5">
-                        Immediately print at front desk when any order is received
+                        Immediately print 1 copy of Customer Bill automatically when any order is received
                       </span>
                     </div>
                   </label>
@@ -866,14 +866,14 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                     >
                       <div className="flex items-center justify-between">
                         <span className={`text-xs font-bold ${frontDeskPrintMode === 'bill_only' ? 'text-blue-700 dark:text-blue-300' : 'text-foreground'}`}>
-                          Bill Only
+                          Bill Only (1 Copy)
                         </span>
                         {frontDeskPrintMode === 'bill_only' && (
                           <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
                         )}
                       </div>
                       <span className="text-[10px] text-muted-foreground leading-tight">
-                        Prints Customer Tax Bill only
+                        Prints exactly 1 Customer Bill copy automatically
                       </span>
                     </button>
                   </div>

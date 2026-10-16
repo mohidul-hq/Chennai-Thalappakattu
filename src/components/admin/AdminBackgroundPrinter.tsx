@@ -99,25 +99,16 @@ export default function AdminBackgroundPrinter() {
             const orderUpdatedAt = Number(order.updatedAt) || orderCreatedAt;
             const status = String(order.status || 'New').trim();
 
-            // 1. AUTO-PRINT NEW ORDERS IN BACKGROUND
+            // 1. AUTO-PRINT NEW ORDERS IN BACKGROUND (ONLY FRONT DESK - EXACTLY 1 COPY OF BILL)
             if (
               status === 'New' &&
+              (!order.billPrintCount || order.billPrintCount === 0) &&
               (!order.kotPrintCount || order.kotPrintCount === 0) &&
               !autoPrintedIdsRef.current.has(order.id)
             ) {
-              if (isKitchenAuto || isFrontDeskAuto) {
-                // Register immediately to prevent race conditions
+              if (isFrontDeskAuto) {
+                // Register immediately in memory and localStorage to guarantee only 1 copy is printed
                 markOrderPrintedLocal(order.id);
-
-                const kotBatch: KOTBatch = {
-                  id: 'KOT-' + Date.now(),
-                  batchNumber: 1,
-                  timestamp: order.createdAt || Date.now(),
-                  orderId: order.id,
-                  tableNumber: order.tableNumber || '1',
-                  type: 'NEW' as const,
-                  items: order.items || [],
-                };
 
                 const subtotal = Number(order.subtotal) || Number(order.totalAmount) || 0;
                 const taxAmount = Number(order.taxAmount) || Math.round(subtotal * 0.05 * 100) / 100;
@@ -138,65 +129,26 @@ export default function AdminBackgroundPrinter() {
                   createdAt: order.createdAt || Date.now(),
                 };
 
-                // Kitchen KOT Print
-                if (isKitchenAuto) {
-                  const kitchenPrinter = cfg.kitchenPrinterName || cfg.windowsPrinterName || '';
-                  try {
-                    const res = await PrinterService.printKOT(kotBatch, false, {
+                // Front Desk Auto-Print: ONLY ONE COPY OF CUSTOMER BILL
+                const frontDeskPrinter = cfg.frontDeskPrinterName || cfg.windowsPrinterName || '';
+                try {
+                  const res = await PrinterService.printCustomerBill(
+                    normalizedOrder,
+                    restaurantDetails,
+                    false,
+                    {
                       ...cfg,
-                      windowsPrinterName: kitchenPrinter,
-                    });
-                    if (res.success) {
-                      await recordOrderPrint(order.id, 'kot');
+                      windowsPrinterName: frontDeskPrinter,
                     }
-                  } catch (err) {
-                    console.warn('Background Kitchen KOT print error:', err);
+                  );
+                  if (res.success) {
+                    await recordOrderPrint(order.id, 'bill');
                   }
+                } catch (err) {
+                  console.warn('Background Front Desk auto-print bill error:', err);
                 }
 
-                // Front Desk Receipt Print
-                if (isFrontDeskAuto) {
-                  const frontDeskPrinter = cfg.frontDeskPrinterName || cfg.windowsPrinterName || '';
-                  const mode = cfg.frontDeskPrintMode || 'kot_and_bill';
-
-                  if (mode === 'kot_and_bill') {
-                    try {
-                      const res = await PrinterService.printKOTAndBill(
-                        kotBatch,
-                        normalizedOrder,
-                        restaurantDetails,
-                        {
-                          ...cfg,
-                          windowsPrinterName: frontDeskPrinter,
-                        }
-                      );
-                      if (res.success) {
-                        await recordOrderPrint(order.id, 'bill');
-                      }
-                    } catch (err) {
-                      console.warn('Background Front Desk print error:', err);
-                    }
-                  } else {
-                    try {
-                      const res = await PrinterService.printCustomerBill(
-                        normalizedOrder,
-                        restaurantDetails,
-                        false,
-                        {
-                          ...cfg,
-                          windowsPrinterName: frontDeskPrinter,
-                        }
-                      );
-                      if (res.success) {
-                        await recordOrderPrint(order.id, 'bill');
-                      }
-                    } catch (err) {
-                      console.warn('Background Front Desk bill error:', err);
-                    }
-                  }
-                }
-
-                // Automatic transition to Preparing after successful print!
+                // Automatic transition to Preparing after successful print
                 const transitionKey = `${order.id}-Preparing`;
                 if (!processedTransitionsRef.current.has(transitionKey)) {
                   processedTransitionsRef.current.add(transitionKey);

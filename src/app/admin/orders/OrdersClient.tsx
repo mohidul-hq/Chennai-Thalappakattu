@@ -261,11 +261,11 @@ export default function OrdersClient({
     );
   };
 
-  // Toggle Auto-Print Front Desk (KOT + Bill or Bill only)
+  // Toggle Auto-Print Front Desk (Exactly 1 Copy of Customer Bill)
   const handleToggleAutoPrintFrontDesk = async () => {
     const nextVal = !autoPrintFrontDeskEnabled;
     setAutoPrintFrontDeskEnabled(nextVal);
-    saveStoredPrinterConfig({ autoPrintFrontDesk: nextVal });
+    saveStoredPrinterConfig({ autoPrintFrontDesk: nextVal, frontDeskPrintMode: 'bill_only' });
 
     try {
       const s = await getSettings();
@@ -275,6 +275,7 @@ export default function OrdersClient({
           printer: {
             ...s.printer,
             autoPrintFrontDesk: nextVal,
+            frontDeskPrintMode: 'bill_only',
           },
         });
       }
@@ -282,10 +283,9 @@ export default function OrdersClient({
       // ignore
     }
 
-    const mode = printerConfigRef.current?.frontDeskPrintMode === 'bill_only' ? 'Bill Only' : 'KOT + Bill';
     addToast(
       nextVal ? 'success' : 'info',
-      `Auto-Print Front Desk (${mode}) turned ${nextVal ? 'ON' : 'OFF'}`
+      `Auto-Print Front Desk (1 Bill Copy) turned ${nextVal ? 'ON' : 'OFF'}`
     );
   };
 
@@ -319,136 +319,7 @@ export default function OrdersClient({
             playSound();
           }
 
-          // Identify unprinted New orders needing auto-print (Kitchen and/or Front Desk)
-          const isKitchenAuto = autoPrintKitchenEnabledRef.current;
-          const isFrontDeskAuto = autoPrintFrontDeskEnabledRef.current;
-
-          if ((isKitchenAuto || isFrontDeskAuto) && freshOrders && freshOrders.length > 0) {
-            const unprintedOrders = freshOrders.filter(
-              (o: any) =>
-                o.status === 'New' &&
-                (!o.kotPrintCount || o.kotPrintCount === 0) &&
-                !autoPrintedIdsRef.current.has(o.id)
-            );
-
-            for (const order of unprintedOrders) {
-              // Immediately flag to strictly prevent duplicate printing
-              autoPrintedIdsRef.current.add(order.id);
-              try {
-                const list = Array.from(autoPrintedIdsRef.current).slice(-200);
-                localStorage.setItem('hotel_pos_auto_printed_ids', JSON.stringify(list));
-              } catch {
-                // ignore
-              }
-
-              const tableLabel = order.tableNumber?.toLowerCase().includes('takeaway')
-                ? 'Takeaway'
-                : `Table ${order.tableNumber}`;
-
-              const kotBatch = {
-                id: 'KOT-' + Date.now(),
-                batchNumber: 1,
-                timestamp: order.createdAt || Date.now(),
-                orderId: order.id,
-                tableNumber: order.tableNumber || '1',
-                type: 'NEW' as const,
-                items: order.items || [],
-              };
-
-              const normalizedOrder = {
-                id: order.id,
-                invoiceNo: order.invoiceNo,
-                tableNumber: order.tableNumber,
-                orderType: order.orderType || 'Dine-In',
-                items: order.items || [],
-                subtotal: order.subtotal || order.totalAmount,
-                discountAmount: order.discountAmount || 0,
-                taxAmount: order.taxAmount || 0,
-                totalAmount: order.totalAmount,
-                paymentMode: order.paymentMode || 'Cash',
-                status: order.status || 'New',
-                createdAt: order.createdAt || Date.now(),
-              };
-
-              const cfg = printerConfigRef.current;
-
-              // 1. Auto-Print Kitchen Ticket (KOT)
-              if (isKitchenAuto) {
-                const kitchenPrinter = cfg?.kitchenPrinterName || cfg?.windowsPrinterName || '';
-                addToast('info', `Auto-printing Kitchen KOT for ${tableLabel}...`);
-                try {
-                  const res = await PrinterService.printKOT(kotBatch, false, {
-                    ...cfg,
-                    windowsPrinterName: kitchenPrinter,
-                  });
-                  if (res.success) {
-                    await recordOrderPrint(order.id, 'kot');
-                    addToast('success', `Kitchen KOT printed for ${tableLabel}`);
-                  } else {
-                    addToast('error', `Kitchen auto-print failed: ${res.message || 'Printer error'}`);
-                  }
-                } catch (err: any) {
-                  addToast('error', `Error printing Kitchen KOT: ${err.message}`);
-                }
-              }
-
-              // 2. Auto-Print Front Desk Ticket(s): KOT + Bill or Bill only
-              if (isFrontDeskAuto) {
-                const frontDeskPrinter = cfg?.frontDeskPrinterName || cfg?.windowsPrinterName || '';
-                const mode = cfg?.frontDeskPrintMode || 'kot_and_bill';
-
-                if (mode === 'kot_and_bill') {
-                  addToast('info', `Auto-printing Front Desk (KOT + Bill) for ${tableLabel}...`);
-                  try {
-                    const res = await PrinterService.printKOTAndBill(
-                      kotBatch,
-                      normalizedOrder,
-                      restaurantDetails,
-                      {
-                        ...cfg,
-                        windowsPrinterName: frontDeskPrinter,
-                      }
-                    );
-                    if (res.success) {
-                      await recordOrderPrint(order.id, 'bill');
-                      addToast('success', `Front Desk KOT + Bill printed for ${tableLabel}`);
-                    } else {
-                      addToast('error', `Front Desk auto-print failed: ${res.message || 'Printer error'}`);
-                    }
-                  } catch (err: any) {
-                    addToast('error', `Error auto-printing Front Desk receipt: ${err.message}`);
-                  }
-                } else {
-                  // Bill Only
-                  addToast('info', `Auto-printing Front Desk Bill for ${tableLabel}...`);
-                  try {
-                    const res = await PrinterService.printCustomerBill(
-                      normalizedOrder,
-                      restaurantDetails,
-                      false,
-                      {
-                        ...cfg,
-                        windowsPrinterName: frontDeskPrinter,
-                      }
-                    );
-                    if (res.success) {
-                      await recordOrderPrint(order.id, 'bill');
-                      addToast('success', `Front Desk Bill printed for ${tableLabel}`);
-                    } else {
-                      addToast('error', `Front Desk auto-print failed: ${res.message || 'Printer error'}`);
-                    }
-                  } catch (err: any) {
-                    addToast('error', `Error auto-printing Front Desk Bill: ${err.message}`);
-                  }
-                }
-              }
-
-              // Auto-advance printed order to Preparing
-              handleUpdateStatus(order.id, 'Preparing');
-            }
-          }
-
-          // Automated order status progression
+          // Automated order status progression (auto-printing handled exclusively by AdminBackgroundPrinter)
           const now = Date.now();
           for (const order of freshOrders) {
             if (!order || !order.id) continue;
@@ -1074,22 +945,7 @@ export default function OrdersClient({
             </div>
           )}
 
-          {/* Quick Auto-Print Toggle for Kitchen KOT */}
-          <button
-            onClick={handleToggleAutoPrintKitchen}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all shadow-xs cursor-pointer ${
-              autoPrintKitchenEnabled
-                ? 'border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-200'
-                : 'border-border bg-card text-muted-foreground hover:bg-muted'
-            }`}
-            title="Toggle automatic printing of 1 KOT copy to Kitchen when new orders arrive"
-          >
-            <ChefHat className="w-3.5 h-3.5 text-amber-600" />
-            <span className={`w-2 h-2 rounded-full ${autoPrintKitchenEnabled ? 'bg-amber-500 animate-pulse' : 'bg-muted-foreground/40'}`} />
-            <span>Kitchen Auto KOT: {autoPrintKitchenEnabled ? 'ON' : 'OFF'}</span>
-          </button>
-
-          {/* Quick Auto-Print Toggle for Front Desk */}
+          {/* Quick Auto-Print Toggle: Front Desk 1 Copy */}
           <button
             onClick={handleToggleAutoPrintFrontDesk}
             className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all shadow-xs cursor-pointer ${
@@ -1097,12 +953,12 @@ export default function OrdersClient({
                 ? 'border-blue-500/50 bg-blue-500/15 text-blue-700 dark:text-blue-300'
                 : 'border-border bg-card text-muted-foreground hover:bg-muted'
             }`}
-            title={`Toggle auto-printing to Front Desk (${printerConfig?.frontDeskPrintMode === 'bill_only' ? 'Bill Only' : 'KOT + Bill'})`}
+            title="Automatically print exactly 1 copy of the Customer Bill to Front Desk when new orders arrive"
           >
             <Building2 className="w-3.5 h-3.5 text-blue-600" />
             <span className={`w-2 h-2 rounded-full ${autoPrintFrontDeskEnabled ? 'bg-blue-500 animate-pulse' : 'bg-muted-foreground/40'}`} />
             <span>
-              Front Desk: {autoPrintFrontDeskEnabled ? `ON (${printerConfig?.frontDeskPrintMode === 'bill_only' ? 'Bill' : 'KOT+Bill'})` : 'OFF'}
+              Auto-Print (Front 1 Copy): {autoPrintFrontDeskEnabled ? 'ON' : 'OFF'}
             </span>
           </button>
 

@@ -1270,8 +1270,8 @@
     "printer": {
       "paperWidth": "80mm",
       "autoPrintKot": false,
-      "autoPrintFrontDesk": false,
-      "frontDeskPrintMode": "kot_and_bill",
+      "autoPrintFrontDesk": true,
+      "frontDeskPrintMode": "bill_only",
       "kitchenPrinterName": "",
       "frontDeskPrinterName": "",
       "windowsPrinterName": "",
