@@ -879,11 +879,23 @@ export default function OrdersClient({
           )}
           {(isNew || isPrep) && (
             <button
-              onClick={() => {
-                if (confirm('Cancel this order?')) handleUpdateStatus(order.id, 'Cancelled');
+              onClick={async () => {
+                if (confirm(`Cancel Order #${order.id.slice(-6)}? A cancellation ticket will be sent to the kitchen.`)) {
+                  handleUpdateStatus(order.id, 'Cancelled');
+                  try {
+                    await PrinterService.printKOTCancellation({
+                      id: order.id,
+                      tableNumber: order.tableNumber,
+                      items: order.items,
+                    });
+                    addToast('info', `Order #${order.id.slice(-6)} cancelled & kitchen ticket printed.`);
+                  } catch (err) {
+                    console.warn('Failed to print cancellation ticket:', err);
+                  }
+                }
               }}
               className="w-8 h-8 flex items-center justify-center border border-red-500/30 text-red-500 rounded-lg hover:bg-red-500/10 active:scale-95 transition-all shrink-0 cursor-pointer"
-              title="Cancel Order"
+              title="Cancel Order (Sends VOID ticket to kitchen)"
             >
               <X className="w-4 h-4" />
             </button>

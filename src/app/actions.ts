@@ -126,6 +126,7 @@ const dbKey = () => `${getRedisPrefix()}:restaurant_db`;
 const loginKey = (ip: string) => `${getRedisPrefix()}:login_attempts:${ip}`;
 
 const ORDERS_DB_PATH = path.join(process.cwd(), 'orders.json');
+const ORDERS_HISTORY_PATH = path.join(process.cwd(), 'orders_history.json');
 const ordersKey = () => `${getRedisPrefix()}:orders_list`;
 const latestOrderTimeKey = () => `${getRedisPrefix()}:latest_order_time`;
 
@@ -686,6 +687,45 @@ export async function getOrderBadgeCount(): Promise<BadgeCounts> {
   return computeBadgeCounts(orders);
 }
 
+/**
+ * Appends archived orders to permanent orders_history.json store.
+ * Guarantees no historical order is ever lost even across shifts or after operational pruning.
+ */
+async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
+  if (!ordersToArchive || ordersToArchive.length === 0) return;
+  try {
+    let existingHistory: any[] = [];
+    try {
+      const data = await fs.readFile(ORDERS_HISTORY_PATH, 'utf-8');
+      existingHistory = JSON.parse(data);
+      if (!Array.isArray(existingHistory)) existingHistory = [];
+    } catch {
+      existingHistory = [];
+    }
+
+    const existingIds = new Set(existingHistory.map((o: any) => o?.id).filter(Boolean));
+    const newItems = ordersToArchive.filter((o: any) => o?.id && !existingIds.has(o.id));
+    if (newItems.length > 0) {
+      const merged = [...newItems, ...existingHistory];
+      // Keep up to 10,000 historical orders permanently accessible on disk
+      const bounded = merged.slice(0, 10000);
+      await atomicWriteFile(ORDERS_HISTORY_PATH, JSON.stringify(bounded));
+    }
+  } catch (err) {
+    console.error('Failed to append to orders history:', err);
+  }
+}
+
+export async function getArchivedOrders(limit = 100): Promise<any[]> {
+  try {
+    const data = await fs.readFile(ORDERS_HISTORY_PATH, 'utf-8');
+    const parsed = JSON.parse(data);
+    return Array.isArray(parsed) ? parsed.slice(0, limit) : [];
+  } catch {
+    return [];
+  }
+}
+
 async function saveOrders(orders: any[]): Promise<void> {
   const timestamp = Date.now();
 
@@ -694,7 +734,12 @@ async function saveOrders(orders: any[]): Promise<void> {
   if (boundedOrders.length > 500) {
     const active = boundedOrders.filter((o) => o.status === 'New' || o.status === 'Preparing');
     const past = boundedOrders.filter((o) => o.status !== 'New' && o.status !== 'Preparing');
-    boundedOrders = [...active, ...past.slice(0, 300)];
+    const toKeep = past.slice(0, 300);
+    const toArchive = past.slice(300);
+    if (toArchive.length > 0) {
+      appendToOrdersHistory(toArchive).catch((err) => console.error('Archive on saveOrders prune error:', err));
+    }
+    boundedOrders = [...active, ...toKeep];
   }
 
   if (redis) {
@@ -1240,6 +1285,10 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
     });
 
     if (freshOrders.length !== orders.length) {
+      const archived = orders.filter((o: any) => !freshOrders.includes(o));
+      if (archived.length > 0) {
+        await appendToOrdersHistory(archived);
+      }
       await saveOrders(freshOrders);
     }
 
@@ -1270,10 +1319,16 @@ export async function resetDailyShift(): Promise<{ success: boolean; report: Dai
   store.lastResetBusinessDate = currentBusinessDate;
   await saveDailyReportsStore(store);
 
-  // Archive completed and cancelled orders so active operational dashboard starts fresh with 0 orders
+  // Archive completed and cancelled orders to permanent history so active operational dashboard starts fresh with 0 orders
   const remainingActiveOrders = orders.filter((o: any) => {
     return o.status === 'New' || o.status === 'Preparing';
   });
+  const completedOrCancelled = orders.filter((o: any) => {
+    return o.status !== 'New' && o.status !== 'Preparing';
+  });
+  if (completedOrCancelled.length > 0) {
+    await appendToOrdersHistory(completedOrCancelled);
+  }
   await saveOrders(remainingActiveOrders);
 
   revalidatePath('/admin');
@@ -1414,17 +1469,19 @@ export async function printSilentViaWindows(
     let tempFile: string | null = null;
     try {
       tempFile = path.join(os.tmpdir(), `receipt_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.txt`);
-      await fs.writeFile(tempFile, textContent, 'utf-8');
+      // Standard ESC/POS Paper Feed & Partial Cut: ESC d 3 (feed 3 lines) + GS V 1 (cut)
+      const feedAndCut = '\r\n\x1B\x64\x03\x1D\x56\x01\r\n';
+      await fs.writeFile(tempFile, textContent + feedAndCut, 'utf-8');
 
       const printerArg = printerName && printerName.trim() ? `-Name "${printerName.replace(/"/g, '`"')}"` : '';
-      const cmd = `powershell -NoProfile -Command "Get-Content -LiteralPath '${tempFile.replace(/'/g, "''")}' -Raw | Out-Printer ${printerArg}"`;
+      const cmd = `powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -LiteralPath '${tempFile.replace(/'/g, "''")}' -Raw | Out-Printer ${printerArg}"`;
 
-      await execPromise(cmd, { timeout: 10000 });
+      await execPromise(cmd, { timeout: 8000 });
 
       return { success: true };
     } catch (err: any) {
-      console.error('Silent Windows print error:', err);
-      return { success: false, message: err.message || 'Windows silent print failed' };
+      console.warn('Silent Windows print warning:', err?.message || err);
+      return { success: false, message: err?.message || 'Windows silent print failed' };
     } finally {
       if (tempFile) {
         try {

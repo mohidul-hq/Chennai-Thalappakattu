@@ -30,7 +30,7 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import { placeOrder, getNextInvoiceNumber, recordOrderPrint } from '@/app/actions';
+import { placeOrder, getNextInvoiceNumber, recordOrderPrint, getOrders, updateOrderStatus } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { syncStoredPrinterConfig, getStoredPrinterConfig } from '@/lib/printer/printerStorage';
@@ -135,6 +135,42 @@ export default function POSClient({
   const [successToast, setSuccessToast] = useState<string>('');
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
   const [isTableQrModalOpen, setIsTableQrModalOpen] = useState<boolean>(false);
+
+  // Live occupied tables & order tracking
+  const [liveOrders, setLiveOrders] = useState<any[]>([]);
+  const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
+
+  // Poll live active orders every 4 seconds to detect occupied dining tables
+  useEffect(() => {
+    let isMounted = true;
+    const fetchLive = async () => {
+      try {
+        const orders = await getOrders();
+        if (isMounted) setLiveOrders(orders);
+      } catch {
+        // ignore
+      }
+    };
+    fetchLive();
+    const interval = setInterval(fetchLive, 4000);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, []);
+
+  const occupiedTablesMap = useMemo(() => {
+    const map = new Map<string, any>();
+    liveOrders.forEach((o) => {
+      if (o && (o.status === 'New' || o.status === 'Preparing')) {
+        const t = String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim();
+        if (t) {
+          map.set(t, o);
+        }
+      }
+    });
+    return map;
+  }, [liveOrders]);
 
   // Dynamic UPI Payment QR state
   const configuredUpiId = settings?.printer?.upiId || '';
@@ -528,6 +564,12 @@ export default function POSClient({
         // ignore
       }
 
+      // If this was settling an existing active table order, complete it
+      if (settlingOrderId) {
+        updateOrderStatus(settlingOrderId, 'Completed').catch(() => {});
+        setSettlingOrderId(null);
+      }
+
       // Reset cart and get next invoice sequence
       clearCart();
       if (isPlacedOffline) {
@@ -725,20 +767,36 @@ export default function POSClient({
                   <ChevronLeft className="w-3.5 h-3.5" />
                 </button>
                 <div className="flex items-center gap-1 overflow-x-auto max-w-[240px] sm:max-w-md lg:max-w-lg py-0.5 scrollbar-thin">
-                  {tableList.map(t => (
-                    <button
-                      key={t}
-                      id={`table-btn-${t}`}
-                      onClick={() => setTableNumber(t)}
-                      title={`Table ${t} (← / → Arrow keys to switch)`}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-black transition-all shrink-0 ${tableNumber === t
-                        ? 'bg-amber-500 text-white shadow-xs scale-105 ring-2 ring-amber-300 dark:ring-amber-700'
-                        : 'bg-card hover:bg-muted text-foreground'
+                  {tableList.map(t => {
+                    const isSelected = tableNumber === t;
+                    const cleanT = t.toLowerCase();
+                    const activeOrder = occupiedTablesMap.get(cleanT);
+                    const isOccupied = Boolean(activeOrder);
+
+                    return (
+                      <button
+                        key={t}
+                        id={`table-btn-${t}`}
+                        onClick={() => setTableNumber(t)}
+                        title={`Table ${t}${isOccupied ? ` • Occupied: #${activeOrder.id.slice(-6)} (₹${activeOrder.totalAmount})` : ' • Available'}`}
+                        className={`relative px-2.5 py-1 rounded-lg text-xs font-black transition-all shrink-0 flex items-center gap-1.5 cursor-pointer ${
+                          isSelected
+                            ? 'bg-amber-500 text-white shadow-xs scale-105 ring-2 ring-amber-300 dark:ring-amber-700'
+                            : isOccupied
+                              ? 'bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
+                              : 'bg-card hover:bg-muted text-foreground'
                         }`}
-                    >
-                      T{t}
-                    </button>
-                  ))}
+                      >
+                        {isOccupied && (
+                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                        )}
+                        <span>T{t}</span>
+                        {isOccupied && (
+                          <span className="text-[10px] opacity-80">₹{activeOrder.totalAmount}</span>
+                        )}
+                      </button>
+                    );
+                  })}
                 </div>
                 <button
                   type="button"
@@ -761,6 +819,36 @@ export default function POSClient({
                   title="Custom Table Number"
                 />
               </div>
+
+              {/* Active Table Order Notification & 1-Click Settle */}
+              {(() => {
+                const cleanSelectedTable = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+                const activeForSelected = occupiedTablesMap.get(cleanSelectedTable);
+                if (!activeForSelected) return null;
+
+                return (
+                  <div className="flex items-center justify-between gap-2 px-3 py-1 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-900 dark:text-amber-200">
+                    <div className="flex items-center gap-1.5 truncate">
+                      <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
+                      <span className="text-[11px] truncate">
+                        <strong>Active #{activeForSelected.id.slice(-6)}</strong> &bull; {activeForSelected.items?.length || 0} items &bull; <strong>₹{activeForSelected.totalAmount}</strong>
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCart(activeForSelected.items || []);
+                        if (activeForSelected.customerName) setCustomerName(activeForSelected.customerName);
+                        setSettlingOrderId(activeForSelected.id);
+                        playAudioFeedback('add');
+                      }}
+                      className="px-2.5 py-0.5 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-lg text-[10px] shadow-2xs active:scale-95 transition-all cursor-pointer shrink-0"
+                    >
+                      Load & Settle
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
           ) : (
             <div className="flex items-center gap-2">

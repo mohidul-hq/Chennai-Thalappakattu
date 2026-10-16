@@ -134,6 +134,68 @@ export class PrinterService {
   }
 
   /**
+   * Prints Kitchen Order Cancellation Ticket (KOT Cancellation).
+   * Informs the kitchen staff immediately to stop cooking.
+   */
+  static async printKOTCancellation(
+    order: { id: string; tableNumber: string; items?: any[] },
+    overrideConfig?: Partial<PrinterConfig>
+  ): Promise<{ success: boolean; message?: string }> {
+    return this.enqueuePrint(async () => {
+      const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
+      const targetPrinter = overrideConfig?.windowsPrinterName !== undefined
+        ? overrideConfig.windowsPrinterName
+        : (config.kitchenPrinterName || config.windowsPrinterName || '');
+
+      try {
+        const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI?.isElectron);
+        if (isElectron) {
+          const html = `
+            <div style="font-family: monospace; text-align: center; color: red; padding: 4mm;">
+              <h2 style="margin: 0; font-size: 18px; border-bottom: 2px solid red; padding-bottom: 4px;">*** CANCELLED ORDER ***</h2>
+              <h3 style="margin: 4px 0; color: #000;">DO NOT PREPARE</h3>
+              <p style="font-size: 14px; margin: 4px 0;"><strong>TABLE: ${order.tableNumber} | #${order.id.slice(-6)}</strong></p>
+              <div style="border-top: 1px dashed #000; margin: 6px 0;"></div>
+              ${(order.items || []).map((i: any) => `<div style="display: flex; justify-content: space-between; font-weight: bold; margin: 3px 0;"><span>CANCELLED: ${i.name}</span><span>${i.quantity}×</span></div>`).join('')}
+              <div style="border-top: 2px solid red; margin: 6px 0;"></div>
+              <p style="font-weight: bold; margin: 4px 0;">DISREGARD PREVIOUS KOT</p>
+            </div>
+          `;
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          return { success };
+        }
+
+        const useWindows =
+          config.engine === 'windows-spooler' ||
+          Boolean(targetPrinter && targetPrinter.trim());
+
+        if (useWindows) {
+          const formatter = new TextFormatter(config.paperWidth);
+          const lines: string[] = [];
+          lines.push(formatter.center('*** CANCELLED ORDER ***'));
+          lines.push(formatter.center('!!! DO NOT PREPARE !!!'));
+          lines.push(formatter.divider('='));
+          lines.push(formatter.leftRight(`Order: #${order.id.slice(-6)}`, new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+          lines.push(formatter.center(`TABLE: ${order.tableNumber}`));
+          lines.push(formatter.divider('-'));
+          for (const item of order.items || []) {
+            lines.push(...formatter.formatKOTItemRow(`CANCEL: ${item.name}`, item.quantity, 'VOID / CANCEL'));
+          }
+          lines.push(formatter.divider('='));
+          lines.push(formatter.center('*** DISREGARD PREVIOUS KOT ***'));
+          lines.push('\r\n\r\n\r\n');
+          return await printSilentViaWindows(lines.join('\r\n'), targetPrinter);
+        }
+
+        return { success: true };
+      } catch (err: any) {
+        console.warn('KOT Cancellation print error:', err?.message || err);
+        return { success: false, message: err?.message || 'Cancellation print failed' };
+      }
+    });
+  }
+
+  /**
    * Prints Customer Bill / Tax Invoice.
    */
   static async printCustomerBill(
