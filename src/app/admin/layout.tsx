@@ -2,7 +2,24 @@
 
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, LogOut, Menu, X, Bell, Receipt, Download } from 'lucide-react';
+import {
+  LayoutDashboard,
+  UtensilsCrossed,
+  Tags,
+  Settings2,
+  LogOut,
+  Menu,
+  X,
+  Bell,
+  Receipt,
+  Download,
+  Clock,
+  Printer,
+  Zap,
+  ChevronRight,
+  ShieldCheck,
+  CircleDot,
+} from 'lucide-react';
 import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
 import { useEffect, useState } from 'react';
 import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
@@ -13,6 +30,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [restaurantName, setRestaurantName] = useState('Hotel POS');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
+  const [timeString, setTimeString] = useState<string>('');
+  const [dateString, setDateString] = useState<string>('');
 
   useEffect(() => {
     getSettings().then((settings) => {
@@ -20,6 +39,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         setRestaurantName(settings.restaurantName);
       }
     });
+
+    // Live clock update
+    const updateTime = () => {
+      const now = new Date();
+      setTimeString(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
+      setDateString(now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }));
+    };
+    updateTime();
+    const timeInterval = setInterval(updateTime, 1000);
 
     const updateBadge = async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -39,6 +67,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
+      clearInterval(timeInterval);
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
@@ -50,13 +79,25 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [pathname]);
 
   const navItems = [
-    { label: 'Dashboard', href: '/admin', icon: LayoutDashboard },
-    { label: 'POS Billing', href: '/admin/pos', icon: Receipt },
-    { label: 'Orders', href: '/admin/orders', icon: Bell, badge: pendingOrderCount },
-    { label: 'Menu Items', href: '/admin/menu-items', icon: UtensilsCrossed },
-    { label: 'Categories', href: '/admin/categories', icon: Tags },
-    { label: 'Settings', href: '/admin/settings', icon: Settings2 },
+    { label: 'Dashboard', href: '/admin', icon: LayoutDashboard, desc: 'Overview & metrics' },
+    { label: 'POS Billing', href: '/admin/pos', icon: Receipt, desc: 'Fast counter register' },
+    { label: 'Live Orders', href: '/admin/orders', icon: Bell, badge: pendingOrderCount, desc: 'Kitchen & queue' },
+    { label: 'Menu Items', href: '/admin/menu-items', icon: UtensilsCrossed, desc: 'Dishes & pricing' },
+    { label: 'Categories', href: '/admin/categories', icon: Tags, desc: 'Menu sections' },
+    { label: 'Settings', href: '/admin/settings', icon: Settings2, desc: 'Printers & config' },
   ];
+
+  const getPageTitle = () => {
+    switch (pathname) {
+      case '/admin': return { title: 'Operations Dashboard', icon: LayoutDashboard };
+      case '/admin/pos': return { title: 'Counter POS Billing', icon: Receipt };
+      case '/admin/orders': return { title: 'Live Kitchen Orders', icon: Bell };
+      case '/admin/menu-items': return { title: 'Menu Items Catalog', icon: UtensilsCrossed };
+      case '/admin/categories': return { title: 'Menu Categories', icon: Tags };
+      case '/admin/settings': return { title: 'System & Printer Settings', icon: Settings2 };
+      default: return { title: 'Management Console', icon: ShieldCheck };
+    }
+  };
 
   const isLoginPage = pathname === '/admin/login';
 
@@ -76,25 +117,33 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return name.substring(0, 2).toUpperCase();
   };
 
+  const pageInfo = getPageTitle();
+  const PageIcon = pageInfo.icon;
+
   return (
-    <div className="flex min-h-screen bg-background text-foreground">
+    <div className="flex min-h-screen bg-background text-foreground selection:bg-blue-500/20">
       <AdminBackgroundPrinter />
-      
-      {/* Mobile Header */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-slate-950 text-slate-100 border-b border-slate-800 z-20 flex items-center justify-between px-4 shadow-sm">
+
+      {/* Top Mobile Header */}
+      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-slate-950/90 backdrop-blur-md text-slate-100 border-b border-slate-800/80 z-40 flex items-center justify-between px-4 shadow-sm">
         <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-blue-600 text-white font-bold text-xs shadow-sm">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-extrabold text-xs shadow-md shadow-blue-500/20 ring-1 ring-white/10">
             {getInitials(restaurantName)}
           </div>
-          <span className="font-semibold tracking-[0.1em] text-sm text-white truncate max-w-[150px] sm:max-w-[200px]">
-            {restaurantName.toUpperCase()}
-          </span>
+          <div>
+            <span className="font-extrabold tracking-wide text-sm text-white truncate max-w-[150px] sm:max-w-[200px] block leading-tight">
+              {restaurantName}
+            </span>
+            <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Active Console
+            </span>
+          </div>
         </div>
         <button 
           onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          className="relative p-2 -mr-2 text-slate-300 hover:bg-slate-800 rounded-lg transition-colors"
+          className="relative p-2.5 -mr-2 text-slate-300 hover:text-white hover:bg-slate-850 rounded-xl transition-all cursor-pointer"
         >
-          {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+          {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
           {pendingOrderCount > 0 && !isMobileMenuOpen && (
             <span className="absolute top-1 right-1 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-sky-400 text-black font-extrabold text-[9px] shadow-sm leading-none">
               {pendingOrderCount}
@@ -106,28 +155,42 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* Mobile Sidebar Overlay */}
       {isMobileMenuOpen && (
         <div 
-          className="lg:hidden fixed inset-0 bg-slate-950/60 backdrop-blur-sm z-20 transition-all duration-300"
+          className="lg:hidden fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-40 transition-all duration-300"
           onClick={() => setIsMobileMenuOpen(false)}
         />
       )}
 
-      {/* Sidebar */}
+      {/* Premium Sidebar */}
       <aside className={`
-        fixed inset-y-0 left-0 w-[240px] flex flex-col bg-slate-950 text-slate-100 border-r border-slate-800 p-6 shadow-xl z-30
+        fixed inset-y-0 left-0 w-[260px] flex flex-col bg-slate-950 text-slate-100 border-r border-slate-800/80 p-5 shadow-2xl z-50
         transition-transform duration-300 ease-in-out
         ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
       `}>
-        <div className="flex flex-col gap-2 mt-4 lg:mt-0">
-          <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-blue-600 text-white font-bold text-sm shadow-sm">
+        {/* Brand Header */}
+        <div className="flex items-center gap-3.5 px-2 py-3 border-b border-slate-800/80">
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-blue-600 via-indigo-600 to-violet-700 text-white font-black text-sm shadow-lg shadow-blue-500/25 ring-1 ring-white/20">
             {getInitials(restaurantName)}
           </div>
-          <div className="pt-2">
-            <h1 className="text-base font-semibold tracking-[0.18em] leading-snug text-white">{restaurantName.toUpperCase()}</h1>
-            <p className="text-sm text-slate-400 mt-1">Menu Admin</p>
+          <div className="min-w-0 flex-1">
+            <h1 className="text-sm font-extrabold tracking-wide text-white truncate leading-tight">
+              {restaurantName}
+            </h1>
+            <div className="flex items-center gap-1.5 mt-0.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">POS v2.0</p>
+            </div>
           </div>
         </div>
 
-        <nav className="flex flex-col gap-2 mt-12 overflow-y-auto pb-4">
+        {/* Section Label */}
+        <div className="px-3 pt-6 pb-2">
+          <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
+            Operations & Menu
+          </span>
+        </div>
+
+        {/* Navigation Items */}
+        <nav className="flex flex-col gap-1.5 overflow-y-auto pb-4 flex-1 pr-1">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
@@ -135,18 +198,25 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Link 
                 key={item.label}
                 href={item.href}
-                className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-all ${
+                className={`group flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer relative ${
                   isActive
-                    ? 'bg-blue-600 text-white font-medium shadow-md'
-                    : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+                    ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30 shadow-xs'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-slate-900/80'
                 }`}
               >
-                <div className="flex items-center gap-3">
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className={`p-1.5 rounded-lg transition-colors ${isActive ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-400 group-hover:text-slate-200'}`}>
+                    <Icon className="w-4 h-4 shrink-0" />
+                  </div>
+                  <div className="truncate">
+                    <span className="block leading-none">{item.label}</span>
+                    <span className="text-[10px] text-slate-400 font-normal leading-none mt-1 block truncate">
+                      {item.desc}
+                    </span>
+                  </div>
                 </div>
                 {item.badge !== undefined && item.badge > 0 && (
-                  <span className="flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-sky-400 text-black font-extrabold text-[11px] shadow-sm leading-none shrink-0 animate-pulse">
+                  <span className="flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-sky-400 text-black font-black text-[10px] shadow-sm leading-none shrink-0 animate-pulse">
                     {item.badge}
                   </span>
                 )}
@@ -155,40 +225,96 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           })}
         </nav>
 
-        <div className="mt-auto pt-4 flex flex-col gap-2 border-t border-slate-800">
+        {/* Bottom Status & Actions */}
+        <div className="mt-auto pt-4 flex flex-col gap-2.5 border-t border-slate-800/80">
+          {/* Windows Desktop App Download */}
           <a
             href="/api/download-app"
             download="Hotel-POS.exe"
-            className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-950/60 text-emerald-300 border border-emerald-800/80 hover:bg-emerald-900/60 hover:text-white transition-all shadow-xs group"
-            title="Download Windows Desktop App (silent thermal printing without browser popups)"
+            className="flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold bg-emerald-950/40 text-emerald-300 border border-emerald-800/60 hover:bg-emerald-900/50 hover:border-emerald-600/60 transition-all shadow-2xs group cursor-pointer"
+            title="Download Windows Desktop App (Silent thermal printing without dialogs)"
           >
             <div className="flex items-center gap-2.5 truncate">
-              <Download className="w-4 h-4 text-emerald-400 shrink-0 group-hover:scale-110 transition-transform" />
-              <span className="truncate">Hotel POS (.exe)</span>
+              <div className="p-1 rounded-lg bg-emerald-500/20 text-emerald-400 group-hover:scale-105 transition-transform">
+                <Download className="w-3.5 h-3.5" />
+              </div>
+              <span className="truncate text-[11px] font-bold">Desktop App (.exe)</span>
             </div>
-            <span className="text-[10px] bg-emerald-800 text-white font-mono px-1.5 py-0.5 rounded font-bold shrink-0">EXE</span>
+            <span className="text-[9px] bg-emerald-500/20 text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded font-mono font-bold shrink-0">
+              DESKTOP
+            </span>
           </a>
 
+          {/* System Telemetry Badge */}
+          <div className="px-3 py-2 rounded-xl bg-slate-900/60 border border-slate-800/60 flex items-center justify-between text-[11px] text-slate-400">
+            <span className="flex items-center gap-1.5 font-medium">
+              <Printer className="w-3.5 h-3.5 text-blue-400" /> Print Spooler
+            </span>
+            <span className="font-bold text-emerald-400 flex items-center gap-1">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Active
+            </span>
+          </div>
+
+          {/* Logout Button */}
           <button 
             onClick={async () => {
               await logoutAdmin();
               router.push('/admin/login');
               router.refresh();
             }} 
-            className="w-full flex items-center gap-3 px-3 py-2 rounded-lg text-sm text-slate-400 hover:bg-red-500/10 hover:text-red-400 transition-colors text-left"
+            className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-all text-left cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
-            Log Out
+            <LogOut className="w-4 h-4 shrink-0" />
+            <span>Sign Out Session</span>
           </button>
         </div>
       </aside>
 
-      {/* Main Content Area */}
-      <main className="flex-1 lg:ml-[240px] p-4 sm:p-6 md:p-8 bg-background min-h-screen pt-20 lg:pt-8 transition-all">
-        <div className="max-w-[1400px] mx-auto overflow-x-hidden">
-          {children}
-        </div>
-      </main>
+      {/* Main Wrapper */}
+      <div className="flex-1 lg:ml-[260px] flex flex-col min-h-screen">
+        {/* Desktop Sticky Header */}
+        <header className="hidden lg:flex sticky top-0 z-30 h-16 bg-background/85 backdrop-blur-md border-b border-border/80 px-8 items-center justify-between shadow-2xs transition-all">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-primary/10 text-primary">
+              <PageIcon className="w-4 h-4" />
+            </div>
+            <div className="flex items-center gap-2 text-sm">
+              <span className="font-semibold text-muted-foreground">{restaurantName}</span>
+              <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/60" />
+              <span className="font-bold text-foreground">{pageInfo.title}</span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-4">
+            {/* Live Clock & Shift Badge */}
+            {timeString && (
+              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-muted/60 border border-border/80 text-xs font-semibold text-muted-foreground">
+                <Clock className="w-3.5 h-3.5 text-primary" />
+                <span className="font-mono text-foreground font-bold">{timeString}</span>
+                <span>•</span>
+                <span>{dateString}</span>
+              </div>
+            )}
+
+            {/* Quick POS Counter Shortcut */}
+            <Link
+              href="/admin/pos"
+              className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-sm hover:shadow-md transition-all active:scale-95 cursor-pointer"
+            >
+              <Zap className="w-3.5 h-3.5 fill-current" />
+              <span>Counter POS</span>
+            </Link>
+          </div>
+        </header>
+
+        {/* Page Content Area */}
+        <main className="flex-1 p-4 sm:p-6 md:p-8 pt-20 lg:pt-6 transition-all">
+          <div className="max-w-[1400px] mx-auto overflow-x-hidden">
+            {children}
+          </div>
+        </main>
+      </div>
     </div>
   );
 }
+

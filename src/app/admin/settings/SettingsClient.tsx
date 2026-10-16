@@ -337,10 +337,29 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   };
 
   return (
-    <div className="flex flex-col gap-8 w-full max-w-[800px] pb-10 mx-auto">
-      <header>
-        <h1 className="text-3xl font-semibold tracking-tight">Settings</h1>
-        <p className="text-sm text-muted-foreground mt-1">Manage your restaurant details and system preferences</p>
+    <div className="flex flex-col gap-6 w-full max-w-[900px] pb-12 mx-auto">
+      {/* Top Header Console */}
+      <header className="relative overflow-hidden rounded-2xl border border-border/80 bg-gradient-to-r from-card via-card/90 to-card p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-black uppercase tracking-wider text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-full border border-blue-500/20">
+              System Configuration
+            </span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground mt-1.5">
+            Settings & Hardware
+          </h1>
+          <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">
+            Restaurant profile, thermal receipt printers, and POS counter preferences
+          </p>
+        </div>
+        <button
+          onClick={handleSave}
+          className="flex items-center gap-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white px-4 py-2.5 rounded-xl text-xs font-black shadow-md shadow-blue-500/20 hover:shadow-lg transition-all active:scale-95 shrink-0 cursor-pointer"
+        >
+          <Save className="w-4 h-4" />
+          <span>Save Settings</span>
+        </button>
       </header>
 
       <div className="flex flex-col gap-6">

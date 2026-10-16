@@ -158,33 +158,54 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
   };
 
   return (
-    <div className="flex flex-col gap-8 w-full max-w-[1000px] pb-10 mx-auto">
-      <header className="flex items-center justify-between">
+    <div className="flex flex-col gap-6 w-full max-w-[1000px] pb-12 mx-auto">
+      {/* Top Header Console */}
+      <header className="relative overflow-hidden rounded-2xl border border-border/80 bg-gradient-to-r from-card via-card/90 to-card p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Categories</h1>
-          <p className="text-sm text-muted-foreground mt-1">Organize your menu structure</p>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-black uppercase tracking-wider text-purple-600 dark:text-purple-400 bg-purple-500/10 px-2 py-0.5 rounded-full border border-purple-500/20">
+              Menu Architecture
+            </span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground mt-1.5">
+            Categories
+          </h1>
+          <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">
+            {categories.length} categories &bull; Drag and drop to reorder display sequence on the customer menu
+          </p>
         </div>
-        <button onClick={openAddModal} className="flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2.5 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors shadow-sm">
+        <button 
+          onClick={openAddModal} 
+          className="flex items-center gap-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white px-4 py-2.5 rounded-xl text-xs font-black shadow-md shadow-blue-500/20 hover:shadow-lg transition-all active:scale-95 shrink-0 cursor-pointer"
+        >
           <Plus className="w-4 h-4" />
-          Add Category
+          <span>Add Category</span>
         </button>
       </header>
 
-      <div className="bg-blue-50 text-blue-800 p-4 rounded-lg text-sm flex gap-3 shadow-sm border border-blue-100">
-        <svg className="w-5 h-5 shrink-0" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M18 10a8 8 0 11-16 0 8 8 0 0116 0zm-7-4a1 1 0 11-2 0 1 1 0 012 0zM9 9a1 1 0 000 2v3a1 1 0 001 1h1a1 1 0 100-2v-3a1 1 0 00-1-1H9z" clipRule="evenodd"></path></svg>
-        <p>Drag and drop categories using the handle on the left to reorder them. This determines which category shows up first on the public menu.</p>
+      {/* Helpful Instructions Banner */}
+      <div className="bg-blue-500/10 text-blue-800 dark:text-blue-300 p-4 rounded-2xl text-xs flex items-center gap-3 border border-blue-500/20 shadow-2xs">
+        <span className="p-1.5 rounded-lg bg-blue-500/20 text-blue-600 dark:text-blue-400 shrink-0">
+          <GripVertical className="w-4 h-4" />
+        </span>
+        <p className="leading-relaxed">
+          Grab the handle on the left to reorder categories. Items at the top will appear first in the customer QR menu and POS navigation tabs.
+        </p>
       </div>
 
-      <div className="bg-card border border-border rounded-lg shadow-sm flex flex-col overflow-hidden relative">
+      {/* Categories Reorderable Table */}
+      <div className="bg-card border border-border/80 rounded-2xl shadow-xs flex flex-col overflow-hidden relative">
         {isReordering && (
-          <div className="absolute inset-0 bg-background/50 backdrop-blur-[1px] z-10 flex items-center justify-center">
-            <span className="bg-card shadow-lg px-4 py-2 rounded-full text-sm font-medium animate-pulse border border-border">Saving new order...</span>
+          <div className="absolute inset-0 bg-background/60 backdrop-blur-xs z-10 flex items-center justify-center">
+            <span className="bg-card shadow-xl px-4 py-2.5 rounded-full text-xs font-black tracking-wide animate-pulse border border-border text-foreground">
+              Saving sequence...
+            </span>
           </div>
         )}
         
         <div className="overflow-x-auto">
           <div className="min-w-[600px]">
-            <div className="grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 border-b border-border bg-muted/50 text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+            <div className="grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 border-b border-border/80 bg-muted/40 text-[10px] font-black text-muted-foreground uppercase tracking-wider">
               <div className="text-center">Order</div>
               <div>Category Name</div>
               <div className="text-center">Items</div>
@@ -192,26 +213,26 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
               <div className="text-right pr-2">Actions</div>
             </div>
 
-        <DndContext 
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          onDragEnd={handleDragEnd}
-        >
-          <div className="flex flex-col divide-y divide-border">
-            <SortableContext 
-              items={categories.map(c => c.id)}
-              strategy={verticalListSortingStrategy}
+            <DndContext 
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handleDragEnd}
             >
-              {categories.map((cat) => (
-                <SortableCategoryRow 
-                  key={cat.id} 
-                  cat={cat} 
-                  onEdit={openEditModal} 
-                  onDelete={handleDelete} 
-                />
-              ))}
-            </SortableContext>
-          </div>
+              <div className="flex flex-col divide-y divide-border/60">
+                <SortableContext 
+                  items={categories.map(c => c.id)}
+                  strategy={verticalListSortingStrategy}
+                >
+                  {categories.map((cat) => (
+                    <SortableCategoryRow 
+                      key={cat.id} 
+                      cat={cat} 
+                      onEdit={openEditModal} 
+                      onDelete={handleDelete} 
+                    />
+                  ))}
+                </SortableContext>
+              </div>
             </DndContext>
           </div>
         </div>
@@ -219,27 +240,56 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
 
       {/* Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-card w-full max-w-sm rounded-xl shadow-xl overflow-hidden flex flex-col">
-            <div className="px-6 py-4 border-b border-border flex justify-between items-center">
-              <h2 className="text-lg font-semibold">{editingCat ? 'Edit Category' : 'Add Category'}</h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-muted-foreground hover:text-foreground">&times;</button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
+          <div className="bg-card w-full max-w-sm rounded-2xl shadow-2xl border border-border overflow-hidden flex flex-col animate-in zoom-in-95 duration-150">
+            <div className="px-5 py-4 border-b border-border flex justify-between items-center bg-muted/30">
+              <h2 className="text-base font-black text-foreground">
+                {editingCat ? 'Edit Category' : 'Add Category'}
+              </h2>
+              <button 
+                onClick={() => setIsModalOpen(false)} 
+                className="text-muted-foreground hover:text-foreground text-lg cursor-pointer p-1 rounded-md"
+              >
+                &times;
+              </button>
             </div>
-            <form onSubmit={handleSave} className="p-6 flex flex-col gap-4">
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">Category Name</label>
-                <input required value={name} onChange={e => setName(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+            <form onSubmit={handleSave} className="p-5 flex flex-col gap-4">
+              <div className="grid gap-1.5">
+                <label className="text-xs font-bold text-foreground">Category Name</label>
+                <input 
+                  required 
+                  value={name} 
+                  onChange={e => setName(e.target.value)} 
+                  type="text" 
+                  placeholder="e.g. Starters, Biryani, Beverages"
+                  className="border border-border rounded-xl px-3 py-2 bg-background text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs" 
+                />
               </div>
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">Status</label>
-                <select value={status} onChange={e => setStatus(e.target.value)} className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary">
+              <div className="grid gap-1.5">
+                <label className="text-xs font-bold text-foreground">Status</label>
+                <select 
+                  value={status} 
+                  onChange={e => setStatus(e.target.value)} 
+                  className="border border-border rounded-xl px-3 py-2 bg-background text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs cursor-pointer"
+                >
                   <option>Active</option>
                   <option>Inactive</option>
                 </select>
               </div>
-              <div className="pt-4 flex justify-end gap-3">
-                <button type="button" onClick={() => setIsModalOpen(false)} className="px-4 py-2 border border-border rounded-md text-sm font-medium hover:bg-muted">Cancel</button>
-                <button type="submit" className="px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:bg-primary/90">Save Category</button>
+              <div className="pt-2 flex justify-end gap-2.5">
+                <button 
+                  type="button" 
+                  onClick={() => setIsModalOpen(false)} 
+                  className="px-4 py-2 border border-border rounded-xl text-xs font-bold hover:bg-muted transition-colors cursor-pointer"
+                >
+                  Cancel
+                </button>
+                <button 
+                  type="submit" 
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-sm transition-all active:scale-95 cursor-pointer"
+                >
+                  Save Category
+                </button>
               </div>
             </form>
           </div>

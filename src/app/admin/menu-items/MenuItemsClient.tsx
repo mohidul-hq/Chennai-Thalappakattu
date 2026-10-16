@@ -126,76 +126,149 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   );
 
   return (
-    <div className="flex flex-col gap-8 w-full max-w-[1400px] pb-10">
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="flex flex-col gap-6 w-full max-w-[1440px] pb-12">
+      {/* Top Header Console */}
+      <header className="relative overflow-hidden rounded-2xl border border-border/80 bg-gradient-to-r from-card via-card/90 to-card p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <h1 className="text-3xl font-semibold tracking-tight">Menu Items</h1>
-          <p className="text-sm text-muted-foreground mt-1">Manage your restaurant's food inventory</p>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-black uppercase tracking-wider text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-full border border-blue-500/20">
+              Food Catalog & Inventory
+            </span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground mt-1.5">
+            Menu Items
+          </h1>
+          <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">
+            {items.length} dishes registered &bull; {items.filter(i => i.status === 'Available').length} active &bull; {items.filter(i => i.isSpecial).length} today's specials
+          </p>
         </div>
-        <div className="flex items-center gap-3 w-full sm:w-auto">
-          <div className="relative flex-1 sm:w-64">
-            <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+
+        <div className="flex items-center gap-2.5 w-full lg:w-auto flex-wrap">
+          <div className="relative flex-1 sm:w-72">
+            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input 
               type="text" 
-              placeholder="Search items..." 
+              placeholder="Search dishes or categories..." 
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-3 py-2 bg-card border border-border rounded-md text-sm outline-none focus:border-primary"
+              className="w-full pl-8 pr-3 py-2 bg-background border border-border rounded-xl text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs"
             />
           </div>
-          <button onClick={openAddModal} className="flex items-center gap-2 bg-primary text-primary-foreground px-4 py-2 rounded-md text-sm font-medium hover:bg-primary/90 transition-colors shadow-sm shrink-0">
+          <button 
+            onClick={openAddModal} 
+            className="flex items-center gap-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white px-4 py-2 rounded-xl text-xs font-black shadow-md shadow-blue-500/20 hover:shadow-lg transition-all active:scale-95 shrink-0 cursor-pointer"
+          >
             <Plus className="w-4 h-4" />
-            <span className="hidden sm:inline">Add Item</span>
-            <span className="sm:hidden">Add</span>
+            <span>Add New Dish</span>
           </button>
         </div>
       </header>
 
       {/* Grid of Items */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4 sm:gap-5">
         {filteredItems.map((item) => (
-          <div key={item.id} className="bg-card border border-border rounded-xl shadow-sm overflow-hidden flex flex-col group">
-            <div className="h-48 w-full bg-accent/30 relative flex items-center justify-center overflow-hidden">
+          <div 
+            key={item.id} 
+            className="bg-card border border-border/80 hover:border-blue-500/40 rounded-2xl shadow-xs overflow-hidden flex flex-col group transition-all hover:shadow-md"
+          >
+            <div className="h-44 w-full bg-muted/40 relative flex items-center justify-center overflow-hidden">
               {item.image ? (
-                <Image src={item.image} alt={item.name} fill sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" quality={75} placeholder="blur" blurDataURL={shimmerDataUrl} loading="lazy" className="object-cover transition-transform group-hover:scale-105" />
+                <Image 
+                  src={item.image} 
+                  alt={item.name} 
+                  fill 
+                  sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw" 
+                  quality={75} 
+                  placeholder="blur" 
+                  blurDataURL={shimmerDataUrl} 
+                  loading="lazy" 
+                  className="object-cover transition-transform duration-300 group-hover:scale-105" 
+                />
               ) : (
-                <span className="text-accent-foreground/50 font-medium">{item.name}</span>
-              )}
-              {item.status === 'Unavailable' && (
-                <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                  <span className="bg-card text-foreground px-3 py-1 rounded-full text-xs font-semibold shadow-sm">Unavailable</span>
+                <div className="flex flex-col items-center justify-center text-muted-foreground/60 gap-1 p-4 text-center">
+                  <span className="text-2xl">🍲</span>
+                  <span className="text-xs font-bold text-muted-foreground">{item.name}</span>
                 </div>
               )}
-            </div>
-            <div className="p-5 flex flex-col flex-1">
-              <div className="flex items-start justify-between gap-2">
-                <h3 className="font-semibold text-lg leading-tight flex items-center gap-2">
-                  {item.name}
-                  {item.isSpecial && <span className="text-amber-500 flex shrink-0" title="Today's Special"><svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg></span>}
-                </h3>
-                <span className="font-bold text-primary">₹{item.price}</span>
-              </div>
-              
-              <div className="flex items-center gap-2 mt-3">
-                <span className="bg-muted text-muted-foreground text-[11px] px-2 py-0.5 rounded-full font-medium">{getCategoryName(item.categoryId)}</span>
-                <span className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${item.dietary === 'Veg' ? 'bg-green-100 text-green-800' : 'bg-red-100 text-red-800'}`}>
+              {item.status === 'Unavailable' && (
+                <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center">
+                  <span className="bg-rose-500 text-white px-3 py-1 rounded-full text-xs font-black tracking-wide shadow-sm">
+                    Out of Stock
+                  </span>
+                </div>
+              )}
+              {/* Dietary Pill Top Right */}
+              <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase shadow-xs flex items-center gap-1 backdrop-blur-md ${
+                  item.dietary === 'Veg' 
+                    ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40' 
+                    : 'bg-rose-950/80 text-rose-300 border border-rose-500/40'
+                }`}>
+                  <span className={`w-1.5 h-1.5 rounded-full ${item.dietary === 'Veg' ? 'bg-emerald-400' : 'bg-rose-400'}`} />
                   {item.dietary}
                 </span>
               </div>
+            </div>
 
-              <div className="mt-auto pt-5 flex items-center justify-between border-t border-border mt-4">
+            <div className="p-4 flex flex-col flex-1">
+              <div className="flex items-start justify-between gap-2">
+                <h3 className="font-extrabold text-base leading-snug flex items-center gap-1.5 text-foreground">
+                  <span className="truncate">{item.name}</span>
+                  {item.isSpecial && (
+                    <span className="text-amber-500 shrink-0" title="Today's Special">
+                      <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                        <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+                      </svg>
+                    </span>
+                  )}
+                </h3>
+                <span className="font-black font-mono text-base text-foreground shrink-0">
+                  ₹{item.price}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 mt-2">
+                <span className="bg-muted text-muted-foreground text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider border border-border/60">
+                  {getCategoryName(item.categoryId)}
+                </span>
+                {item.description && (
+                  <p className="text-[11px] text-muted-foreground truncate max-w-[150px]">
+                    {item.description}
+                  </p>
+                )}
+              </div>
+
+              <div className="mt-auto pt-4 flex items-center justify-between border-t border-border/70 mt-3">
                 <div className="flex items-center gap-1.5">
-                  <span className={`w-2 h-2 rounded-full ${item.status === 'Available' ? 'bg-green-500' : 'bg-red-500'}`}></span>
-                  <span className="text-xs text-muted-foreground">{item.status}</span>
+                  <span className={`w-2 h-2 rounded-full ${item.status === 'Available' ? 'bg-emerald-500' : 'bg-rose-500'}`} />
+                  <span className="text-xs font-semibold text-muted-foreground">{item.status}</span>
                 </div>
-                <div className="flex items-center gap-2">
-                  <button onClick={() => toggleSpecial(item)} className={`p-1.5 transition-colors rounded-md ${item.isSpecial ? 'text-amber-500 bg-amber-50 hover:bg-amber-100' : 'text-muted-foreground hover:text-amber-500 hover:bg-amber-50'}`} title={item.isSpecial ? "Remove from Today's Special" : "Mark as Today's Special"}>
-                    <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/></svg>
+                <div className="flex items-center gap-1.5">
+                  <button 
+                    onClick={() => toggleSpecial(item)} 
+                    className={`p-1.5 transition-all rounded-lg cursor-pointer ${
+                      item.isSpecial 
+                        ? 'text-amber-500 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30' 
+                        : 'text-muted-foreground hover:text-amber-500 hover:bg-muted'
+                    }`} 
+                    title={item.isSpecial ? "Remove from Today's Special" : "Mark as Today's Special"}
+                  >
+                    <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
+                      <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
+                    </svg>
                   </button>
-                  <button onClick={() => openEditModal(item)} className="p-1.5 text-muted-foreground hover:text-primary transition-colors hover:bg-muted rounded-md" title="Edit">
+                  <button 
+                    onClick={() => openEditModal(item)} 
+                    className="p-1.5 text-muted-foreground hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 rounded-lg transition-colors cursor-pointer" 
+                    title="Edit Item"
+                  >
                     <Edit className="w-4 h-4" />
                   </button>
-                  <button onClick={() => handleDelete(item.id)} className="p-1.5 text-muted-foreground hover:text-destructive transition-colors hover:bg-destructive/10 rounded-md" title="Delete">
+                  <button 
+                    onClick={() => handleDelete(item.id)} 
+                    className="p-1.5 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors cursor-pointer" 
+                    title="Delete Item"
+                  >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>

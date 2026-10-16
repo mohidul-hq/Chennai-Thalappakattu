@@ -655,18 +655,21 @@ export default function POSClient({
   return (
     <div className="flex flex-col h-[calc(100vh-5rem)] gap-3 overflow-hidden select-none">
       {/* Top Bar: Dynamic Hotel Title, Order Type & Dynamic Table Selection */}
-      <div className="bg-card border border-border rounded-2xl p-3 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="bg-gradient-to-r from-card via-card/95 to-card border border-border/80 rounded-2xl p-3 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
         <div className="flex flex-wrap items-center gap-3">
           {/* Dynamic Hotel Name Title */}
-          <div className="flex items-center gap-2.5 pr-3 border-r border-border">
-            <div className="w-8 h-8 rounded-xl bg-blue-600 text-white flex items-center justify-center font-bold text-xs shadow-xs">
+          <div className="flex items-center gap-2.5 pr-3 border-r border-border/80">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-black text-xs shadow-xs">
               {(settings?.restaurantName || 'H').slice(0, 2).toUpperCase()}
             </div>
             <div>
-              <h1 className="text-sm font-bold tracking-wider uppercase text-foreground leading-none">
-                {settings?.restaurantName || 'Hotel'}
-              </h1>
-              <span className="text-[10px] text-muted-foreground font-semibold">POS Billing Counter</span>
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <h1 className="text-xs font-black tracking-wider uppercase text-foreground leading-none">
+                  {settings?.restaurantName || 'Hotel'}
+                </h1>
+              </div>
+              <span className="text-[10px] text-muted-foreground font-bold">POS Billing Terminal</span>
             </div>
           </div>
 

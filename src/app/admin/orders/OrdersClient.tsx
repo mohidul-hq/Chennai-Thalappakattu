@@ -826,92 +826,99 @@ export default function OrdersClient({
     return (
       <div
         key={order.id}
-        className={`bg-background border rounded-2xl shadow-sm overflow-hidden flex flex-col transition-all ${
+        className={`bg-card border rounded-2xl shadow-xs overflow-hidden flex flex-col transition-all hover:shadow-md ${
           isCompleted
-            ? 'border-green-200/80 dark:border-green-900/40 hover:border-green-400/80'
-            : 'border-border'
+            ? 'border-emerald-500/30 hover:border-emerald-500/60'
+            : isPrep
+            ? 'border-amber-500/40 hover:border-amber-500/70 shadow-amber-500/5'
+            : 'border-blue-500/40 hover:border-blue-500/70 shadow-blue-500/5'
         }`}
       >
-        {/* Top Banner */}
+        {/* Top Ticket Header Banner */}
         <div
           className={`flex items-center justify-between px-4 py-3 border-b ${
             isNew
-              ? 'bg-blue-50/60 dark:bg-blue-950/20 border-border'
+              ? 'bg-blue-500/10 border-blue-500/20'
               : isPrep
-              ? 'bg-amber-50/60 dark:bg-amber-950/20 border-border'
-              : 'bg-green-50/70 dark:bg-green-950/30 border-green-200/60 dark:border-green-900/40'
+              ? 'bg-amber-500/10 border-amber-500/20'
+              : 'bg-emerald-500/10 border-emerald-500/20'
           }`}
         >
-          <div className="flex items-center gap-2">
-            <TableProperties className="w-4 h-4 text-muted-foreground" />
-            <span className="font-bold text-base tracking-wide">
-              {order.tableNumber?.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${order.tableNumber}`}
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className={`px-2 py-0.5 rounded-lg text-xs font-black font-mono shadow-2xs ${
+              order.tableNumber?.toLowerCase().includes('takeaway')
+                ? 'bg-blue-600 text-white'
+                : 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+            }`}>
+              {order.tableNumber?.toLowerCase().includes('takeaway') ? '🥡 Parcel' : `T${order.tableNumber}`}
             </span>
             {order.invoiceNo && (
-              <span className="text-[10px] font-mono bg-muted text-muted-foreground px-1.5 py-0.5 rounded">
+              <span className="text-[10px] font-mono bg-muted/90 text-muted-foreground px-1.5 py-0.5 rounded-md border border-border/60">
                 #{order.invoiceNo}
               </span>
             )}
             {(order.isOffline || (order.id && String(order.id).startsWith('ORD-OFF'))) && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded shadow-2xs">
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded-md shadow-2xs">
                 <WifiOff className="w-2.5 h-2.5 text-amber-600" /> Offline
               </span>
             )}
             {isCompleted && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-green-100 dark:bg-green-900/50 text-green-700 dark:text-green-300 px-1.5 py-0.5 rounded shadow-2xs">
-                <CheckCircle className="w-2.5 h-2.5" /> Done
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded-md shadow-2xs">
+                <CheckCircle className="w-2.5 h-2.5" /> Served
               </span>
             )}
           </div>
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-2.5">
             {(order.updatedAt || order.createdAt) && (
               <span
-                className="flex items-center gap-1 text-[11px] text-muted-foreground"
+                className="flex items-center gap-1 text-[11px] text-muted-foreground font-medium"
                 title={new Date(order.updatedAt || order.createdAt).toLocaleTimeString()}
               >
-                <Clock className="w-3 h-3" />
+                <Clock className="w-3 h-3 text-muted-foreground/70" />
                 {timeAgo(order.updatedAt || order.createdAt)}
               </span>
             )}
-            <span className="font-bold text-base text-primary">₹{order.totalAmount}</span>
+            <span className="font-black text-sm font-mono text-foreground">₹{order.totalAmount}</span>
           </div>
         </div>
 
         {/* Items List */}
-        <div className="px-4 py-3 space-y-1.5 flex-1">
+        <div className="px-4 py-3 space-y-1.5 flex-1 bg-background/50">
           {order.items?.map((item: any, idx: number) => (
-            <div key={idx} className="flex justify-between items-center text-sm">
-              <span className="flex items-center gap-2">
-                <span className="bg-muted text-muted-foreground font-bold text-[11px] px-1.5 py-0.5 rounded min-w-[22px] text-center">
-                  {item.quantity}x
+            <div key={idx} className="flex justify-between items-center text-xs">
+              <span className="flex items-center gap-2 min-w-0">
+                <span className="bg-muted text-foreground font-black text-[11px] px-1.5 py-0.5 rounded-md min-w-[24px] text-center shrink-0 border border-border/60">
+                  {item.quantity}×
                 </span>
-                <span className="font-medium">{item.name}</span>
+                <span className="font-semibold text-foreground truncate">{item.name}</span>
               </span>
-              <span className="text-muted-foreground text-[13px]">₹{item.price * item.quantity}</span>
+              <span className="text-muted-foreground font-mono font-medium text-[11px] shrink-0 ml-2">
+                ₹{item.price * item.quantity}
+              </span>
             </div>
           ))}
         </div>
 
         {/* Direct Thermal Print Toolbar */}
-        <div className="px-4 py-2 border-t border-border/60 bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
+        <div className="px-4 py-2 border-t border-border/80 bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             {order.paymentMode && (
-              <span className="bg-muted px-1.5 py-0.5 rounded text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+              <span className="bg-muted px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider text-muted-foreground border border-border/60">
                 {order.paymentMode}
               </span>
             )}
             {order.kotPrintCount ? (
-              <span className="bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300 font-medium px-2 py-0.5 rounded-md">
-                KOT x{order.kotPrintCount}
+              <span className="bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold px-2 py-0.5 rounded-md text-[10px] border border-amber-500/20">
+                KOT ×{order.kotPrintCount}
               </span>
             ) : null}
             {order.printCount ? (
-              <span className="bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 font-medium px-2 py-0.5 rounded-md">
-                Bill x{order.printCount}
+              <span className="bg-blue-500/10 text-blue-700 dark:text-blue-300 font-bold px-2 py-0.5 rounded-md text-[10px] border border-blue-500/20">
+                Bill ×{order.printCount}
               </span>
             ) : null}
             {!order.kotPrintCount && !order.printCount && !order.paymentMode && (
-              <span className="text-muted-foreground/80 font-medium text-[11px]">Direct Print</span>
+              <span className="text-muted-foreground/80 font-medium text-[10px]">Print Ready</span>
             )}
           </div>
 
@@ -919,7 +926,7 @@ export default function OrdersClient({
             <button
               onClick={() => handleDirectPrintKOT(order)}
               disabled={printingOrderId === order.id}
-              className="px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 text-amber-800 dark:text-amber-200 hover:bg-amber-100 font-semibold text-xs flex items-center gap-1 transition-colors disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
+              className="px-2.5 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 font-bold text-xs flex items-center gap-1 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
               title="Direct Print 1 copy of Kitchen Ticket (KOT)"
             >
               <Printer className={`w-3.5 h-3.5 ${printingOrderId === order.id && printingAction === 'kot' ? 'animate-spin' : ''}`} />
@@ -928,7 +935,7 @@ export default function OrdersClient({
             <button
               onClick={() => handleDirectPrintBill(order)}
               disabled={printingOrderId === order.id}
-              className="px-2.5 py-1.5 rounded-lg border border-blue-200 dark:border-blue-800 bg-blue-50 dark:bg-blue-950/30 text-blue-800 dark:text-blue-200 hover:bg-blue-100 font-semibold text-xs flex items-center gap-1 transition-colors disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
+              className="px-2.5 py-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 font-bold text-xs flex items-center gap-1 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
               title="Direct Print 1 copy of Customer Bill"
             >
               <Receipt className={`w-3.5 h-3.5 ${printingOrderId === order.id && printingAction === 'bill' ? 'animate-spin' : ''}`} />
@@ -937,7 +944,7 @@ export default function OrdersClient({
             <button
               onClick={() => handleDirectPrintBoth(order)}
               disabled={printingOrderId === order.id}
-              className="px-2.5 py-1.5 rounded-lg border border-purple-200 dark:border-purple-800 bg-purple-50 dark:bg-purple-950/30 text-purple-800 dark:text-purple-200 hover:bg-purple-100 font-semibold text-xs flex items-center gap-1 transition-colors disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
+              className="px-2.5 py-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 hover:bg-purple-500/20 font-bold text-xs flex items-center gap-1 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
               title="Direct Print Both KOT & Bill (1 copy each)"
             >
               <Zap className={`w-3.5 h-3.5 ${printingOrderId === order.id && printingAction === 'both' ? 'animate-spin' : ''}`} />
@@ -947,23 +954,23 @@ export default function OrdersClient({
         </div>
 
         {/* Automated Status Indicator & Action Bar */}
-        <div className="flex items-center justify-between gap-2 px-4 pb-4 pt-2">
+        <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-2 bg-muted/10">
           {isNew && (
-            <div className="flex-1 flex items-center gap-2 bg-blue-500/10 border border-blue-500/20 text-blue-700 dark:text-blue-300 px-3 py-2 rounded-xl text-xs font-semibold">
-              <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping shrink-0"></span>
-              <span className="truncate">Received &bull; Auto-transitioning to kitchen</span>
+            <div className="flex-1 flex items-center gap-2 bg-blue-500/10 border border-blue-500/20 text-blue-700 dark:text-blue-300 px-3 py-1.5 rounded-xl text-xs font-bold">
+              <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping shrink-0" />
+              <span className="truncate text-[11px]">Received &bull; Auto-transitioning to kitchen</span>
             </div>
           )}
           {isPrep && (
-            <div className="flex-1 flex items-center gap-2 bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 px-3 py-2 rounded-xl text-xs font-semibold">
+            <div className="flex-1 flex items-center gap-2 bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 px-3 py-1.5 rounded-xl text-xs font-bold">
               <ChefHat className="w-3.5 h-3.5 text-amber-600 animate-pulse shrink-0" />
-              <span className="truncate">Cooking in Progress &bull; Auto-completing</span>
+              <span className="truncate text-[11px]">Cooking in Kitchen &bull; Auto-completing</span>
             </div>
           )}
           {isCompleted && (
-            <div className="flex-1 flex items-center gap-2 bg-green-500/10 border border-green-500/20 text-green-700 dark:text-green-300 px-3 py-2 rounded-xl text-xs font-semibold">
-              <CheckCircle className="w-3.5 h-3.5 text-green-600 shrink-0" />
-              <span className="truncate">Completed &bull; Served</span>
+            <div className="flex-1 flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3 py-1.5 rounded-xl text-xs font-bold">
+              <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span className="truncate text-[11px]">Completed &bull; Served</span>
             </div>
           )}
           {(isNew || isPrep) && (
@@ -971,7 +978,7 @@ export default function OrdersClient({
               onClick={() => {
                 if (confirm('Cancel this order?')) handleUpdateStatus(order.id, 'Cancelled');
               }}
-              className="w-10 h-10 flex items-center justify-center border border-red-200 dark:border-red-900/40 text-red-500 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/30 active:scale-95 transition-all shrink-0 cursor-pointer"
+              className="w-8 h-8 flex items-center justify-center border border-red-500/30 text-red-500 rounded-lg hover:bg-red-500/10 active:scale-95 transition-all shrink-0 cursor-pointer"
               title="Cancel Order"
             >
               <X className="w-4 h-4" />
@@ -983,13 +990,27 @@ export default function OrdersClient({
   };
 
   return (
-    <div className="flex flex-col gap-6">
-      {/* Header */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+    <div className="flex flex-col gap-6 w-full max-w-[1440px] pb-12">
+      {/* Top Operations Header */}
+      <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-gradient-to-r from-card via-card/90 to-card p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Live Orders & Kitchen</h1>
-          <p className="text-muted-foreground mt-1 text-sm">Direct thermal printing and real-time kitchen queue</p>
+          <div className="flex items-center gap-2">
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500" />
+            </span>
+            <span className="text-[11px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
+              Kitchen Command Center
+            </span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground mt-1.5">
+            Live Orders & Kitchen Queue
+          </h1>
+          <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">
+            Automated cooking pipeline with direct thermal receipt & KOT spooler
+          </p>
         </div>
+
         <div className="flex flex-wrap items-center gap-2">
           {/* Offline / Online Network Indicator Pill & Sync Action */}
           {syncState.status === 'syncing' ? (
@@ -1023,9 +1044,9 @@ export default function OrdersClient({
           {/* Quick Auto-Print Toggle for Kitchen KOT */}
           <button
             onClick={handleToggleAutoPrintKitchen}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-all shadow-xs cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all shadow-xs cursor-pointer ${
               autoPrintKitchenEnabled
-                ? 'border-amber-500 bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-200'
+                ? 'border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-200'
                 : 'border-border bg-card text-muted-foreground hover:bg-muted'
             }`}
             title="Toggle automatic printing of 1 KOT copy to Kitchen when new orders arrive"
@@ -1038,9 +1059,9 @@ export default function OrdersClient({
           {/* Quick Auto-Print Toggle for Front Desk */}
           <button
             onClick={handleToggleAutoPrintFrontDesk}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-semibold transition-all shadow-xs cursor-pointer ${
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all shadow-xs cursor-pointer ${
               autoPrintFrontDeskEnabled
-                ? 'border-blue-500 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300'
+                ? 'border-blue-500/50 bg-blue-500/15 text-blue-700 dark:text-blue-300'
                 : 'border-border bg-card text-muted-foreground hover:bg-muted'
             }`}
             title={`Toggle auto-printing to Front Desk (${printerConfig?.frontDeskPrintMode === 'bill_only' ? 'Bill Only' : 'KOT + Bill'})`}
@@ -1048,22 +1069,22 @@ export default function OrdersClient({
             <Building2 className="w-3.5 h-3.5 text-blue-600" />
             <span className={`w-2 h-2 rounded-full ${autoPrintFrontDeskEnabled ? 'bg-blue-500 animate-pulse' : 'bg-muted-foreground/40'}`} />
             <span>
-              Front Desk Auto: {autoPrintFrontDeskEnabled ? `ON (${printerConfig?.frontDeskPrintMode === 'bill_only' ? 'Bill' : 'KOT+Bill'})` : 'OFF'}
+              Front Desk: {autoPrintFrontDeskEnabled ? `ON (${printerConfig?.frontDeskPrintMode === 'bill_only' ? 'Bill' : 'KOT+Bill'})` : 'OFF'}
             </span>
           </button>
 
           <button
             onClick={() => setIsZModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/40 bg-emerald-50/40 dark:bg-emerald-950/20 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100/50 text-xs font-semibold transition-all shadow-xs cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-bold transition-all shadow-xs cursor-pointer"
             title="View, Print & Download 7-Day Z-Reports / Reset Shift"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>Z-Reports (7 Days)</span>
+            <span>Z-Reports</span>
           </button>
 
           <button
             onClick={handleTestPrint}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card text-foreground hover:bg-muted text-xs font-semibold transition-all shadow-xs cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card text-foreground hover:bg-muted text-xs font-bold transition-all shadow-xs cursor-pointer"
             title="Direct Print Test Receipt"
           >
             <Printer className="w-4 h-4 text-blue-600" />
@@ -1072,11 +1093,11 @@ export default function OrdersClient({
 
           <Link
             href="/admin/settings"
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card text-foreground hover:bg-muted text-xs font-semibold transition-all shadow-xs cursor-pointer"
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card text-foreground hover:bg-muted text-xs font-bold transition-all shadow-xs cursor-pointer"
             title="Hardware & Printer Settings"
           >
             <Sliders className="w-4 h-4 text-blue-600" />
-            <span className="hidden sm:inline">Printer Settings</span>
+            <span className="hidden sm:inline">Settings</span>
           </Link>
 
           <button
@@ -1090,10 +1111,10 @@ export default function OrdersClient({
 
           <button
             onClick={() => (soundEnabled ? setSoundEnabled(false) : enableSound())}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all shadow-sm text-sm font-medium cursor-pointer ${
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all shadow-xs text-xs font-bold cursor-pointer ${
               soundEnabled
-                ? 'border-green-200 bg-green-50 text-green-700 hover:bg-green-100'
-                : 'border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100 animate-pulse'
+                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
+                : 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 animate-pulse'
             }`}
           >
             {soundEnabled ? (
@@ -1109,99 +1130,121 @@ export default function OrdersClient({
         </div>
       </div>
 
-      {/* Stats Bar */}
+      {/* KPI Stats Bar */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="bg-blue-50 dark:bg-blue-950/20 border border-blue-100 dark:border-blue-900/30 rounded-2xl px-5 py-4 flex items-center gap-4 shadow-2xs">
-          <div className="bg-blue-500 text-white w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs">
-            <Bell className="w-5 h-5" />
+        {/* New Orders */}
+        <div className="relative overflow-hidden bg-card border border-border/90 hover:border-blue-500/50 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shadow-xs transition-all">
+          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 to-indigo-500" />
+          <div className="bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs">
+            <Bell className="w-6 h-6" />
           </div>
           <div>
-            <p className="text-2xl font-bold text-blue-700 dark:text-blue-400">{newOrders.length}</p>
-            <p className="text-xs font-semibold text-blue-600/70 dark:text-blue-400/70">New Orders</p>
+            <p className="text-3xl font-black font-mono text-blue-600 dark:text-blue-400 tracking-tight">
+              {newOrders.length}
+            </p>
+            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mt-0.5">
+              New Incoming Orders
+            </p>
           </div>
         </div>
-        <div className="bg-amber-50 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/30 rounded-2xl px-5 py-4 flex items-center gap-4 shadow-2xs">
-          <div className="bg-amber-500 text-white w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs">
-            <ChefHat className="w-5 h-5" />
+
+        {/* In Kitchen */}
+        <div className="relative overflow-hidden bg-card border border-border/90 hover:border-amber-500/50 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shadow-xs transition-all">
+          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 to-orange-500" />
+          <div className="bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs">
+            <ChefHat className="w-6 h-6" />
           </div>
           <div>
-            <p className="text-2xl font-bold text-amber-700 dark:text-amber-400">{preparingOrders.length}</p>
-            <p className="text-xs font-semibold text-amber-600/70 dark:text-amber-400/70">In Kitchen</p>
+            <p className="text-3xl font-black font-mono text-amber-600 dark:text-amber-400 tracking-tight">
+              {preparingOrders.length}
+            </p>
+            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mt-0.5">
+              In Kitchen Queue
+            </p>
           </div>
         </div>
-        <div className="bg-green-50 dark:bg-green-950/20 border border-green-100 dark:border-green-900/30 rounded-2xl px-5 py-4 flex items-center gap-4 shadow-2xs">
-          <div className="bg-green-500 text-white w-10 h-10 rounded-xl flex items-center justify-center shrink-0 shadow-xs">
-            <CheckCircle className="w-5 h-5" />
+
+        {/* Done Today */}
+        <div className="relative overflow-hidden bg-card border border-border/90 hover:border-emerald-500/50 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shadow-xs transition-all">
+          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-500" />
+          <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs">
+            <CheckCircle className="w-6 h-6" />
           </div>
           <div className="min-w-0">
             <div className="flex items-baseline gap-2">
-              <p className="text-2xl font-bold text-green-700 dark:text-green-400">{totalDoneTodayCount}</p>
+              <p className="text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400 tracking-tight">
+                {totalDoneTodayCount}
+              </p>
               {totalDoneTodayRevenue > 0 && (
-                <span className="text-xs font-semibold text-green-600/80 dark:text-green-400/80 truncate">
-                  (₹{totalDoneTodayRevenue.toLocaleString('en-IN')})
+                <span className="text-xs font-black font-mono text-emerald-700 dark:text-emerald-300 truncate bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
+                  ₹{totalDoneTodayRevenue.toLocaleString('en-IN')}
                 </span>
               )}
             </div>
-            <p className="text-xs font-semibold text-green-600/70 dark:text-green-400/70">Done Today</p>
+            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mt-0.5">
+              Completed Today
+            </p>
           </div>
         </div>
       </div>
 
       {/* Kanban Board */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* New */}
+        {/* Column 1: New Orders */}
         <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="font-bold text-base flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse"></span> New Orders
+          <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
+            <h2 className="font-black text-sm flex items-center gap-2 text-foreground">
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse" />
+              <span>New Orders</span>
             </h2>
-            <span className="bg-blue-100 text-blue-700 dark:bg-blue-900/30 dark:text-blue-400 font-bold px-2.5 py-0.5 rounded-full text-xs">
+            <span className="bg-blue-500/15 text-blue-700 dark:text-blue-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-blue-500/20">
               {newOrders.length}
             </span>
           </div>
           {newOrders.length === 0 ? (
-            <div className="border-2 border-dashed border-border rounded-2xl py-12 flex flex-col items-center justify-center text-muted-foreground gap-2">
-              <Bell className="w-6 h-6 opacity-30" />
-              <p className="text-sm font-medium">No new orders</p>
+            <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
+              <Bell className="w-7 h-7 opacity-30" />
+              <p className="text-xs font-bold">No new orders waiting</p>
             </div>
           ) : (
             newOrders.map(renderOrderCard)
           )}
         </div>
 
-        {/* Preparing */}
+        {/* Column 2: In Kitchen */}
         <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between px-1">
-            <h2 className="font-bold text-base flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span> In Kitchen
+          <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
+            <h2 className="font-black text-sm flex items-center gap-2 text-foreground">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+              <span>In Kitchen</span>
             </h2>
-            <span className="bg-amber-100 text-amber-700 dark:bg-amber-900/30 dark:text-amber-400 font-bold px-2.5 py-0.5 rounded-full text-xs">
+            <span className="bg-amber-500/15 text-amber-700 dark:text-amber-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-amber-500/20">
               {preparingOrders.length}
             </span>
           </div>
           {preparingOrders.length === 0 ? (
-            <div className="border-2 border-dashed border-border rounded-2xl py-12 flex flex-col items-center justify-center text-muted-foreground gap-2">
-              <ChefHat className="w-6 h-6 opacity-30" />
-              <p className="text-sm font-medium">Nothing being prepared</p>
+            <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
+              <ChefHat className="w-7 h-7 opacity-30" />
+              <p className="text-xs font-bold">Kitchen queue clear</p>
             </div>
           ) : (
             preparingOrders.map(renderOrderCard)
           )}
         </div>
 
-        {/* Completed */}
+        {/* Column 3: Completed */}
         <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between px-1">
+          <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
             <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-green-500"></span>
-              <h2 className="font-bold text-base">Completed</h2>
-              <span className="text-[11px] font-semibold text-muted-foreground bg-muted px-2 py-0.5 rounded-md">
-                Latest 10 Previews
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+              <h2 className="font-black text-sm text-foreground">Completed</h2>
+              <span className="text-[10px] font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded-md border border-border/60">
+                Latest 10
               </span>
             </div>
             <div className="flex items-center gap-2">
               <span
-                className="bg-green-100 text-green-700 dark:bg-green-900/30 dark:text-green-400 font-bold px-2.5 py-0.5 rounded-full text-xs shadow-2xs"
+                className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-emerald-500/20 shadow-2xs"
                 title={`${totalDoneTodayCount} total orders completed today`}
               >
                 {totalDoneTodayCount} Done Today
@@ -1209,10 +1252,10 @@ export default function OrdersClient({
             </div>
           </div>
           {allCompletedOrders.length === 0 ? (
-            <div className="border-2 border-dashed border-border rounded-2xl py-12 flex flex-col items-center justify-center text-muted-foreground gap-2">
-              <CheckCircle className="w-6 h-6 opacity-30" />
-              <p className="text-sm font-medium">No completed orders yet</p>
-              <p className="text-xs text-muted-foreground/70">Orders marked completed will preview here in real time</p>
+            <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
+              <CheckCircle className="w-7 h-7 opacity-30" />
+              <p className="text-xs font-bold">No completed orders yet</p>
+              <p className="text-[11px] text-muted-foreground/70">Completed orders will preview here</p>
             </div>
           ) : (
             <div className="flex flex-col gap-3">
@@ -1222,7 +1265,7 @@ export default function OrdersClient({
                 <button
                   type="button"
                   onClick={() => setShowAllCompleted(prev => !prev)}
-                  className="w-full py-2.5 px-3 text-xs font-semibold rounded-xl border border-dashed border-green-300 dark:border-green-800 text-green-700 dark:text-green-400 bg-green-50/40 dark:bg-green-950/20 hover:bg-green-100/60 dark:hover:bg-green-900/30 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                  className="w-full py-2.5 px-3 text-xs font-bold rounded-xl border border-dashed border-emerald-500/40 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
                 >
                   {showAllCompleted
                     ? 'Show Latest 10 Previews Only'
