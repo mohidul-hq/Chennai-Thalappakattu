@@ -300,8 +300,14 @@ export default function AdminBackgroundPrinter() {
               if (!lockAcquired) continue;
 
               const subtotal = Number(order.subtotal) || Number(order.totalAmount) || 0;
-              const taxAmount = Number(order.taxAmount) || Math.round(subtotal * 0.05 * 100) / 100;
-              const totalAmount = Number(order.totalAmount) || subtotal + taxAmount;
+              const discountAmount = Number(order.discountAmount) || 0;
+              const taxable = Math.max(0, subtotal - discountAmount);
+              const taxAmount = Number(order.taxAmount) || Math.round(taxable * 0.05 * 100) / 100;
+              const exactTotal = Math.round((taxable + taxAmount) * 100) / 100;
+              const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
+              const defaultRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
+              const roundOff = order.roundOff !== undefined && order.roundOff !== null ? Number(order.roundOff) : defaultRoundOff;
+              const totalAmount = Number(order.totalAmount) || Math.floor(exactTotal);
 
               const normalizedOrder = {
                 id: order.id,
@@ -311,8 +317,9 @@ export default function AdminBackgroundPrinter() {
                 orderType: order.orderType || 'Dine-In',
                 items: order.items || [],
                 subtotal,
-                discountAmount: Number(order.discountAmount) || 0,
+                discountAmount,
                 taxAmount,
+                roundOff,
                 totalAmount,
                 paymentMode: order.paymentMode || 'Cash',
                 status: order.status || 'New',

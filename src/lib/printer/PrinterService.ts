@@ -255,9 +255,12 @@ export class PrinterService {
           const subtotal = Number(order.subtotal || 0);
           const discount = Number(order.discountAmount || 0);
           const taxAmount = Number(order.taxAmount || 0);
-          const exactTotal = subtotal - discount + taxAmount;
-          const finalGrandTotal = Number(order.totalAmount || Math.round(exactTotal));
-          const roundOff = order.roundOff !== undefined ? Number(order.roundOff) : Math.round((finalGrandTotal - exactTotal) * 100) / 100;
+          const exactTotal = Math.round((subtotal - discount + taxAmount) * 100) / 100;
+          const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
+          const defaultRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
+          const defaultGrandTotal = Math.floor(exactTotal);
+          const finalGrandTotal = order.totalAmount !== undefined && order.totalAmount !== null ? Number(order.totalAmount) : defaultGrandTotal;
+          const roundOff = order.roundOff !== undefined && order.roundOff !== null ? Number(order.roundOff) : defaultRoundOff;
 
           lines.push(formatter.leftRight('Subtotal:', `Rs.${subtotal.toFixed(2)}`));
           if (discount > 0) {

@@ -405,9 +405,10 @@ export default function POSClient({
 
   const { exactTotal, grandTotal, roundOff } = useMemo(() => {
     const taxable = Math.max(0, subtotal - discountAmount);
-    const exact = taxable + taxAmount;
-    const rounded = Math.max(0, Math.round(exact));
-    const rOff = Math.round((rounded - exact) * 100) / 100;
+    const exact = Math.round((taxable + taxAmount) * 100) / 100;
+    const floatingPaise = Math.round((exact - Math.floor(exact)) * 100) / 100;
+    const rOff = floatingPaise > 0 ? -floatingPaise : 0;
+    const rounded = Math.floor(exact);
     return { exactTotal: exact, grandTotal: rounded, roundOff: rOff };
   }, [subtotal, discountAmount, taxAmount]);
 

@@ -829,16 +829,26 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
 
   const taxableAmount = Math.max(0, subtotal - discountAmount);
 
-  // 5% GST on every bill
+  // 5% GST on every bill: calculated on taxable amount, keeping exact floating paise
   const taxAmount =
     typeof orderData.taxAmount === 'number' && Number.isFinite(orderData.taxAmount) && orderData.taxAmount >= 0
       ? Math.round(orderData.taxAmount * 100) / 100
       : Math.round(taxableAmount * 0.05 * 100) / 100;
 
+  // Round Off: Round ONLY the floating decimal amount (paise, strictly < 1) to make the final bill .00 round!
+  // "Less: Round Off" deducts the floating paise so customer is not charged fractionals.
+  const exactTotal = Math.round((taxableAmount + taxAmount) * 100) / 100;
+  const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
+  const computedRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
+  const roundOff =
+    typeof orderData.roundOff === 'number' && Number.isFinite(orderData.roundOff)
+      ? Math.round(orderData.roundOff * 100) / 100
+      : computedRoundOff;
+
   const totalAmount =
     typeof orderData.totalAmount === 'number' && Number.isFinite(orderData.totalAmount) && orderData.totalAmount > 0
-      ? Math.round(orderData.totalAmount * 100) / 100
-      : Math.round((taxableAmount + taxAmount) * 100) / 100;
+      ? (orderData.totalAmount % 1 === 0 ? orderData.totalAmount : Math.floor(orderData.totalAmount))
+      : Math.floor(exactTotal);
 
   // Security: only authenticated POS users can set status to 'Completed'. Public orders always start as 'New'.
   const initialStatus = isAdmin && orderData.status === 'Completed' ? 'Completed' : 'New';
@@ -866,6 +876,7 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
         subtotal,
         discountAmount,
         taxAmount,
+        roundOff,
         totalAmount,
         tableNumber: cleanTable,
         customerName: cleanCustomerName,
@@ -948,7 +959,10 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
       const mergedDiscount = Number(activeTableOrder.discountAmount) || 0;
       const taxable = Math.max(0, activeTableOrder.subtotal - mergedDiscount);
       activeTableOrder.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
-      activeTableOrder.totalAmount = Math.round((taxable + activeTableOrder.taxAmount) * 100) / 100;
+      const exactMerged = Math.round((taxable + activeTableOrder.taxAmount) * 100) / 100;
+      const mergedFloating = Math.round((exactMerged - Math.floor(exactMerged)) * 100) / 100;
+      activeTableOrder.roundOff = mergedFloating > 0 ? -mergedFloating : 0;
+      activeTableOrder.totalAmount = Math.floor(exactMerged);
       activeTableOrder.updatedAt = timestamp;
       if (activeTableOrder.status === 'Completed' || activeTableOrder.status === 'Ready') {
         activeTableOrder.status = 'Preparing';
@@ -976,6 +990,7 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
           subtotal: activeTableOrder.subtotal,
           discountAmount: activeTableOrder.discountAmount || 0,
           taxAmount: activeTableOrder.taxAmount,
+          roundOff: activeTableOrder.roundOff,
           totalAmount: activeTableOrder.totalAmount,
           kotBatches: activeTableOrder.kotBatches,
         },
@@ -991,6 +1006,7 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
       subtotal,
       discountAmount,
       taxAmount,
+      roundOff,
       totalAmount,
       tableNumber: cleanTable,
       customerName: cleanCustomerName,
@@ -1019,6 +1035,7 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
         subtotal: newOrder.subtotal,
         discountAmount: newOrder.discountAmount || 0,
         taxAmount: newOrder.taxAmount,
+        roundOff: newOrder.roundOff,
         totalAmount: newOrder.totalAmount,
         kotBatches: newOrder.kotBatches,
       },
@@ -1303,6 +1320,7 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
         subtotal: order.subtotal || order.totalAmount || 0,
         discountAmount: order.discountAmount || 0,
         taxAmount: order.taxAmount || 0,
+        roundOff: order.roundOff || 0,
         paymentMode: order.paymentMode || undefined,
         kotPrintCount: order.kotPrintCount || 0,
         printCount: order.printCount || 0,
