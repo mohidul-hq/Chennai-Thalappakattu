@@ -51,6 +51,8 @@ export async function generateMetadata(): Promise<Metadata> {
   };
 }
 
+import ServiceWorkerRegister from "@/components/ServiceWorkerRegister";
+
 export default async function RootLayout({
   children,
 }: Readonly<{
@@ -75,6 +77,7 @@ export default async function RootLayout({
   return (
     <html lang="en" className={`${poppins.variable} h-full antialiased`} data-theme={theme}>
       <body className="min-h-full flex flex-col font-sans bg-background text-foreground">
+        <ServiceWorkerRegister />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}

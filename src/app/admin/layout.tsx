@@ -5,6 +5,7 @@ import { useRouter, usePathname } from 'next/navigation';
 import { LayoutDashboard, UtensilsCrossed, Tags, Settings2, LogOut, Menu, X, Bell, Receipt, Download } from 'lucide-react';
 import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
 import { useEffect, useState } from 'react';
+import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -77,6 +78,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   return (
     <div className="flex min-h-screen bg-background text-foreground">
+      <AdminBackgroundPrinter />
       
       {/* Mobile Header */}
       <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-slate-950 text-slate-100 border-b border-slate-800 z-20 flex items-center justify-between px-4 shadow-sm">

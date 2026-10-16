@@ -270,3 +270,18 @@ class OfflineSyncEngine {
 
 // Global singleton instance for the client application
 export const offlineSyncEngine = new OfflineSyncEngine();
+
+/**
+ * Merges server orders with local pending offline orders so staff see local orders immediately.
+ */
+export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]> {
+  try {
+    const offlineQueue = await OfflineStorage.getOfflineOrdersQueue();
+    if (!offlineQueue || offlineQueue.length === 0) return serverOrders || [];
+    const existingIds = new Set((serverOrders || []).map((o: any) => String(o.id || '').toUpperCase()));
+    const unSynced = offlineQueue.filter((off: any) => !existingIds.has(String(off.id || '').toUpperCase()));
+    return [...unSynced, ...(serverOrders || [])];
+  } catch {
+    return serverOrders || [];
+  }
+}

@@ -93,7 +93,7 @@ export default function POSClient({
   // Settings values with robust defaults
   const configuredTableCount = Math.max(1, Number(settings?.pos?.tableCount) || 10);
   const defaultPaymentMode = (settings?.pos?.defaultPaymentMode as PaymentMethod) || 'Cash';
-  const defaultTaxEnabled = settings?.pos?.defaultTaxEnabled ?? false;
+  const defaultTaxEnabled = settings?.pos?.defaultTaxEnabled ?? true;
   const taxRatePercent = Number(settings?.pos?.taxRate ?? 5);
 
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -314,11 +314,13 @@ export default function POSClient({
 
   const taxAmount = useMemo(() => {
     if (!taxEnabled || taxRatePercent <= 0) return 0;
-    return (subtotal - discountAmount) * (taxRatePercent / 100);
+    const taxable = Math.max(0, subtotal - discountAmount);
+    return Math.round(taxable * (taxRatePercent / 100) * 100) / 100;
   }, [subtotal, discountAmount, taxEnabled, taxRatePercent]);
 
   const grandTotal = useMemo(() => {
-    return Math.max(0, Math.round(subtotal - discountAmount + taxAmount));
+    const taxable = Math.max(0, subtotal - discountAmount);
+    return Math.max(0, Math.round(taxable + taxAmount));
   }, [subtotal, discountAmount, taxAmount]);
 
   // Generate dynamic scannable UPI QR code whenever cart grandTotal or UPI ID updates

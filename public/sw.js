@@ -1,17 +1,29 @@
-const CACHE_NAME = 'hotel-pos-cache-v1';
+const CACHE_NAME = 'hotel-pos-cache-v2';
 
 const PRECACHE_URLS = [
   '/admin/pos',
+  '/admin/login',
+  '/admin/orders',
+  '/admin',
   '/favicon.ico',
+  '/icon.png',
 ];
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(PRECACHE_URLS).catch((err) => {
-        console.warn('Service worker precache warning:', err);
-      });
+      return Promise.all(
+        PRECACHE_URLS.map((url) =>
+          fetch(url, { cache: 'no-cache' })
+            .then((res) => {
+              if (res && res.status === 200) {
+                return cache.put(url, res);
+              }
+            })
+            .catch((err) => console.warn('Precache item skipped:', url, err))
+        )
+      );
     })
   );
 });

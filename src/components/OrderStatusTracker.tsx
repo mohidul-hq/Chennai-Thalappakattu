@@ -238,8 +238,8 @@ export default function OrderStatusTracker({
   const tableLabel = order?.tableNumber
     ? order.tableNumber.toLowerCase().includes('takeaway')
       ? 'Takeaway'
-      : `Table ${order.tableNumber}`
-    : 'Your Table';
+      : (!isNaN(Number(order.tableNumber.trim())) ? `Table ${order.tableNumber}` : order.tableNumber)
+    : 'Your Order';
 
   const handleShare = () => {
     const shareUrl = typeof window !== 'undefined'

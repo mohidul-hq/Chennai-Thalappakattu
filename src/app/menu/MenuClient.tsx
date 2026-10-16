@@ -191,13 +191,15 @@ export default function MenuClient({ items, categories, settings }: { items: any
   };
   
   const getCartCount = () => cart.reduce((acc, i) => acc + i.quantity, 0);
-  const getCartTotal = () => cart.reduce((acc, i) => acc + (i.price * i.quantity), 0);
+  const getCartSubtotal = () => cart.reduce((acc, i) => acc + (i.price * i.quantity), 0);
+  const getCartTax = () => Math.round(getCartSubtotal() * 0.05 * 100) / 100; // 5% GST
+  const getCartTotal = () => Math.round((getCartSubtotal() + getCartTax()) * 100) / 100;
   const getCartItemQuantity = (id: number) => cart.find(i => i.id === id)?.quantity || 0;
 
   const handlePlaceOrder = async () => {
     if (isSubmitting) return;
     if (!tableNumber.trim()) {
-      alert("Please enter a Table Number.");
+      alert("Please enter your Table Number or Your Name.");
       return;
     }
     if (cart.length === 0) {
@@ -208,6 +210,8 @@ export default function MenuClient({ items, categories, settings }: { items: any
     const orderData = {
       tableNumber,
       items: cart,
+      subtotal: getCartSubtotal(),
+      taxAmount: getCartTax(),
       totalAmount: getCartTotal()
     };
     
@@ -522,7 +526,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                       </div>
                       <button 
                         onClick={() => { setSelectedItem(null); setIsCheckoutOpen(true); }}
-                        className="w-full bg-primary text-primary-foreground font-bold text-[15px] rounded-xl py-4 shadow-md hover:opacity-90 active:scale-[0.98] transition-all flex items-center justify-center gap-2"
+                        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[15px] rounded-xl py-4 shadow-md hover:opacity-95 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer"
                       >
                         Checkout <ShoppingCart className="w-5 h-5" />
                       </button>
@@ -538,7 +542,12 @@ export default function MenuClient({ items, categories, settings }: { items: any
                   )}
                 </div>
               )}
-              <button onClick={() => setSelectedItem(null)} className="w-full text-center text-sm font-semibold text-muted-foreground mt-4 py-2">Continue Browsing</button>
+              <button 
+                onClick={() => setSelectedItem(null)} 
+                className="w-full text-center text-sm font-bold bg-black hover:bg-neutral-800 text-white mt-4 py-3 rounded-xl transition-all shadow-sm active:scale-[0.98] cursor-pointer"
+              >
+                Continue Browsing
+              </button>
             </div>
           </div>
         )}
@@ -549,10 +558,10 @@ export default function MenuClient({ items, categories, settings }: { items: any
             <div className="w-full max-w-[402px]">
               <button 
                 onClick={() => setIsCheckoutOpen(true)}
-                className="w-full bg-primary text-primary-foreground flex items-center justify-between rounded-2xl p-4 shadow-xl active:scale-[0.98] transition-all"
+                className="w-full bg-emerald-600 hover:bg-emerald-700 text-white flex items-center justify-between rounded-2xl p-4 shadow-xl active:scale-[0.98] transition-all cursor-pointer"
               >
                 <div className="flex items-center gap-3">
-                  <div className="bg-primary-foreground/20 w-10 h-10 rounded-full flex items-center justify-center font-bold">
+                  <div className="bg-white/20 w-10 h-10 rounded-full flex items-center justify-center font-bold">
                     {getCartCount()}
                   </div>
                   <div className="text-left">
@@ -560,8 +569,8 @@ export default function MenuClient({ items, categories, settings }: { items: any
                     <p className="font-bold text-lg">₹{getCartTotal()}</p>
                   </div>
                 </div>
-                <div className="flex items-center gap-2 font-bold bg-primary-foreground/20 px-4 py-2 rounded-xl">
-                  View Cart <ShoppingCart className="w-4 h-4" />
+                <div className="flex items-center gap-2 font-bold bg-white/20 px-4 py-2 rounded-xl">
+                  Checkout <ShoppingCart className="w-4 h-4" />
                 </div>
               </button>
             </div>
@@ -602,10 +611,10 @@ export default function MenuClient({ items, categories, settings }: { items: any
                   ))}
                 </div>
                 
-                <div className="bg-card border border-border rounded-2xl p-5 shadow-sm relative overflow-hidden mb-6">
-                  <div className="absolute top-0 right-0 w-24 h-24 bg-primary/5 rounded-bl-full -mr-4 -mt-4 z-0"></div>
+                <div className="bg-card border border-border rounded-2xl p-5 shadow-sm relative overflow-hidden mb-5">
+                  <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-bl-full -mr-4 -mt-4 z-0"></div>
                   <label className="relative z-10 flex items-center gap-2 text-sm font-bold mb-3 text-foreground">
-                    <Utensils className="w-4 h-4 text-primary" /> Table Number <span className="text-red-500">*</span>
+                    <Utensils className="w-4 h-4 text-emerald-600" /> Table Number / Your Name <span className="text-red-500">*</span>
                     {tableFromUrl && (
                       <span className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">
                         <Lock className="w-2.5 h-2.5" /> Auto-filled
@@ -616,19 +625,34 @@ export default function MenuClient({ items, categories, settings }: { items: any
                     type="text" 
                     value={tableNumber}
                     onChange={(e) => { setTableNumber(e.target.value); setTableFromUrl(false); }}
-                    placeholder="e.g. 5 or Window Seat"
+                    placeholder="e.g. Table 5, Window Seat, or Rahul"
                     readOnly={tableFromUrl}
                     className={`relative z-10 w-full bg-background border rounded-xl px-4 py-3.5 outline-none transition-all font-semibold placeholder:font-medium placeholder:text-muted-foreground/60 text-[15px] ${
                       tableFromUrl
                         ? 'border-green-300 bg-green-50 text-green-800 cursor-default'
-                        : 'border-border focus:border-primary focus:ring-2 focus:ring-primary/20'
+                        : 'border-border focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20'
                     }`}
                   />
                   <p className="relative z-10 text-[11px] text-muted-foreground mt-2">
                     {tableFromUrl ? '✓ Table detected from your QR code.' : 'Required so our staff knows where to bring your food.'}
                   </p>
                 </div>
-                
+
+                {/* Bill Breakdown with 5% GST */}
+                <div className="bg-muted/40 border border-border rounded-2xl p-4 space-y-2 text-sm mb-6">
+                  <div className="flex justify-between text-muted-foreground">
+                    <span>Items Subtotal</span>
+                    <span className="font-semibold text-foreground">₹{getCartSubtotal().toFixed(2)}</span>
+                  </div>
+                  <div className="flex justify-between text-emerald-600 font-medium">
+                    <span>GST (5%)</span>
+                    <span className="font-bold">+₹{getCartTax().toFixed(2)}</span>
+                  </div>
+                  <div className="border-t border-border/80 pt-2 flex justify-between items-center text-foreground font-bold text-base">
+                    <span>Grand Total</span>
+                    <span className="text-emerald-600 text-lg font-extrabold">₹{getCartTotal().toFixed(2)}</span>
+                  </div>
+                </div>
 
               </div>
               
@@ -636,11 +660,11 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 <button 
                   onClick={handlePlaceOrder}
                   disabled={isSubmitting || cart.length === 0}
-                  className="w-full bg-primary text-primary-foreground font-bold text-[16px] rounded-xl py-4 shadow-[0_8px_20px_rgba(var(--primary),0.3)] active:scale-[0.98] transition-all disabled:opacity-75 disabled:cursor-not-allowed flex justify-center items-center gap-2.5 cursor-pointer"
+                  className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[16px] rounded-xl py-4 shadow-[0_8px_20px_rgba(16,185,129,0.35)] active:scale-[0.98] transition-all disabled:opacity-75 disabled:cursor-not-allowed flex justify-center items-center gap-2.5 cursor-pointer"
                 >
                   {isSubmitting ? (
                     <>
-                      <div className="w-5 h-5 border-2 border-primary-foreground/30 border-t-primary-foreground rounded-full animate-spin shrink-0"></div>
+                      <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin shrink-0"></div>
                       <span>Placing Order...</span>
                     </>
                   ) : (

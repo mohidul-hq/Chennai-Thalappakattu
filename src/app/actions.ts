@@ -757,10 +757,28 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
   }));
 
   const computedSubtotal = sanitizedItems.reduce((acc: number, it: any) => acc + it.price * it.quantity, 0);
-  const totalAmount =
-    typeof orderData.totalAmount === 'number' && Number.isFinite(orderData.totalAmount) && orderData.totalAmount >= 0
-      ? Math.round(orderData.totalAmount * 100) / 100
+  const subtotal =
+    typeof orderData.subtotal === 'number' && Number.isFinite(orderData.subtotal) && orderData.subtotal >= 0
+      ? Math.round(orderData.subtotal * 100) / 100
       : computedSubtotal;
+
+  const discountAmount =
+    typeof orderData.discountAmount === 'number' && Number.isFinite(orderData.discountAmount) && orderData.discountAmount >= 0
+      ? Math.round(orderData.discountAmount * 100) / 100
+      : 0;
+
+  const taxableAmount = Math.max(0, subtotal - discountAmount);
+
+  // 5% GST on every bill
+  const taxAmount =
+    typeof orderData.taxAmount === 'number' && Number.isFinite(orderData.taxAmount) && orderData.taxAmount >= 0
+      ? Math.round(orderData.taxAmount * 100) / 100
+      : Math.round(taxableAmount * 0.05 * 100) / 100;
+
+  const totalAmount =
+    typeof orderData.totalAmount === 'number' && Number.isFinite(orderData.totalAmount) && orderData.totalAmount > 0
+      ? Math.round(orderData.totalAmount * 100) / 100
+      : Math.round((taxableAmount + taxAmount) * 100) / 100;
 
   // Security: only authenticated POS users can set status to 'Completed'. Public orders always start as 'New'.
   const initialStatus = isAdmin && orderData.status === 'Completed' ? 'Completed' : 'New';
@@ -785,6 +803,9 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
         id: orderId,
         trackingToken,
         items: sanitizedItems,
+        subtotal,
+        discountAmount,
+        taxAmount,
         totalAmount,
         tableNumber: cleanTable,
         customerName: cleanCustomerName,
@@ -820,6 +841,9 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
       id: orderId,
       trackingToken,
       items: sanitizedItems,
+      subtotal,
+      discountAmount,
+      taxAmount,
       totalAmount,
       tableNumber: cleanTable,
       customerName: cleanCustomerName,

@@ -130,6 +130,18 @@ export default function OrdersClient({
 
   // Seed already printed orders on mount to prevent re-printing older orders on page refresh
   useEffect(() => {
+    try {
+      const saved = localStorage.getItem('hotel_pos_auto_printed_ids');
+      if (saved) {
+        const arr = JSON.parse(saved);
+        if (Array.isArray(arr)) {
+          arr.forEach((id: string) => autoPrintedIdsRef.current.add(id));
+        }
+      }
+    } catch {
+      // ignore
+    }
+
     if (initialOrders && initialOrders.length > 0) {
       initialOrders.forEach((o: any) => {
         if ((o.kotPrintCount && o.kotPrintCount > 0) || o.status !== 'New') {
@@ -317,6 +329,12 @@ export default function OrdersClient({
             for (const order of unprintedOrders) {
               // Immediately flag to strictly prevent duplicate printing
               autoPrintedIdsRef.current.add(order.id);
+              try {
+                const list = Array.from(autoPrintedIdsRef.current).slice(-200);
+                localStorage.setItem('hotel_pos_auto_printed_ids', JSON.stringify(list));
+              } catch {
+                // ignore
+              }
 
               const tableLabel = order.tableNumber?.toLowerCase().includes('takeaway')
                 ? 'Takeaway'
@@ -419,6 +437,22 @@ export default function OrdersClient({
                   }
                 }
               }
+
+              // Auto-advance printed order to Preparing
+              handleUpdateStatus(order.id, 'Preparing');
+            }
+          }
+
+          // Automated order status progression
+          const now = Date.now();
+          for (const order of freshOrders) {
+            if (!order || !order.id) continue;
+            const createdAt = Number(order.createdAt) || now;
+            const updatedAt = Number(order.updatedAt) || createdAt;
+            if (order.status === 'New' && now - createdAt >= 45000) {
+              handleUpdateStatus(order.id, 'Preparing');
+            } else if (order.status === 'Preparing' && now - updatedAt >= 15 * 60 * 1000) {
+              handleUpdateStatus(order.id, 'Completed');
             }
           }
 
@@ -912,36 +946,38 @@ export default function OrdersClient({
           </div>
         </div>
 
-        {/* Status Controls */}
-        {(isNew || isPrep) && (
-          <div className="flex gap-2 px-4 pb-4 pt-2">
-            {isNew && (
-              <button
-                onClick={() => handleUpdateStatus(order.id, 'Preparing')}
-                className="flex-1 bg-amber-500 hover:bg-amber-600 text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 active:scale-95 transition-all shadow-sm cursor-pointer"
-              >
-                <ChefHat className="w-4 h-4" /> Start Preparing
-              </button>
-            )}
-            {isPrep && (
-              <button
-                onClick={() => handleUpdateStatus(order.id, 'Completed')}
-                className="flex-1 bg-green-500 hover:bg-green-600 text-white font-bold py-2.5 rounded-xl text-sm flex items-center justify-center gap-2 active:scale-95 transition-all shadow-sm cursor-pointer"
-              >
-                <CheckCircle className="w-4 h-4" /> Mark Completed
-              </button>
-            )}
+        {/* Automated Status Indicator & Action Bar */}
+        <div className="flex items-center justify-between gap-2 px-4 pb-4 pt-2">
+          {isNew && (
+            <div className="flex-1 flex items-center gap-2 bg-blue-500/10 border border-blue-500/20 text-blue-700 dark:text-blue-300 px-3 py-2 rounded-xl text-xs font-semibold">
+              <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping shrink-0"></span>
+              <span className="truncate">Received &bull; Auto-transitioning to kitchen</span>
+            </div>
+          )}
+          {isPrep && (
+            <div className="flex-1 flex items-center gap-2 bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 px-3 py-2 rounded-xl text-xs font-semibold">
+              <ChefHat className="w-3.5 h-3.5 text-amber-600 animate-pulse shrink-0" />
+              <span className="truncate">Cooking in Progress &bull; Auto-completing</span>
+            </div>
+          )}
+          {isCompleted && (
+            <div className="flex-1 flex items-center gap-2 bg-green-500/10 border border-green-500/20 text-green-700 dark:text-green-300 px-3 py-2 rounded-xl text-xs font-semibold">
+              <CheckCircle className="w-3.5 h-3.5 text-green-600 shrink-0" />
+              <span className="truncate">Completed &bull; Served</span>
+            </div>
+          )}
+          {(isNew || isPrep) && (
             <button
               onClick={() => {
                 if (confirm('Cancel this order?')) handleUpdateStatus(order.id, 'Cancelled');
               }}
-              className="w-10 h-10 flex items-center justify-center border border-red-200 text-red-500 rounded-xl hover:bg-red-50 active:scale-95 transition-all shrink-0 cursor-pointer"
+              className="w-10 h-10 flex items-center justify-center border border-red-200 dark:border-red-900/40 text-red-500 rounded-xl hover:bg-red-50 dark:hover:bg-red-950/30 active:scale-95 transition-all shrink-0 cursor-pointer"
               title="Cancel Order"
             >
               <X className="w-4 h-4" />
             </button>
-          </div>
-        )}
+          )}
+        </div>
       </div>
     );
   };
