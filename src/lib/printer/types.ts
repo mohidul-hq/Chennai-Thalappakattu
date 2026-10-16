@@ -65,6 +65,8 @@ export interface POSOrder {
   discountAmount?: number;
   discountPercent?: number;
   taxAmount?: number;
+  taxRatePercent?: number;
+  roundOff?: number;
   totalAmount: number;
   paymentMode: PaymentMethod;
   status: 'New' | 'Preparing' | 'Completed' | 'Cancelled';

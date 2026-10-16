@@ -93,26 +93,26 @@ export class TextFormatter {
   formatKOTItemRow(name: string, quantity: number, notes?: string): string[] {
     const lines: string[] = [];
     const cleanName = this.sanitize(name);
-    const qtyStr = `${quantity}x`;
+    const qtyStr = `[ ${quantity}x ]`;
 
-    const qtyColWidth = 6;
+    const qtyColWidth = 8;
     const nameColWidth = this.width - qtyColWidth;
 
     const wrappedName = this.wrapText(cleanName, nameColWidth);
     const firstLineQty = qtyStr.padStart(qtyColWidth, ' ');
-    const firstLineName = wrappedName[0].padEnd(nameColWidth, ' ');
+    const firstLineName = (wrappedName[0] || '').padEnd(nameColWidth, ' ');
 
-    lines.push(`${firstLineQty}  ${firstLineName}`.slice(0, this.width));
+    lines.push(`${firstLineQty} ${firstLineName}`.slice(0, this.width));
 
     for (let i = 1; i < wrappedName.length; i++) {
-      lines.push(`      ${wrappedName[i]}`.slice(0, this.width));
+      lines.push(`         ${wrappedName[i]}`.slice(0, this.width));
     }
 
     if (notes) {
       const cleanNotes = `* Note: ${this.sanitize(notes)}`;
-      const wrappedNotes = this.wrapText(cleanNotes, this.width - 6);
+      const wrappedNotes = this.wrapText(cleanNotes, this.width - 9);
       for (const n of wrappedNotes) {
-        lines.push(`      ${n}`);
+        lines.push(`         ${n}`);
       }
     }
 

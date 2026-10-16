@@ -850,7 +850,7 @@ export default function OrdersClient({
                 ? 'bg-blue-600 text-white'
                 : 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
             }`}>
-              {order.tableNumber?.toLowerCase().includes('takeaway') ? '🥡 Parcel' : `T${order.tableNumber}`}
+              {order.tableNumber?.toLowerCase().includes('takeaway') ? '🥡 Parcel' : `🍽️ T${order.tableNumber}`}
             </span>
             {order.invoiceNo && (
               <span className="text-[10px] font-mono bg-muted/90 text-muted-foreground px-1.5 py-0.5 rounded-md border border-border/60">
@@ -882,29 +882,42 @@ export default function OrdersClient({
           </div>
         </div>
 
-        {/* Items List */}
-        <div className="px-4 py-3 space-y-1.5 flex-1 bg-background/50">
-          {order.items?.map((item: any, idx: number) => (
-            <div key={idx} className="flex justify-between items-center text-xs">
-              <span className="flex items-center gap-2 min-w-0">
-                <span className="bg-muted text-foreground font-black text-[11px] px-1.5 py-0.5 rounded-md min-w-[24px] text-center shrink-0 border border-border/60">
-                  {item.quantity}×
+        {/* Items List - Prominent Quantities & Realistic Dietary Icons */}
+        <div className="px-4 py-3 space-y-2 flex-1 bg-background/50">
+          {order.items?.map((item: any, idx: number) => {
+            const isVeg = item.dietary === 'Veg';
+            return (
+              <div key={idx} className="flex justify-between items-center text-xs">
+                <span className="flex items-center gap-2 min-w-0">
+                  <span className="bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-mono font-black text-xs px-2 py-0.5 rounded-md min-w-[28px] text-center shrink-0 border border-slate-700 dark:border-slate-300 shadow-2xs">
+                    [ {item.quantity}× ]
+                  </span>
+                  <span className="text-xs select-none" title={item.dietary || 'Non-Veg'}>
+                    {isVeg ? '🌿' : '🍗'}
+                  </span>
+                  <span className="font-bold text-foreground truncate">{item.name}</span>
                 </span>
-                <span className="font-semibold text-foreground truncate">{item.name}</span>
-              </span>
-              <span className="text-muted-foreground font-mono font-medium text-[11px] shrink-0 ml-2">
-                ₹{item.price * item.quantity}
-              </span>
-            </div>
-          ))}
+                <span className="text-muted-foreground font-mono font-semibold text-[11px] shrink-0 ml-2">
+                  ₹{item.price * item.quantity}
+                </span>
+              </div>
+            );
+          })}
         </div>
 
         {/* Direct Thermal Print Toolbar */}
         <div className="px-4 py-2 border-t border-border/80 bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
             {order.paymentMode && (
-              <span className="bg-muted px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider text-muted-foreground border border-border/60">
-                {order.paymentMode}
+              <span className="bg-muted px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider text-muted-foreground border border-border/60 flex items-center gap-1">
+                <span>
+                  {String(order.paymentMode).toLowerCase().includes('upi')
+                    ? '📱'
+                    : String(order.paymentMode).toLowerCase().includes('card')
+                    ? '💳'
+                    : '💵'}
+                </span>
+                <span>{order.paymentMode}</span>
               </span>
             )}
             {order.kotPrintCount ? (
@@ -926,28 +939,28 @@ export default function OrdersClient({
             <button
               onClick={() => handleDirectPrintKOT(order)}
               disabled={printingOrderId === order.id}
-              className="px-2.5 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 font-bold text-xs flex items-center gap-1 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
+              className="px-2.5 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
               title="Direct Print 1 copy of Kitchen Ticket (KOT)"
             >
-              <Printer className={`w-3.5 h-3.5 ${printingOrderId === order.id && printingAction === 'kot' ? 'animate-spin' : ''}`} />
+              <span>👨‍🍳</span>
               <span>KOT</span>
             </button>
             <button
               onClick={() => handleDirectPrintBill(order)}
               disabled={printingOrderId === order.id}
-              className="px-2.5 py-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 font-bold text-xs flex items-center gap-1 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
+              className="px-2.5 py-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
               title="Direct Print 1 copy of Customer Bill"
             >
-              <Receipt className={`w-3.5 h-3.5 ${printingOrderId === order.id && printingAction === 'bill' ? 'animate-spin' : ''}`} />
+              <span>🧾</span>
               <span>Bill</span>
             </button>
             <button
               onClick={() => handleDirectPrintBoth(order)}
               disabled={printingOrderId === order.id}
-              className="px-2.5 py-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 hover:bg-purple-500/20 font-bold text-xs flex items-center gap-1 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
+              className="px-2.5 py-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 hover:bg-purple-500/20 font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
               title="Direct Print Both KOT & Bill (1 copy each)"
             >
-              <Zap className={`w-3.5 h-3.5 ${printingOrderId === order.id && printingAction === 'both' ? 'animate-spin' : ''}`} />
+              <span>⚡</span>
               <span>Both</span>
             </button>
           </div>

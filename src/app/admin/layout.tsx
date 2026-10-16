@@ -139,7 +139,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </span>
           </div>
         </div>
-        <button 
+        <button
           onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
           className="relative p-2.5 -mr-2 text-slate-300 hover:text-white hover:bg-slate-850 rounded-xl transition-all cursor-pointer"
         >
@@ -154,7 +154,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
       {/* Mobile Sidebar Overlay */}
       {isMobileMenuOpen && (
-        <div 
+        <div
           className="lg:hidden fixed inset-0 bg-slate-950/70 backdrop-blur-sm z-40 transition-all duration-300"
           onClick={() => setIsMobileMenuOpen(false)}
         />
@@ -195,14 +195,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             const Icon = item.icon;
             const isActive = pathname === item.href;
             return (
-              <Link 
+              <Link
                 key={item.label}
                 href={item.href}
-                className={`group flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer relative ${
-                  isActive
+                className={`group flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer relative ${isActive
                     ? 'bg-blue-600/15 text-blue-400 border border-blue-500/30 shadow-xs'
                     : 'text-slate-400 hover:text-slate-100 hover:bg-slate-900/80'
-                }`}
+                  }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <div className={`p-1.5 rounded-lg transition-colors ${isActive ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-400 group-hover:text-slate-200'}`}>
@@ -256,12 +255,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
 
           {/* Logout Button */}
-          <button 
+          <button
             onClick={async () => {
               await logoutAdmin();
               router.push('/admin/login');
               router.refresh();
-            }} 
+            }}
             className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold text-slate-400 hover:text-red-400 hover:bg-red-500/10 transition-all text-left cursor-pointer"
           >
             <LogOut className="w-4 h-4 shrink-0" />

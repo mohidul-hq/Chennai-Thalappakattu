@@ -385,22 +385,26 @@ export default function AdminDashboardClient({
                 const isCompleted = order.status === 'Completed';
                 const isNew = order.status === 'New';
 
+                const payMode = String(order.paymentMethod || order.paymentMode || 'Cash').toLowerCase();
+                const payIcon = payMode.includes('upi') ? '📱' : payMode.includes('card') ? '💳' : '💵';
+
                 return (
                   <div
                     key={order.id}
-                    className="p-3.5 rounded-xl border border-border/80 bg-background hover:border-blue-500/50 hover:shadow-sm transition-all flex items-center justify-between gap-3"
+                    className="p-3.5 rounded-xl border border-border/80 bg-background hover:border-blue-500/50 hover:shadow-sm transition-all flex items-start sm:items-center justify-between gap-3"
                   >
-                    <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex items-start sm:items-center gap-3 min-w-0">
                       <div
                         className={`w-10 h-10 rounded-xl flex items-center justify-center font-mono font-black text-xs shrink-0 shadow-2xs ${
                           isDineIn
                             ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25'
                             : 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/25'
                         }`}
+                        title={isDineIn ? `Dine-In Table #${order.tableNumber}` : 'Takeaway Parcel'}
                       >
-                        {isDineIn ? `T${order.tableNumber}` : '🥡'}
+                        {isDineIn ? `🍽️ ${order.tableNumber}` : '🥡'}
                       </div>
-                      <div className="min-w-0">
+                      <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="font-extrabold text-xs text-foreground font-mono">
                             #{order.invoiceNumber || order.invoiceNo || String(order.id).slice(-6)}
@@ -416,15 +420,36 @@ export default function AdminDashboardClient({
                           >
                             {order.status}
                           </span>
-                          <span className="text-[10px] text-muted-foreground font-medium">
-                            {isDineIn ? 'Dine-In' : 'Takeaway Parcel'}
+                          <span className="text-[10px] text-muted-foreground font-medium flex items-center gap-1">
+                            <span>{isDineIn ? '🍽️ Dine-In' : '🥡 Takeaway'}</span>
                           </span>
                         </div>
-                        <p className="text-[11px] text-muted-foreground truncate max-w-[200px] sm:max-w-xs md:max-w-sm mt-1">
-                          {Array.isArray(order.items)
-                            ? order.items.map((i: any) => `${i.name} × ${i.quantity}`).join(', ')
-                            : 'Order items'}
-                        </p>
+
+                        {/* Prominent Items & Clear Quantities */}
+                        <div className="flex items-center gap-1.5 flex-wrap mt-1.5">
+                          {Array.isArray(order.items) && order.items.length > 0 ? (
+                            <>
+                              {order.items.slice(0, 4).map((i: any, idx: number) => (
+                                <span
+                                  key={idx}
+                                  className="inline-flex items-center gap-1 text-[11px] font-bold bg-muted/80 text-foreground px-2 py-0.5 rounded-md border border-border/80 shadow-2xs"
+                                >
+                                  <span className="font-mono font-black text-[11px] px-1.5 py-0.2 bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 rounded">
+                                    [ {i.quantity}× ]
+                                  </span>
+                                  <span className="truncate max-w-[120px]">{i.name}</span>
+                                </span>
+                              ))}
+                              {order.items.length > 4 && (
+                                <span className="text-[10px] font-black text-muted-foreground self-center px-1.5 py-0.5 bg-muted rounded">
+                                  +{order.items.length - 4} more
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-[11px] text-muted-foreground">Order items</span>
+                          )}
+                        </div>
                       </div>
                     </div>
 
@@ -432,8 +457,9 @@ export default function AdminDashboardClient({
                       <span className="font-black text-sm text-foreground block font-mono">
                         ₹{Number(order.totalAmount || 0).toFixed(2)}
                       </span>
-                      <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">
-                        {order.paymentMethod || order.paymentMode || 'Cash'}
+                      <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider flex items-center justify-end gap-1 mt-0.5">
+                        <span className="text-xs select-none">{payIcon}</span>
+                        <span>{order.paymentMethod || order.paymentMode || 'Cash'}</span>
                       </span>
                     </div>
                   </div>

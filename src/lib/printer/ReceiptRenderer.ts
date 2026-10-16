@@ -42,15 +42,17 @@ export class ReceiptRenderer {
     const itemRows = kot.items
       .map(
         item => `
-        <tr>
-          <td style="width: 25%; font-weight: bold; font-size: 1.1em; vertical-align: top;">
-            ${item.quantity}x
+        <tr style="border-bottom: 1px dashed #999;">
+          <td style="width: 32%; vertical-align: middle; padding: 5px 0;">
+            <span style="display: inline-block; font-size: 1.35em; font-weight: 900; border: 2px solid #000; padding: 2px 8px; border-radius: 4px; font-family: monospace; letter-spacing: 0.5px;">
+              ${item.quantity}×
+            </span>
           </td>
-          <td style="width: 75%; font-weight: bold; font-size: 1.05em;">
+          <td style="width: 68%; font-weight: 800; font-size: 1.1em; vertical-align: middle; padding: 5px 0;">
             ${item.name}
             ${
               item.notes
-                ? `<div style="font-weight: normal; font-size: 0.9em; font-style: italic; margin-top: 2px;">* Note: ${item.notes}</div>`
+                ? `<div style="font-weight: 600; font-size: 0.85em; font-style: italic; margin-top: 2px; color: #333;">* Note: ${item.notes}</div>`
                 : ''
             }
           </td>
@@ -88,9 +90,9 @@ export class ReceiptRenderer {
 
         <table style="margin-top: 4px;">
           <thead>
-            <tr style="border-bottom: 1px solid #000;">
-              <th class="left" style="padding-bottom: 4px;">QTY</th>
-              <th class="left" style="padding-bottom: 4px;">ITEM & NOTES</th>
+            <tr style="border-bottom: 1.5px solid #000;">
+              <th class="left" style="padding-bottom: 4px; width: 32%;">QTY</th>
+              <th class="left" style="padding-bottom: 4px; width: 68%;">ITEM & NOTES</th>
             </tr>
           </thead>
           <tbody>
@@ -127,6 +129,13 @@ export class ReceiptRenderer {
       ? await this.generateUpiQrDataUrl(config.upiId, restaurantDetails.name, order.totalAmount, order.id)
       : null;
 
+    const subtotal = Number(order.subtotal || 0);
+    const discount = Number(order.discountAmount || 0);
+    const taxAmount = Number(order.taxAmount || 0);
+    const exactTotal = subtotal - discount + taxAmount;
+    const finalGrandTotal = Number(order.totalAmount || Math.round(exactTotal));
+    const roundOff = order.roundOff !== undefined ? Number(order.roundOff) : Math.round((finalGrandTotal - exactTotal) * 100) / 100;
+
     const itemRows = order.items
       .map(item => {
         const amt = (item.price * item.quantity).toFixed(2);
@@ -136,7 +145,7 @@ export class ReceiptRenderer {
               <td colspan="3" class="bold" style="padding-top: 3px;">${item.name}</td>
             </tr>
             <tr>
-              <td style="width: 30%; color: #333;">${item.quantity}x</td>
+              <td style="width: 30%; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
               <td style="width: 35%; text-align: right; color: #555;">₹${item.price.toFixed(0)}</td>
               <td style="width: 35%; text-align: right;" class="bold">₹${amt}</td>
             </tr>
@@ -144,8 +153,8 @@ export class ReceiptRenderer {
         }
         return `
           <tr>
-            <td style="width: 50%;" class="bold">${item.name}</td>
-            <td style="width: 15%; text-align: center;">${item.quantity}</td>
+            <td style="width: 48%;" class="bold">${item.name}</td>
+            <td style="width: 17%; text-align: center; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
             <td style="width: 15%; text-align: right;">₹${item.price.toFixed(0)}</td>
             <td style="width: 20%; text-align: right;" class="bold">₹${amt}</td>
           </tr>
@@ -193,7 +202,7 @@ export class ReceiptRenderer {
               ${
                 is58mm
                   ? '<th class="left">ITEM</th><th style="text-align: right;">RATE</th><th class="right">AMT</th>'
-                  : '<th class="left" style="width: 50%;">ITEM</th><th class="center" style="width: 15%;">QTY</th><th class="right" style="width: 15%;">RATE</th><th class="right" style="width: 20%;">AMT</th>'
+                  : '<th class="left" style="width: 48%;">ITEM</th><th class="center" style="width: 17%;">QTY</th><th class="right" style="width: 15%;">RATE</th><th class="right" style="width: 20%;">AMT</th>'
               }
             </tr>
           </thead>
@@ -207,23 +216,44 @@ export class ReceiptRenderer {
         <div style="font-size: 0.95em;">
           <div style="display: flex; justify-content: space-between; padding: 1px 0;">
             <span>Subtotal:</span>
-            <span>₹${order.subtotal.toFixed(2)}</span>
+            <span>₹${subtotal.toFixed(2)}</span>
           </div>
           ${
-            order.discountAmount && order.discountAmount > 0
+            discount > 0
               ? `<div style="display: flex; justify-content: space-between; padding: 1px 0;">
                   <span>Discount:</span>
-                  <span>-₹${order.discountAmount.toFixed(2)}</span>
+                  <span>-₹${discount.toFixed(2)}</span>
                 </div>`
               : ''
           }
           ${
-            order.taxAmount && order.taxAmount > 0
-              ? `<div style="display: flex; justify-content: space-between; padding: 1px 0;">
-                  <span>GST / Tax:</span>
-                  <span>+₹${order.taxAmount.toFixed(2)}</span>
-                </div>`
+            taxAmount > 0
+              ? `
+              <div style="display: flex; justify-content: space-between; padding: 1px 0; font-weight: bold;">
+                <span>GST (5%):</span>
+                <span>+₹${taxAmount.toFixed(2)}</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; padding: 0 0 1px 8px; font-size: 0.85em; color: #444;">
+                <span>• CGST (2.5%):</span>
+                <span>₹${(taxAmount / 2).toFixed(2)}</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; padding: 0 0 1px 8px; font-size: 0.85em; color: #444;">
+                <span>• SGST (2.5%):</span>
+                <span>₹${(taxAmount / 2).toFixed(2)}</span>
+              </div>
+              `
               : ''
+          }
+          ${
+            roundOff !== 0
+              ? `<div style="display: flex; justify-content: space-between; padding: 1px 0; font-weight: 600; color: #222;">
+                  <span>${roundOff < 0 ? 'Less: Round Off' : 'Add: Round Off'}:</span>
+                  <span>${roundOff < 0 ? `-₹${Math.abs(roundOff).toFixed(2)}` : `+₹${roundOff.toFixed(2)}`}</span>
+                </div>`
+              : `<div style="display: flex; justify-content: space-between; padding: 1px 0; font-size: 0.85em; color: #666;">
+                  <span>Round Off:</span>
+                  <span>₹0.00</span>
+                </div>`
           }
         </div>
 
@@ -231,7 +261,7 @@ export class ReceiptRenderer {
 
         <div style="display: flex; justify-content: space-between; align-items: center; margin: 4px 0;">
           <span class="bold" style="font-size: 1.15em;">GRAND TOTAL:</span>
-          <span class="double-size bold">₹${order.totalAmount.toFixed(2)}</span>
+          <span class="double-size bold">₹${finalGrandTotal.toFixed(2)}</span>
         </div>
 
         <div class="divider-dash"></div>

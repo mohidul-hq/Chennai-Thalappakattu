@@ -190,15 +190,31 @@ export class PrinterService {
             lines.push(...formatter.formatItemRow(item.name, item.quantity, item.price, item.price * item.quantity));
           }
           lines.push(formatter.divider('-'));
-          lines.push(formatter.leftRight('Subtotal:', `Rs.${order.subtotal.toFixed(2)}`));
-          if (order.discountAmount && order.discountAmount > 0) {
-            lines.push(formatter.leftRight('Discount:', `-Rs.${order.discountAmount.toFixed(2)}`));
+          const subtotal = Number(order.subtotal || 0);
+          const discount = Number(order.discountAmount || 0);
+          const taxAmount = Number(order.taxAmount || 0);
+          const exactTotal = subtotal - discount + taxAmount;
+          const finalGrandTotal = Number(order.totalAmount || Math.round(exactTotal));
+          const roundOff = order.roundOff !== undefined ? Number(order.roundOff) : Math.round((finalGrandTotal - exactTotal) * 100) / 100;
+
+          lines.push(formatter.leftRight('Subtotal:', `Rs.${subtotal.toFixed(2)}`));
+          if (discount > 0) {
+            lines.push(formatter.leftRight('Discount:', `-Rs.${discount.toFixed(2)}`));
           }
-          if (order.taxAmount && order.taxAmount > 0) {
-            lines.push(formatter.leftRight('GST / Tax:', `+Rs.${order.taxAmount.toFixed(2)}`));
+          if (taxAmount > 0) {
+            lines.push(formatter.leftRight('GST (5%):', `+Rs.${taxAmount.toFixed(2)}`));
+            lines.push(formatter.leftRight('  CGST (2.5%):', `Rs.${(taxAmount / 2).toFixed(2)}`));
+            lines.push(formatter.leftRight('  SGST (2.5%):', `Rs.${(taxAmount / 2).toFixed(2)}`));
+          }
+          if (roundOff !== 0) {
+            const roundLabel = roundOff < 0 ? 'Less: Round Off:' : 'Add: Round Off:';
+            const roundVal = roundOff < 0 ? `-Rs.${Math.abs(roundOff).toFixed(2)}` : `+Rs.${roundOff.toFixed(2)}`;
+            lines.push(formatter.leftRight(roundLabel, roundVal));
+          } else {
+            lines.push(formatter.leftRight('Round Off:', 'Rs.0.00'));
           }
           lines.push(formatter.divider('='));
-          lines.push(formatter.leftRight('GRAND TOTAL:', `Rs.${order.totalAmount.toFixed(2)}`));
+          lines.push(formatter.leftRight('GRAND TOTAL:', `Rs.${finalGrandTotal.toFixed(2)}`));
           lines.push(formatter.divider('-'));
           lines.push(formatter.center(`Payment: ${order.paymentMode.toUpperCase()}`));
           if (config.upiId) {

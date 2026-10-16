@@ -20,7 +20,9 @@ export interface OfflineOrder {
   subtotal: number;
   discountAmount?: number;
   discountPercent?: number;
+  taxRatePercent?: number;
   taxAmount?: number;
+  roundOff?: number;
   totalAmount: number;
   paymentMode: string;
   status: 'New' | 'Preparing' | 'Ready' | 'Completed' | 'Cancelled';
