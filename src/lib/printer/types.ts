@@ -2,7 +2,7 @@ export type PaperWidth = '58mm' | '80mm';
 
 export type PrintEngine = 'universal' | 'windows-spooler' | 'bluetooth' | 'usb';
 
-export type PaymentMethod = 'Cash' | 'UPI' | 'Card' | 'Pending';
+export type PaymentMethod = 'Cash' | 'UPI' | 'Card' | 'Split' | 'Pending';
 
 export type FrontDeskPrintMode = 'kot_and_bill' | 'bill_only';
 
@@ -30,6 +30,8 @@ export interface KOTItem {
   quantity: number;
   notes?: string;
   dietary?: string;
+  isVoided?: boolean;
+  voidReason?: string;
 }
 
 export interface KOTBatch {
@@ -55,6 +57,9 @@ export interface POSOrderItem {
   batchNumber?: number;
   addedAt?: number;
   isAddon?: boolean;
+  isVoided?: boolean;
+  voidReason?: string;
+  voidedAt?: number;
 }
 
 export interface POSOrder {
@@ -88,6 +93,13 @@ export interface POSOrder {
   billPrintCount?: number;
   kotPrintCount?: number;
   idempotencyKey?: string;
+  splitPayment?: {
+    cashAmount: number;
+    upiAmount: number;
+    cardAmount?: number;
+  };
+  isSettled?: boolean;
+  settledAt?: number;
 }
 
 export interface DailySalesReport {

@@ -10,6 +10,7 @@ import {
   updateSettings,
   getDailySalesSummary,
   recordOrderPrint,
+  voidOrderItem,
 } from '@/app/actions';
 import {
   Bell,
@@ -19,6 +20,7 @@ import {
   ChefHat,
   Clock,
   X,
+  Trash2,
   RefreshCw,
   TableProperties,
   Printer,
@@ -78,6 +80,15 @@ export default function OrdersClient({
   const [syncState, setSyncState] = useState<OfflineSyncState>(offlineSyncEngine.getState());
   const [tick, setTick] = useState(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
+
+  // Item Void Modal state
+  const [voidModalItem, setVoidModalItem] = useState<{
+    orderId: string;
+    item: any;
+    itemIndex: number;
+  } | null>(null);
+  const [voidReason, setVoidReason] = useState<string>('Kitchen Out of Stock');
+  const [isVoiding, setIsVoiding] = useState<boolean>(false);
 
   // Subscribe to offline sync state updates
   useEffect(() => {
@@ -854,10 +865,13 @@ export default function OrdersClient({
         <div className="px-4 py-3 space-y-2 flex-1 bg-background/50">
           {order.items?.map((item: any, idx: number) => {
             const isVeg = item.dietary === 'Veg';
+            const isVoided = Boolean(item.isVoided);
+            const canVoid = !isVoided && order.status !== 'Cancelled' && !order.isSettled;
+
             return (
-              <div key={idx} className="flex justify-between items-center text-xs">
+              <div key={idx} className={`flex justify-between items-center text-xs ${isVoided ? 'opacity-60' : ''}`}>
                 <span className="flex items-center gap-2 min-w-0">
-                  <span className="bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-mono font-black text-xs px-2 py-0.5 rounded-md min-w-[28px] text-center shrink-0 border border-slate-700 dark:border-slate-300 shadow-2xs">
+                  <span className={`${isVoided ? 'bg-slate-400 dark:bg-slate-700' : 'bg-slate-900 dark:bg-slate-100'} text-white dark:text-slate-900 font-mono font-black text-xs px-2 py-0.5 rounded-md min-w-[28px] text-center shrink-0 border border-slate-700 dark:border-slate-300 shadow-2xs`}>
                     [ {item.quantity}× ]
                   </span>
                   <span
@@ -868,15 +882,41 @@ export default function OrdersClient({
                   >
                     <span className={`w-1.5 h-1.5 rounded-full ${isVeg ? 'bg-emerald-600' : 'bg-red-600'}`} />
                   </span>
-                  <span className="font-bold text-foreground truncate">{item.name}</span>
-                  {item.batchNumber && item.batchNumber > 1 && (
+                  <span className={`font-bold truncate ${isVoided ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                    {item.name}
+                  </span>
+                  {isVoided && (
+                    <span className="text-[9px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 px-1 py-0.5 rounded shrink-0">
+                      VOID: {item.voidReason || 'Cancelled'}
+                    </span>
+                  )}
+                  {!isVoided && item.batchNumber && item.batchNumber > 1 && (
                     <span className="text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1 py-0.5 rounded font-mono shrink-0">
                       Add-on #{item.batchNumber}
                     </span>
                   )}
                 </span>
-                <span className="text-muted-foreground font-mono font-semibold text-[11px] shrink-0 ml-2">
-                  ₹{item.price * item.quantity}
+                <span className="flex items-center gap-1.5 shrink-0 ml-2">
+                  <span className={`font-mono font-semibold text-[11px] ${isVoided ? 'line-through text-muted-foreground/60' : 'text-muted-foreground'}`}>
+                    ₹{item.price * item.quantity}
+                  </span>
+                  {canVoid && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setVoidModalItem({
+                          orderId: order.id,
+                          item,
+                          itemIndex: idx,
+                        });
+                        setVoidReason('Kitchen Out of Stock');
+                      }}
+                      className="p-1 rounded-md text-muted-foreground/60 hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                      title="Void / Cancel this item"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </span>
               </div>
             );
@@ -1329,6 +1369,116 @@ export default function OrdersClient({
           </div>
         ))}
       </div>
+
+      {/* Item Void Confirmation Modal */}
+      {voidModalItem && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-sm p-4 shadow-xl space-y-3">
+            <div className="flex items-center justify-between border-b border-border/80 pb-2">
+              <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
+                <Trash2 className="w-4 h-4" />
+                <h3 className="font-black text-sm">Void / Cancel Item</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setVoidModalItem(null)}
+                className="p-1 rounded-lg text-muted-foreground hover:bg-muted"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="bg-muted/30 p-2.5 rounded-xl border border-border/60 text-xs">
+              <div className="font-bold text-foreground">{voidModalItem.item.name}</div>
+              <div className="text-muted-foreground text-[11px] mt-0.5">
+                Qty: {voidModalItem.item.quantity}× &bull; Line Total: ₹{voidModalItem.item.price * voidModalItem.item.quantity}
+              </div>
+              <div className="text-[10px] text-muted-foreground mt-1">
+                Order #{voidModalItem.orderId.slice(-6)} &bull; Recalculates bill & sends void KOT to kitchen
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] font-bold text-foreground">Select Void Reason:</label>
+              <div className="grid grid-cols-1 gap-1 text-xs">
+                {[
+                  'Kitchen Out of Stock',
+                  'Guest Changed Mind',
+                  'Wrong Item Ordered',
+                  'Quality / Cooking Issue',
+                ].map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => setVoidReason(r)}
+                    className={`px-2.5 py-1.5 rounded-lg text-left text-xs font-semibold border transition-all ${
+                      voidReason === r
+                        ? 'border-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-300 font-bold'
+                        : 'border-border/80 hover:bg-muted text-muted-foreground'
+                    }`}
+                  >
+                    {r}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                placeholder="Or type custom reason..."
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+                className="w-full bg-background border border-border rounded-lg px-2.5 py-1 text-xs font-medium focus:ring-1 focus:ring-rose-500"
+              />
+            </div>
+
+            <div className="flex gap-2 pt-2 border-t border-border/80">
+              <button
+                type="button"
+                onClick={() => setVoidModalItem(null)}
+                className="flex-1 py-1.5 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={isVoiding}
+                onClick={async () => {
+                  setIsVoiding(true);
+                  try {
+                    const res = await voidOrderItem(
+                      voidModalItem.orderId,
+                      voidModalItem.item.id ?? voidModalItem.itemIndex,
+                      voidReason
+                    );
+                    if (res && res.success) {
+                      if (res.voidKotBatch) {
+                        const cfg = getStoredPrinterConfig();
+                        const kitchenPrinter = cfg.kitchenPrinterName || cfg.windowsPrinterName || '';
+                        PrinterService.printKOT(res.voidKotBatch, false, {
+                          ...cfg,
+                          windowsPrinterName: kitchenPrinter,
+                        }).catch(() => {});
+                      }
+                      const fresh = await getOrders();
+                      setOrders(fresh);
+                      addToast('success', res.message || 'Item voided successfully');
+                      setVoidModalItem(null);
+                    } else {
+                      alert(res?.error || 'Failed to void item');
+                    }
+                  } catch (err: any) {
+                    alert(err?.message || 'Error voiding item');
+                  } finally {
+                    setIsVoiding(false);
+                  }
+                }}
+                className="flex-1 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+              >
+                {isVoiding ? 'Voiding...' : 'Confirm Void'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* 7-Day Historical Z-Report & 2:00 AM Shift Roll Modal */}
       <ZReportModal

@@ -177,14 +177,15 @@ export class EscPosGenerator {
       this.line(`FSSAI: ${restaurantDetails.fssai || this.config.fssai}`);
     }
 
+    const activeBillItems = (order.items || []).filter(item => !item.isVoided);
     const isMergedBill = Boolean(
       order.isMerged ||
       (Array.isArray(order.kotBatches) && order.kotBatches.length > 1) ||
       (order.totalRounds && order.totalRounds > 1) ||
-      (Array.isArray(order.items) && order.items.some(item => (item.batchNumber || 1) > 1))
+      (Array.isArray(activeBillItems) && activeBillItems.some(item => (item.batchNumber || 1) > 1))
     );
-    const maxItemBatch = Array.isArray(order.items) && order.items.length > 0
-      ? Math.max(...order.items.map(i => i.batchNumber || 1))
+    const maxItemBatch = Array.isArray(activeBillItems) && activeBillItems.length > 0
+      ? Math.max(...activeBillItems.map(i => i.batchNumber || 1))
       : 1;
     const totalRounds = order.totalRounds || (
       Array.isArray(order.kotBatches) && order.kotBatches.length > 1
@@ -212,7 +213,7 @@ export class EscPosGenerator {
     this.line(this.formatter.leftRight(tableLabel, timeLabel));
 
     if (isMergedBill) {
-      this.line(this.formatter.leftRight(`Rounds: ${totalRounds} (Add-ons Included)`, `Items: ${order.items.reduce((acc, i) => acc + i.quantity, 0)}`));
+      this.line(this.formatter.leftRight(`Rounds: ${totalRounds} (Add-ons Included)`, `Items: ${activeBillItems.reduce((acc, i) => acc + i.quantity, 0)}`));
     }
 
     this.line(this.formatter.divider('-'));
@@ -229,8 +230,8 @@ export class EscPosGenerator {
 
     // Item rows grouped by round if merged
     if (isMergedBill) {
-      const batchMap = new Map<number, typeof order.items>();
-      for (const item of order.items) {
+      const batchMap = new Map<number, typeof activeBillItems>();
+      for (const item of activeBillItems) {
         const bNum = item.batchNumber || 1;
         if (!batchMap.has(bNum)) batchMap.set(bNum, []);
         batchMap.get(bNum)!.push(item);
@@ -253,7 +254,7 @@ export class EscPosGenerator {
         }
       }
     } else {
-      for (const item of order.items) {
+      for (const item of activeBillItems) {
         const rows = this.formatter.formatItemRow(
           item.name,
           item.quantity,
@@ -311,8 +312,13 @@ export class EscPosGenerator {
     // Payment Info
     this.align('center');
     this.bold(true);
-    const payModeStr = String(order.paymentMode || 'Pending').toUpperCase();
-    this.line(`Payment: ${payModeStr} (${order.status === 'Completed' ? 'PAID' : 'DUE'})`);
+    if (order.paymentMode === 'Split' && order.splitPayment) {
+      this.line(`Payment: SPLIT (Cash: Rs.${order.splitPayment.cashAmount} + UPI: Rs.${order.splitPayment.upiAmount})`);
+      this.line(`Status: ${order.status === 'Completed' ? 'PAID' : 'DUE'}`);
+    } else {
+      const payModeStr = String(order.paymentMode || 'Pending').toUpperCase();
+      this.line(`Payment: ${payModeStr} (${order.status === 'Completed' ? 'PAID' : 'DUE'})`);
+    }
     this.bold(false);
 
     // 5-Star Rating Section

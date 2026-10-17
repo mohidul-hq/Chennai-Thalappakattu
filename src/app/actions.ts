@@ -15,6 +15,7 @@ import {
   getBusinessDateKey,
   computeZReportFromOrders,
 } from '@/lib/reports';
+import type { PaymentMethod, KOTBatch } from '@/lib/printer/types';
 
 export type { DailyReportSummary, DailyReportsStore };
 
@@ -747,8 +748,8 @@ async function saveOrders(orders: any[]): Promise<void> {
   // Keep active operational list bounded (max 500 items, preserving all active orders)
   let boundedOrders = orders;
   if (boundedOrders.length > 500) {
-    const active = boundedOrders.filter((o) => o.status === 'New' || o.status === 'Preparing');
-    const past = boundedOrders.filter((o) => o.status !== 'New' && o.status !== 'Preparing');
+    const active = boundedOrders.filter((o) => o.status === 'New' || o.status === 'Preparing' || (!o.isSettled && o.status !== 'Cancelled'));
+    const past = boundedOrders.filter((o) => !((o.status === 'New' || o.status === 'Preparing' || (!o.isSettled && o.status !== 'Cancelled'))));
     const toKeep = past.slice(0, 300);
     const toArchive = past.slice(300);
     if (toArchive.length > 0) {
@@ -1150,6 +1151,328 @@ export async function updateOrderStatus(orderId: string, status: string) {
   revalidatePath('/admin/orders');
   revalidatePath('/order-status');
   return { success: true };
+}
+
+export async function mergeTableOrders(tableNumber: string, primaryOrderId?: string) {
+  const cleanTable = String(tableNumber || '').trim();
+  const normalizeTable = (tbl: any): string => {
+    if (!tbl) return '';
+    return String(tbl).trim().toLowerCase().replace(/^table\s*[-_:]*\s*/i, '').trim();
+  };
+  const targetNorm = normalizeTable(cleanTable);
+  if (!targetNorm) {
+    return { success: false, error: 'Valid table number is required to merge bills.' };
+  }
+
+  return await ordersLock.runExclusive(async () => {
+    const orders = await getOrders(true);
+    // Find all active unsettled orders for this table
+    const tableOrders = orders.filter((o: any) => {
+      if (!o || o.status === 'Cancelled') return false;
+      if (o.isSettled) return false;
+      if (o.status === 'Completed' && o.paymentMode && String(o.paymentMode).toLowerCase() !== 'pending' && o.invoiceNo) return false;
+      return normalizeTable(o.tableNumber) === targetNorm;
+    });
+
+    if (tableOrders.length < 2) {
+      return { success: false, error: `At least 2 active orders are required to merge for Table ${cleanTable}. Found ${tableOrders.length}.` };
+    }
+
+    // Determine primary order (earliest created or matching primaryOrderId)
+    tableOrders.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
+    const primary = primaryOrderId
+      ? tableOrders.find((o) => o.id === primaryOrderId) || tableOrders[0]
+      : tableOrders[0];
+
+    const secondaries = tableOrders.filter((o) => o.id !== primary.id);
+    const timestamp = Date.now();
+
+    // Ensure primary has kotBatches
+    const currentBatches: KOTBatch[] = Array.isArray(primary.kotBatches) && primary.kotBatches.length > 0
+      ? [...primary.kotBatches]
+      : [
+          {
+            id: `${primary.id}-b1`,
+            orderId: primary.id,
+            tableNumber: primary.tableNumber,
+            batchNumber: 1,
+            timestamp: primary.createdAt || timestamp,
+            items: (primary.items || []).map((it: any) => ({ ...it, batchNumber: it.batchNumber || 1 })),
+            type: 'NEW' as const,
+          },
+        ];
+
+    const combinedItems = (primary.items || []).map((it: any) => ({
+      ...it,
+      batchNumber: it.batchNumber || 1,
+    }));
+
+    let nextBatchNumber = currentBatches.length + 1;
+    const mergedOrderIds: string[] = [];
+
+    for (const sec of secondaries) {
+      mergedOrderIds.push(sec.id);
+      const secBatches = Array.isArray(sec.kotBatches) && sec.kotBatches.length > 0
+        ? sec.kotBatches
+        : [
+            {
+              id: `${sec.id}-b1`,
+              orderId: sec.id,
+              tableNumber: sec.tableNumber,
+              batchNumber: 1,
+              timestamp: sec.createdAt || timestamp,
+              items: sec.items || [],
+              type: 'NEW' as const,
+            },
+          ];
+
+      for (const b of secBatches) {
+        const batchNum = nextBatchNumber++;
+        const newBatch: KOTBatch = {
+          id: `${primary.id}-b${batchNum}`,
+          orderId: primary.id,
+          tableNumber: primary.tableNumber,
+          batchNumber: batchNum,
+          timestamp: b.timestamp || timestamp,
+          items: (b.items || []).map((it: any) => ({
+            ...it,
+            batchNumber: batchNum,
+            isAddon: true,
+          })),
+          type: 'RUNNING' as const,
+          isAddon: true,
+        };
+        currentBatches.push(newBatch);
+
+        const taggedItems = (b.items || []).map((it: any) => ({
+          ...it,
+          batchNumber: batchNum,
+          addedAt: b.timestamp || timestamp,
+          isAddon: true,
+        }));
+        combinedItems.push(...taggedItems);
+      }
+
+      // Mark secondary order as merged & cancelled
+      sec.status = 'Cancelled';
+      sec.isMerged = true;
+      sec.mergedIntoOrderId = primary.id;
+      sec.note = `Merged into Table ${primary.tableNumber} Order #${primary.id.slice(-6)}`;
+      sec.updatedAt = timestamp;
+    }
+
+    primary.items = combinedItems;
+    primary.kotBatches = currentBatches;
+    primary.isMerged = true;
+    primary.hasAddons = true;
+    primary.totalRounds = currentBatches.length;
+    primary.lastAddonAt = timestamp;
+    primary.updatedAt = timestamp;
+
+    // Recalculate financial totals with 5% GST and paise round-off
+    const activeItems = combinedItems.filter((it: any) => !it.isVoided);
+    const subtotal = activeItems.reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
+    primary.subtotal = Math.round(subtotal * 100) / 100;
+    const discount = Number(primary.discountAmount) || 0;
+    const taxable = Math.max(0, primary.subtotal - discount);
+    primary.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
+    const exactTotal = Math.round((taxable + primary.taxAmount) * 100) / 100;
+    const floating = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
+    primary.roundOff = floating > 0 ? -floating : 0;
+    primary.totalAmount = Math.floor(exactTotal);
+
+    await saveOrders(orders);
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/pos');
+    revalidatePath('/admin/orders');
+
+    return {
+      success: true,
+      primaryOrder: primary,
+      mergedOrderIds,
+      message: `Successfully merged ${secondaries.length} bill(s) into Order #${primary.id.slice(-6)} (Total: ₹${primary.totalAmount})`,
+    };
+  });
+}
+
+export async function voidOrderItem(
+  orderId: string,
+  itemIdentifier: number | string,
+  reason: string
+) {
+  const cleanOrderId = String(orderId || '').trim();
+  const cleanReason = String(reason || 'Item Cancelled').trim();
+
+  return await ordersLock.runExclusive(async () => {
+    const orders = await getOrders(true);
+    const order = orders.find((o: any) => {
+      if (!o?.id) return false;
+      const oid = String(o.id).trim().toUpperCase();
+      const cid = cleanOrderId.toUpperCase();
+      return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
+    });
+
+    if (!order) {
+      return { success: false, error: 'Order not found' };
+    }
+    if (order.status === 'Cancelled') {
+      return { success: false, error: 'Order is already cancelled' };
+    }
+    if (order.isSettled) {
+      return { success: false, error: 'Cannot void item on an already settled bill' };
+    }
+    if (!Array.isArray(order.items) || order.items.length === 0) {
+      return { success: false, error: 'No items in order' };
+    }
+
+    let itemToVoid: any = null;
+    if (typeof itemIdentifier === 'number' && itemIdentifier >= 0 && itemIdentifier < order.items.length) {
+      itemToVoid = order.items[itemIdentifier];
+    } else {
+      itemToVoid = order.items.find((it: any) => String(it.id) === String(itemIdentifier) && !it.isVoided);
+      if (!itemToVoid) {
+        itemToVoid = order.items.find((it: any) => String(it.name).toLowerCase() === String(itemIdentifier).toLowerCase() && !it.isVoided);
+      }
+    }
+
+    if (!itemToVoid) {
+      return { success: false, error: 'Active item not found to void' };
+    }
+    if (itemToVoid.isVoided) {
+      return { success: false, error: 'Item is already voided' };
+    }
+
+    const timestamp = Date.now();
+    itemToVoid.isVoided = true;
+    itemToVoid.voidReason = cleanReason;
+    itemToVoid.voidedAt = timestamp;
+
+    // Recalculate totals for active items
+    const activeItems = order.items.filter((it: any) => !it.isVoided);
+    const subtotal = activeItems.reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
+    order.subtotal = Math.round(subtotal * 100) / 100;
+    const discount = Number(order.discountAmount) || 0;
+    const taxable = Math.max(0, order.subtotal - discount);
+    order.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
+    const exactTotal = Math.round((taxable + order.taxAmount) * 100) / 100;
+    const floating = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
+    order.roundOff = floating > 0 ? -floating : 0;
+    order.totalAmount = Math.floor(exactTotal);
+    order.updatedAt = timestamp;
+
+    // If all items are voided, cancel the whole order
+    if (activeItems.length === 0) {
+      order.status = 'Cancelled';
+      order.cancelReason = 'All items voided: ' + cleanReason;
+    }
+
+    // Generate VOID cancellation KOT for the kitchen
+    const voidKotBatch: KOTBatch = {
+      id: `${order.id}-void-${timestamp}`,
+      orderId: order.id,
+      tableNumber: String(order.tableNumber || 'Takeaway'),
+      batchNumber: (order.kotBatches?.length || 0) + 1,
+      timestamp,
+      items: [
+        {
+          id: itemToVoid.id,
+          name: itemToVoid.name,
+          quantity: itemToVoid.quantity,
+          notes: `VOID: ${cleanReason}`,
+          dietary: itemToVoid.dietary,
+          isVoided: true,
+          voidReason: cleanReason,
+        },
+      ],
+      type: 'CANCEL',
+      isAddon: false,
+    };
+
+    order.kotBatches = [...(order.kotBatches || []), voidKotBatch];
+    order.pendingKotBatch = voidKotBatch;
+
+    await saveOrders(orders);
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/orders');
+    revalidatePath('/admin/pos');
+
+    return {
+      success: true,
+      order,
+      voidedItem: itemToVoid,
+      voidKotBatch,
+      message: `Voided "${itemToVoid.name}" (${cleanReason})`,
+    };
+  });
+}
+
+export async function settleOrderPayment(
+  orderId: string,
+  paymentMode: PaymentMethod,
+  splitPayment?: { cashAmount: number; upiAmount: number; cardAmount?: number },
+  customInvoiceNo?: string
+) {
+  const cleanOrderId = String(orderId || '').trim();
+
+  return await ordersLock.runExclusive(async () => {
+    const orders = await getOrders(true);
+    const order = orders.find((o: any) => {
+      if (!o?.id) return false;
+      const oid = String(o.id).trim().toUpperCase();
+      const cid = cleanOrderId.toUpperCase();
+      return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
+    });
+
+    if (!order) {
+      return { success: false, error: 'Order not found' };
+    }
+
+    const timestamp = Date.now();
+    order.paymentMode = paymentMode;
+
+    if (paymentMode === 'Split') {
+      const cash = Math.round(Number(splitPayment?.cashAmount || 0) * 100) / 100;
+      const upi = Math.round(Number(splitPayment?.upiAmount || 0) * 100) / 100;
+      const card = Math.round(Number(splitPayment?.cardAmount || 0) * 100) / 100;
+      const totalSplit = Math.round((cash + upi + card) * 100) / 100;
+
+      if (Math.abs(totalSplit - order.totalAmount) > 1) {
+        return {
+          success: false,
+          error: `Split amounts (₹${totalSplit}) do not equal order total (₹${order.totalAmount})`,
+        };
+      }
+
+      order.splitPayment = {
+        cashAmount: cash,
+        upiAmount: upi,
+        cardAmount: card,
+      };
+    }
+
+    order.isSettled = true;
+    order.settledAt = timestamp;
+    order.status = 'Completed';
+    order.updatedAt = timestamp;
+
+    if (!order.invoiceNo) {
+      order.invoiceNo = customInvoiceNo || await getNextInvoiceNumber();
+    }
+
+    await saveOrders(orders);
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/pos');
+    revalidatePath('/admin/orders');
+
+    return {
+      success: true,
+      order,
+      message: `Order #${order.id.slice(-6)} settled successfully (${paymentMode})`,
+    };
+  });
 }
 
 export async function syncOfflineOrders(offlineOrders: any[]) {

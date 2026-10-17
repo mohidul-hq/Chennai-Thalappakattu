@@ -30,7 +30,18 @@ import {
   RefreshCw,
 } from 'lucide-react';
 import QRCode from 'qrcode';
-import { placeOrder, getNextInvoiceNumber, recordOrderPrint, getOrders, updateOrderStatus, getCatalogVersion, getCategories, getItems } from '@/app/actions';
+import {
+  placeOrder,
+  getNextInvoiceNumber,
+  recordOrderPrint,
+  getOrders,
+  updateOrderStatus,
+  getCatalogVersion,
+  getCategories,
+  getItems,
+  mergeTableOrders,
+  settleOrderPayment,
+} from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { syncStoredPrinterConfig, getStoredPrinterConfig } from '@/lib/printer/printerStorage';
@@ -125,6 +136,11 @@ export default function POSClient({
   // Cash Tender / Change Calculator state
   const [cashTendered, setCashTendered] = useState<number | ''>('');
 
+  // Split payment state (Cash + UPI)
+  const [splitCashAmount, setSplitCashAmount] = useState<number | ''>('');
+  const [splitUpiAmount, setSplitUpiAmount] = useState<number | ''>('');
+  const [isMergingTable, setIsMergingTable] = useState<boolean>(false);
+
   // Order submission & Printing state
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [lastPlacedOrder, setLastPlacedOrder] = useState<any | null>(null);
@@ -159,18 +175,43 @@ export default function POSClient({
     };
   }, []);
 
-  const occupiedTablesMap = useMemo(() => {
-    const map = new Map<string, any>();
+  // Helper to determine if an order keeps a table occupied until cashier settles
+  const isOrderActiveAndUnsettled = (o: any): boolean => {
+    if (!o || o.status === 'Cancelled') return false;
+    if (o.isSettled === true) return false;
+    if (o.isSettled === false) return true;
+    // Backward-compat for legacy orders without explicit isSettled flag:
+    if (o.status === 'Completed' && o.paymentMode && String(o.paymentMode).toLowerCase() !== 'pending' && o.invoiceNo) {
+      return false;
+    }
+    return true;
+  };
+
+  // Group all active unsettled orders by table number to detect multiple bills on same table
+  const activeOrdersByTable = useMemo(() => {
+    const map = new Map<string, any[]>();
     liveOrders.forEach((o) => {
-      if (o && (o.status === 'New' || o.status === 'Preparing')) {
+      if (isOrderActiveAndUnsettled(o)) {
         const t = String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim();
-        if (t) {
-          map.set(t, o);
+        if (t && !t.includes('takeaway')) {
+          const list = map.get(t) || [];
+          list.push(o);
+          map.set(t, list);
         }
       }
     });
     return map;
   }, [liveOrders]);
+
+  const occupiedTablesMap = useMemo(() => {
+    const map = new Map<string, any>();
+    activeOrdersByTable.forEach((orders, t) => {
+      if (orders.length > 0) {
+        map.set(t, orders[0]);
+      }
+    });
+    return map;
+  }, [activeOrdersByTable]);
 
   // Dynamic UPI Payment QR state
   const configuredUpiId = settings?.printer?.upiId || '';
@@ -380,6 +421,9 @@ export default function POSClient({
     setCart([]);
     setDiscountValue(0);
     setCashTendered('');
+    setSplitCashAmount('');
+    setSplitUpiAmount('');
+    setSettlingOrderId(null);
     localStorage.removeItem('hotel_pos_draft_cart');
     localStorage.removeItem('shifa_pos_draft_cart');
   };
@@ -468,6 +512,22 @@ export default function POSClient({
 
     const selectedPayMode = overridePaymentMode || paymentMode;
 
+    if (selectedPayMode === 'Split') {
+      const cash = Number(splitCashAmount || 0);
+      const upi = Number(splitUpiAmount || 0);
+      if (Math.abs((cash + upi) - grandTotal) > 1) {
+        alert(`Split tender (Cash ₹${cash} + UPI ₹${upi} = ₹${cash + upi}) does not match grand total (₹${grandTotal}). Please allocate the full bill amount.`);
+        return;
+      }
+    }
+
+    const splitData = selectedPayMode === 'Split'
+      ? {
+          cashAmount: Number(splitCashAmount || 0),
+          upiAmount: Number(splitUpiAmount || 0),
+        }
+      : undefined;
+
     setIsSubmitting(true);
     try {
       const idempotencyKey = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -486,7 +546,10 @@ export default function POSClient({
         roundOff,
         totalAmount: grandTotal,
         paymentMode: selectedPayMode,
+        splitPayment: splitData,
         status,
+        isSettled: status === 'Completed',
+        settledAt: status === 'Completed' ? Date.now() : undefined,
         createdAt: Date.now(),
       };
 
@@ -498,14 +561,39 @@ export default function POSClient({
 
       if (isNetworkOnline) {
         try {
-          const res = await Promise.race([
-            placeOrder(orderPayload, idempotencyKey),
-            new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Network timeout')), 4000)),
-          ]);
-          if (res && res.success) {
-            placedOrder = { ...orderPayload, id: res.orderId };
+          if (settlingOrderId) {
+            const settleRes = await settleOrderPayment(settlingOrderId, selectedPayMode, splitData, invoiceNo);
+            if (settleRes && settleRes.success && settleRes.order) {
+              placedOrder = {
+                ...settleRes.order,
+                items: cart,
+                subtotal,
+                discountAmount,
+                taxAmount,
+                roundOff,
+                totalAmount: grandTotal,
+                invoiceNo: settleRes.order.invoiceNo || invoiceNo,
+                paymentMode: selectedPayMode,
+                splitPayment: splitData,
+              };
+            } else {
+              const res = await placeOrder(orderPayload, idempotencyKey);
+              if (res && res.success && 'orderId' in res) {
+                placedOrder = { ...orderPayload, id: (res as any).orderId };
+              } else {
+                isPlacedOffline = true;
+              }
+            }
           } else {
-            isPlacedOffline = true;
+            const res = await Promise.race([
+              placeOrder(orderPayload, idempotencyKey),
+              new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Network timeout')), 4000)),
+            ]);
+            if (res && res.success && 'orderId' in res) {
+              placedOrder = { ...orderPayload, id: (res as any).orderId };
+            } else {
+              isPlacedOffline = true;
+            }
           }
         } catch (serverErr) {
           console.warn('Server unreachable, saving order offline:', serverErr);
@@ -614,11 +702,12 @@ export default function POSClient({
         // ignore
       }
 
-      // If this was settling an existing active table order, complete it
+      // If this was settling an existing active table order, clear it
       if (settlingOrderId) {
-        updateOrderStatus(settlingOrderId, 'Completed').catch(() => {});
         setSettlingOrderId(null);
       }
+      // Immediately refresh live orders so table status updates to Available
+      getOrders().then(setLiveOrders).catch(() => {});
 
       // Reset cart and get next invoice sequence
       clearCart();
@@ -820,29 +909,35 @@ export default function POSClient({
                   {tableList.map(t => {
                     const isSelected = tableNumber === t;
                     const cleanT = t.toLowerCase();
-                    const activeOrder = occupiedTablesMap.get(cleanT);
-                    const isOccupied = Boolean(activeOrder);
+                    const ordersOnT = activeOrdersByTable.get(cleanT) || [];
+                    const isOccupied = ordersOnT.length > 0;
+                    const hasMulti = ordersOnT.length > 1;
+                    const tableTotal = ordersOnT.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
 
                     return (
                       <button
                         key={t}
                         id={`table-btn-${t}`}
                         onClick={() => setTableNumber(t)}
-                        title={`Table ${t}${isOccupied ? ` • Occupied: #${activeOrder.id.slice(-6)} (₹${activeOrder.totalAmount})` : ' • Available'}`}
+                        title={`Table ${t}${isOccupied ? ` • Occupied: ${ordersOnT.length} bill(s) (₹${tableTotal})` : ' • Available'}`}
                         className={`relative px-2.5 py-1 rounded-lg text-xs font-black transition-all shrink-0 flex items-center gap-1.5 cursor-pointer ${
                           isSelected
                             ? 'bg-amber-500 text-white shadow-xs scale-105 ring-2 ring-amber-300 dark:ring-amber-700'
                             : isOccupied
-                              ? 'bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
+                              ? hasMulti
+                                ? 'bg-orange-500/20 border-2 border-orange-500/60 text-orange-800 dark:text-orange-200 hover:bg-orange-500/30'
+                                : 'bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
                               : 'bg-card hover:bg-muted text-foreground'
                         }`}
                       >
                         {isOccupied && (
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse shrink-0" />
+                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${hasMulti ? 'bg-orange-500 animate-ping' : 'bg-amber-500 animate-pulse'}`} />
                         )}
                         <span>T{t}</span>
                         {isOccupied && (
-                          <span className="text-[10px] opacity-80">₹{activeOrder.totalAmount}</span>
+                          <span className="text-[10px] opacity-80">
+                            {hasMulti ? `${ordersOnT.length}B ₹${tableTotal}` : `₹${tableTotal}`}
+                          </span>
                         )}
                       </button>
                     );
@@ -870,11 +965,58 @@ export default function POSClient({
                 />
               </div>
 
-              {/* Active Table Order Notification & 1-Click Settle */}
+              {/* Active Table Order Notification & 1-Click Merge / Settle */}
               {(() => {
                 const cleanSelectedTable = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
-                const activeForSelected = occupiedTablesMap.get(cleanSelectedTable);
-                if (!activeForSelected) return null;
+                const ordersOnTable = activeOrdersByTable.get(cleanSelectedTable) || [];
+                if (ordersOnTable.length === 0) return null;
+
+                const hasMultipleOrders = ordersOnTable.length > 1;
+                const combinedTotal = ordersOnTable.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
+                const activeForSelected = ordersOnTable[0];
+
+                if (hasMultipleOrders) {
+                  return (
+                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-amber-500/15 border-2 border-amber-500 rounded-xl text-xs text-amber-950 dark:text-amber-100 shadow-xs">
+                      <div className="flex items-center gap-1.5 truncate">
+                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping shrink-0" />
+                        <span className="text-[11px] truncate">
+                          <strong>⚠️ {ordersOnTable.length} Separate Bills</strong> ({ordersOnTable.map(o => `#${o.id.slice(-6)}`).join(' + ')}) &bull; Total: <strong>₹{combinedTotal}</strong>
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isMergingTable}
+                        onClick={async () => {
+                          setIsMergingTable(true);
+                          try {
+                            const res = await mergeTableOrders(cleanSelectedTable);
+                            if (res && res.success && 'primaryOrder' in res && res.primaryOrder) {
+                              playAudioFeedback('settle');
+                              setSuccessToast((res as any).message || 'Table bills merged successfully!');
+                              setTimeout(() => setSuccessToast(''), 4000);
+                              const fresh = await getOrders();
+                              setLiveOrders(fresh);
+                              setCart(res.primaryOrder.items || []);
+                              if (res.primaryOrder.customerName) setCustomerName(res.primaryOrder.customerName);
+                              setSettlingOrderId(res.primaryOrder.id);
+                            } else {
+                              alert(res?.error || 'Failed to merge table orders');
+                            }
+                          } catch (err: any) {
+                            alert(err?.message || 'Error merging table bills');
+                          } finally {
+                            setIsMergingTable(false);
+                          }
+                        }}
+                        className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-black rounded-lg text-[10px] shadow-xs active:scale-95 transition-all cursor-pointer shrink-0 flex items-center gap-1 disabled:opacity-50"
+                      >
+                        <Zap className="w-3 h-3" />
+                        <span>{isMergingTable ? 'Merging...' : '1-Click Merge'}</span>
+                      </button>
+                    </div>
+                  );
+                }
 
                 return (
                   <div className="flex items-center justify-between gap-2 px-3 py-1 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-900 dark:text-amber-200">
@@ -882,6 +1024,9 @@ export default function POSClient({
                       <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
                       <span className="text-[11px] truncate">
                         <strong>Active #{activeForSelected.id.slice(-6)}</strong> &bull; {activeForSelected.items?.length || 0} items &bull; <strong>₹{activeForSelected.totalAmount}</strong>
+                        {settlingOrderId === activeForSelected.id && (
+                          <span className="ml-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">(Loaded)</span>
+                        )}
                       </span>
                     </div>
                     <button
@@ -892,9 +1037,13 @@ export default function POSClient({
                         setSettlingOrderId(activeForSelected.id);
                         playAudioFeedback('add');
                       }}
-                      className="px-2.5 py-0.5 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-lg text-[10px] shadow-2xs active:scale-95 transition-all cursor-pointer shrink-0"
+                      className={`px-2.5 py-0.5 font-bold rounded-lg text-[10px] shadow-2xs active:scale-95 transition-all cursor-pointer shrink-0 ${
+                        settlingOrderId === activeForSelected.id
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
+                          : 'bg-amber-500 hover:bg-amber-600 text-white'
+                      }`}
                     >
-                      Load & Settle
+                      {settlingOrderId === activeForSelected.id ? 'Loaded ✓' : 'Load & Settle'}
                     </button>
                   </div>
                 );
@@ -1424,6 +1573,24 @@ export default function POSClient({
               <span>UPI QR</span>
             </button>
             <button
+              onClick={() => {
+                setPaymentMode('Split');
+                if (splitCashAmount === '' && splitUpiAmount === '') {
+                  const half = Math.floor(grandTotal / 2);
+                  setSplitCashAmount(half);
+                  setSplitUpiAmount(grandTotal - half);
+                }
+              }}
+              className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
+                paymentMode === 'Split'
+                  ? 'bg-amber-600 text-white shadow-xs'
+                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <Percent className="w-3.5 h-3.5" />
+              <span>Split</span>
+            </button>
+            <button
               onClick={() => setPaymentMode('Card')}
               className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
                 paymentMode === 'Card'
@@ -1435,6 +1602,91 @@ export default function POSClient({
               <span>Card</span>
             </button>
           </div>
+
+          {/* Split Payment Tender Calculator */}
+          {paymentMode === 'Split' && grandTotal > 0 && (
+            <div className="px-3 py-2 border-t border-border bg-amber-500/5 space-y-2 shrink-0">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-bold text-foreground flex items-center gap-1.5">
+                  <Percent className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Split Tender (Cash + UPI):</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const half = Math.floor(grandTotal / 2);
+                    setSplitCashAmount(half);
+                    setSplitUpiAmount(grandTotal - half);
+                  }}
+                  className="text-[10px] text-amber-700 dark:text-amber-400 font-bold underline cursor-pointer"
+                >
+                  Auto 50/50
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <div className="space-y-0.5">
+                  <label className="text-[10px] font-semibold text-muted-foreground flex items-center gap-1">
+                    <Banknote className="w-3 h-3 text-emerald-600" /> Cash (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="₹0"
+                    value={splitCashAmount}
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? '' : Number(e.target.value);
+                      setSplitCashAmount(val);
+                      if (typeof val === 'number') {
+                        setSplitUpiAmount(Math.max(0, grandTotal - val));
+                      }
+                    }}
+                    className="w-full bg-background border border-border rounded-lg px-2 py-1 text-xs font-bold text-foreground focus:ring-1 focus:ring-amber-500"
+                  />
+                </div>
+                <div className="space-y-0.5">
+                  <label className="text-[10px] font-semibold text-muted-foreground flex items-center gap-1">
+                    <QrCode className="w-3 h-3 text-blue-600" /> UPI QR (₹)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="₹0"
+                    value={splitUpiAmount}
+                    onChange={(e) => {
+                      const val = e.target.value === '' ? '' : Number(e.target.value);
+                      setSplitUpiAmount(val);
+                      if (typeof val === 'number') {
+                        setSplitCashAmount(Math.max(0, grandTotal - val));
+                      }
+                    }}
+                    className="w-full bg-background border border-border rounded-lg px-2 py-1 text-xs font-bold text-foreground focus:ring-1 focus:ring-amber-500"
+                  />
+                </div>
+              </div>
+
+              {(() => {
+                const totalSplit = (Number(splitCashAmount) || 0) + (Number(splitUpiAmount) || 0);
+                const diff = grandTotal - totalSplit;
+                const isExact = Math.abs(diff) <= 0.01;
+
+                return (
+                  <div
+                    className={`text-[11px] font-black px-2 py-1 rounded-md flex justify-between items-center ${
+                      isExact
+                        ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
+                        : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
+                    }`}
+                  >
+                    <span>{isExact ? 'Exact Match:' : 'Unallocated Balance:'}</span>
+                    <span className="text-xs font-mono font-black">
+                      {isExact ? `₹${grandTotal.toFixed(2)} (Cash ₹${Number(splitCashAmount || 0)} + UPI ₹${Number(splitUpiAmount || 0)})` : `₹${diff.toFixed(2)}`}
+                    </span>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
 
           {/* Minimal 1-line note when UPI selected: QR prints directly on receipt */}
           {paymentMode === 'UPI' && grandTotal > 0 && (

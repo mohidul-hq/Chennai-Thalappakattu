@@ -148,14 +148,15 @@ export class ReceiptRenderer {
     const finalGrandTotal = order.totalAmount !== undefined && order.totalAmount !== null ? Number(order.totalAmount) : defaultGrandTotal;
     const roundOff = order.roundOff !== undefined && order.roundOff !== null ? Number(order.roundOff) : defaultRoundOff;
 
+    const activeBillItems = (order.items || []).filter(item => !item.isVoided);
     const isMergedBill = Boolean(
       order.isMerged ||
       (Array.isArray(order.kotBatches) && order.kotBatches.length > 1) ||
       (order.totalRounds && order.totalRounds > 1) ||
-      (Array.isArray(order.items) && order.items.some(item => (item.batchNumber || 1) > 1))
+      (Array.isArray(activeBillItems) && activeBillItems.some(item => (item.batchNumber || 1) > 1))
     );
-    const maxItemBatch = Array.isArray(order.items) && order.items.length > 0
-      ? Math.max(...order.items.map(i => i.batchNumber || 1))
+    const maxItemBatch = Array.isArray(activeBillItems) && activeBillItems.length > 0
+      ? Math.max(...activeBillItems.map(i => i.batchNumber || 1))
       : 1;
     const totalRounds = order.totalRounds || (
       Array.isArray(order.kotBatches) && order.kotBatches.length > 1
@@ -166,8 +167,8 @@ export class ReceiptRenderer {
     // Group items by batchNumber if merged, or render flat if single batch
     let itemRows = '';
     if (isMergedBill) {
-      const batchMap = new Map<number, typeof order.items>();
-      for (const item of order.items) {
+      const batchMap = new Map<number, typeof activeBillItems>();
+      for (const item of activeBillItems) {
         const bNum = item.batchNumber || 1;
         if (!batchMap.has(bNum)) batchMap.set(bNum, []);
         batchMap.get(bNum)!.push(item);
@@ -209,7 +210,7 @@ export class ReceiptRenderer {
         return bHeader + bRows;
       }).join('');
     } else {
-      itemRows = order.items
+      itemRows = activeBillItems
         .map(item => {
           const amt = (item.price * item.quantity).toFixed(2);
           if (is58mm) {
@@ -243,6 +244,10 @@ export class ReceiptRenderer {
     const fssai = restaurantDetails.fssai || config?.fssai;
     const isTakeaway = order.tableNumber.toLowerCase().includes('takeaway');
 
+    const paymentLabel = order.paymentMode === 'Split'
+      ? `SPLIT (${order.splitPayment ? `Cash: ₹${order.splitPayment.cashAmount}, UPI: ₹${order.splitPayment.upiAmount}` : 'Cash + UPI'})`
+      : String(order.paymentMode || 'Pending').toUpperCase();
+
     return `
       <div class="customer-bill">
         ${isDuplicate ? '<div class="center bold" style="font-size: 1.1em; margin-bottom: 4px;">*** DUPLICATE RECEIPT ***</div>' : ''}
@@ -273,12 +278,12 @@ export class ReceiptRenderer {
           </div>
           <div style="display: flex; justify-content: space-between; margin-top: 2px;">
             <span class="bold">${isTakeaway ? 'TYPE: TAKEAWAY' : `TABLE: ${order.tableNumber}`}</span>
-            <span>Pay: ${String(order.paymentMode || 'Pending').toUpperCase()}</span>
+            <span>Pay: ${paymentLabel}</span>
           </div>
           ${isMergedBill ? `
           <div style="display: flex; justify-content: space-between; margin-top: 2px; font-size: 0.85em; color: #333;">
             <span>Rounds: ${totalRounds} (Original + Add-ons)</span>
-            <span>${order.items.reduce((acc, i) => acc + i.quantity, 0)} Items Total</span>
+            <span>${activeBillItems.reduce((acc, i) => acc + i.quantity, 0)} Items Total</span>
           </div>
           ` : ''}
         </div>
@@ -352,6 +357,23 @@ export class ReceiptRenderer {
           <span class="bold" style="font-size: 1.15em;">GRAND TOTAL:</span>
           <span class="double-size bold">₹${finalGrandTotal.toFixed(2)}</span>
         </div>
+
+        ${
+          order.paymentMode === 'Split' && order.splitPayment
+            ? `
+          <div style="font-size: 0.9em; padding: 3px 0; border-top: 1px dashed #666; margin-top: 2px;">
+            <div style="display: flex; justify-content: space-between; color: #222;">
+              <span>• Tendered Cash:</span>
+              <span class="bold">₹${Number(order.splitPayment.cashAmount || 0).toFixed(2)}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; color: #222;">
+              <span>• Tendered UPI:</span>
+              <span class="bold">₹${Number(order.splitPayment.upiAmount || 0).toFixed(2)}</span>
+            </div>
+          </div>
+        `
+            : ''
+        }
 
         <div class="divider-dash"></div>
 

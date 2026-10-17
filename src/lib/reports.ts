@@ -79,7 +79,11 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
     totalTax += Number(o.taxAmount) || 0;
 
     const mode = String(o.paymentMode || 'Cash').toLowerCase();
-    if (mode === 'cash') cashRevenue += total;
+    if (mode === 'split' && o.splitPayment) {
+      cashRevenue += Number(o.splitPayment.cashAmount) || 0;
+      upiRevenue += Number(o.splitPayment.upiAmount) || 0;
+      cardRevenue += Number(o.splitPayment.cardAmount) || 0;
+    } else if (mode === 'cash') cashRevenue += total;
     else if (mode === 'upi') upiRevenue += total;
     else if (mode === 'card') cardRevenue += total;
     else cashRevenue += total;
@@ -92,6 +96,7 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
 
     if (Array.isArray(o.items)) {
       o.items.forEach((it: any) => {
+        if (it.isVoided) return;
         const name = String(it.name || 'Item').trim();
         const qty = Number(it.quantity) || 1;
         const lineTotal = Number(it.price) * qty || 0;
