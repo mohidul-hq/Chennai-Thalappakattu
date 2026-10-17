@@ -34,13 +34,17 @@ export async function POST(req: NextRequest) {
     }
 
     const isAdmin = req.cookies.get('admin_session')?.value === 'authenticated';
-    const result = await placeOrderCore(orderData, idempotencyKey, isAdmin);
+    const headerDeviceId = req.headers.get('x-device-id');
+    const cookieDeviceId = req.cookies.get('shifa_customer_device_id')?.value;
+    const deviceId = String(orderData.deviceId || headerDeviceId || cookieDeviceId || '').trim();
+
+    const result = await placeOrderCore(orderData, idempotencyKey, isAdmin, deviceId);
 
     if (!result.success) {
       return NextResponse.json(result, { status: 400 });
     }
 
-    return NextResponse.json(result, {
+    const res = NextResponse.json(result, {
       status: 200,
       headers: {
         'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
@@ -48,6 +52,17 @@ export async function POST(req: NextRequest) {
         'Expires': '0',
       },
     });
+
+    // Ensure device token cookie is persisted for seamless same-device verification
+    if (deviceId && !cookieDeviceId) {
+      res.cookies.set('shifa_customer_device_id', deviceId, {
+        path: '/',
+        maxAge: 365 * 24 * 60 * 60,
+        sameSite: 'lax',
+      });
+    }
+
+    return res;
   } catch (err: any) {
     console.error('API /api/orders error:', err);
     return NextResponse.json(

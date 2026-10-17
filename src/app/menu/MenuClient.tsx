@@ -58,6 +58,22 @@ export default function MenuClient({ items, categories, settings }: { items: any
 
   const dietaries = ['Veg', 'Non-Veg'];
 
+  // Persistent device ID to authenticate orders originating from this exact device
+  const getOrCreateCustomerDeviceId = () => {
+    if (typeof window === 'undefined') return '';
+    try {
+      let devId = localStorage.getItem('shifa_customer_device_id');
+      if (!devId) {
+        devId = 'dev_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
+        localStorage.setItem('shifa_customer_device_id', devId);
+      }
+      document.cookie = `shifa_customer_device_id=${encodeURIComponent(devId)}; path=/; max-age=31536000; SameSite=Lax`;
+      return devId;
+    } catch {
+      return '';
+    }
+  };
+
   const handleClearOrderSession = () => {
     if (typeof window !== 'undefined') {
       localStorage.removeItem('shifa_active_order_session');
@@ -73,6 +89,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
   useEffect(() => {
     trackVisitor().catch(console.error);
     setMounted(true);
+    getOrCreateCustomerDeviceId();
     const savedStamps = parseInt(localStorage.getItem('loyalty_stamps') || '0');
     setStamps(savedStamps);
     setIdempotencyKey(crypto.randomUUID());
@@ -109,8 +126,8 @@ export default function MenuClient({ items, categories, settings }: { items: any
         }
       }
 
-      // Check 2: Expire session only after 4 hours
-      if (session && session.placedAt && Date.now() - session.placedAt > 4 * 60 * 60 * 1000) {
+      // Check 2: Expire session strictly after 1 hour (same-device merge window)
+      if (session && session.placedAt && Date.now() - session.placedAt > 60 * 60 * 1000) {
         localStorage.removeItem('shifa_active_order_session');
         localStorage.removeItem('shifa_last_order_id');
         session = null;
@@ -208,11 +225,13 @@ export default function MenuClient({ items, categories, settings }: { items: any
     }
     
     setIsSubmitting(true);
+    const deviceId = getOrCreateCustomerDeviceId();
     const finalTable = (tableNumber.trim() || activeOrderData?.tableNumber || '').trim();
     const orderData = {
       tableNumber: finalTable,
       existingOrderId: activeOrderId || undefined,
       activeOrderId: activeOrderId || undefined,
+      deviceId,
       items: cart,
       totalAmount: getCartTotal(),
     };
@@ -225,6 +244,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
+            'x-device-id': deviceId,
           },
           body: JSON.stringify({ orderData, idempotencyKey }),
           cache: 'no-store',
@@ -340,7 +360,6 @@ export default function MenuClient({ items, categories, settings }: { items: any
   const hasActiveOrder = Boolean(
     activeOrderId &&
     activeOrderData &&
-    activeOrderData.status !== 'Completed' &&
     activeOrderData.status !== 'Cancelled'
   );
 
@@ -387,6 +406,31 @@ export default function MenuClient({ items, categories, settings }: { items: any
             </a>
           </div>
         </header>
+
+        {/* Active Same-Device 1-Hour Order Banner */}
+        {hasActiveOrder && (
+          <div className="mx-4 mt-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex items-center justify-between gap-2.5 shadow-2xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="p-1.5 bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded-xl shrink-0">
+                <ChefHat className="w-4 h-4" />
+              </span>
+              <div className="text-[11px] leading-tight truncate">
+                <span className="font-bold text-amber-800 dark:text-amber-300">
+                  Running Bill Active &bull; #{activeOrderId.slice(-6)}
+                </span>
+                <span className="text-muted-foreground block text-[10px] truncate mt-0.5">
+                  Extra items added within 1 hour will be merged into this bill & KOT
+                </span>
+              </div>
+            </div>
+            <button
+              onClick={() => setIsTrackerOpen(true)}
+              className="text-[10px] font-bold text-amber-800 dark:text-amber-200 bg-amber-500/20 hover:bg-amber-500/30 px-2.5 py-1 rounded-lg shrink-0 cursor-pointer active:scale-95 transition-all"
+            >
+              Status
+            </button>
+          </div>
+        )}
 
         {/* Sticky Filter Panel */}
         <div className="sticky top-0 z-20 bg-background/95 backdrop-blur-md border-b border-border px-4 py-3 -mx-4 ml-0 mr-0 w-full max-w-[402px]">

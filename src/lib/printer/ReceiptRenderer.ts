@@ -36,7 +36,7 @@ export class ReceiptRenderer {
    * Renders HTML for Kitchen Order Ticket (KOT).
    */
   static renderKOTHtml(kot: KOTBatch, isDuplicate = false, paperWidth: PaperWidth = '80mm'): string {
-    const isRunning = kot.type === 'RUNNING';
+    const isRunning = kot.type === 'RUNNING' || kot.batchNumber > 1 || Boolean(kot.isAddon);
     const isCancel = kot.type === 'CANCEL';
 
     const itemRows = kot.items
@@ -68,21 +68,30 @@ export class ReceiptRenderer {
       <div class="kot-receipt">
         ${isDuplicate ? '<div class="center bold" style="font-size: 1.1em; margin-bottom: 4px;">*** DUPLICATE KOT ***</div>' : ''}
         
-        <div class="center bold double-size">
-          ${isCancel ? '*** CANCELLED KOT ***' : isRunning ? `RUNNING KOT #${kot.batchNumber}` : `KITCHEN TICKET #${kot.batchNumber}`}
+        <div class="center bold double-size" style="${isRunning ? 'background: #000; color: #fff; padding: 4px 6px; border-radius: 4px;' : ''}">
+          ${isCancel ? '*** CANCELLED KOT ***' : isRunning ? `*** ADD-ON KOT (ROUND #${kot.batchNumber}) ***` : `KITCHEN TICKET #${kot.batchNumber}`}
         </div>
         
+        ${isRunning ? `
+        <div class="center bold" style="font-size: 0.95em; margin: 4px 0 2px 0; color: #111;">
+          * MERGED ITEMS FOR TABLE ${kot.tableNumber} *
+        </div>
+        <div class="center" style="font-size: 0.8em; color: #555; margin-bottom: 4px;">
+          (Add-on order placed from same device within 1 hour)
+        </div>
+        ` : ''}
+
         <div class="divider-double"></div>
 
         <div style="display: flex; justify-content: space-between; font-size: 0.95em;">
-          <span>Order: #${kot.orderId.slice(-6)}</span>
+          <span>Order: #${String(kot.orderId || kot.id || '').slice(-6)} ${isRunning ? `(Round #${kot.batchNumber})` : ''}</span>
           <span>${timeStr} | ${dateStr}</span>
         </div>
 
         <div class="center" style="margin: 8px 0;">
           <div style="font-size: 0.85em; text-transform: uppercase; letter-spacing: 1px;">TABLE NUMBER</div>
           <div class="double-size bold" style="font-size: 26px; padding: 2px 0;">
-            ${kot.tableNumber}
+            ${kot.tableNumber || '1'}
           </div>
         </div>
 
@@ -92,7 +101,7 @@ export class ReceiptRenderer {
           <thead>
             <tr style="border-bottom: 1.5px solid #000;">
               <th class="left" style="padding-bottom: 4px; width: 32%;">QTY</th>
-              <th class="left" style="padding-bottom: 4px; width: 68%;">ITEM & NOTES</th>
+              <th class="left" style="padding-bottom: 4px; width: 68%;">ITEM & NOTES ${isRunning ? '(NEWLY ADDED)' : ''}</th>
             </tr>
           </thead>
           <tbody>
@@ -103,7 +112,7 @@ export class ReceiptRenderer {
         <div class="divider-double"></div>
 
         <div class="center bold" style="margin-top: 4px;">
-          Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}
+          ${isRunning ? `Add-on Items This Round: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}` : `Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`}
         </div>
       </div>
     `;
@@ -139,31 +148,87 @@ export class ReceiptRenderer {
     const finalGrandTotal = order.totalAmount !== undefined && order.totalAmount !== null ? Number(order.totalAmount) : defaultGrandTotal;
     const roundOff = order.roundOff !== undefined && order.roundOff !== null ? Number(order.roundOff) : defaultRoundOff;
 
-    const itemRows = order.items
-      .map(item => {
-        const amt = (item.price * item.quantity).toFixed(2);
-        if (is58mm) {
-          return `
-            <tr>
-              <td colspan="3" class="bold" style="padding-top: 3px;">${item.name}</td>
-            </tr>
-            <tr>
-              <td style="width: 30%; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
-              <td style="width: 35%; text-align: right; color: #555;">₹${item.price.toFixed(0)}</td>
-              <td style="width: 35%; text-align: right;" class="bold">₹${amt}</td>
-            </tr>
-          `;
-        }
-        return `
-          <tr>
-            <td style="width: 48%;" class="bold">${item.name}</td>
-            <td style="width: 17%; text-align: center; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
-            <td style="width: 15%; text-align: right;">₹${item.price.toFixed(0)}</td>
-            <td style="width: 20%; text-align: right;" class="bold">₹${amt}</td>
+    const isMergedBill = Boolean(
+      order.isMerged ||
+      (Array.isArray(order.kotBatches) && order.kotBatches.length > 1) ||
+      order.items.some(item => (item.batchNumber || 1) > 1)
+    );
+    const totalRounds = Array.isArray(order.kotBatches) && order.kotBatches.length > 1
+      ? order.kotBatches.length
+      : Math.max(...order.items.map(i => i.batchNumber || 1), isMergedBill ? 2 : 1);
+
+    // Group items by batchNumber if merged, or render flat if single batch
+    let itemRows = '';
+    if (isMergedBill) {
+      const batchMap = new Map<number, typeof order.items>();
+      for (const item of order.items) {
+        const bNum = item.batchNumber || 1;
+        if (!batchMap.has(bNum)) batchMap.set(bNum, []);
+        batchMap.get(bNum)!.push(item);
+      }
+      const sortedBatches = Array.from(batchMap.keys()).sort((a, b) => a - b);
+
+      itemRows = sortedBatches.map(bNum => {
+        const bItems = batchMap.get(bNum)!;
+        const bHeader = `
+          <tr style="background: #f1f5f9;">
+            <td colspan="${is58mm ? 3 : 4}" class="bold" style="padding: 3px 4px; font-size: 0.85em; text-transform: uppercase; border-top: 1px dashed #666; border-bottom: 1px dashed #666;">
+              ${bNum === 1 ? '▶ ROUND 1 (INITIAL ORDER)' : `▶ ROUND ${bNum} (ADD-ON ORDER)`}
+            </td>
           </tr>
         `;
-      })
-      .join('');
+        const bRows = bItems.map(item => {
+          const amt = (item.price * item.quantity).toFixed(2);
+          if (is58mm) {
+            return `
+              <tr>
+                <td colspan="3" class="bold" style="padding-top: 3px;">${item.name}</td>
+              </tr>
+              <tr>
+                <td style="width: 30%; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
+                <td style="width: 35%; text-align: right; color: #555;">₹${item.price.toFixed(0)}</td>
+                <td style="width: 35%; text-align: right;" class="bold">₹${amt}</td>
+              </tr>
+            `;
+          }
+          return `
+            <tr>
+              <td style="width: 48%;" class="bold">${item.name}</td>
+              <td style="width: 17%; text-align: center; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
+              <td style="width: 15%; text-align: right;">₹${item.price.toFixed(0)}</td>
+              <td style="width: 20%; text-align: right;" class="bold">₹${amt}</td>
+            </tr>
+          `;
+        }).join('');
+        return bHeader + bRows;
+      }).join('');
+    } else {
+      itemRows = order.items
+        .map(item => {
+          const amt = (item.price * item.quantity).toFixed(2);
+          if (is58mm) {
+            return `
+              <tr>
+                <td colspan="3" class="bold" style="padding-top: 3px;">${item.name}</td>
+              </tr>
+              <tr>
+                <td style="width: 30%; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
+                <td style="width: 35%; text-align: right; color: #555;">₹${item.price.toFixed(0)}</td>
+                <td style="width: 35%; text-align: right;" class="bold">₹${amt}</td>
+              </tr>
+            `;
+          }
+          return `
+            <tr>
+              <td style="width: 48%;" class="bold">${item.name}</td>
+              <td style="width: 17%; text-align: center; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
+              <td style="width: 15%; text-align: right;">₹${item.price.toFixed(0)}</td>
+              <td style="width: 20%; text-align: right;" class="bold">₹${amt}</td>
+            </tr>
+          `;
+        })
+        .join('');
+    }
 
     const timeStr = new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const dateStr = new Date(order.createdAt).toLocaleDateString();
@@ -184,6 +249,15 @@ export class ReceiptRenderer {
           ${fssai ? `<div style="font-size: 0.85em;">FSSAI: ${fssai}</div>` : ''}
         </div>
 
+        ${isMergedBill ? `
+        <div style="border: 1.5px dashed #000; padding: 4px; margin: 6px 0; text-align: center; font-weight: bold; font-size: 0.9em; background: #fafafa;">
+          *** MERGED BILL (${totalRounds} ROUNDS / ADD-ONS) ***
+          <div style="font-size: 0.8em; font-weight: normal; color: #444; margin-top: 2px;">
+            Same-device add-on orders consolidated into unified bill
+          </div>
+        </div>
+        ` : ''}
+
         <div class="divider-double"></div>
 
         <div style="font-size: 0.9em;">
@@ -193,8 +267,14 @@ export class ReceiptRenderer {
           </div>
           <div style="display: flex; justify-content: space-between; margin-top: 2px;">
             <span class="bold">${isTakeaway ? 'TYPE: TAKEAWAY' : `TABLE: ${order.tableNumber}`}</span>
-            <span>Pay: ${order.paymentMode.toUpperCase()}</span>
+            <span>Pay: ${String(order.paymentMode || 'Pending').toUpperCase()}</span>
           </div>
+          ${isMergedBill ? `
+          <div style="display: flex; justify-content: space-between; margin-top: 2px; font-size: 0.85em; color: #333;">
+            <span>Rounds: ${totalRounds} (Original + Add-ons)</span>
+            <span>${order.items.reduce((acc, i) => acc + i.quantity, 0)} Items Total</span>
+          </div>
+          ` : ''}
         </div>
 
         <div class="divider-dash"></div>

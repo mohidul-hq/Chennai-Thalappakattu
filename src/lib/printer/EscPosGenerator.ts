@@ -86,20 +86,25 @@ export class EscPosGenerator {
     if (isDuplicate) {
       this.bold(true).line('*** DUPLICATE KOT ***').bold(false);
     }
+    const isAddon = kot.type === 'RUNNING' || kot.batchNumber > 1 || Boolean(kot.isAddon);
     this.bold(true).doubleHeight(true);
-    if (kot.type === 'RUNNING') {
-      this.line('RUNNING KOT #' + kot.batchNumber);
+    if (isAddon) {
+      this.line(`*** ADD-ON KOT #${kot.batchNumber} ***`);
     } else if (kot.type === 'CANCEL') {
       this.line('*** CANCELLED KOT ***');
     } else {
       this.line('KITCHEN TICKET #' + kot.batchNumber);
     }
     this.doubleHeight(false).bold(false);
+    if (isAddon) {
+      this.bold(true).line(`* MERGED INTO ORDER #${kot.orderId.slice(-6)} *`).bold(false);
+      this.line(`* NEW ITEMS ONLY - TABLE ${kot.tableNumber} *`);
+    }
     this.line(this.formatter.divider('='));
 
     // Order Info
     this.align('left');
-    this.line(this.formatter.leftRight(`Order: #${kot.orderId.slice(-6)}`, new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+    this.line(this.formatter.leftRight(`Order: #${kot.orderId.slice(-6)}${isAddon ? ` (R#${kot.batchNumber})` : ''}`, new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
     
     // Large Table Number
     this.align('center');
@@ -111,7 +116,7 @@ export class EscPosGenerator {
     // Items
     this.align('left');
     this.bold(true);
-    this.line(this.formatter.leftRight(' QTY  ITEM', 'NOTES'));
+    this.line(this.formatter.leftRight(isAddon ? ' QTY  ADD-ON ITEM' : ' QTY  ITEM', 'NOTES'));
     this.bold(false);
     this.line(this.formatter.divider('-'));
 
@@ -126,7 +131,7 @@ export class EscPosGenerator {
 
     this.line(this.formatter.divider('='));
     this.align('center');
-    this.line(`Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`);
+    this.line(isAddon ? `Add-on Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}` : `Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`);
     this.feed(3);
 
     if (this.config.autoCut) {
@@ -172,6 +177,20 @@ export class EscPosGenerator {
       this.line(`FSSAI: ${restaurantDetails.fssai || this.config.fssai}`);
     }
 
+    const isMergedBill = Boolean(
+      order.isMerged ||
+      (Array.isArray(order.kotBatches) && order.kotBatches.length > 1) ||
+      order.items.some(item => (item.batchNumber || 1) > 1)
+    );
+    const totalRounds = Array.isArray(order.kotBatches) && order.kotBatches.length > 1
+      ? order.kotBatches.length
+      : Math.max(...order.items.map(i => i.batchNumber || 1), isMergedBill ? 2 : 1);
+
+    if (isMergedBill) {
+      this.bold(true).line(`*** MERGED BILL (${totalRounds} ROUNDS) ***`).bold(false);
+      this.line('(Consolidated same-device orders)');
+    }
+
     this.line(this.formatter.divider('='));
 
     // Bill Info
@@ -186,6 +205,10 @@ export class EscPosGenerator {
       : `Table: ${order.tableNumber}`;
     this.line(this.formatter.leftRight(tableLabel, timeLabel));
 
+    if (isMergedBill) {
+      this.line(this.formatter.leftRight(`Rounds: ${totalRounds} (Add-ons Included)`, `Items: ${order.items.reduce((acc, i) => acc + i.quantity, 0)}`));
+    }
+
     this.line(this.formatter.divider('-'));
 
     // Table Header
@@ -198,15 +221,41 @@ export class EscPosGenerator {
     this.bold(false);
     this.line(this.formatter.divider('-'));
 
-    // Item rows
-    for (const item of order.items) {
-      const rows = this.formatter.formatItemRow(
-        item.name,
-        item.quantity,
-        item.price,
-        item.price * item.quantity
-      );
-      for (const r of rows) this.line(r);
+    // Item rows grouped by round if merged
+    if (isMergedBill) {
+      const batchMap = new Map<number, typeof order.items>();
+      for (const item of order.items) {
+        const bNum = item.batchNumber || 1;
+        if (!batchMap.has(bNum)) batchMap.set(bNum, []);
+        batchMap.get(bNum)!.push(item);
+      }
+      const sortedBatches = Array.from(batchMap.keys()).sort((a, b) => a - b);
+
+      for (const bNum of sortedBatches) {
+        this.bold(true);
+        this.line(bNum === 1 ? '-- Round 1 (Initial) --' : `-- Add-on Round ${bNum} --`);
+        this.bold(false);
+        const bItems = batchMap.get(bNum)!;
+        for (const item of bItems) {
+          const rows = this.formatter.formatItemRow(
+            item.name,
+            item.quantity,
+            item.price,
+            item.price * item.quantity
+          );
+          for (const r of rows) this.line(r);
+        }
+      }
+    } else {
+      for (const item of order.items) {
+        const rows = this.formatter.formatItemRow(
+          item.name,
+          item.quantity,
+          item.price,
+          item.price * item.quantity
+        );
+        for (const r of rows) this.line(r);
+      }
     }
 
     this.line(this.formatter.divider('-'));
@@ -256,7 +305,8 @@ export class EscPosGenerator {
     // Payment Info
     this.align('center');
     this.bold(true);
-    this.line(`Payment: ${order.paymentMode.toUpperCase()} (${order.status === 'Completed' ? 'PAID' : 'DUE'})`);
+    const payModeStr = String(order.paymentMode || 'Pending').toUpperCase();
+    this.line(`Payment: ${payModeStr} (${order.status === 'Completed' ? 'PAID' : 'DUE'})`);
     this.bold(false);
 
     // 5-Star Rating Section

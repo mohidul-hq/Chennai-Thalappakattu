@@ -58,14 +58,16 @@ export default function PrintPreviewModal({
 
     const generatePreview = async () => {
       if (activeTab === 'kot') {
+        const isTargetAddon = kot?.type === 'RUNNING' || (kot?.batchNumber || 1) > 1 || Boolean(kot?.isAddon);
         const targetKot: KOTBatch = kot || {
           id: 'KOT-' + Date.now(),
-          batchNumber: 1,
+          batchNumber: order?.kotBatches?.length || 1,
           timestamp: order?.createdAt || Date.now(),
           orderId: order?.id || 'ORD-001',
           tableNumber: order?.tableNumber || '1',
-          type: 'NEW',
+          type: (order?.kotBatches?.length || 1) > 1 ? 'RUNNING' : 'NEW',
           items: order?.items || [],
+          isAddon: isTargetAddon,
         };
         const html = ReceiptRenderer.renderKOTHtml(targetKot, false, config.paperWidth);
         setPreviewHtml(html);
@@ -79,10 +81,14 @@ export default function PrintPreviewModal({
           subtotal: order.subtotal || order.totalAmount || 0,
           discountAmount: order.discountAmount || 0,
           taxAmount: order.taxAmount || 0,
+          roundOff: order.roundOff,
           totalAmount: order.totalAmount || 0,
           paymentMode: order.paymentMode || 'Cash',
           status: order.status || 'New',
           createdAt: order.createdAt || Date.now(),
+          kotBatches: order.kotBatches || undefined,
+          isMerged: order.isMerged || (Array.isArray(order.kotBatches) && order.kotBatches.length > 1),
+          totalRounds: order.totalRounds || order.kotBatches?.length || undefined,
         };
 
         const html = await ReceiptRenderer.renderCustomerBillHtml(

@@ -745,6 +745,11 @@ export default function OrdersClient({
                 #{order.invoiceNo}
               </span>
             )}
+            {(order.isMerged || (Array.isArray(order.kotBatches) && order.kotBatches.length > 1)) && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-1.5 py-0.5 rounded-md shadow-2xs">
+                🔄 Merged ({order.kotBatches?.length || order.totalRounds || 2} Rounds)
+              </span>
+            )}
             {(order.isOffline || (order.id && String(order.id).startsWith('ORD-OFF'))) && (
               <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded-md shadow-2xs">
                 <WifiOff className="w-2.5 h-2.5 text-amber-600" /> Offline
@@ -789,6 +794,11 @@ export default function OrdersClient({
                     <span className={`w-1.5 h-1.5 rounded-full ${isVeg ? 'bg-emerald-600' : 'bg-red-600'}`} />
                   </span>
                   <span className="font-bold text-foreground truncate">{item.name}</span>
+                  {item.batchNumber && item.batchNumber > 1 && (
+                    <span className="text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1 py-0.5 rounded font-mono shrink-0">
+                      Add-on #{item.batchNumber}
+                    </span>
+                  )}
                 </span>
                 <span className="text-muted-foreground font-mono font-semibold text-[11px] shrink-0 ml-2">
                   ₹{item.price * item.quantity}

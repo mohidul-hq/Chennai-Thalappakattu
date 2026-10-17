@@ -78,21 +78,32 @@ export class PrinterService {
           const formatter = new TextFormatter(config.paperWidth);
           const lines: string[] = [];
           if (isDuplicate) lines.push(formatter.center('*** DUPLICATE KOT ***'));
-          lines.push(formatter.center(`KITCHEN TICKET #${kot.batchNumber}`));
+          const isAddon = kot.type === 'RUNNING' || kot.batchNumber > 1 || Boolean(kot.isAddon);
+          if (isAddon) {
+            lines.push(formatter.center(`*** ADD-ON KOT (ROUND #${kot.batchNumber}) ***`));
+            lines.push(formatter.center(`* MERGED INTO ORDER #${kot.orderId.slice(-6)} *`));
+            lines.push(formatter.center(`* NEW ITEMS ONLY - TABLE ${kot.tableNumber} *`));
+          } else if (kot.type === 'CANCEL') {
+            lines.push(formatter.center('*** CANCELLED KOT ***'));
+          } else {
+            lines.push(formatter.center(`KITCHEN TICKET #${kot.batchNumber}`));
+          }
           lines.push(formatter.divider('='));
           lines.push(
             formatter.leftRight(
-              `Order: #${kot.orderId.slice(-6)}`,
+              `Order: #${kot.orderId.slice(-6)}${isAddon ? ` (R#${kot.batchNumber})` : ''}`,
               new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             )
           );
           lines.push(formatter.center(`TABLE: ${kot.tableNumber}`));
           lines.push(formatter.divider('-'));
+          lines.push(formatter.leftRight(isAddon ? ' QTY  ADD-ON ITEM' : ' QTY  ITEM', 'NOTES'));
+          lines.push(formatter.divider('-'));
           for (const item of kot.items) {
             lines.push(...formatter.formatKOTItemRow(item.name, item.quantity, item.notes));
           }
           lines.push(formatter.divider('='));
-          lines.push(formatter.center(`Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`));
+          lines.push(formatter.center(isAddon ? `Add-on Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}` : `Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`));
           lines.push('\r\n\r\n\r\n');
           const winRes = await printSilentViaWindows(lines.join('\r\n'), targetPrinter);
           if (winRes.success) return winRes;
@@ -242,14 +253,50 @@ export class PrinterService {
           if (restaurantDetails.address) lines.push(formatter.center(restaurantDetails.address));
           if (restaurantDetails.phone) lines.push(formatter.center(`Tel: ${restaurantDetails.phone}`));
           if (restaurantDetails.gstin || config.gstin) lines.push(formatter.center(`GSTIN: ${restaurantDetails.gstin || config.gstin}`));
+
+          const isMergedBill = Boolean(
+            order.isMerged ||
+            (Array.isArray(order.kotBatches) && order.kotBatches.length > 1) ||
+            order.items.some(item => (item.batchNumber || 1) > 1)
+          );
+          const totalRounds = Array.isArray(order.kotBatches) && order.kotBatches.length > 1
+            ? order.kotBatches.length
+            : Math.max(...order.items.map(i => i.batchNumber || 1), isMergedBill ? 2 : 1);
+
+          if (isMergedBill) {
+            lines.push(formatter.center(`*** MERGED BILL (${totalRounds} ROUNDS) ***`));
+            lines.push(formatter.center('(Consolidated same-device orders)'));
+          }
+
           lines.push(formatter.divider('='));
           lines.push(formatter.leftRight(`Inv: #${order.invoiceNo || order.id.slice(-6)}`, new Date(order.createdAt).toLocaleDateString()));
           lines.push(formatter.leftRight(`Table: ${order.tableNumber}`, new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+          if (isMergedBill) {
+            lines.push(formatter.leftRight(`Rounds: ${totalRounds} (Add-ons)`, `Items: ${order.items.reduce((acc, i) => acc + i.quantity, 0)}`));
+          }
           lines.push(formatter.divider('-'));
           lines.push(formatter.leftRight('ITEM                QTY', 'AMOUNT'));
           lines.push(formatter.divider('-'));
-          for (const item of order.items) {
-            lines.push(...formatter.formatItemRow(item.name, item.quantity, item.price, item.price * item.quantity));
+
+          if (isMergedBill) {
+            const batchMap = new Map<number, typeof order.items>();
+            for (const item of order.items) {
+              const bNum = item.batchNumber || 1;
+              if (!batchMap.has(bNum)) batchMap.set(bNum, []);
+              batchMap.get(bNum)!.push(item);
+            }
+            const sortedBatches = Array.from(batchMap.keys()).sort((a, b) => a - b);
+            for (const bNum of sortedBatches) {
+              lines.push(bNum === 1 ? '-- Round 1 (Initial) --' : `-- Add-on Round ${bNum} --`);
+              const bItems = batchMap.get(bNum)!;
+              for (const item of bItems) {
+                lines.push(...formatter.formatItemRow(item.name, item.quantity, item.price, item.price * item.quantity));
+              }
+            }
+          } else {
+            for (const item of order.items) {
+              lines.push(...formatter.formatItemRow(item.name, item.quantity, item.price, item.price * item.quantity));
+            }
           }
           lines.push(formatter.divider('-'));
           const subtotal = Number(order.subtotal || 0);
@@ -281,7 +328,7 @@ export class PrinterService {
           lines.push(formatter.divider('='));
           lines.push(formatter.leftRight('GRAND TOTAL:', `Rs.${finalGrandTotal.toFixed(2)}`));
           lines.push(formatter.divider('-'));
-          lines.push(formatter.center(`Payment: ${order.paymentMode.toUpperCase()}`));
+          lines.push(formatter.center(`Payment: ${String(order.paymentMode || 'Pending').toUpperCase()}`));
           if (config.upiId) {
             lines.push(formatter.center(`UPI ID: ${config.upiId}`));
           }

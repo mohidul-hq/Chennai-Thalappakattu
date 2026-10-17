@@ -41,6 +41,7 @@ export interface KOTBatch {
   type: 'NEW' | 'RUNNING' | 'CANCEL';
   items: KOTItem[];
   reprintCount?: number;
+  isAddon?: boolean;
 }
 
 export interface POSOrderItem {
@@ -51,6 +52,9 @@ export interface POSOrderItem {
   dietary?: string;
   notes?: string;
   kotPrintedQuantity?: number; // How many already sent to kitchen
+  batchNumber?: number;
+  addedAt?: number;
+  isAddon?: boolean;
 }
 
 export interface POSOrder {
@@ -60,6 +64,7 @@ export interface POSOrder {
   orderType?: 'Dine-In' | 'Takeaway' | 'Delivery';
   customerName?: string;
   customerPhone?: string;
+  deviceId?: string;
   items: POSOrderItem[];
   subtotal: number;
   discountAmount?: number;
@@ -71,8 +76,17 @@ export interface POSOrder {
   paymentMode: PaymentMethod;
   status: 'New' | 'Preparing' | 'Completed' | 'Cancelled';
   createdAt: number;
+  updatedAt?: number;
+  kotBatches?: KOTBatch[];
+  pendingKotBatch?: KOTBatch;
+  isMerged?: boolean;
+  hasAddons?: boolean;
+  totalRounds?: number;
+  lastAddonAt?: number;
   kotHistory?: KOTBatch[];
   printCount?: number; // Tracks reprint for "DUPLICATE COPY"
+  billPrintCount?: number;
+  kotPrintCount?: number;
   idempotencyKey?: string;
 }
 

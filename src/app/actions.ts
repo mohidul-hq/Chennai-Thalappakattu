@@ -794,7 +794,12 @@ async function saveOrders(orders: any[]): Promise<void> {
   };
 }
 
-export async function placeOrderCore(orderData: any, idempotencyKey: string, isAdmin: boolean = false) {
+export async function placeOrderCore(
+  orderData: any,
+  idempotencyKey: string,
+  isAdmin: boolean = false,
+  incomingDeviceId?: string
+) {
   if (!orderData || typeof orderData !== 'object') {
     return { success: false, error: 'Invalid order data provided' };
   }
@@ -836,7 +841,6 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
       : Math.round(taxableAmount * 0.05 * 100) / 100;
 
   // Round Off: Round ONLY the floating decimal amount (paise, strictly < 1) to make the final bill .00 round!
-  // "Less: Round Off" deducts the floating paise so customer is not charged fractionals.
   const exactTotal = Math.round((taxableAmount + taxAmount) * 100) / 100;
   const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
   const computedRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
@@ -856,153 +860,186 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
   const cleanTable = String(orderData.tableNumber || 'Takeaway').trim().slice(0, 50);
   const cleanCustomerName = String(orderData.customerName || 'Guest').trim().slice(0, 60);
   const safeIdempotencyKey = String(idempotencyKey || crypto.randomUUID()).trim();
+  const cleanDeviceId = String(incomingDeviceId || orderData.deviceId || '').trim();
+  const isPosOrder = Boolean(isAdmin || orderData.source === 'pos');
   const timestamp = Date.now();
   const trackingToken = crypto.randomUUID();
+  const ONE_HOUR_MS = 60 * 60 * 1000; // 1 hour = 60 minutes = 3,600,000 ms
 
-  if (redis) {
-    try {
-      // Check for idempotency using Redis hash
-      const hasOrder = await redis.hget(`${getRedisPrefix()}:idempotency`, safeIdempotencyKey);
-      if (hasOrder) {
-        return { success: true, orderId: hasOrder, note: 'duplicate_prevented' };
-      }
-
-      const orderId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
-      const newOrder = {
-        ...orderData,
-        id: orderId,
-        trackingToken,
-        items: sanitizedItems,
-        subtotal,
-        discountAmount,
-        taxAmount,
-        roundOff,
-        totalAmount,
-        tableNumber: cleanTable,
-        customerName: cleanCustomerName,
-        status: initialStatus,
-        createdAt: timestamp,
-        idempotencyKey: safeIdempotencyKey,
-      };
-
-      const multi = redis.multi();
-      multi.lpush(ordersKey(), JSON.stringify(newOrder));
-      multi.hset(`${getRedisPrefix()}:idempotency`, safeIdempotencyKey, orderId);
-      multi.set(latestOrderTimeKey(), timestamp.toString());
-      await multi.exec();
-
-      return { success: true, orderId: newOrder.id, trackingToken };
-    } catch (redisErr) {
-      console.error('Redis error in placeOrderCore, falling back to local file:', redisErr);
-      // Fall through to local JSON mode
-    }
-  }
-
-  // Local JSON mode: serialized through ordersLock to guarantee zero concurrency loss
   return await ordersLock.runExclusive(async () => {
+    // 1. Check idempotency in Redis if active
+    if (redis) {
+      try {
+        const hasOrder = await redis.hget(`${getRedisPrefix()}:idempotency`, safeIdempotencyKey);
+        if (hasOrder) {
+          return { success: true, orderId: hasOrder, note: 'duplicate_prevented' };
+        }
+      } catch (redisErr) {
+        console.error('Redis idempotency read error:', redisErr);
+      }
+    }
+
     const orders = await getOrders();
     const existing = orders.find((o: any) => o.idempotencyKey === safeIdempotencyKey);
     if (existing) {
       return { success: true, orderId: existing.id, trackingToken: existing.trackingToken, note: 'duplicate_prevented' };
     }
 
-    // RUNNING TABLE & SAME-DEVICE SESSION HANDLING (Add-ons):
-    // 1. Direct match by candidate active/existing order ID (from same user device)
-    const candidateId = String(orderData.existingOrderId || orderData.activeOrderId || '').trim().toUpperCase();
-    let activeTableOrder: any = null;
+    // STRICT SAME-DEVICE WITHIN 1-HOUR CHECK & MERGE:
+    // Only customer devices (!isPosOrder) with a verified cleanDeviceId can merge.
+    // If an order comes from ANY other device or no deviceId is provided, treat it as a new customer.
+    let activeOrderToMerge: any = null;
 
-    if (candidateId) {
-      activeTableOrder = orders.find((o: any) => {
-        if (!o || o.status === 'Completed' || o.status === 'Cancelled') return false;
-        const oid = String(o.id || '').trim().toUpperCase();
-        return oid === candidateId || oid === `ORD-${candidateId}` || (candidateId.startsWith('ORD-') && oid === candidateId.slice(4));
-      });
-    }
+    if (!isPosOrder && cleanDeviceId) {
+      // A. Candidate order ID match (must belong to this same device & within 1 hour)
+      const candidateId = String(orderData.existingOrderId || orderData.activeOrderId || '').trim().toUpperCase();
+      if (candidateId) {
+        activeOrderToMerge = orders.find((o: any) => {
+          if (!o || o.status === 'Cancelled') return false;
+          const oid = String(o.id || '').trim().toUpperCase();
+          const matchesId = oid === candidateId || oid === `ORD-${candidateId}` || (candidateId.startsWith('ORD-') && oid === candidateId.slice(4));
+          if (!matchesId) return false;
 
-    // 2. Fallback to Dine-In table match if not matched by ID
-    if (!activeTableOrder) {
-      const isDineIn = !cleanTable.toLowerCase().includes('takeaway') &&
-                       !cleanTable.toLowerCase().includes('parcel') &&
-                       !cleanTable.toLowerCase().includes('delivery');
-      const normalizedIncomingTable = cleanTable.toLowerCase().replace(/^table\s*/, '').trim();
+          // Strictly verify device ID matches AND order placed within 1 hour
+          const isSameDevice = o.deviceId && o.deviceId === cleanDeviceId;
+          const orderCreated = Number(o.createdAt || o.updatedAt || 0);
+          const isWithinOneHour = (timestamp - orderCreated) <= ONE_HOUR_MS;
+          return isSameDevice && isWithinOneHour;
+        });
+      }
 
-      if (isDineIn && normalizedIncomingTable) {
-        activeTableOrder = orders.find((o: any) => {
-          if (!o || o.status === 'Completed' || o.status === 'Cancelled') return false;
-          const oTable = String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim();
-          return oTable && oTable === normalizedIncomingTable;
+      // B. Lookup latest active/recent order from this exact device within 1 hour
+      if (!activeOrderToMerge) {
+        activeOrderToMerge = orders.find((o: any) => {
+          if (!o || o.status === 'Cancelled') return false;
+          if (!o.deviceId || o.deviceId !== cleanDeviceId) return false;
+
+          const orderCreated = Number(o.createdAt || o.updatedAt || 0);
+          const isWithinOneHour = (timestamp - orderCreated) <= ONE_HOUR_MS;
+          return isWithinOneHour;
         });
       }
     }
 
-    if (activeTableOrder) {
-      // Merge into existing running table session!
-      const currentBatches = Array.isArray(activeTableOrder.kotBatches) ? activeTableOrder.kotBatches : [
-        { batchNumber: 1, timestamp: activeTableOrder.createdAt, items: [...(activeTableOrder.items || [])] }
-      ];
+    if (activeOrderToMerge) {
+      // Merge new items into the existing bill and KOT batches!
+      const currentBatches = Array.isArray(activeOrderToMerge.kotBatches) && activeOrderToMerge.kotBatches.length > 0
+        ? activeOrderToMerge.kotBatches
+        : [
+            {
+              id: `${activeOrderToMerge.id}-b1`,
+              orderId: activeOrderToMerge.id,
+              tableNumber: activeOrderToMerge.tableNumber || cleanTable,
+              batchNumber: 1,
+              timestamp: activeOrderToMerge.createdAt,
+              items: (activeOrderToMerge.items || []).map((it: any) => ({ ...it, batchNumber: 1 })),
+              type: 'NEW' as const,
+              isAddon: false,
+            }
+          ];
       const nextBatchNumber = currentBatches.length + 1;
 
       const newBatch = {
+        id: `${activeOrderToMerge.id}-b${nextBatchNumber}`,
+        orderId: activeOrderToMerge.id,
+        tableNumber: activeOrderToMerge.tableNumber || cleanTable,
         batchNumber: nextBatchNumber,
         timestamp,
-        items: sanitizedItems,
+        items: sanitizedItems.map((it: any) => ({ ...it, batchNumber: nextBatchNumber, isAddon: true })),
+        type: 'RUNNING' as const,
+        isAddon: true,
       };
-      activeTableOrder.kotBatches = [...currentBatches, newBatch];
+      activeOrderToMerge.kotBatches = [...currentBatches, newBatch];
 
-      // Tag items with their batch number
-      const taggedNewItems = sanitizedItems.map((it: any) => ({ ...it, batchNumber: nextBatchNumber }));
-      activeTableOrder.items = [...(activeTableOrder.items || []), ...taggedNewItems];
+      // Tag items with their batch number and addon indicator
+      const taggedNewItems = sanitizedItems.map((it: any) => ({
+        ...it,
+        batchNumber: nextBatchNumber,
+        addedAt: timestamp,
+        isAddon: true,
+      }));
+      activeOrderToMerge.items = [...(activeOrderToMerge.items || []), ...taggedNewItems];
 
-      // Recalculate financial totals for unified bill
-      const mergedSubtotal = activeTableOrder.items.reduce((acc: number, it: any) => acc + (it.price * it.quantity), 0);
-      activeTableOrder.subtotal = Math.round(mergedSubtotal * 100) / 100;
-      const mergedDiscount = Number(activeTableOrder.discountAmount) || 0;
-      const taxable = Math.max(0, activeTableOrder.subtotal - mergedDiscount);
-      activeTableOrder.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
-      const exactMerged = Math.round((taxable + activeTableOrder.taxAmount) * 100) / 100;
+      // Recalculate unified financial totals for the merged bill
+      const mergedSubtotal = activeOrderToMerge.items.reduce((acc: number, it: any) => acc + (it.price * it.quantity), 0);
+      activeOrderToMerge.subtotal = Math.round(mergedSubtotal * 100) / 100;
+      const mergedDiscount = Number(activeOrderToMerge.discountAmount) || 0;
+      const taxable = Math.max(0, activeOrderToMerge.subtotal - mergedDiscount);
+      activeOrderToMerge.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
+      const exactMerged = Math.round((taxable + activeOrderToMerge.taxAmount) * 100) / 100;
       const mergedFloating = Math.round((exactMerged - Math.floor(exactMerged)) * 100) / 100;
-      activeTableOrder.roundOff = mergedFloating > 0 ? -mergedFloating : 0;
-      activeTableOrder.totalAmount = Math.floor(exactMerged);
-      activeTableOrder.updatedAt = timestamp;
-      if (activeTableOrder.status === 'Completed' || activeTableOrder.status === 'Ready') {
-        activeTableOrder.status = 'Preparing';
+      activeOrderToMerge.roundOff = mergedFloating > 0 ? -mergedFloating : 0;
+      activeOrderToMerge.totalAmount = Math.floor(exactMerged);
+
+      activeOrderToMerge.updatedAt = timestamp;
+      activeOrderToMerge.isMerged = true;
+      activeOrderToMerge.hasAddons = true;
+      activeOrderToMerge.totalRounds = nextBatchNumber;
+      activeOrderToMerge.lastAddonAt = timestamp;
+
+      // Keep device ID attached
+      if (!activeOrderToMerge.deviceId && cleanDeviceId) {
+        activeOrderToMerge.deviceId = cleanDeviceId;
       }
-      // Mark pending new batch for kitchen auto-print
-      activeTableOrder.pendingKotBatch = newBatch;
-      activeTableOrder.billPrintCount = 0; // Unified bill to be printed on checkout
+
+      // Reactivate order to Preparing so kitchen staff is notified to cook the new items
+      if (activeOrderToMerge.status === 'Completed' || activeOrderToMerge.status === 'Ready') {
+        activeOrderToMerge.status = 'Preparing';
+      }
+
+      // Queue new batch for kitchen auto-print
+      activeOrderToMerge.pendingKotBatch = newBatch;
+      activeOrderToMerge.billPrintCount = 0; // Unified bill to be printed on checkout
+      activeOrderToMerge.printCount = 0;
 
       await saveOrders(orders);
+
+      if (redis) {
+        try {
+          await redis.hset(`${getRedisPrefix()}:idempotency`, safeIdempotencyKey, activeOrderToMerge.id);
+        } catch {
+          // ignore
+        }
+      }
+
       return {
         success: true,
-        orderId: activeTableOrder.id,
-        trackingToken: activeTableOrder.trackingToken,
+        orderId: activeOrderToMerge.id,
+        trackingToken: activeOrderToMerge.trackingToken,
         isAddon: true,
+        isMerged: true,
         batchNumber: nextBatchNumber,
         order: {
-          id: activeTableOrder.id,
-          invoiceNo: activeTableOrder.invoiceNo || undefined,
-          tableNumber: activeTableOrder.tableNumber,
-          customerName: activeTableOrder.customerName,
-          status: activeTableOrder.status,
-          createdAt: activeTableOrder.createdAt,
-          updatedAt: activeTableOrder.updatedAt,
-          items: activeTableOrder.items,
-          subtotal: activeTableOrder.subtotal,
-          discountAmount: activeTableOrder.discountAmount || 0,
-          taxAmount: activeTableOrder.taxAmount,
-          roundOff: activeTableOrder.roundOff,
-          totalAmount: activeTableOrder.totalAmount,
-          kotBatches: activeTableOrder.kotBatches,
+          id: activeOrderToMerge.id,
+          invoiceNo: activeOrderToMerge.invoiceNo || undefined,
+          tableNumber: activeOrderToMerge.tableNumber,
+          customerName: activeOrderToMerge.customerName,
+          status: activeOrderToMerge.status,
+          createdAt: activeOrderToMerge.createdAt,
+          updatedAt: activeOrderToMerge.updatedAt,
+          items: activeOrderToMerge.items,
+          subtotal: activeOrderToMerge.subtotal,
+          discountAmount: activeOrderToMerge.discountAmount || 0,
+          taxAmount: activeOrderToMerge.taxAmount,
+          roundOff: activeOrderToMerge.roundOff,
+          totalAmount: activeOrderToMerge.totalAmount,
+          kotBatches: activeOrderToMerge.kotBatches,
+          isMerged: true,
+          totalRounds: nextBatchNumber,
         },
       };
     }
 
+    // NEW CUSTOMER ORDER:
+    // Placed from a new device, or >1 hour has elapsed, or admin POS order
     const orderId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+    const initialItemsWithBatch = sanitizedItems.map((it: any) => ({ ...it, batchNumber: 1, isAddon: false }));
     const newOrder = {
       ...orderData,
       id: orderId,
+      deviceId: cleanDeviceId || undefined,
       trackingToken,
-      items: sanitizedItems,
+      items: initialItemsWithBatch,
       subtotal,
       discountAmount,
       taxAmount,
@@ -1014,12 +1051,31 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
       createdAt: timestamp,
       idempotencyKey: safeIdempotencyKey,
       kotBatches: [
-        { batchNumber: 1, timestamp, items: sanitizedItems }
+        {
+          id: `${orderId}-b1`,
+          orderId,
+          tableNumber: cleanTable,
+          batchNumber: 1,
+          timestamp,
+          items: initialItemsWithBatch,
+          type: 'NEW' as const,
+          isAddon: false
+        }
       ],
+      totalRounds: 1,
+      isMerged: false,
     };
 
     orders.unshift(newOrder);
     await saveOrders(orders);
+
+    if (redis) {
+      try {
+        await redis.hset(`${getRedisPrefix()}:idempotency`, safeIdempotencyKey, orderId);
+      } catch {
+        // ignore
+      }
+    }
 
     return {
       success: true,
@@ -1038,6 +1094,7 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
         roundOff: newOrder.roundOff,
         totalAmount: newOrder.totalAmount,
         kotBatches: newOrder.kotBatches,
+        totalRounds: 1,
       },
     };
   });
@@ -1046,7 +1103,9 @@ export async function placeOrderCore(orderData: any, idempotencyKey: string, isA
 export async function placeOrder(orderData: any, idempotencyKey: string) {
   const cookieStore = await cookies();
   const isAdmin = cookieStore.get('admin_session')?.value === 'authenticated';
-  return placeOrderCore(orderData, idempotencyKey, isAdmin);
+  const cookieDeviceId = cookieStore.get('shifa_customer_device_id')?.value;
+  const deviceId = orderData?.deviceId || cookieDeviceId || '';
+  return placeOrderCore(orderData, idempotencyKey, isAdmin, deviceId);
 }
 
 export async function updateOrderStatus(orderId: string, status: string) {
@@ -1325,6 +1384,10 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
         kotPrintCount: order.kotPrintCount || 0,
         printCount: order.printCount || 0,
         kotBatches: order.kotBatches || undefined,
+        isMerged: order.isMerged || (Array.isArray(order.kotBatches) && order.kotBatches.length > 1),
+        totalRounds: order.totalRounds || (Array.isArray(order.kotBatches) ? order.kotBatches.length : 1),
+        hasAddons: order.hasAddons || false,
+        deviceId: order.deviceId || undefined,
         isOwner,
       },
     };

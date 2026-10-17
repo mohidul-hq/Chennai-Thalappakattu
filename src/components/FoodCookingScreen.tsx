@@ -196,9 +196,14 @@ export default function FoodCookingScreen({
         {/* --- ORDER SUMMARY CARD --- */}
         <div className="p-4 rounded-2xl bg-muted/30 border border-border text-left space-y-3">
           <div className="flex items-center justify-between text-xs font-bold pb-2 border-b border-border/60">
-            <span className="text-foreground flex items-center gap-1.5">
+            <span className="text-foreground flex items-center gap-1.5 flex-wrap">
               <UtensilsCrossed className="w-3.5 h-3.5 text-amber-500" />
               <span>Current Order ({totalItemsCount} items)</span>
+              {order.items.some(i => (i.batchNumber || 1) > 1) && (
+                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/20">
+                  Merged Bill
+                </span>
+              )}
             </span>
             <span className="text-primary font-mono text-sm">₹{order.totalAmount.toFixed(2)}</span>
           </div>
