@@ -881,7 +881,10 @@ export async function placeOrderCore(
     }
 
     const orders = await getOrders();
-    const existing = orders.find((o: any) => o.idempotencyKey === safeIdempotencyKey);
+    const existing = orders.find((o: any) =>
+      o.idempotencyKey === safeIdempotencyKey ||
+      (Array.isArray(o.idempotencyKeys) && o.idempotencyKeys.includes(safeIdempotencyKey))
+    );
     if (existing) {
       return { success: true, orderId: existing.id, trackingToken: existing.trackingToken, note: 'duplicate_prevented' };
     }
@@ -938,6 +941,14 @@ export async function placeOrderCore(
     }
 
     if (activeOrderToMerge) {
+      // Record idempotency key for this add-on to prevent duplicate submission
+      if (!Array.isArray(activeOrderToMerge.idempotencyKeys)) {
+        activeOrderToMerge.idempotencyKeys = activeOrderToMerge.idempotencyKey ? [activeOrderToMerge.idempotencyKey] : [];
+      }
+      if (!activeOrderToMerge.idempotencyKeys.includes(safeIdempotencyKey)) {
+        activeOrderToMerge.idempotencyKeys.push(safeIdempotencyKey);
+      }
+
       // Ensure all existing items have batchNumber 1 if untagged
       const existingItemsWithBatch = (activeOrderToMerge.items || []).map((it: any) => ({
         ...it,
@@ -962,6 +973,7 @@ export async function placeOrderCore(
           ];
       const nextBatchNumber = currentBatches.length + 1;
 
+      // KOT batch contains ONLY the new items ordered in this specific round for kitchen cooking
       const newBatch = {
         id: `${activeOrderToMerge.id}-b${nextBatchNumber}`,
         orderId: activeOrderToMerge.id,
@@ -974,14 +986,29 @@ export async function placeOrderCore(
       };
       activeOrderToMerge.kotBatches = [...currentBatches, newBatch];
 
-      // Tag items with their batch number and addon indicator
-      const taggedNewItems = sanitizedItems.map((it: any) => ({
-        ...it,
-        batchNumber: nextBatchNumber,
-        addedAt: timestamp,
-        isAddon: true,
-      }));
-      activeOrderToMerge.items = [...existingItemsWithBatch, ...taggedNewItems];
+      // Running bill consolidation: if an item is already on the bill, increment quantity instead of adding a duplicate row!
+      const updatedItems = existingItemsWithBatch.map((it: any) => ({ ...it }));
+      for (const newItem of sanitizedItems) {
+        const existingIdx = updatedItems.findIndex((it: any) =>
+          !it.isVoided &&
+          ((it.id !== undefined && newItem.id !== undefined && it.id === newItem.id) ||
+           (it.name && newItem.name && it.name.toLowerCase().trim() === newItem.name.toLowerCase().trim() && Number(it.price) === Number(newItem.price)))
+        );
+        if (existingIdx >= 0) {
+          updatedItems[existingIdx].quantity = (Number(updatedItems[existingIdx].quantity) || 0) + (Number(newItem.quantity) || 1);
+          updatedItems[existingIdx].updatedAt = timestamp;
+          updatedItems[existingIdx].isAddon = true;
+          updatedItems[existingIdx].lastBatchNumber = nextBatchNumber;
+        } else {
+          updatedItems.push({
+            ...newItem,
+            batchNumber: nextBatchNumber,
+            addedAt: timestamp,
+            isAddon: true,
+          });
+        }
+      }
+      activeOrderToMerge.items = updatedItems;
 
       // Recalculate unified financial totals for the merged bill
       const mergedSubtotal = activeOrderToMerge.items.reduce((acc: number, it: any) => acc + (it.price * it.quantity), 0);
@@ -1073,6 +1100,7 @@ export async function placeOrderCore(
       status: initialStatus,
       createdAt: timestamp,
       idempotencyKey: safeIdempotencyKey,
+      idempotencyKeys: [safeIdempotencyKey],
       kotBatches: [
         {
           id: `${orderId}-b1`,
@@ -1244,13 +1272,26 @@ export async function mergeTableOrders(tableNumber: string, primaryOrderId?: str
         };
         currentBatches.push(newBatch);
 
-        const taggedItems = (b.items || []).map((it: any) => ({
-          ...it,
-          batchNumber: batchNum,
-          addedAt: b.timestamp || timestamp,
-          isAddon: true,
-        }));
-        combinedItems.push(...taggedItems);
+        // Consolidate into combinedItems so identical dishes are never duplicated on the table bill
+        for (const item of (b.items || [])) {
+          const existingIdx = combinedItems.findIndex((it: any) =>
+            !it.isVoided &&
+            ((it.id !== undefined && item.id !== undefined && it.id === item.id) ||
+             (it.name && item.name && it.name.toLowerCase().trim() === item.name.toLowerCase().trim() && Number(it.price) === Number(item.price)))
+          );
+          if (existingIdx >= 0) {
+            combinedItems[existingIdx].quantity = (Number(combinedItems[existingIdx].quantity) || 0) + (Number(item.quantity) || 1);
+            combinedItems[existingIdx].updatedAt = timestamp;
+            combinedItems[existingIdx].isAddon = true;
+          } else {
+            combinedItems.push({
+              ...item,
+              batchNumber: batchNum,
+              addedAt: b.timestamp || timestamp,
+              isAddon: true,
+            });
+          }
+        }
       }
 
       // Mark secondary order as merged & cancelled
@@ -1412,7 +1453,15 @@ export async function settleOrderPayment(
   orderId: string,
   paymentMode: PaymentMethod,
   splitPayment?: { cashAmount: number; upiAmount: number; cardAmount?: number },
-  customInvoiceNo?: string
+  customInvoiceNo?: string,
+  updatedData?: {
+    items?: any[];
+    subtotal?: number;
+    discountAmount?: number;
+    taxAmount?: number;
+    roundOff?: number;
+    totalAmount?: number;
+  }
 ) {
   const cleanOrderId = String(orderId || '').trim();
 
@@ -1431,6 +1480,17 @@ export async function settleOrderPayment(
 
     const timestamp = Date.now();
     order.paymentMode = paymentMode;
+
+    if (updatedData) {
+      if (Array.isArray(updatedData.items) && updatedData.items.length > 0) {
+        order.items = updatedData.items;
+      }
+      if (typeof updatedData.subtotal === 'number') order.subtotal = updatedData.subtotal;
+      if (typeof updatedData.discountAmount === 'number') order.discountAmount = updatedData.discountAmount;
+      if (typeof updatedData.taxAmount === 'number') order.taxAmount = updatedData.taxAmount;
+      if (typeof updatedData.roundOff === 'number') order.roundOff = updatedData.roundOff;
+      if (typeof updatedData.totalAmount === 'number') order.totalAmount = updatedData.totalAmount;
+    }
 
     if (paymentMode === 'Split') {
       const cash = Math.round(Number(splitPayment?.cashAmount || 0) * 100) / 100;

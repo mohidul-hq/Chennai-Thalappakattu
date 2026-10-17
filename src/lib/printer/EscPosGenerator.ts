@@ -212,8 +212,26 @@ export class EscPosGenerator {
       : `Table: ${order.tableNumber}`;
     this.line(this.formatter.leftRight(tableLabel, timeLabel));
 
+    const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
+    for (const item of activeBillItems) {
+      const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
+      const existing = consolidatedMap.get(key);
+      if (existing) {
+        existing.quantity += (Number(item.quantity) || 1);
+      } else {
+        consolidatedMap.set(key, {
+          id: item.id,
+          name: item.name,
+          quantity: Number(item.quantity) || 1,
+          price: Number(item.price) || 0,
+        });
+      }
+    }
+    const consolidatedBillItems = Array.from(consolidatedMap.values());
+    const totalBillQuantity = consolidatedBillItems.reduce((acc, i) => acc + i.quantity, 0);
+
     if (isMergedBill) {
-      this.line(this.formatter.leftRight(`Rounds: ${totalRounds} (Add-ons Included)`, `Items: ${activeBillItems.reduce((acc, i) => acc + i.quantity, 0)}`));
+      this.line(this.formatter.leftRight(`Rounds: ${totalRounds} (Combined)`, `Items: ${totalBillQuantity}`));
     }
 
     this.line(this.formatter.divider('-'));
@@ -228,41 +246,15 @@ export class EscPosGenerator {
     this.bold(false);
     this.line(this.formatter.divider('-'));
 
-    // Item rows grouped by round if merged
-    if (isMergedBill) {
-      const batchMap = new Map<number, typeof activeBillItems>();
-      for (const item of activeBillItems) {
-        const bNum = item.batchNumber || 1;
-        if (!batchMap.has(bNum)) batchMap.set(bNum, []);
-        batchMap.get(bNum)!.push(item);
-      }
-      const sortedBatches = Array.from(batchMap.keys()).sort((a, b) => a - b);
-
-      for (const bNum of sortedBatches) {
-        this.bold(true);
-        this.line(bNum === 1 ? '-- Round 1 (Initial) --' : `-- Add-on Round ${bNum} --`);
-        this.bold(false);
-        const bItems = batchMap.get(bNum)!;
-        for (const item of bItems) {
-          const rows = this.formatter.formatItemRow(
-            item.name,
-            item.quantity,
-            item.price,
-            item.price * item.quantity
-          );
-          for (const r of rows) this.line(r);
-        }
-      }
-    } else {
-      for (const item of activeBillItems) {
-        const rows = this.formatter.formatItemRow(
-          item.name,
-          item.quantity,
-          item.price,
-          item.price * item.quantity
-        );
-        for (const r of rows) this.line(r);
-      }
+    // Consolidated item rows
+    for (const item of consolidatedBillItems) {
+      const rows = this.formatter.formatItemRow(
+        item.name,
+        item.quantity,
+        item.price,
+        item.price * item.quantity
+      );
+      for (const r of rows) this.line(r);
     }
 
     this.line(this.formatter.divider('-'));

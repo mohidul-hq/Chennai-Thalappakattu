@@ -277,32 +277,34 @@ export class PrinterService {
           lines.push(formatter.divider('='));
           lines.push(formatter.leftRight(`Inv: #${order.invoiceNo || order.id.slice(-6)}`, new Date(order.createdAt).toLocaleDateString()));
           lines.push(formatter.leftRight(`Table: ${order.tableNumber}`, new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+          const activeItems = (order.items || []).filter(item => !item.isVoided);
+          const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
+          for (const item of activeItems) {
+            const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
+            const existing = consolidatedMap.get(key);
+            if (existing) {
+              existing.quantity += (Number(item.quantity) || 1);
+            } else {
+              consolidatedMap.set(key, {
+                id: item.id,
+                name: item.name,
+                quantity: Number(item.quantity) || 1,
+                price: Number(item.price) || 0,
+              });
+            }
+          }
+          const consolidatedBillItems = Array.from(consolidatedMap.values());
+          const totalBillQuantity = consolidatedBillItems.reduce((acc, i) => acc + i.quantity, 0);
+
           if (isMergedBill) {
-            lines.push(formatter.leftRight(`Rounds: ${totalRounds} (Add-ons)`, `Items: ${order.items.reduce((acc, i) => acc + i.quantity, 0)}`));
+            lines.push(formatter.leftRight(`Rounds: ${totalRounds} (Combined)`, `Items: ${totalBillQuantity}`));
           }
           lines.push(formatter.divider('-'));
           lines.push(formatter.leftRight('ITEM                QTY', 'AMOUNT'));
           lines.push(formatter.divider('-'));
 
-          if (isMergedBill) {
-            const batchMap = new Map<number, typeof order.items>();
-            for (const item of order.items) {
-              const bNum = item.batchNumber || 1;
-              if (!batchMap.has(bNum)) batchMap.set(bNum, []);
-              batchMap.get(bNum)!.push(item);
-            }
-            const sortedBatches = Array.from(batchMap.keys()).sort((a, b) => a - b);
-            for (const bNum of sortedBatches) {
-              lines.push(bNum === 1 ? '-- Round 1 (Initial) --' : `-- Add-on Round ${bNum} --`);
-              const bItems = batchMap.get(bNum)!;
-              for (const item of bItems) {
-                lines.push(...formatter.formatItemRow(item.name, item.quantity, item.price, item.price * item.quantity));
-              }
-            }
-          } else {
-            for (const item of order.items) {
-              lines.push(...formatter.formatItemRow(item.name, item.quantity, item.price, item.price * item.quantity));
-            }
+          for (const item of consolidatedBillItems) {
+            lines.push(...formatter.formatItemRow(item.name, item.quantity, item.price, item.price * item.quantity));
           }
           lines.push(formatter.divider('-'));
           const subtotal = Number(order.subtotal || 0);

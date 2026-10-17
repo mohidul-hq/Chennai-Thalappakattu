@@ -95,6 +95,28 @@ const playAudioFeedback = (type: 'add' | 'settle' | 'remove' = 'add') => {
   }
 };
 
+const consolidateOrderItems = (rawItems: any[]): POSOrderItem[] => {
+  const map = new Map<string, POSOrderItem>();
+  for (const it of rawItems || []) {
+    if (it.isVoided) continue;
+    const key = `${it.id !== undefined ? it.id : ''}_${(it.name || '').toLowerCase().trim()}_${it.price}`;
+    const ex = map.get(key);
+    if (ex) {
+      ex.quantity = (Number(ex.quantity) || 0) + (Number(it.quantity) || 1);
+    } else {
+      map.set(key, {
+        id: it.id,
+        name: it.name,
+        price: Number(it.price) || 0,
+        quantity: Number(it.quantity) || 1,
+        dietary: it.dietary,
+        notes: it.notes || '',
+      });
+    }
+  }
+  return Array.from(map.values());
+};
+
 export default function POSClient({
   categories,
   initialItems,
@@ -562,7 +584,14 @@ export default function POSClient({
       if (isNetworkOnline) {
         try {
           if (settlingOrderId) {
-            const settleRes = await settleOrderPayment(settlingOrderId, selectedPayMode, splitData, invoiceNo);
+            const settleRes = await settleOrderPayment(settlingOrderId, selectedPayMode, splitData, invoiceNo, {
+              items: cart,
+              subtotal,
+              discountAmount,
+              taxAmount,
+              roundOff,
+              totalAmount: grandTotal,
+            });
             if (settleRes && settleRes.success && settleRes.order) {
               placedOrder = {
                 ...settleRes.order,
@@ -997,7 +1026,7 @@ export default function POSClient({
                               setTimeout(() => setSuccessToast(''), 4000);
                               const fresh = await getOrders();
                               setLiveOrders(fresh);
-                              setCart(res.primaryOrder.items || []);
+                              setCart(consolidateOrderItems(res.primaryOrder.items || []));
                               if (res.primaryOrder.customerName) setCustomerName(res.primaryOrder.customerName);
                               setSettlingOrderId(res.primaryOrder.id);
                             } else {
@@ -1032,7 +1061,7 @@ export default function POSClient({
                     <button
                       type="button"
                       onClick={() => {
-                        setCart(activeForSelected.items || []);
+                        setCart(consolidateOrderItems(activeForSelected.items || []));
                         if (activeForSelected.customerName) setCustomerName(activeForSelected.customerName);
                         setSettlingOrderId(activeForSelected.id);
                         playAudioFeedback('add');

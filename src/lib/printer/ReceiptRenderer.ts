@@ -164,78 +164,52 @@ export class ReceiptRenderer {
         : Math.max(maxItemBatch, isMergedBill ? 2 : 1)
     );
 
-    // Group items by batchNumber if merged, or render flat if single batch
-    let itemRows = '';
-    if (isMergedBill) {
-      const batchMap = new Map<number, typeof activeBillItems>();
-      for (const item of activeBillItems) {
-        const bNum = item.batchNumber || 1;
-        if (!batchMap.has(bNum)) batchMap.set(bNum, []);
-        batchMap.get(bNum)!.push(item);
+    // Consolidate bill items so identical dishes appear as a single row with combined quantity
+    const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number; isAddon?: boolean }>();
+    for (const item of activeBillItems) {
+      const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
+      const existing = consolidatedMap.get(key);
+      if (existing) {
+        existing.quantity += (Number(item.quantity) || 1);
+        if (item.isAddon || (item.batchNumber && item.batchNumber > 1)) existing.isAddon = true;
+      } else {
+        consolidatedMap.set(key, {
+          id: item.id,
+          name: item.name,
+          quantity: Number(item.quantity) || 1,
+          price: Number(item.price) || 0,
+          isAddon: Boolean(item.isAddon || (item.batchNumber && item.batchNumber > 1)),
+        });
       }
-      const sortedBatches = Array.from(batchMap.keys()).sort((a, b) => a - b);
+    }
+    const consolidatedBillItems = Array.from(consolidatedMap.values());
+    const totalBillQuantity = consolidatedBillItems.reduce((acc, i) => acc + i.quantity, 0);
 
-      itemRows = sortedBatches.map(bNum => {
-        const bItems = batchMap.get(bNum)!;
-        const bHeader = `
-          <tr style="background: #f1f5f9;">
-            <td colspan="${is58mm ? 3 : 4}" class="bold" style="padding: 3px 4px; font-size: 0.85em; text-transform: uppercase; border-top: 1px dashed #666; border-bottom: 1px dashed #666;">
-              ${bNum === 1 ? '▶ ROUND 1 (INITIAL ORDER)' : `▶ ROUND ${bNum} (ADD-ON ORDER)`}
-            </td>
+    const itemRows = consolidatedBillItems
+      .map(item => {
+        const amt = (item.price * item.quantity).toFixed(2);
+        if (is58mm) {
+          return `
+            <tr>
+              <td colspan="3" class="bold" style="padding-top: 3px;">${item.name}</td>
+            </tr>
+            <tr>
+              <td style="width: 30%; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
+              <td style="width: 35%; text-align: right; color: #555;">₹${item.price.toFixed(0)}</td>
+              <td style="width: 35%; text-align: right;" class="bold">₹${amt}</td>
+            </tr>
+          `;
+        }
+        return `
+          <tr>
+            <td style="width: 48%;" class="bold">${item.name}</td>
+            <td style="width: 17%; text-align: center; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
+            <td style="width: 15%; text-align: right;">₹${item.price.toFixed(0)}</td>
+            <td style="width: 20%; text-align: right;" class="bold">₹${amt}</td>
           </tr>
         `;
-        const bRows = bItems.map(item => {
-          const amt = (item.price * item.quantity).toFixed(2);
-          if (is58mm) {
-            return `
-              <tr>
-                <td colspan="3" class="bold" style="padding-top: 3px;">${item.name}</td>
-              </tr>
-              <tr>
-                <td style="width: 30%; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
-                <td style="width: 35%; text-align: right; color: #555;">₹${item.price.toFixed(0)}</td>
-                <td style="width: 35%; text-align: right;" class="bold">₹${amt}</td>
-              </tr>
-            `;
-          }
-          return `
-            <tr>
-              <td style="width: 48%;" class="bold">${item.name}</td>
-              <td style="width: 17%; text-align: center; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
-              <td style="width: 15%; text-align: right;">₹${item.price.toFixed(0)}</td>
-              <td style="width: 20%; text-align: right;" class="bold">₹${amt}</td>
-            </tr>
-          `;
-        }).join('');
-        return bHeader + bRows;
-      }).join('');
-    } else {
-      itemRows = activeBillItems
-        .map(item => {
-          const amt = (item.price * item.quantity).toFixed(2);
-          if (is58mm) {
-            return `
-              <tr>
-                <td colspan="3" class="bold" style="padding-top: 3px;">${item.name}</td>
-              </tr>
-              <tr>
-                <td style="width: 30%; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
-                <td style="width: 35%; text-align: right; color: #555;">₹${item.price.toFixed(0)}</td>
-                <td style="width: 35%; text-align: right;" class="bold">₹${amt}</td>
-              </tr>
-            `;
-          }
-          return `
-            <tr>
-              <td style="width: 48%;" class="bold">${item.name}</td>
-              <td style="width: 17%; text-align: center; font-weight: bold; font-family: monospace;">${item.quantity}×</td>
-              <td style="width: 15%; text-align: right;">₹${item.price.toFixed(0)}</td>
-              <td style="width: 20%; text-align: right;" class="bold">₹${amt}</td>
-            </tr>
-          `;
-        })
-        .join('');
-    }
+      })
+      .join('');
 
     const timeStr = new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const dateStr = new Date(order.createdAt).toLocaleDateString();
@@ -283,7 +257,7 @@ export class ReceiptRenderer {
           ${isMergedBill ? `
           <div style="display: flex; justify-content: space-between; margin-top: 2px; font-size: 0.85em; color: #333;">
             <span>Rounds: ${totalRounds} (Original + Add-ons)</span>
-            <span>${activeBillItems.reduce((acc, i) => acc + i.quantity, 0)} Items Total</span>
+            <span>${totalBillQuantity} Items Total</span>
           </div>
           ` : ''}
         </div>

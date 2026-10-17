@@ -28,6 +28,8 @@ export interface CookingOrderData {
     quantity: number;
     dietary?: string;
     batchNumber?: number;
+    isVoided?: boolean;
+    isAddon?: boolean;
   }>;
   totalAmount: number;
   totalRounds?: number;
@@ -82,7 +84,9 @@ export default function FoodCookingScreen({
     ]);
   }, [order.items]);
 
-  const totalItemsCount = order.items.reduce((acc, i) => acc + i.quantity, 0);
+  const totalItemsCount = (order.items || [])
+    .filter(i => !i.isVoided)
+    .reduce((acc, i) => acc + (Number(i.quantity) || 1), 0);
 
   return (
     <div className={`w-full flex flex-col bg-card border border-border rounded-3xl shadow-2xl overflow-hidden ${isModal ? 'max-h-[90vh]' : 'min-h-[500px]'}`}>
@@ -213,43 +217,42 @@ export default function FoodCookingScreen({
 
           <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
             {(() => {
-              const isMultiRound = order.items.some(i => (i.batchNumber || 1) > 1);
-              if (!isMultiRound) {
-                return order.items.map((item, idx) => (
-                  <div key={idx} className="flex justify-between items-center text-xs">
-                    <div className="flex items-center gap-2 truncate">
-                      <span className="font-bold text-foreground font-mono text-[11px]">{item.quantity}x</span>
-                      <span className="text-foreground/90 truncate">{item.name}</span>
-                    </div>
-                    <span className="text-muted-foreground font-mono shrink-0 ml-2">₹{(item.price * item.quantity).toFixed(0)}</span>
-                  </div>
-                ));
+              const activeItems = (order.items || []).filter(i => !i.isVoided);
+              const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number; isAddon?: boolean }>();
+              for (const item of activeItems) {
+                const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
+                const existing = consolidatedMap.get(key);
+                if (existing) {
+                  existing.quantity += (Number(item.quantity) || 1);
+                  if (item.isAddon || (item.batchNumber && item.batchNumber > 1)) existing.isAddon = true;
+                } else {
+                  consolidatedMap.set(key, {
+                    id: item.id,
+                    name: item.name,
+                    quantity: Number(item.quantity) || 1,
+                    price: Number(item.price) || 0,
+                    isAddon: Boolean(item.isAddon || (item.batchNumber && item.batchNumber > 1)),
+                  });
+                }
               }
+              const displayItems = Array.from(consolidatedMap.values());
 
-              // Group by round
-              const roundsMap = new Map<number, typeof order.items>();
-              for (const item of order.items) {
-                const bNum = item.batchNumber || 1;
-                if (!roundsMap.has(bNum)) roundsMap.set(bNum, []);
-                roundsMap.get(bNum)!.push(item);
-              }
-              const sortedRounds = Array.from(roundsMap.keys()).sort((a, b) => a - b);
-
-              return sortedRounds.map(rNum => (
-                <div key={rNum} className="space-y-1">
-                  <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground bg-muted/60 px-2 py-0.5 rounded flex items-center justify-between">
-                    <span>{rNum === 1 ? 'Round 1 (Initial)' : `Round ${rNum} (Add-on)`}</span>
-                    <span>{roundsMap.get(rNum)!.reduce((acc, i) => acc + i.quantity, 0)} items</span>
+              return displayItems.map((item, idx) => (
+                <div key={idx} className="flex justify-between items-center text-xs">
+                  <div className="flex items-center gap-2 truncate">
+                    <span className="font-bold text-foreground font-mono text-[11px] px-1.5 py-0.5 bg-muted rounded min-w-[22px] text-center shrink-0">
+                      {item.quantity}x
+                    </span>
+                    <span className="text-foreground/90 truncate font-medium">{item.name}</span>
+                    {item.isAddon && (
+                      <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1 py-0.2 rounded shrink-0">
+                        Add-on
+                      </span>
+                    )}
                   </div>
-                  {roundsMap.get(rNum)!.map((item, idx) => (
-                    <div key={idx} className="flex justify-between items-center text-xs pl-2">
-                      <div className="flex items-center gap-2 truncate">
-                        <span className="font-bold text-foreground font-mono text-[11px]">{item.quantity}x</span>
-                        <span className="text-foreground/90 truncate">{item.name}</span>
-                      </div>
-                      <span className="text-muted-foreground font-mono shrink-0 ml-2">₹{(item.price * item.quantity).toFixed(0)}</span>
-                    </div>
-                  ))}
+                  <span className="text-muted-foreground font-mono shrink-0 ml-2 font-bold">
+                    ₹{(item.price * item.quantity).toFixed(0)}
+                  </span>
                 </div>
               ));
             })()}

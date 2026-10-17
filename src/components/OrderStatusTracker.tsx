@@ -34,6 +34,9 @@ export interface OrderStatusData {
     price: number;
     quantity: number;
     dietary?: string;
+    batchNumber?: number;
+    isVoided?: boolean;
+    isAddon?: boolean;
   }>;
   totalAmount: number;
   kotPrintCount?: number;
@@ -276,7 +279,9 @@ export default function OrderStatusTracker({
     setTimeout(() => setWaiterCalled(false), 4000);
   };
 
-  const totalItemCount = order?.items?.reduce((sum, item) => sum + (item.quantity || 1), 0) || 0;
+  const totalItemCount = (order?.items || [])
+    .filter(item => !item.isVoided)
+    .reduce((sum, item) => sum + (Number(item.quantity) || 1), 0);
 
   return (
     <div className={`w-full max-w-[420px] mx-auto bg-background text-foreground flex flex-col font-sans ${isModal ? 'h-full max-h-[92vh] rounded-[28px] overflow-hidden shadow-2xl border border-border/80' : 'min-h-screen'}`}>
@@ -590,54 +595,74 @@ export default function OrderStatusTracker({
                 </div>
               </button>
 
-              {showItemDetails && (
-                <div className="px-4 pb-4 pt-1 border-t border-border/60 space-y-2">
-                  <div className="divide-y divide-border/40">
-                    {order.items?.map((item, idx) => (
-                      <div key={idx} className="py-2 flex items-center justify-between text-xs">
-                        <div className="flex items-center gap-2 min-w-0 pr-2">
-                          <span className="font-bold text-[11px] px-1.5 py-0.5 bg-muted rounded text-foreground min-w-[22px] text-center shrink-0">
-                            {item.quantity}×
-                          </span>
-                          <span className="font-semibold text-foreground truncate">
-                            {item.name}
+              {showItemDetails && (() => {
+                const activeItems = (order.items || []).filter(item => !item.isVoided);
+                const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
+                for (const item of activeItems) {
+                  const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
+                  const existing = consolidatedMap.get(key);
+                  if (existing) {
+                    existing.quantity += (Number(item.quantity) || 1);
+                  } else {
+                    consolidatedMap.set(key, {
+                      id: item.id,
+                      name: item.name,
+                      quantity: Number(item.quantity) || 1,
+                      price: Number(item.price) || 0,
+                    });
+                  }
+                }
+                const displayItems = Array.from(consolidatedMap.values());
+
+                return (
+                  <div className="px-4 pb-4 pt-1 border-t border-border/60 space-y-2">
+                    <div className="divide-y divide-border/40">
+                      {displayItems.map((item, idx) => (
+                        <div key={idx} className="py-2 flex items-center justify-between text-xs">
+                          <div className="flex items-center gap-2 min-w-0 pr-2">
+                            <span className="font-bold text-[11px] px-1.5 py-0.5 bg-muted rounded text-foreground min-w-[22px] text-center shrink-0">
+                              {item.quantity}×
+                            </span>
+                            <span className="font-semibold text-foreground truncate">
+                              {item.name}
+                            </span>
+                          </div>
+                          <span className="font-bold text-foreground shrink-0">
+                            ₹{item.price * item.quantity}
                           </span>
                         </div>
-                        <span className="font-bold text-foreground shrink-0">
-                          ₹{item.price * item.quantity}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
 
-                  <div className="pt-2.5 border-t border-border/60 flex items-center justify-between text-xs">
-                    <span className="font-bold text-foreground">Total Bill</span>
-                    <span className="text-sm font-extrabold text-primary">₹{order.totalAmount}</span>
-                  </div>
+                    <div className="pt-2.5 border-t border-border/60 flex items-center justify-between text-xs">
+                      <span className="font-bold text-foreground">Total Bill</span>
+                      <span className="text-sm font-extrabold text-primary">₹{order.totalAmount}</span>
+                    </div>
 
-                  {/* Order Reference Pill */}
-                  <div className="pt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
-                    <span className="font-mono">ID: {orderId}</span>
-                    <button
-                      type="button"
-                      onClick={handleCopyOrderId}
-                      className="flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
-                    >
-                      {copiedId ? (
-                        <>
-                          <Check className="w-3 h-3 text-emerald-500" />
-                          <span>Copied</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3 h-3" />
-                          <span>Copy ID</span>
-                        </>
-                      )}
-                    </button>
+                    {/* Order Reference Pill */}
+                    <div className="pt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span className="font-mono">ID: {orderId}</span>
+                      <button
+                        type="button"
+                        onClick={handleCopyOrderId}
+                        className="flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline cursor-pointer"
+                      >
+                        {copiedId ? (
+                          <>
+                            <Check className="w-3 h-3 text-emerald-500" />
+                            <span>Copied</span>
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="w-3 h-3" />
+                            <span>Copy ID</span>
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
-                </div>
-              )}
+                );
+              })()}
             </div>
 
             {/* Waiter Service Notification Toast */}

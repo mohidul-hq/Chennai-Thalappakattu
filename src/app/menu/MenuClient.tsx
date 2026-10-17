@@ -45,6 +45,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [tableNumber, setTableNumber] = useState(_urlTable);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const isSubmittingRef = useRef(false);
   
   // Live Order Tracking state
   const [activeOrderId, setActiveOrderId] = useState<string>('');
@@ -215,7 +216,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
   const getCartItemQuantity = (id: number) => cart.find(i => i.id === id)?.quantity || 0;
 
   const handlePlaceOrder = async () => {
-    if (isSubmitting) return;
+    if (isSubmitting || isSubmittingRef.current) return;
     if (!tableNumber.trim()) {
       alert("Please enter your Table Number or Your Name.");
       return;
@@ -224,6 +225,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
       return;
     }
     
+    isSubmittingRef.current = true;
     setIsSubmitting(true);
     const deviceId = getOrCreateCustomerDeviceId();
     const finalTable = (tableNumber.trim() || activeOrderData?.tableNumber || '').trim();
@@ -304,13 +306,26 @@ export default function MenuClient({ items, categories, settings }: { items: any
           }
         }
 
-        // Keep all existing items and append new items into the bill!
+        // Keep all existing items and consolidate new items into the bill!
         if (res.order) {
           setActiveOrderData(res.order);
         } else if (res.isAddon && activeOrderData) {
+          const existingList = (activeOrderData.items || []).map((it: any) => ({ ...it }));
+          for (const cItem of cart) {
+            const exIdx = existingList.findIndex((it: any) =>
+              (it.id !== undefined && cItem.id !== undefined && it.id === cItem.id) ||
+              (it.name && cItem.name && it.name.toLowerCase().trim() === cItem.name.toLowerCase().trim() && Number(it.price) === Number(cItem.price))
+            );
+            if (exIdx >= 0) {
+              existingList[exIdx].quantity = (Number(existingList[exIdx].quantity) || 0) + (Number(cItem.quantity) || 1);
+              existingList[exIdx].isAddon = true;
+            } else {
+              existingList.push({ ...cItem, isAddon: true });
+            }
+          }
           setActiveOrderData({
             ...activeOrderData,
-            items: [...(activeOrderData.items || []), ...cart],
+            items: existingList,
             totalAmount: (Number(activeOrderData.totalAmount) || 0) + getCartTotal(),
           });
         } else {
@@ -353,6 +368,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
     } catch (err: any) {
       alert(err?.message || "Failed to place order. Please try again.");
     } finally {
+      isSubmittingRef.current = false;
       setIsSubmitting(false);
     }
   };
