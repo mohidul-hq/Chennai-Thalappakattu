@@ -58,21 +58,32 @@ export default function PrintPreviewModal({
 
     const generatePreview = async () => {
       if (activeTab === 'kot') {
-        const isTargetAddon = kot?.type === 'RUNNING' || (kot?.batchNumber || 1) > 1 || Boolean(kot?.isAddon);
-        const targetKot: KOTBatch = kot || {
-          id: 'KOT-' + Date.now(),
-          batchNumber: order?.kotBatches?.length || 1,
-          timestamp: order?.createdAt || Date.now(),
-          orderId: order?.id || 'ORD-001',
-          tableNumber: order?.tableNumber || '1',
-          type: (order?.kotBatches?.length || 1) > 1 ? 'RUNNING' : 'NEW',
-          items: order?.items || [],
-          isAddon: isTargetAddon,
-        };
+        let targetKot: KOTBatch;
+        if (kot) {
+          targetKot = kot;
+        } else if (order?.pendingKotBatch) {
+          targetKot = order.pendingKotBatch;
+        } else if (Array.isArray(order?.kotBatches) && order.kotBatches.length > 0) {
+          targetKot = order.kotBatches[order.kotBatches.length - 1];
+        } else {
+          targetKot = {
+            id: 'KOT-' + Date.now(),
+            batchNumber: 1,
+            timestamp: order?.createdAt || Date.now(),
+            orderId: order?.id || 'ORD-001',
+            tableNumber: order?.tableNumber || '1',
+            type: 'NEW',
+            items: order?.items || [],
+            isAddon: false,
+          };
+        }
         const html = ReceiptRenderer.renderKOTHtml(targetKot, false, config.paperWidth);
         setPreviewHtml(html);
       } else if (order) {
         // Ensure order has all required fields
+        const isMerged = Boolean(order.isMerged || (Array.isArray(order.kotBatches) && order.kotBatches.length > 1) || (order.totalRounds && order.totalRounds > 1));
+        const totalRounds = order.totalRounds || (Array.isArray(order.kotBatches) ? order.kotBatches.length : 1);
+
         const normalizedOrder: POSOrder = {
           id: order.id || 'ORD-001',
           invoiceNo: order.invoiceNo,
@@ -87,8 +98,9 @@ export default function PrintPreviewModal({
           status: order.status || 'New',
           createdAt: order.createdAt || Date.now(),
           kotBatches: order.kotBatches || undefined,
-          isMerged: order.isMerged || (Array.isArray(order.kotBatches) && order.kotBatches.length > 1),
-          totalRounds: order.totalRounds || order.kotBatches?.length || undefined,
+          isMerged,
+          totalRounds,
+          hasAddons: Boolean(order.hasAddons || isMerged),
         };
 
         const html = await ReceiptRenderer.renderCustomerBillHtml(

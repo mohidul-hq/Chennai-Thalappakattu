@@ -41,6 +41,7 @@ import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 import ZReportModal from '@/components/admin/ZReportModal';
 import { getBusinessDateKey } from '@/lib/reports';
+import { KOTBatch } from '@/lib/printer/types';
 
 interface ToastItem {
   id: string;
@@ -445,20 +446,46 @@ export default function OrdersClient({
     const tableLabel = order.tableNumber?.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${order.tableNumber}`;
     setPrintingOrderId(order.id);
     setPrintingAction('kot');
-    addToast('info', `Printing 1 KOT for ${tableLabel}...`);
+    addToast('info', `Printing KOT for ${tableLabel}...`);
 
     try {
       // Mark order so auto-print doesn't duplicate it
       autoPrintedIdsRef.current.add(order.id);
 
       const isDup = (order.kotPrintCount || 0) > 0;
-      const kotBatch = {
-        id: 'KOT-' + Date.now(),
-        batchNumber: (order.kotPrintCount || 0) + 1,
+      
+      // Select the correct batch: pending batch takes precedence, then latest batch, or batch 1
+      let targetBatch: any = null;
+      if (order.pendingKotBatch) {
+        targetBatch = order.pendingKotBatch;
+      } else if (Array.isArray(order.kotBatches) && order.kotBatches.length > 0) {
+        targetBatch = order.kotBatches[order.kotBatches.length - 1];
+      }
+
+      const isAddon = Boolean(
+        targetBatch?.isAddon ||
+        targetBatch?.type === 'RUNNING' ||
+        (targetBatch?.batchNumber && targetBatch.batchNumber > 1) ||
+        (order.isMerged && order.totalRounds && order.totalRounds > 1)
+      );
+
+      const kotBatch: KOTBatch = targetBatch ? {
+        id: targetBatch.id || `${order.id}-b${targetBatch.batchNumber || 1}`,
+        batchNumber: targetBatch.batchNumber || 1,
+        timestamp: targetBatch.timestamp || order.createdAt || Date.now(),
+        orderId: order.id,
+        tableNumber: String(targetBatch.tableNumber || order.tableNumber || '1'),
+        type: isAddon ? 'RUNNING' : 'NEW',
+        isAddon,
+        items: targetBatch.items || order.items || [],
+      } : {
+        id: `${order.id}-b1`,
+        batchNumber: 1,
         timestamp: order.createdAt || Date.now(),
         orderId: order.id,
-        tableNumber: order.tableNumber || '1',
+        tableNumber: String(order.tableNumber || '1'),
         type: 'NEW' as const,
+        isAddon: false,
         items: order.items || [],
       };
 
@@ -471,7 +498,8 @@ export default function OrdersClient({
         await recordOrderPrint(order.id, 'kot');
         const fresh = await getOrders();
         setOrders(fresh);
-        addToast('success', `1 KOT directly printed for ${tableLabel} ${kitchenPrinter ? `(${kitchenPrinter})` : ''}`);
+        const batchTag = isAddon ? `Add-on Round #${kotBatch.batchNumber}` : 'Initial';
+        addToast('success', `KOT (${batchTag}) printed for ${tableLabel} ${kitchenPrinter ? `(${kitchenPrinter})` : ''}`);
       } else {
         addToast('error', res.message || 'Failed to print KOT');
       }
@@ -491,6 +519,13 @@ export default function OrdersClient({
     addToast('info', `Printing Bill for ${tableLabel}...`);
 
     try {
+      const isMergedBill = Boolean(
+        order.isMerged ||
+        (Array.isArray(order.kotBatches) && order.kotBatches.length > 1) ||
+        (order.totalRounds && order.totalRounds > 1)
+      );
+      const totalRounds = order.totalRounds || (Array.isArray(order.kotBatches) ? order.kotBatches.length : 1);
+
       const normalizedOrder = {
         id: order.id,
         invoiceNo: order.invoiceNo,
@@ -505,6 +540,10 @@ export default function OrdersClient({
         paymentMode: order.paymentMode || 'Cash',
         status: order.status || 'New',
         createdAt: order.createdAt || Date.now(),
+        isMerged: isMergedBill,
+        totalRounds,
+        hasAddons: Boolean(order.hasAddons || isMergedBill),
+        kotBatches: order.kotBatches,
       };
 
       const frontDeskPrinter = printerConfig?.frontDeskPrinterName || printerConfig?.windowsPrinterName || '';
@@ -522,7 +561,7 @@ export default function OrdersClient({
         await recordOrderPrint(order.id, 'bill');
         const fresh = await getOrders();
         setOrders(fresh);
-        addToast('success', `Customer Bill directly printed for ${tableLabel} ${frontDeskPrinter ? `(${frontDeskPrinter})` : ''}`);
+        addToast('success', `Customer Bill ${isMergedBill ? `(Merged, ${totalRounds} Rounds)` : ''} printed for ${tableLabel} ${frontDeskPrinter ? `(${frontDeskPrinter})` : ''}`);
       } else {
         addToast('error', res.message || 'Failed to print Bill');
       }
@@ -544,15 +583,47 @@ export default function OrdersClient({
     try {
       autoPrintedIdsRef.current.add(order.id);
 
-      const kotBatch = {
-        id: 'KOT-' + Date.now(),
-        batchNumber: (order.kotPrintCount || 0) + 1,
+      // Select batch
+      let targetBatch: any = null;
+      if (order.pendingKotBatch) {
+        targetBatch = order.pendingKotBatch;
+      } else if (Array.isArray(order.kotBatches) && order.kotBatches.length > 0) {
+        targetBatch = order.kotBatches[order.kotBatches.length - 1];
+      }
+
+      const isAddon = Boolean(
+        targetBatch?.isAddon ||
+        targetBatch?.type === 'RUNNING' ||
+        (targetBatch?.batchNumber && targetBatch.batchNumber > 1) ||
+        (order.isMerged && order.totalRounds && order.totalRounds > 1)
+      );
+
+      const kotBatch: KOTBatch = targetBatch ? {
+        id: targetBatch.id || `${order.id}-b${targetBatch.batchNumber || 1}`,
+        batchNumber: targetBatch.batchNumber || 1,
+        timestamp: targetBatch.timestamp || order.createdAt || Date.now(),
+        orderId: order.id,
+        tableNumber: String(targetBatch.tableNumber || order.tableNumber || '1'),
+        type: isAddon ? 'RUNNING' : 'NEW',
+        isAddon,
+        items: targetBatch.items || order.items || [],
+      } : {
+        id: `${order.id}-b1`,
+        batchNumber: 1,
         timestamp: order.createdAt || Date.now(),
         orderId: order.id,
-        tableNumber: order.tableNumber || '1',
+        tableNumber: String(order.tableNumber || '1'),
         type: 'NEW' as const,
+        isAddon: false,
         items: order.items || [],
       };
+
+      const isMergedBill = Boolean(
+        order.isMerged ||
+        (Array.isArray(order.kotBatches) && order.kotBatches.length > 1) ||
+        (order.totalRounds && order.totalRounds > 1)
+      );
+      const totalRounds = order.totalRounds || (Array.isArray(order.kotBatches) ? order.kotBatches.length : 1);
 
       const normalizedOrder = {
         id: order.id,
@@ -568,6 +639,10 @@ export default function OrdersClient({
         paymentMode: order.paymentMode || 'Cash',
         status: order.status || 'New',
         createdAt: order.createdAt || Date.now(),
+        isMerged: isMergedBill,
+        totalRounds,
+        hasAddons: Boolean(order.hasAddons || isMergedBill),
+        kotBatches: order.kotBatches,
       };
 
       const kitchenPrinter = printerConfig?.kitchenPrinterName || printerConfig?.windowsPrinterName || '';
@@ -842,11 +917,21 @@ export default function OrdersClient({
             <button
               onClick={() => handleDirectPrintKOT(order)}
               disabled={printingOrderId === order.id}
-              className="px-2.5 py-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20 font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
-              title="Direct Print 1 copy of Kitchen Ticket (KOT)"
+              className={`px-2.5 py-1.5 rounded-lg border font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs ${
+                order.pendingKotBatch
+                  ? 'border-amber-500 bg-amber-500 text-white animate-pulse'
+                  : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+              }`}
+              title={order.pendingKotBatch ? `Print Pending Add-on KOT (Round #${order.pendingKotBatch.batchNumber})` : 'Direct Print Kitchen Ticket (KOT)'}
             >
               <Printer className="w-3.5 h-3.5" />
-              <span>KOT</span>
+              <span>
+                {order.pendingKotBatch
+                  ? `Add-on KOT #${order.pendingKotBatch.batchNumber}`
+                  : (order.isMerged && (order.totalRounds || 1) > 1)
+                  ? `KOT (R#${order.totalRounds})`
+                  : 'KOT'}
+              </span>
             </button>
             <button
               onClick={() => handleDirectPrintBill(order)}
@@ -855,7 +940,7 @@ export default function OrdersClient({
               title="Direct Print 1 copy of Customer Bill"
             >
               <Receipt className="w-3.5 h-3.5" />
-              <span>Bill</span>
+              <span>{order.isMerged ? `Merged Bill (${order.totalRounds || 2}R)` : 'Bill'}</span>
             </button>
             <button
               onClick={() => handleDirectPrintBoth(order)}

@@ -247,12 +247,15 @@ export default function AdminBackgroundPrinter() {
                 orderId: order.id,
                 tableNumber: String(order.tableNumber || 'Takeaway'),
                 type: 'RUNNING',
+                isAddon: true,
                 items: (pending.items || []).map((it: any) => ({
                   id: it.id,
                   name: it.name,
                   quantity: it.quantity,
                   notes: it.notes,
                   dietary: it.dietary,
+                  batchNumber: batchNum,
+                  isAddon: true,
                 })),
               };
 
@@ -282,13 +285,18 @@ export default function AdminBackgroundPrinter() {
 
             const unprintedEligibleOrders = merged.filter((order) => {
               if (!order || !order.id) return false;
-              const createdAt = Number(order.createdAt) || now;
-              const isRecent = now - createdAt <= MAX_AUTO_PRINT_AGE_MS;
+              const lastActivity = Number(order.lastAddonAt) || Number(order.updatedAt) || Number(order.createdAt) || now;
+              const isRecent = now - lastActivity <= MAX_AUTO_PRINT_AGE_MS;
               const isActive = order.status !== 'Completed' && order.status !== 'Cancelled';
+              
+              const isMerged = Boolean(order.isMerged || (order.totalRounds && order.totalRounds > 1));
+              const currentRound = order.totalRounds || 1;
+              const billPrintKey = isMerged ? `${order.id}_r${currentRound}` : order.id;
+
               const isUnprinted =
                 (!order.billPrintCount || order.billPrintCount === 0) &&
                 (!order.printCount || order.printCount === 0) &&
-                !autoPrintedBillIdsRef.current.has(order.id);
+                !autoPrintedBillIdsRef.current.has(billPrintKey);
 
               return isRecent && isActive && isUnprinted;
             });
@@ -296,7 +304,11 @@ export default function AdminBackgroundPrinter() {
             unprintedEligibleOrders.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
 
             for (const order of unprintedEligibleOrders) {
-              const lockAcquired = tryAcquirePrintLock(order.id, 'bill');
+              const isMerged = Boolean(order.isMerged || (order.totalRounds && order.totalRounds > 1));
+              const currentRound = order.totalRounds || 1;
+              const billPrintKey = isMerged ? `${order.id}_r${currentRound}` : order.id;
+
+              const lockAcquired = tryAcquirePrintLock(billPrintKey, 'bill');
               if (!lockAcquired) continue;
 
               const subtotal = Number(order.subtotal) || Number(order.totalAmount) || 0;
@@ -324,6 +336,10 @@ export default function AdminBackgroundPrinter() {
                 paymentMode: order.paymentMode || 'Cash',
                 status: order.status || 'New',
                 createdAt: order.createdAt || Date.now(),
+                isMerged: Boolean(order.isMerged || (order.totalRounds && order.totalRounds > 1)),
+                totalRounds: order.totalRounds || (order.kotBatches ? order.kotBatches.length : 1),
+                hasAddons: Boolean(order.hasAddons || (order.totalRounds && order.totalRounds > 1)),
+                kotBatches: order.kotBatches,
               };
 
               try {
@@ -337,14 +353,15 @@ export default function AdminBackgroundPrinter() {
                   }
                 );
                 if (res.success) {
+                  commitBillPrinted(billPrintKey);
                   commitBillPrinted(order.id);
                   await recordOrderPrint(order.id, 'bill');
                 } else {
-                  releasePrintLock(order.id, 'bill');
+                  releasePrintLock(billPrintKey, 'bill');
                 }
               } catch (err) {
                 console.warn('Background Front Desk auto-print bill error:', err);
-                releasePrintLock(order.id, 'bill');
+                releasePrintLock(billPrintKey, 'bill');
               }
 
               // Auto-transition to Preparing after printing

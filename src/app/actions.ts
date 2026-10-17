@@ -890,38 +890,60 @@ export async function placeOrderCore(
     // If an order comes from ANY other device or no deviceId is provided, treat it as a new customer.
     let activeOrderToMerge: any = null;
 
+    const normalizeTable = (tbl: any): string => {
+      if (!tbl) return '';
+      return String(tbl).trim().toLowerCase().replace(/^table\s*[-_:]*\s*/i, '').trim();
+    };
+    const incomingNormTable = normalizeTable(cleanTable);
+
     if (!isPosOrder && cleanDeviceId) {
-      // A. Candidate order ID match (must belong to this same device & within 1 hour)
+      // Helper to determine if an existing order is eligible for merging
+      const isEligibleOrder = (o: any): boolean => {
+        if (!o || o.status === 'Cancelled') return false;
+
+        // An order that already has an invoice number or was completed and settled with payment cannot be reopened
+        if (o.invoiceNo || o.isSettled) return false;
+        if (o.status === 'Completed' && o.paymentMode && String(o.paymentMode).toLowerCase() !== 'pending') {
+          return false;
+        }
+
+        // Must match exact same device ID
+        if (!o.deviceId || o.deviceId !== cleanDeviceId) return false;
+
+        // Must match exact same table (normalized, e.g. "4" === "Table 4")
+        if (normalizeTable(o.tableNumber) !== incomingNormTable) return false;
+
+        // Must be placed within the 1-hour active dining window
+        const orderStartTime = Number(o.createdAt) || Number(o.updatedAt) || timestamp;
+        const isWithinOneHour = (timestamp - orderStartTime) <= ONE_HOUR_MS && (timestamp - orderStartTime) >= 0;
+        return isWithinOneHour;
+      };
+
+      // A. Candidate order ID match (must belong to this same device & table & within 1 hour)
       const candidateId = String(orderData.existingOrderId || orderData.activeOrderId || '').trim().toUpperCase();
       if (candidateId) {
         activeOrderToMerge = orders.find((o: any) => {
-          if (!o || o.status === 'Cancelled') return false;
-          const oid = String(o.id || '').trim().toUpperCase();
+          const oid = String(o?.id || '').trim().toUpperCase();
           const matchesId = oid === candidateId || oid === `ORD-${candidateId}` || (candidateId.startsWith('ORD-') && oid === candidateId.slice(4));
           if (!matchesId) return false;
-
-          // Strictly verify device ID matches AND order placed within 1 hour
-          const isSameDevice = o.deviceId && o.deviceId === cleanDeviceId;
-          const orderCreated = Number(o.createdAt || o.updatedAt || 0);
-          const isWithinOneHour = (timestamp - orderCreated) <= ONE_HOUR_MS;
-          return isSameDevice && isWithinOneHour;
+          return isEligibleOrder(o);
         });
       }
 
-      // B. Lookup latest active/recent order from this exact device within 1 hour
+      // B. Lookup latest active/recent order from this exact device and table within 1 hour
       if (!activeOrderToMerge) {
-        activeOrderToMerge = orders.find((o: any) => {
-          if (!o || o.status === 'Cancelled') return false;
-          if (!o.deviceId || o.deviceId !== cleanDeviceId) return false;
-
-          const orderCreated = Number(o.createdAt || o.updatedAt || 0);
-          const isWithinOneHour = (timestamp - orderCreated) <= ONE_HOUR_MS;
-          return isWithinOneHour;
-        });
+        activeOrderToMerge = orders.find((o: any) => isEligibleOrder(o));
       }
     }
 
     if (activeOrderToMerge) {
+      // Ensure all existing items have batchNumber 1 if untagged
+      const existingItemsWithBatch = (activeOrderToMerge.items || []).map((it: any) => ({
+        ...it,
+        batchNumber: it.batchNumber || 1,
+        isAddon: Boolean(it.isAddon || (it.batchNumber && it.batchNumber > 1)),
+      }));
+
       // Merge new items into the existing bill and KOT batches!
       const currentBatches = Array.isArray(activeOrderToMerge.kotBatches) && activeOrderToMerge.kotBatches.length > 0
         ? activeOrderToMerge.kotBatches
@@ -931,8 +953,8 @@ export async function placeOrderCore(
               orderId: activeOrderToMerge.id,
               tableNumber: activeOrderToMerge.tableNumber || cleanTable,
               batchNumber: 1,
-              timestamp: activeOrderToMerge.createdAt,
-              items: (activeOrderToMerge.items || []).map((it: any) => ({ ...it, batchNumber: 1 })),
+              timestamp: activeOrderToMerge.createdAt || timestamp,
+              items: existingItemsWithBatch,
               type: 'NEW' as const,
               isAddon: false,
             }
@@ -958,7 +980,7 @@ export async function placeOrderCore(
         addedAt: timestamp,
         isAddon: true,
       }));
-      activeOrderToMerge.items = [...(activeOrderToMerge.items || []), ...taggedNewItems];
+      activeOrderToMerge.items = [...existingItemsWithBatch, ...taggedNewItems];
 
       // Recalculate unified financial totals for the merged bill
       const mergedSubtotal = activeOrderToMerge.items.reduce((acc: number, it: any) => acc + (it.price * it.quantity), 0);
