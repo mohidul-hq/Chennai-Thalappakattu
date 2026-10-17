@@ -30,6 +30,9 @@ export interface CookingOrderData {
     batchNumber?: number;
   }>;
   totalAmount: number;
+  totalRounds?: number;
+  isMerged?: boolean;
+  kotBatches?: any[];
 }
 
 interface FoodCookingScreenProps {
@@ -200,29 +203,56 @@ export default function FoodCookingScreen({
               <UtensilsCrossed className="w-3.5 h-3.5 text-amber-500" />
               <span>Current Order ({totalItemsCount} items)</span>
               {order.items.some(i => (i.batchNumber || 1) > 1) && (
-                <span className="text-[10px] font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 px-1.5 py-0.5 rounded border border-amber-500/20">
-                  Merged Bill
+                <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300 bg-purple-500/15 px-1.5 py-0.5 rounded border border-purple-500/20">
+                  🔄 Merged ({order.totalRounds || Math.max(...order.items.map(i => i.batchNumber || 1), 2)} Rounds)
                 </span>
               )}
             </span>
             <span className="text-primary font-mono text-sm">₹{order.totalAmount.toFixed(2)}</span>
           </div>
 
-          <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
-            {order.items.map((item, idx) => (
-              <div key={idx} className="flex justify-between items-center text-xs">
-                <div className="flex items-center gap-2 truncate">
-                  <span className="font-bold text-foreground font-mono text-[11px]">{item.quantity}x</span>
-                  <span className="text-foreground/90 truncate">{item.name}</span>
-                  {item.batchNumber && item.batchNumber > 1 && (
-                    <span className="text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1 py-0.5 rounded font-mono shrink-0">
-                      Add-on #{item.batchNumber}
-                    </span>
-                  )}
+          <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+            {(() => {
+              const isMultiRound = order.items.some(i => (i.batchNumber || 1) > 1);
+              if (!isMultiRound) {
+                return order.items.map((item, idx) => (
+                  <div key={idx} className="flex justify-between items-center text-xs">
+                    <div className="flex items-center gap-2 truncate">
+                      <span className="font-bold text-foreground font-mono text-[11px]">{item.quantity}x</span>
+                      <span className="text-foreground/90 truncate">{item.name}</span>
+                    </div>
+                    <span className="text-muted-foreground font-mono shrink-0 ml-2">₹{(item.price * item.quantity).toFixed(0)}</span>
+                  </div>
+                ));
+              }
+
+              // Group by round
+              const roundsMap = new Map<number, typeof order.items>();
+              for (const item of order.items) {
+                const bNum = item.batchNumber || 1;
+                if (!roundsMap.has(bNum)) roundsMap.set(bNum, []);
+                roundsMap.get(bNum)!.push(item);
+              }
+              const sortedRounds = Array.from(roundsMap.keys()).sort((a, b) => a - b);
+
+              return sortedRounds.map(rNum => (
+                <div key={rNum} className="space-y-1">
+                  <div className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground bg-muted/60 px-2 py-0.5 rounded flex items-center justify-between">
+                    <span>{rNum === 1 ? 'Round 1 (Initial)' : `Round ${rNum} (Add-on)`}</span>
+                    <span>{roundsMap.get(rNum)!.reduce((acc, i) => acc + i.quantity, 0)} items</span>
+                  </div>
+                  {roundsMap.get(rNum)!.map((item, idx) => (
+                    <div key={idx} className="flex justify-between items-center text-xs pl-2">
+                      <div className="flex items-center gap-2 truncate">
+                        <span className="font-bold text-foreground font-mono text-[11px]">{item.quantity}x</span>
+                        <span className="text-foreground/90 truncate">{item.name}</span>
+                      </div>
+                      <span className="text-muted-foreground font-mono shrink-0 ml-2">₹{(item.price * item.quantity).toFixed(0)}</span>
+                    </div>
+                  ))}
                 </div>
-                <span className="text-muted-foreground font-mono shrink-0 ml-2">₹{(item.price * item.quantity).toFixed(0)}</span>
-              </div>
-            ))}
+              ));
+            })()}
           </div>
         </div>
 

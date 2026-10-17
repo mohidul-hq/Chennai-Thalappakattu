@@ -257,11 +257,17 @@ export class PrinterService {
           const isMergedBill = Boolean(
             order.isMerged ||
             (Array.isArray(order.kotBatches) && order.kotBatches.length > 1) ||
-            order.items.some(item => (item.batchNumber || 1) > 1)
+            (order.totalRounds && order.totalRounds > 1) ||
+            (Array.isArray(order.items) && order.items.some(item => (item.batchNumber || 1) > 1))
           );
-          const totalRounds = Array.isArray(order.kotBatches) && order.kotBatches.length > 1
-            ? order.kotBatches.length
-            : Math.max(...order.items.map(i => i.batchNumber || 1), isMergedBill ? 2 : 1);
+          const maxItemBatch = Array.isArray(order.items) && order.items.length > 0
+            ? Math.max(...order.items.map(i => i.batchNumber || 1))
+            : 1;
+          const totalRounds = order.totalRounds || (
+            Array.isArray(order.kotBatches) && order.kotBatches.length > 1
+              ? order.kotBatches.length
+              : Math.max(maxItemBatch, isMergedBill ? 2 : 1)
+          );
 
           if (isMergedBill) {
             lines.push(formatter.center(`*** MERGED BILL (${totalRounds} ROUNDS) ***`));

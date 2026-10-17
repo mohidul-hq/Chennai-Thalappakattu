@@ -265,11 +265,25 @@ export default function MenuClient({ items, categories, settings }: { items: any
         const newOrderId = res.orderId;
         const newToken = res.trackingToken || activeOrderToken || '';
         
+        let existingSession: any = null;
+        try {
+          const raw = typeof window !== 'undefined' ? localStorage.getItem('shifa_active_order_session') : null;
+          if (raw) existingSession = JSON.parse(raw);
+        } catch {}
+
+        const isReorderingSameSession = existingSession && (existingSession.orderId === newOrderId || res.isAddon);
+        const initialPlacedAt = isReorderingSameSession && existingSession.placedAt
+          ? existingSession.placedAt
+          : Date.now();
+
+        const currentRounds = res.batchNumber || res.order?.totalRounds || (isReorderingSameSession && existingSession.rounds ? existingSession.rounds + 1 : 1);
+
         const newSession = {
           orderId: newOrderId,
           trackingToken: newToken,
           tableNumber: finalTable,
-          placedAt: Date.now(),
+          placedAt: initialPlacedAt,
+          rounds: currentRounds,
         };
 
         if (typeof window !== 'undefined') {
@@ -416,10 +430,10 @@ export default function MenuClient({ items, categories, settings }: { items: any
               </span>
               <div className="text-[11px] leading-tight truncate">
                 <span className="font-bold text-amber-800 dark:text-amber-300">
-                  Running Bill Active &bull; #{activeOrderId.slice(-6)}
+                  Running Bill Active &bull; #{activeOrderId.slice(-6)} (Round #{activeOrderData?.totalRounds || 1})
                 </span>
                 <span className="text-muted-foreground block text-[10px] truncate mt-0.5">
-                  Extra items added within 1 hour will be merged into this bill & KOT
+                  Order more within 1 hr to add as Round #{(activeOrderData?.totalRounds || 1) + 1} to your bill & KOT
                 </span>
               </div>
             </div>
@@ -772,11 +786,11 @@ export default function MenuClient({ items, categories, settings }: { items: any
                   {hasActiveOrder ? (
                     <>
                       <div className="flex justify-between items-center text-xs text-muted-foreground">
-                        <span>New Items to Add</span>
+                        <span>Round #{(activeOrderData?.totalRounds || 1) + 1} Add-on Items</span>
                         <span className="font-mono font-bold text-foreground">+₹{getCartTotal()}</span>
                       </div>
                       <div className="flex justify-between items-center text-xs text-muted-foreground">
-                        <span>Previous Order Total</span>
+                        <span>Current Running Bill ({activeOrderData?.totalRounds || 1} {activeOrderData?.totalRounds === 1 ? 'Round' : 'Rounds'})</span>
                         <span className="font-mono font-bold text-foreground">₹{activeOrderData?.totalAmount}</span>
                       </div>
                       <div className="border-t border-border/80 pt-2 flex justify-between items-center text-foreground font-bold text-base">
@@ -808,7 +822,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                       <span>Adding to Bill...</span>
                     </>
                   ) : hasActiveOrder ? (
-                    <>Add to Active Bill (+₹{getCartTotal()}) <Sparkles className="w-5 h-5 shrink-0" /></>
+                    <>Add as Round #{(activeOrderData?.totalRounds || 1) + 1} (+₹{getCartTotal()}) <Sparkles className="w-5 h-5 shrink-0" /></>
                   ) : (
                     <>Confirm Order &mdash; ₹{getCartTotal()} <Sparkles className="w-5 h-5 shrink-0" /></>
                   )}
