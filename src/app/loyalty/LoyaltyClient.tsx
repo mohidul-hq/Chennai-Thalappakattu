@@ -362,7 +362,7 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
               <ScratchCard onScratched={handleScratch1} coverText="SCRATCH TO REVEAL">
                 <div className="p-8 flex flex-col items-center text-center gap-2">
                   <Gift className="w-12 h-12 text-teal-600 mb-2" />
-                  <h3 className="font-extrabold text-teal-900 text-2xl">{settings.gift1Label}</h3>
+                  <h3 className="font-extrabold text-teal-950 dark:text-teal-100 text-2xl">{settings.gift1Label}</h3>
                 </div>
               </ScratchCard>
             ) : (
@@ -418,7 +418,7 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
                <ScratchCard onScratched={handleScratch2} coverText="SCRATCH GRAND REWARD">
                  <div className="p-8 flex flex-col items-center text-center gap-2">
                    <Star className="w-16 h-16 text-orange-500 mb-2 fill-orange-500 animate-pulse" />
-                   <h3 className="font-black text-orange-900 text-3xl">{settings.gift2Label}</h3>
+                   <h3 className="font-black text-orange-950 dark:text-orange-100 text-3xl">{settings.gift2Label}</h3>
                  </div>
                </ScratchCard>
             ) : (
@@ -515,7 +515,7 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
       {showPinModal && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
           <div className="bg-white dark:bg-card rounded-2xl shadow-2xl p-6 w-full max-w-sm">
-            <h3 className="text-xl font-bold mb-2 text-center">Almost there! 🌟</h3>
+            <h3 className="text-xl font-bold mb-2 text-center text-foreground">Almost there! 🌟</h3>
             <p className="text-sm text-muted-foreground text-center mb-6">Please show this screen to your server so they can securely unlock your stamp.</p>
             
             <input 
@@ -531,7 +531,7 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
                 }
                 setPinError(''); 
               }}
-              className="w-full text-center text-3xl tracking-[0.5em] font-mono border-2 border-border rounded-xl py-3 focus:border-primary outline-none bg-muted/20"
+              className="w-full text-center text-3xl tracking-[0.5em] font-mono text-foreground border-2 border-border rounded-xl py-3 focus:border-primary outline-none bg-muted/20 placeholder:text-muted-foreground"
               placeholder="••••"
               autoFocus
             />

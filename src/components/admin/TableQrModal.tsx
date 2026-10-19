@@ -104,8 +104,8 @@ export default function TableQrModal({
             left: 0;
             top: 0;
             width: 100%;
-            background: white;
-            color: black;
+            background: #ffffff !important;
+            color: #000000 !important;
           }
           .no-print {
             display: none !important;
@@ -113,8 +113,13 @@ export default function TableQrModal({
           .table-qr-card {
             page-break-inside: avoid;
             break-inside: avoid;
-            border: 2px solid #000 !important;
+            border: 2px solid #000000 !important;
+            background: #ffffff !important;
+            color: #000000 !important;
             margin-bottom: 20px;
+          }
+          .table-qr-card * {
+            color: #000000 !important;
           }
         }
       `}</style>

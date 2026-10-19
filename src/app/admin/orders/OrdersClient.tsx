@@ -1426,7 +1426,7 @@ export default function OrdersClient({
                 placeholder="Or type custom reason..."
                 value={voidReason}
                 onChange={(e) => setVoidReason(e.target.value)}
-                className="w-full bg-background border border-border rounded-lg px-2.5 py-1 text-xs font-medium focus:ring-1 focus:ring-rose-500"
+                className="w-full bg-background border border-border rounded-lg px-2.5 py-1 text-xs font-medium text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-rose-500"
               />
             </div>
 

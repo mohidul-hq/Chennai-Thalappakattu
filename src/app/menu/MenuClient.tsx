@@ -550,7 +550,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 placeholder="Search..."
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                className="w-full pl-8 pr-3 py-2 bg-card border border-border rounded-full text-[12px] outline-none focus:border-primary transition-colors placeholder:text-muted-foreground"
+                className="w-full pl-8 pr-3 py-2 bg-card border border-border rounded-full text-[12px] text-foreground outline-none focus:border-primary transition-colors placeholder:text-muted-foreground"
               />
             </div>
 
@@ -591,7 +591,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                       </div>
                       <p className="font-semibold text-[13px] leading-tight text-foreground line-clamp-1">{item.name}</p>
                       {settings.showDietary && (
-                        <p className={`text-[10px] font-semibold mt-1 ${item.dietary === 'Veg' ? 'text-green-700' : 'text-red-600'}`}>{item.dietary}</p>
+                        <p className={`text-[10px] font-semibold mt-1 ${item.dietary === 'Veg' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>{item.dietary}</p>
                       )}
                     </button>
                   ))}
@@ -609,15 +609,15 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 <div className="py-10 text-center text-muted-foreground text-sm">No dishes found.</div>
               ) : (
                 filteredItems.map((item) => (
-                  <button key={item.id} onClick={() => setSelectedItem(item)} className="flex items-center gap-4 bg-card border border-border rounded-2xl p-3 mb-3 text-left w-full shadow-sm">
+                  <button key={item.id} onClick={() => setSelectedItem(item)} className="flex items-center gap-4 bg-card border border-border rounded-2xl p-3 mb-3 text-left w-full shadow-sm text-foreground">
                     <div className="flex-1 min-w-0">
                       <div className="flex justify-between gap-2">
-                        <p className="font-bold truncate">{item.name}</p>
+                        <p className="font-bold truncate text-foreground">{item.name}</p>
                         <p className="font-bold text-primary">₹{item.price}</p>
                       </div>
                       <p className="text-xs text-muted-foreground mt-2 line-clamp-2">{item.description}</p>
                       {settings.showDietary && (
-                        <p className={`text-[10px] font-semibold mt-3 ${item.dietary === 'Veg' ? 'text-green-700' : 'text-red-600'}`}>{item.dietary}</p>
+                        <p className={`text-[10px] font-semibold mt-3 ${item.dietary === 'Veg' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>{item.dietary}</p>
                       )}
                     </div>
                     <div className="h-24 w-24 shrink-0 rounded-xl overflow-hidden relative bg-accent/40 flex items-center justify-center text-accent-foreground font-medium text-xs text-center p-2">
@@ -637,9 +637,9 @@ export default function MenuClient({ items, categories, settings }: { items: any
           <section className="mt-8 pt-5 pb-5 px-5 bg-card border border-border rounded-2xl shadow-sm text-center">
             <h2 className="text-xl font-bold text-primary">{(settings.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}</h2>
             <p className="text-xs font-semibold text-muted-foreground mt-5">Address</p>
-            <p className="text-sm leading-5 mt-1">{settings.address || 'Opp. Mahindra Showroom, Bathu Basti, Garacharma, Sri Vijaya Puram, South Andaman'}</p>
+            <p className="text-sm leading-5 mt-1 text-foreground">{settings.address || 'Opp. Mahindra Showroom, Bathu Basti, Garacharma, Sri Vijaya Puram, South Andaman'}</p>
             <p className="text-xs font-semibold text-muted-foreground mt-4">Contact</p>
-            <p className="text-sm mt-1">{settings.phone || '+91 9933205840'}</p>
+            <p className="text-sm mt-1 text-foreground">{settings.phone || '+91 9933205840'}</p>
             <div className="grid grid-cols-3 gap-2 mt-5">
               <a href={`tel:${settings.phone}`} className="border border-primary flex items-center justify-center rounded-xl py-2 text-xs font-semibold text-primary hover:bg-muted transition-colors">Call</a>
               <button className="border border-primary rounded-xl py-2 text-xs font-semibold text-primary hover:bg-muted transition-colors">WhatsApp</button>
@@ -675,8 +675,8 @@ export default function MenuClient({ items, categories, settings }: { items: any
               
               {settings.showDietary && (
                 <div className="mt-4 flex items-center gap-1.5">
-                  <span className={`w-2.5 h-2.5 rounded-full ${selectedItem.dietary === 'Veg' ? 'bg-green-500' : 'bg-red-500'}`}></span>
-                  <p className={`text-xs font-semibold ${selectedItem.dietary === 'Veg' ? 'text-green-700' : 'text-red-600'}`}>{selectedItem.dietary}</p>
+                  <span className={`w-2.5 h-2.5 rounded-full ${selectedItem.dietary === 'Veg' ? 'bg-emerald-500' : 'bg-rose-500'}`}></span>
+                  <p className={`text-xs font-semibold ${selectedItem.dietary === 'Veg' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>{selectedItem.dietary}</p>
                 </div>
               )}
 
@@ -709,7 +709,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
               )}
               <button 
                 onClick={() => setSelectedItem(null)} 
-                className="w-full text-center text-sm font-bold bg-black hover:bg-neutral-800 text-white mt-4 py-3 rounded-xl transition-all shadow-sm active:scale-[0.98] cursor-pointer"
+                className="w-full text-center text-sm font-bold bg-muted hover:bg-muted/80 text-foreground border border-border mt-4 py-3 rounded-xl transition-all shadow-sm active:scale-[0.98] cursor-pointer"
               >
                 Continue Browsing
               </button>
@@ -821,7 +821,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                       </div>
                       <div className="flex items-center gap-3 bg-muted/50 rounded-lg p-1 border border-border">
                         <button onClick={() => removeFromCart(item.id)} className="w-7 h-7 flex items-center justify-center bg-background rounded text-muted-foreground shadow-sm active:scale-95"><Minus className="w-3.5 h-3.5" /></button>
-                        <span className="font-bold text-[13px] min-w-[16px] text-center font-mono">{item.quantity}</span>
+                        <span className="font-bold text-[13px] min-w-[16px] text-center font-mono text-foreground">{item.quantity}</span>
                         <button onClick={() => addToCart(item)} className="w-7 h-7 flex items-center justify-center bg-background rounded text-primary shadow-sm active:scale-95"><Plus className="w-3.5 h-3.5" /></button>
                       </div>
                     </div>
@@ -831,9 +831,9 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 <div className="bg-card border border-border rounded-2xl p-5 shadow-sm relative overflow-hidden mb-5">
                   <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-bl-full -mr-4 -mt-4 z-0"></div>
                   <label className="relative z-10 flex items-center gap-2 text-sm font-bold mb-3 text-foreground">
-                    <Utensils className="w-4 h-4 text-emerald-600" /> Table Number / Your Name <span className="text-red-500">*</span>
+                    <Utensils className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Table Number / Your Name <span className="text-red-500">*</span>
                     {tableFromUrl && (
-                      <span className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-green-700 bg-green-100 px-2 py-0.5 rounded-full">
+                      <span className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
                         <Lock className="w-2.5 h-2.5" /> Auto-filled
                       </span>
                     )}
@@ -846,8 +846,8 @@ export default function MenuClient({ items, categories, settings }: { items: any
                     readOnly={tableFromUrl}
                     className={`relative z-10 w-full bg-background border rounded-xl px-4 py-3.5 outline-none transition-all font-semibold placeholder:font-medium placeholder:text-muted-foreground/60 text-[15px] ${
                       tableFromUrl
-                        ? 'border-green-300 bg-green-50 text-green-800 cursor-default'
-                        : 'border-border focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20'
+                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 cursor-default'
+                        : 'text-foreground border-border focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20'
                     }`}
                   />
                   <p className="relative z-10 text-[11px] text-muted-foreground mt-2">

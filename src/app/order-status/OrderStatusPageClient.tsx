@@ -230,7 +230,7 @@ export default function OrderStatusPageClient({
                       if (searchError) setSearchError('');
                     }}
                     placeholder="e.g. ORD-400876 or 400876"
-                    className="w-full h-12 pl-11 pr-4 bg-card border-2 border-border focus:border-primary rounded-xl text-sm font-medium outline-none transition-all placeholder:text-muted-foreground/60 shadow-xs"
+                    className="w-full h-12 pl-11 pr-4 bg-card text-foreground border-2 border-border focus:border-primary rounded-xl text-sm font-medium outline-none transition-all placeholder:text-muted-foreground shadow-xs"
                     autoFocus
                   />
                   <Search className="w-4 h-4 absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />

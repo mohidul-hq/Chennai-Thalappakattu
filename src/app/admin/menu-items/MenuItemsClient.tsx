@@ -151,7 +151,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
               placeholder="Search dishes or categories..." 
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-2 bg-background border border-border rounded-xl text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs"
+              className="w-full pl-8 pr-3 py-2 bg-background text-foreground border border-border rounded-xl text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs placeholder:text-muted-foreground"
             />
           </div>
           <button 
@@ -288,18 +288,18 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
             </div>
             <form onSubmit={handleSave} className="p-6 overflow-y-auto flex flex-col gap-4">
               <div className="grid gap-2">
-                <label className="text-sm font-medium">Name</label>
-                <input required value={name} onChange={e => setName(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+                <label className="text-sm font-medium text-foreground">Name</label>
+                <input required value={name} onChange={e => setName(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
               </div>
               
               <div className="grid grid-cols-2 gap-4">
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium">Price (₹)</label>
-                  <input required value={price} onChange={e => setPrice(e.target.value)} type="number" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+                  <label className="text-sm font-medium text-foreground">Price (₹)</label>
+                  <input required value={price} onChange={e => setPrice(e.target.value)} type="number" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
                 </div>
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium">Category</label>
-                  <select value={categoryId} onChange={e => setCategoryId(Number(e.target.value))} className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary">
+                  <label className="text-sm font-medium text-foreground">Category</label>
+                  <select value={categoryId} onChange={e => setCategoryId(Number(e.target.value))} className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary">
                     {categories.map(c => (
                       <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
@@ -309,15 +309,15 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
 
               <div className="grid grid-cols-2 gap-4">
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium">Dietary</label>
-                  <select value={dietary} onChange={e => setDietary(e.target.value)} className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary">
+                  <label className="text-sm font-medium text-foreground">Dietary</label>
+                  <select value={dietary} onChange={e => setDietary(e.target.value)} className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary">
                     <option>Veg</option>
                     <option>Non-Veg</option>
                   </select>
                 </div>
                 <div className="grid gap-2">
-                  <label className="text-sm font-medium">Status</label>
-                  <select value={status} onChange={e => setStatus(e.target.value)} className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary">
+                  <label className="text-sm font-medium text-foreground">Status</label>
+                  <select value={status} onChange={e => setStatus(e.target.value)} className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary">
                     <option>Available</option>
                     <option>Unavailable</option>
                   </select>
@@ -325,9 +325,9 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
               </div>
 
               <div className="grid gap-2">
-                <label className="text-sm font-medium">Image URL</label>
+                <label className="text-sm font-medium text-foreground">Image URL</label>
                 <div className="flex gap-2">
-                  <input value={image} onChange={e => setImage(e.target.value)} type="text" placeholder="https://..." className="flex-1 border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+                  <input value={image} onChange={e => setImage(e.target.value)} type="text" placeholder="https://..." className="flex-1 border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary placeholder:text-muted-foreground" />
                   <label className={`flex items-center justify-center px-4 border border-border rounded-md text-sm font-medium cursor-pointer hover:bg-muted transition-colors ${isUploading ? 'opacity-50 pointer-events-none' : ''}`}>
                     {isUploading ? 'Uploading...' : 'Upload'}
                     <input 
@@ -355,8 +355,8 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
               </div>
 
               <div className="grid gap-2">
-                <label className="text-sm font-medium">Description</label>
-                <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary resize-none" />
+                <label className="text-sm font-medium text-foreground">Description</label>
+                <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary resize-none placeholder:text-muted-foreground" />
               </div>
 
               <div className="flex items-center gap-3 py-2">

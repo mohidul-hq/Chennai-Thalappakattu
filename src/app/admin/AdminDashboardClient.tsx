@@ -628,7 +628,7 @@ export default function AdminDashboardClient({
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Search dishes..."
-                className="w-full pl-8 pr-3 py-1.5 bg-background border border-border rounded-xl text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs"
+                className="w-full pl-8 pr-3 py-1.5 bg-background border border-border rounded-xl text-xs font-semibold text-foreground outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs placeholder:text-muted-foreground"
               />
             </div>
 

@@ -120,25 +120,25 @@ export default function LoginPage() {
           )}
 
           <div className="grid gap-2">
-            <label className="text-sm font-semibold">Username</label>
+            <label className="text-sm font-semibold text-foreground">Username</label>
             <input 
               type="text" 
               required
               value={username}
               onChange={e => setUsername(e.target.value)}
-              className="w-full px-4 py-2.5 bg-background border border-border rounded-xl text-sm outline-none focus:border-primary transition-colors"
+              className="w-full px-4 py-2.5 bg-background text-foreground border border-border rounded-xl text-sm outline-none focus:border-primary transition-colors placeholder:text-muted-foreground"
               placeholder="Enter username"
             />
           </div>
 
           <div className="grid gap-2">
-            <label className="text-sm font-semibold">Password</label>
+            <label className="text-sm font-semibold text-foreground">Password</label>
             <input 
               type="password" 
               required
               value={password}
               onChange={e => setPassword(e.target.value)}
-              className="w-full px-4 py-2.5 bg-background border border-border rounded-xl text-sm outline-none focus:border-primary transition-colors"
+              className="w-full px-4 py-2.5 bg-background text-foreground border border-border rounded-xl text-sm outline-none focus:border-primary transition-colors placeholder:text-muted-foreground"
               placeholder="Enter password"
             />
           </div>

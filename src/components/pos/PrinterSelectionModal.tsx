@@ -208,7 +208,7 @@ export default function PrinterSelectionModal({
               <button
                 type="button"
                 onClick={() => handleSelectFrontDesk(customFrontDesk.trim())}
-                className="px-3 py-1.5 rounded-lg bg-blue-100 dark:bg-blue-900/50 hover:bg-blue-200 dark:hover:bg-blue-800 text-blue-800 dark:text-blue-200 text-xs font-bold transition-colors cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
               >
                 Apply
               </button>
@@ -260,7 +260,7 @@ export default function PrinterSelectionModal({
               <button
                 type="button"
                 onClick={() => handleSelectKitchen(customKitchen.trim())}
-                className="px-3 py-1.5 rounded-lg bg-amber-100 dark:bg-amber-900/50 hover:bg-amber-200 dark:hover:bg-amber-800 text-amber-800 dark:text-amber-200 text-xs font-bold transition-colors cursor-pointer"
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
               >
                 Apply
               </button>

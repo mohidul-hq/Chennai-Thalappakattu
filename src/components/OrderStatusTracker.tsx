@@ -667,7 +667,7 @@ export default function OrderStatusTracker({
 
             {/* Waiter Service Notification Toast */}
             {waiterCalled && (
-              <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 text-xs font-semibold flex items-center gap-2 animate-[slideUp_0.2s_ease-out]">
+              <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-semibold flex items-center gap-2 animate-[slideUp_0.2s_ease-out]">
                 <UserCheck className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
                 <span>Service requested for {tableLabel}. A waiter is coming to your table!</span>
               </div>
@@ -732,7 +732,7 @@ export default function OrderStatusTracker({
                     onClick={onClearOrder}
                     className="text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer text-center"
                   >
-                    {onTrackAnother ? '&bull; Start new order' : 'Finished dining? Start a new order'}
+                    {onTrackAnother ? '• Start new order' : 'Finished dining? Start a new order'}
                   </button>
                 )}
               </div>

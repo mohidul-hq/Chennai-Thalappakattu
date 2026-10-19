@@ -274,10 +274,10 @@ export default function ZReportModal({
                           ₹{report.totalRevenue.toLocaleString('en-IN')}
                         </span>
                         <div className="hidden sm:flex items-center gap-1.5 text-[11px]">
-                          <span className="bg-emerald-100 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 px-2 py-0.5 rounded font-mono inline-flex items-center gap-1">
+                          <span className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded font-mono inline-flex items-center gap-1">
                             <Banknote className="w-3 h-3" /> ₹{report.cashRevenue}
                           </span>
-                          <span className="bg-blue-100 dark:bg-blue-950/40 text-blue-800 dark:text-blue-300 px-2 py-0.5 rounded font-mono inline-flex items-center gap-1">
+                          <span className="bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/30 px-2 py-0.5 rounded font-mono inline-flex items-center gap-1">
                             <QrCode className="w-3 h-3" /> ₹{report.upiRevenue}
                           </span>
                         </div>

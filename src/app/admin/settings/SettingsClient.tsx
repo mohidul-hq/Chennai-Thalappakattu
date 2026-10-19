@@ -372,7 +372,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           <div className="p-6 flex flex-col gap-5">
             <div className="grid gap-2">
               <label className="text-sm font-medium">Restaurant Name</label>
-              <input value={restaurantName} onChange={e => setRestaurantName(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              <input value={restaurantName} onChange={e => setRestaurantName(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
             </div>
 
             <div className="grid gap-2">
@@ -382,7 +382,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               <textarea 
                 value={address} onChange={e => setAddress(e.target.value)}
                 rows={3}
-                className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary resize-none" 
+                className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary resize-none" 
               />
             </div>
 
@@ -390,14 +390,14 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               <label className="text-sm font-medium flex items-center gap-2">
                 <Phone className="w-4 h-4 text-muted-foreground" /> Contact Number
               </label>
-              <input value={phone} onChange={e => setPhone(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              <input value={phone} onChange={e => setPhone(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
             </div>
 
             <div className="grid gap-2">
               <label className="text-sm font-medium flex items-center gap-2">
                 <MapPin className="w-4 h-4 text-muted-foreground" /> Google Maps URL (Optional)
               </label>
-              <input value={mapUrl} onChange={e => setMapUrl(e.target.value)} placeholder="https://maps.app.goo.gl/..." type="url" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              <input value={mapUrl} onChange={e => setMapUrl(e.target.value)} placeholder="https://maps.app.goo.gl/..." type="url" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
             </div>
           </div>
         </section>
@@ -451,7 +451,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               <select 
                 value={theme}
                 onChange={(e) => setTheme(e.target.value)}
-                className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+                className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary"
               >
                 <option value="default">Default Light</option>
                 <option value="dark">Dark Mode</option>
@@ -494,37 +494,37 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
 
             <div className="grid gap-2 border-t border-border pt-5">
               <label className="text-sm font-medium">Staff PIN (Required to award stamps)</label>
-              <input value={staffPin} onChange={e => setStaffPin(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" placeholder="e.g. 1234" />
+              <input value={staffPin} onChange={e => setStaffPin(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" placeholder="e.g. 1234" />
             </div>
             
             <div className="grid gap-2 border-t border-border pt-5">
               <label className="text-sm font-medium">Stamps Required for Gift 1</label>
-              <input value={gift1Target} onChange={e => setGift1Target(e.target.value)} type="number" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              <input value={gift1Target} onChange={e => setGift1Target(e.target.value)} type="number" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
             </div>
 
             <div className="grid gap-2">
               <label className="text-sm font-medium">Gift 1 Label</label>
-              <input value={gift1Label} onChange={e => setGift1Label(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              <input value={gift1Label} onChange={e => setGift1Label(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
             </div>
             
             <div className="grid gap-2">
               <label className="text-sm font-medium">Gift 1 Description</label>
-              <input value={gift1Description} onChange={e => setGift1Description(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              <input value={gift1Description} onChange={e => setGift1Description(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
             </div>
 
             <div className="grid gap-2 border-t border-border pt-5">
               <label className="text-sm font-medium">Stamps Required for Gift 2</label>
-              <input value={gift2Target} onChange={e => setGift2Target(e.target.value)} type="number" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              <input value={gift2Target} onChange={e => setGift2Target(e.target.value)} type="number" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
             </div>
 
             <div className="grid gap-2">
               <label className="text-sm font-medium">Gift 2 Label</label>
-              <input value={gift2Label} onChange={e => setGift2Label(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              <input value={gift2Label} onChange={e => setGift2Label(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
             </div>
 
             <div className="grid gap-2">
               <label className="text-sm font-medium">Gift 2 Description</label>
-              <input value={gift2Description} onChange={e => setGift2Description(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              <input value={gift2Description} onChange={e => setGift2Description(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
             </div>
           </div>
         </section>
@@ -537,17 +537,17 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           <div className="p-6 flex flex-col gap-5">
             <div className="grid gap-2">
               <label className="text-sm font-medium">Google Review URL</label>
-              <input value={googleReviewUrl} onChange={e => setGoogleReviewUrl(e.target.value)} placeholder="https://g.page/r/..." type="url" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              <input value={googleReviewUrl} onChange={e => setGoogleReviewUrl(e.target.value)} placeholder="https://g.page/r/..." type="url" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
             </div>
 
             <div className="grid gap-2">
               <label className="text-sm font-medium">Instagram URL</label>
-              <input value={instagramUrl} onChange={e => setInstagramUrl(e.target.value)} placeholder="https://instagram.com/..." type="url" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              <input value={instagramUrl} onChange={e => setInstagramUrl(e.target.value)} placeholder="https://instagram.com/..." type="url" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
             </div>
 
             <div className="grid gap-2">
               <label className="text-sm font-medium">Facebook URL</label>
-              <input value={facebookUrl} onChange={e => setFacebookUrl(e.target.value)} placeholder="https://facebook.com/..." type="url" className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary" />
+              <input value={facebookUrl} onChange={e => setFacebookUrl(e.target.value)} placeholder="https://facebook.com/..." type="url" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
             </div>
           </div>
         </section>
@@ -570,7 +570,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                   max="100"
                   value={tableCount}
                   onChange={e => setTableCount(Math.max(1, parseInt(e.target.value) || 1))}
-                  className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary font-bold"
+                  className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary font-bold"
                 />
                 <span className="text-xs text-muted-foreground">
                   Generates T1 through T{tableCount} table buttons on your POS billing counter.
@@ -639,7 +639,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                     max="28"
                     value={taxRate}
                     onChange={e => setTaxRate(Number(e.target.value) || 0)}
-                    className="w-24 border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary font-bold"
+                    className="w-24 border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary font-bold"
                   />
                   <span className="text-sm text-muted-foreground">%</span>
                 </div>
@@ -927,7 +927,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                     onChange={e => setFooterMessage(e.target.value)}
                     type="text"
                     placeholder="e.g. Thank you for dining with us! Visit again."
-                    className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+                    className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary"
                   />
                 </div>
               </div>
@@ -940,7 +940,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                     onChange={e => setGstin(e.target.value)}
                     type="text"
                     placeholder="e.g. 35AAAAA0000A1Z5"
-                    className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+                    className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary"
                   />
                 </div>
 
@@ -951,7 +951,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                     onChange={e => setFssai(e.target.value)}
                     type="text"
                     placeholder="e.g. 10020031000123"
-                    className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+                    className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary"
                   />
                 </div>
               </div>
@@ -966,7 +966,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                   onChange={e => setUpiId(e.target.value)}
                   type="text"
                   placeholder="e.g. 9933205840@okaxis or hotelpos@okhdfcbank"
-                  className="border border-border rounded-md px-3 py-2 bg-transparent text-sm outline-none focus:border-primary"
+                  className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary"
                 />
                 <span className="text-xs text-muted-foreground">
                   When provided, a scannable payment QR code will be generated on every customer bill.

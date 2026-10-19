@@ -337,12 +337,12 @@ export default function PrintPreviewModal({
         )}
 
         {/* Zero-Popup Tip Banner */}
-        <div className="mx-6 mt-3 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-900/40 text-[11px] text-amber-900 dark:text-amber-200 flex items-start gap-2.5">
+        <div className="mx-6 mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-[11px] text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
           <Zap className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
           <div>
-            <div className="font-bold">Want to print with ZERO popups?</div>
-            <div className="mt-0.5 text-[11px] opacity-90">
-              Run <code className="bg-amber-100 dark:bg-amber-900/60 px-1 py-0.5 rounded font-mono font-bold">POS-Silent.bat</code> or install the Desktop Client (.exe) for direct silent printing!
+            <div className="font-bold text-foreground">Want to print with ZERO popups?</div>
+            <div className="mt-0.5 text-[11px] text-muted-foreground">
+              Run <code className="bg-amber-500/20 text-amber-900 dark:text-amber-200 px-1 py-0.5 rounded font-mono font-bold">POS-Silent.bat</code> or install the Desktop Client (.exe) for direct silent printing!
             </div>
           </div>
         </div>
@@ -351,10 +351,10 @@ export default function PrintPreviewModal({
         <div className="flex items-center gap-2 px-6 pt-3">
           <button
             onClick={() => setActiveTab('bill')}
-            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all flex items-center justify-center gap-1.5 ${
+            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'bill'
-                ? 'border-blue-600 bg-blue-50 dark:bg-blue-950/40 text-blue-700 dark:text-blue-300 shadow-xs'
-                : 'border-border bg-background text-muted-foreground hover:bg-muted'
+                ? 'border-blue-600 bg-blue-600 text-white shadow-xs'
+                : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
             }`}
           >
             <Receipt className="w-3.5 h-3.5" />
@@ -362,10 +362,10 @@ export default function PrintPreviewModal({
           </button>
           <button
             onClick={() => setActiveTab('kot')}
-            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all flex items-center justify-center gap-1.5 ${
+            className={`flex-1 py-2 text-xs font-bold rounded-xl border transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
               activeTab === 'kot'
-                ? 'border-amber-600 bg-amber-50 dark:bg-amber-950/40 text-amber-700 dark:text-amber-300 shadow-xs'
-                : 'border-border bg-background text-muted-foreground hover:bg-muted'
+                ? 'border-amber-600 bg-amber-600 text-white shadow-xs'
+                : 'border-border bg-background text-muted-foreground hover:bg-muted hover:text-foreground'
             }`}
           >
             <ChefHat className="w-3.5 h-3.5" />

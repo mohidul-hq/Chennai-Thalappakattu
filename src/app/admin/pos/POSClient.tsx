@@ -991,7 +991,7 @@ export default function POSClient({
                   value={tableNumber}
                   onChange={e => setTableNumber(e.target.value)}
                   placeholder="T#"
-                  className="w-14 bg-background border border-border rounded-xl px-2 py-1 text-xs font-black text-center focus:outline-hidden focus:ring-1 focus:ring-blue-500 shadow-2xs"
+                  className="w-14 bg-background border border-border rounded-xl px-2 py-1 text-xs font-black text-center text-foreground focus:outline-hidden focus:ring-1 focus:ring-blue-500 shadow-2xs placeholder:text-muted-foreground"
                   title="Custom Table Number"
                 />
               </div>
@@ -1091,7 +1091,7 @@ export default function POSClient({
                 value={customerName}
                 onChange={e => setCustomerName(e.target.value)}
                 placeholder="Customer Name / Token # (Optional)"
-                className="w-48 sm:w-56 bg-background border border-border rounded-xl px-2.5 py-1 text-xs font-bold focus:outline-hidden focus:ring-1 focus:ring-amber-500 shadow-2xs placeholder:text-muted-foreground/60"
+                className="w-48 sm:w-56 bg-background border border-border rounded-xl px-2.5 py-1 text-xs font-bold text-foreground focus:outline-hidden focus:ring-1 focus:ring-amber-500 shadow-2xs placeholder:text-muted-foreground"
               />
             </div>
           )}
@@ -1192,7 +1192,7 @@ export default function POSClient({
                 placeholder="Search menu items by name or description... (Press / to focus)"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                className="w-full bg-background border border-border rounded-xl pl-10 pr-9 py-2 text-sm focus:outline-hidden focus:ring-2 focus:ring-blue-500"
+                className="w-full bg-background border border-border rounded-xl pl-10 pr-9 py-2 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-blue-500 placeholder:text-muted-foreground"
               />
               {searchQuery && (
                 <button
@@ -1344,7 +1344,7 @@ export default function POSClient({
                             >
                               <Minus className="w-3 h-3" />
                             </button>
-                            <span className="w-5 text-center text-xs font-bold">
+                            <span className="w-5 text-center text-xs font-bold text-foreground">
                               {cartItem.quantity}
                             </span>
                             <button
@@ -1539,7 +1539,7 @@ export default function POSClient({
                   value={discountValue || ''}
                   onChange={e => setDiscountValue(Number(e.target.value) || 0)}
                   placeholder="0"
-                  className="w-14 bg-background border border-border rounded-md px-1.5 py-0.5 text-[11px] text-right font-bold focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                  className="w-14 bg-background border border-border rounded-md px-1.5 py-0.5 text-[11px] text-right font-bold text-foreground focus:outline-hidden focus:ring-1 focus:ring-blue-500 placeholder:text-muted-foreground"
                 />
               </div>
             </div>
@@ -1773,7 +1773,7 @@ export default function POSClient({
                     placeholder="₹..."
                     value={cashTendered || ''}
                     onChange={e => setCashTendered(e.target.value ? Number(e.target.value) : '')}
-                    className="w-16 bg-background border border-border rounded px-1.5 py-0.5 text-right font-bold text-xs"
+                    className="w-16 bg-background border border-border rounded px-1.5 py-0.5 text-right font-bold text-xs text-foreground placeholder:text-muted-foreground"
                   />
                 </div>
               </div>
