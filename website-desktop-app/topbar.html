@@ -136,11 +136,6 @@
       color: #93c5fd;
     }
 
-    .tab-btn.active.zomato-tab {
-      border-color: #ef4444;
-      background: linear-gradient(180deg, #1e293b 0%, #450a0a 100%);
-      color: #fca5a5;
-    }
 
     .tab-btn.active.swiggy-tab {
       border-color: #f97316;
@@ -194,36 +189,6 @@
       100% { transform: scale(1); opacity: 1; }
     }
 
-    /* Split-screen sub-toggle */
-    .split-selector {
-      display: none;
-      align-items: center;
-      gap: 4px;
-      margin-left: 4px;
-      padding-left: 6px;
-      border-left: 1px solid #334155;
-    }
-
-    .split-selector.show {
-      display: flex;
-    }
-
-    .mini-toggle-btn {
-      padding: 3px 7px;
-      font-size: 11px;
-      border-radius: 4px;
-      border: 1px solid #334155;
-      background: #0f172a;
-      color: #94a3b8;
-      cursor: pointer;
-      font-weight: 600;
-    }
-
-    .mini-toggle-btn.active {
-      background: #8b5cf6;
-      color: #ffffff;
-      border-color: #a78bfa;
-    }
 
     /* Right Action Bar */
     .actions-section {
@@ -297,33 +262,19 @@
       <span class="tab-badge">Ctrl+1</span>
     </button>
 
-    <!-- Zomato Partner Tab -->
-    <button class="tab-btn zomato-tab" id="tabZomato" onclick="switchTab('zomato')" title="Zomato Restaurant Partner Dashboard">
-      <span style="color: #ef4444;">●</span>
-      <span>Zomato</span>
-      <span class="order-alert-badge" id="zomatoAlert">🔔 NEW ORDER</span>
-      <span class="tab-badge">Ctrl+2</span>
-    </button>
-
     <!-- Swiggy Partner Tab -->
     <button class="tab-btn swiggy-tab" id="tabSwiggy" onclick="switchTab('swiggy')" title="Swiggy Restaurant Partner Dashboard">
       <span style="color: #f97316;">●</span>
       <span>Swiggy</span>
       <span class="order-alert-badge" id="swiggyAlert">🔔 NEW ORDER</span>
-      <span class="tab-badge">Ctrl+3</span>
+      <span class="tab-badge">Ctrl+2</span>
     </button>
 
     <!-- Split Screen View Tab -->
-    <button class="tab-btn split-tab" id="tabSplit" onclick="switchTab('split')" title="Dual View: POS on Left + Aggregator on Right">
-      <span>◫ Split View</span>
-      <span class="tab-badge">Ctrl+4</span>
+    <button class="tab-btn split-tab" id="tabSplit" onclick="switchTab('split')" title="Dual View: POS on Left + Swiggy on Right">
+      <span>◫ Split View (POS + Swiggy)</span>
+      <span class="tab-badge">Ctrl+3</span>
     </button>
-
-    <!-- Split Mode Companion Switcher -->
-    <div class="split-selector" id="splitSelector">
-      <button class="mini-toggle-btn active" id="splitZomatoBtn" onclick="selectSplitAgg('zomato')">🔴 Zomato</button>
-      <button class="mini-toggle-btn" id="splitSwiggyBtn" onclick="selectSplitAgg('swiggy')">🟠 Swiggy</button>
-    </div>
   </div>
 
   <!-- Right: Fast Actions -->
@@ -370,16 +321,10 @@
 
   <script>
     let currentTab = 'pos';
-    let currentSplitAgg = 'zomato';
 
     const tabPos = document.getElementById('tabPos');
-    const tabZomato = document.getElementById('tabZomato');
     const tabSwiggy = document.getElementById('tabSwiggy');
     const tabSplit = document.getElementById('tabSplit');
-    const splitSelector = document.getElementById('splitSelector');
-    const splitZomatoBtn = document.getElementById('splitZomatoBtn');
-    const splitSwiggyBtn = document.getElementById('splitSwiggyBtn');
-    const zomatoAlert = document.getElementById('zomatoAlert');
     const swiggyAlert = document.getElementById('swiggyAlert');
     const serverDot = document.getElementById('serverDot');
     const serverText = document.getElementById('serverText');
@@ -387,24 +332,14 @@
 
     function updateTabUI(tabId) {
       currentTab = tabId;
-      [tabPos, tabZomato, tabSwiggy, tabSplit].forEach(t => t.classList.remove('active'));
+      [tabPos, tabSwiggy, tabSplit].forEach(t => t.classList.remove('active'));
 
       if (tabId === 'pos') tabPos.classList.add('active');
-      else if (tabId === 'zomato') {
-        tabZomato.classList.add('active');
-        zomatoAlert.classList.remove('show'); // clear alert once user clicks tab
-      }
       else if (tabId === 'swiggy') {
         tabSwiggy.classList.add('active');
         swiggyAlert.classList.remove('show'); // clear alert once user clicks tab
       }
       else if (tabId === 'split') tabSplit.classList.add('active');
-
-      if (tabId === 'split') {
-        splitSelector.classList.add('show');
-      } else {
-        splitSelector.classList.remove('show');
-      }
     }
 
     function switchTab(tabId) {
@@ -414,29 +349,12 @@
       }
     }
 
-    function selectSplitAgg(agg) {
-      currentSplitAgg = agg;
-      if (agg === 'zomato') {
-        splitZomatoBtn.classList.add('active');
-        splitSwiggyBtn.classList.remove('active');
-        zomatoAlert.classList.remove('show');
-      } else {
-        splitSwiggyBtn.classList.add('active');
-        splitZomatoBtn.classList.remove('active');
-        swiggyAlert.classList.remove('show');
-      }
-      if (window.shellAPI) {
-        window.shellAPI.setSplitAggregator(agg);
-      }
-    }
-
     function reloadCurrent() {
       if (window.shellAPI) window.shellAPI.reloadCurrentView();
     }
 
     function popoutActiveAggregator() {
-      const target = currentTab === 'swiggy' ? 'swiggy' : (currentTab === 'zomato' ? 'zomato' : currentSplitAgg);
-      if (window.shellAPI) window.shellAPI.popoutAggregator(target);
+      if (window.shellAPI) window.shellAPI.popoutAggregator('swiggy');
     }
 
     function selectPrinter() {
@@ -456,7 +374,6 @@
       window.shellAPI.getInitialState().then((state) => {
         if (state) {
           if (state.currentTab) updateTabUI(state.currentTab);
-          if (state.splitAggregator) selectSplitAgg(state.splitAggregator);
           if (state.printerName) {
             printerNameLabel.textContent = state.printerName;
             printerNameLabel.title = state.printerName;
@@ -485,9 +402,7 @@
       });
 
       window.shellAPI.onOrderAlert((portal) => {
-        if (portal === 'zomato') {
-          zomatoAlert.classList.add('show');
-        } else if (portal === 'swiggy') {
+        if (portal === 'swiggy') {
           swiggyAlert.classList.add('show');
         }
       });

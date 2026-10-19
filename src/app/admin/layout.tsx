@@ -88,7 +88,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   ];
 
   const aggregatorNavItems = [
-    { label: 'Zomato Partner', href: '/admin/zomato', desc: 'Live orders & dispatch', brand: 'zomato' },
     { label: 'Swiggy Partner', href: '/admin/swiggy', desc: 'Live orders & prep time', brand: 'swiggy' },
   ];
 
@@ -100,7 +99,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       case '/admin/menu-items': return { title: 'Menu Items Catalog', icon: UtensilsCrossed };
       case '/admin/categories': return { title: 'Menu Categories', icon: Tags };
       case '/admin/settings': return { title: 'System & Printer Settings', icon: Settings2 };
-      case '/admin/zomato': return { title: 'Zomato Restaurant Partner', icon: Receipt };
       case '/admin/swiggy': return { title: 'Swiggy Restaurant Partner', icon: Receipt };
       default: return { title: 'Management Console', icon: ShieldCheck };
     }
@@ -239,7 +237,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           {aggregatorNavItems.map((item) => {
             const isActive = pathname === item.href;
-            const isZomato = item.brand === 'zomato';
             return (
               <Link
                 key={item.label}
@@ -247,17 +244,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 onClick={(e) => {
                   if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
                     e.preventDefault();
-                    (window as any).electronAPI.switchTab(isZomato ? 'zomato' : 'swiggy');
+                    (window as any).electronAPI.switchTab('swiggy');
                   }
                 }}
                 className={`group flex items-center justify-between px-3 py-2.5 rounded-xl text-xs font-semibold transition-all cursor-pointer relative ${isActive
-                    ? (isZomato ? 'bg-red-600/20 text-red-400 border border-red-500/40 shadow-xs' : 'bg-orange-600/20 text-orange-400 border border-orange-500/40 shadow-xs')
+                    ? 'bg-orange-600/20 text-orange-400 border border-orange-500/40 shadow-xs'
                     : 'text-slate-400 hover:text-slate-100 hover:bg-slate-900/80'
                   }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
-                  <div className={`p-1.5 rounded-lg font-bold text-xs flex items-center justify-center w-7 h-7 text-white shadow-xs ${isZomato ? 'bg-red-600' : 'bg-orange-600'}`}>
-                    {isZomato ? 'Z' : 'S'}
+                  <div className="p-1.5 rounded-lg font-bold text-xs flex items-center justify-center w-7 h-7 text-white shadow-xs bg-orange-600">
+                    S
                   </div>
                   <div className="truncate">
                     <span className="block leading-none">{item.label}</span>
@@ -266,7 +263,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                     </span>
                   </div>
                 </div>
-                <span className={`w-2 h-2 rounded-full ${isZomato ? 'bg-red-500' : 'bg-orange-500'} ${isActive ? 'animate-ping' : ''}`} />
+                <span className={`w-2 h-2 rounded-full bg-orange-500 ${isActive ? 'animate-ping' : ''}`} />
               </Link>
             );
           })}
@@ -339,29 +336,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 type="button"
                 onClick={() => {
                   if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
-                    (window as any).electronAPI.switchTab('zomato');
-                  } else {
-                    router.push('/admin/zomato');
-                  }
-                }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-red-600 dark:text-red-400 hover:bg-red-500/10 border border-transparent hover:border-red-500/30 transition-all active:scale-95 cursor-pointer"
-                title="Switch to Zomato Partner (Ctrl+2)"
-              >
-                <span className="w-2 h-2 rounded-full bg-red-500" />
-                <span>Zomato</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => {
-                  if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
                     (window as any).electronAPI.switchTab('swiggy');
                   } else {
                     router.push('/admin/swiggy');
                   }
                 }}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 border border-transparent hover:border-orange-500/30 transition-all active:scale-95 cursor-pointer"
-                title="Switch to Swiggy Partner (Ctrl+3)"
+                title="Switch to Swiggy Partner (Ctrl+2)"
               >
                 <span className="w-2 h-2 rounded-full bg-orange-500" />
                 <span>Swiggy</span>

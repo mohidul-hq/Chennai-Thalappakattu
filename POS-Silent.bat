@@ -12,7 +12,7 @@ echo.
 
 set "POS_DATA=%LOCALAPPDATA%\HotelPOS\Profile"
 
-REM 0. Prefer native Hotel POS Desktop Client (Integrated POS, Zomato & Swiggy in 1 window)
+REM 0. Prefer native Hotel POS Desktop Client (Integrated POS & Swiggy in 1 window)
 if exist "%~dp0Hotel-POS.exe" (
     start "" "%~dp0Hotel-POS.exe"
     exit

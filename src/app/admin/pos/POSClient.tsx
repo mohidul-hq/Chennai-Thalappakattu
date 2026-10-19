@@ -1135,24 +1135,8 @@ export default function POSClient({
             </span>
           </div>
 
-          {/* Quick Aggregator Switcher Buttons */}
+          {/* Quick Swiggy Switcher Button */}
           <div className="hidden sm:flex items-center gap-1.5 border-l border-r border-border/80 px-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
-                  (window as any).electronAPI.switchTab('zomato');
-                } else {
-                  router.push('/admin/zomato');
-                }
-              }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30 text-xs font-bold transition-all cursor-pointer shadow-2xs active:scale-95"
-              title="Switch to Zomato Partner (Ctrl+2)"
-            >
-              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-              <span>Zomato</span>
-            </button>
-
             <button
               type="button"
               onClick={() => {
@@ -1163,7 +1147,7 @@ export default function POSClient({
                 }
               }}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-orange-500/10 hover:bg-orange-500/20 text-orange-600 dark:text-orange-400 border border-orange-500/30 text-xs font-bold transition-all cursor-pointer shadow-2xs active:scale-95"
-              title="Switch to Swiggy Partner (Ctrl+3)"
+              title="Switch to Swiggy Partner (Ctrl+2)"
             >
               <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
               <span>Swiggy</span>

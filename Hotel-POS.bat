@@ -105,7 +105,7 @@ for /f "tokens=1,* delims==" %%A in ('type "%CONFIG_FILE%" 2^>nul') do (
 if "!TARGET_URL!"=="" set "TARGET_URL=%EMBEDDED_URL%"
 
 :RUN_BROWSER
-:: 0. Prefer native Hotel POS Desktop Client (Integrated POS, Zomato & Swiggy views in 1 app)
+:: 0. Prefer native Hotel POS Desktop Client (Integrated POS & Swiggy views in 1 app)
 if exist "%~dp0Hotel-POS.exe" (
     start "" "%~dp0Hotel-POS.exe"
     exit

@@ -19,9 +19,9 @@ if (process.platform === 'win32') {
 app.commandLine.appendSwitch('no-sandbox');
 app.commandLine.appendSwitch('disable-gpu-sandbox');
 app.commandLine.appendSwitch('kiosk-printing');
-// Allow audio to autoplay without requiring immediate user clicks (Crucial for Swiggy/Zomato order chimes)
+// Allow audio to autoplay without requiring immediate user clicks (Crucial for Swiggy order chimes)
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
-// Prevent Chromium from blocking third-party auth cookies (Google Sign-In, Firebase, Zomato Auth)
+// Prevent Chromium from blocking third-party auth cookies (Google Sign-In, Firebase, Swiggy Auth)
 app.commandLine.appendSwitch('disable-features', 'BlockThirdPartyCookies');
 
 // Standard Windows Chrome User Agent to avoid bot detection / captcha on partner portals
@@ -33,19 +33,16 @@ const TOP_BAR_HEIGHT = 46;
 let mainWindow = null;
 let topBarView = null;
 let posView = null;
-let zomatoView = null;
 let swiggyView = null;
 
 let popoutWindows = {
-  zomato: null,
   swiggy: null,
 };
 
 let serverProcess = null;
 let pollTimer = null;
 
-let activeTab = 'pos'; // 'pos' | 'zomato' | 'swiggy' | 'split'
-let splitAggregator = 'zomato'; // 'zomato' | 'swiggy'
+let activeTab = 'pos'; // 'pos' | 'swiggy' | 'split'
 let serverStatus = { status: 'waiting', message: 'Initializing POS...' };
 
 function formatAppUrl(inputUrl) {
@@ -113,13 +110,11 @@ function detectServerUrl() {
 function loadConfig() {
   const defaultConfig = {
     url: 'http://localhost:3000/admin/pos',
-    zomatoUrl: 'https://www.zomato.com/partners/onlineordering',
     swiggyUrl: 'https://partner.swiggy.com',
     printerName: '',
     autoStartLocalServer: true,
     configured: false,
     currentTab: 'pos',
-    splitAggregator: 'zomato',
   };
 
   const detected = detectServerUrl();
@@ -128,22 +123,13 @@ function loadConfig() {
     if (fs.existsSync(configFilePath)) {
       const data = fs.readFileSync(configFilePath, 'utf8');
       const parsed = JSON.parse(data);
-      let zomatoUrl = parsed.zomatoUrl || defaultConfig.zomatoUrl;
-      if (!zomatoUrl || zomatoUrl.includes('merchant.zomato.com')) {
-        zomatoUrl = 'https://www.zomato.com/partners/onlineordering';
-      }
 
       const mergedConfig = {
         ...defaultConfig,
         ...parsed,
-        zomatoUrl,
         url: formatAppUrl(detected || parsed.url || defaultConfig.url),
         configured: Boolean(detected || parsed.configured),
       };
-
-      if (parsed.zomatoUrl !== zomatoUrl) {
-        saveConfig(mergedConfig);
-      }
 
       return mergedConfig;
     }
@@ -168,7 +154,6 @@ function saveConfig(cfg) {
 
 let appConfig = loadConfig();
 activeTab = appConfig.currentTab || 'pos';
-splitAggregator = appConfig.splitAggregator || 'zomato';
 
 // -------------------------------------------------------------
 // SILENT THERMAL PRINTING IPC HANDLERS
@@ -310,7 +295,6 @@ ipcMain.on('launch-offline-mode', () => {
 ipcMain.handle('shell:get-initial-state', () => {
   return {
     currentTab: activeTab,
-    splitAggregator: splitAggregator,
     printerName: appConfig.printerName || '',
     serverStatus: serverStatus,
   };
@@ -320,19 +304,12 @@ ipcMain.on('shell:switch-tab', (event, tabId) => {
   setActiveTab(tabId);
 });
 
-ipcMain.on('shell:set-split-aggregator', (event, agg) => {
-  splitAggregator = agg;
-  appConfig.splitAggregator = agg;
-  saveConfig(appConfig);
-  updateViewLayout();
-});
-
 ipcMain.on('shell:reload-current', () => {
   reloadActiveView();
 });
 
 ipcMain.on('shell:popout', (event, agg) => {
-  openPopoutWindow(agg);
+  openPopoutWindow('swiggy');
 });
 
 ipcMain.on('shell:select-printer', () => {
@@ -529,13 +506,9 @@ function createViews() {
   });
   mainWindow.contentView.addChildView(posView);
 
-  // Keep Zomato and Swiggy links & navigations strictly WITHIN the app:
+  // Keep Swiggy links & navigations strictly WITHIN the app:
   posView.webContents.setWindowOpenHandler(({ url }) => {
     const lowerUrl = (url || '').toLowerCase();
-    if (lowerUrl.includes('zomato')) {
-      setActiveTab('zomato');
-      return { action: 'deny' };
-    }
     if (lowerUrl.includes('swiggy')) {
       setActiveTab('swiggy');
       return { action: 'deny' };
@@ -547,11 +520,6 @@ function createViews() {
   posView.webContents.on('will-navigate', (event, url) => {
     try {
       const lowerUrl = (url || '').toLowerCase();
-      if (lowerUrl.includes('/admin/zomato') || lowerUrl.includes('zomato.com')) {
-        event.preventDefault();
-        setActiveTab('zomato');
-        return;
-      }
       if (lowerUrl.includes('/admin/swiggy') || lowerUrl.includes('swiggy.com')) {
         event.preventDefault();
         setActiveTab('swiggy');
@@ -560,122 +528,7 @@ function createViews() {
     } catch {}
   });
 
-  // 2. Zomato Restaurant Partner View (Persistent isolated session)
-  const zomatoSession = session.fromPartition('persist:zomato');
-  zomatoSession.setUserAgent(CHROME_DESKTOP_UA);
-
-  // Mask headers on all requests from zomatoSession (strips Electron & masks client hints for Google Auth & Akamai)
-  zomatoSession.webRequest.onBeforeSendHeaders((details, callback) => {
-    const headers = { ...details.requestHeaders };
-    headers['User-Agent'] = CHROME_DESKTOP_UA;
-    headers['sec-ch-ua'] = '"Chromium";v="128", "Not;A=Brand";v="24", "Google Chrome";v="128"';
-    headers['sec-ch-ua-mobile'] = '?0';
-    headers['sec-ch-ua-platform'] = '"Windows"';
-    callback({ requestHeaders: headers });
-  });
-
-  // Ensure Cross-Origin-Opener-Policy allows Google OAuth and OTP popup communication
-  zomatoSession.webRequest.onHeadersReceived((details, callback) => {
-    const responseHeaders = { ...details.responseHeaders };
-    delete responseHeaders['cross-origin-opener-policy'];
-    delete responseHeaders['Cross-Origin-Opener-Policy'];
-    responseHeaders['Cross-Origin-Opener-Policy'] = ['unsafe-none'];
-    callback({ responseHeaders });
-  });
-
-  // Automatically approve required permissions (sound autoplay, notifications, clipboard, camera for barcode)
-  zomatoSession.setPermissionRequestHandler((webContents, permission, callback) => {
-    callback(true);
-  });
-
-  zomatoView = new WebContentsView({
-    webPreferences: {
-      session: zomatoSession,
-      nodeIntegration: false,
-      contextIsolation: true,
-      sandbox: false,
-      spellcheck: false,
-      backgroundThrottling: false, // CRITICAL: Ensures incoming order ringtones play in background
-    },
-  });
-  mainWindow.contentView.addChildView(zomatoView);
-
-  // Set desktop user agent to avoid mobile redirect / bot triggers
-  zomatoView.webContents.setUserAgent(CHROME_DESKTOP_UA);
-  const targetZomatoUrl = appConfig.zomatoUrl || 'https://www.zomato.com/partners/onlineordering';
-  zomatoView.webContents.loadURL(targetZomatoUrl).catch((err) => {
-    console.warn('Failed to load initial Zomato portal:', err.message);
-  });
-
-  // Auto-trigger login modal if landed on the login portal so merchant sees login fields immediately
-  zomatoView.webContents.on('did-finish-load', () => {
-    const curUrl = zomatoView.webContents.getURL() || '';
-    if (curUrl.includes('/partners/login')) {
-      zomatoView.webContents.executeJavaScript(`
-        (() => {
-          try {
-            const hasModal = document.querySelector('input[placeholder="Phone number"]') ||
-                             document.querySelector('div[aria-label="Continue with Google"]') ||
-                             document.querySelector('input[type="number"]');
-            if (!hasModal) {
-              const btn = Array.from(document.querySelectorAll('button')).find(b => (b.innerText || '').trim() === 'Login');
-              if (btn) btn.click();
-            }
-          } catch {}
-        })()
-      `).catch(() => {});
-    }
-  });
-
-  // Handle Zomato audio chimes for new incoming orders
-  zomatoView.webContents.on('media-started-playing', () => {
-    if (activeTab !== 'zomato' && activeTab !== 'split') {
-      if (topBarView && !topBarView.webContents.isDestroyed()) {
-        topBarView.webContents.send('order-alert', 'zomato');
-      }
-    }
-  });
-
-  // Handle popups (OTP login, Google Auth, Chat) safely without escaping to external browser
-  zomatoView.webContents.setWindowOpenHandler(({ url }) => {
-    const lowerUrl = (url || '').toLowerCase();
-    if (
-      lowerUrl.includes('zomato') ||
-      lowerUrl.includes('google') ||
-      lowerUrl.includes('accounts') ||
-      lowerUrl.includes('otp') ||
-      lowerUrl.includes('login') ||
-      lowerUrl.includes('auth') ||
-      lowerUrl.includes('signin') ||
-      lowerUrl.includes('oauth') ||
-      lowerUrl.includes('phonepe') ||
-      lowerUrl.includes('paytm') ||
-      lowerUrl.includes('razorpay') ||
-      lowerUrl.includes('rider')
-    ) {
-      return {
-        action: 'allow',
-        overrideBrowserWindowOptions: {
-          width: 700,
-          height: 800,
-          parent: mainWindow,
-          modal: false,
-          autoHideMenuBar: true,
-          webPreferences: {
-            session: zomatoSession,
-            nodeIntegration: false,
-            contextIsolation: true,
-            sandbox: false,
-            nativeWindowOpen: true,
-          },
-        },
-      };
-    }
-    shell.openExternal(url);
-    return { action: 'deny' };
-  });
-
-  // 3. Swiggy Restaurant Partner View (Persistent isolated session)
+  // 2. Swiggy Restaurant Partner View (Persistent isolated session)
   const swiggySession = session.fromPartition('persist:swiggy');
   swiggySession.setUserAgent(CHROME_DESKTOP_UA);
 
@@ -798,41 +651,26 @@ function updateViewLayout() {
     topBarView.setVisible(true);
   }
 
-  if (!posView || !zomatoView || !swiggyView) return;
+  if (!posView || !swiggyView) return;
 
   if (activeTab === 'pos') {
     posView.setBounds({ x: 0, y: TOP_BAR_HEIGHT, width, height: contentHeight });
     posView.setVisible(true);
-
-    zomatoView.setVisible(false);
-    swiggyView.setVisible(false);
-  } else if (activeTab === 'zomato') {
-    zomatoView.setBounds({ x: 0, y: TOP_BAR_HEIGHT, width, height: contentHeight });
-    zomatoView.setVisible(true);
-
-    posView.setVisible(false);
     swiggyView.setVisible(false);
   } else if (activeTab === 'swiggy') {
     swiggyView.setBounds({ x: 0, y: TOP_BAR_HEIGHT, width, height: contentHeight });
     swiggyView.setVisible(true);
-
     posView.setVisible(false);
-    zomatoView.setVisible(false);
   } else if (activeTab === 'split') {
-    // 58% Left for POS Billing, 42% Right for Active Aggregator
+    // 58% Left for POS Billing, 42% Right for Swiggy Partner
     const leftWidth = Math.floor(width * 0.58);
     const rightWidth = width - leftWidth;
 
     posView.setBounds({ x: 0, y: TOP_BAR_HEIGHT, width: leftWidth, height: contentHeight });
     posView.setVisible(true);
 
-    const activeAggView = splitAggregator === 'swiggy' ? swiggyView : zomatoView;
-    const inactiveAggView = splitAggregator === 'swiggy' ? zomatoView : swiggyView;
-
-    activeAggView.setBounds({ x: leftWidth, y: TOP_BAR_HEIGHT, width: rightWidth, height: contentHeight });
-    activeAggView.setVisible(true);
-
-    inactiveAggView.setVisible(false);
+    swiggyView.setBounds({ x: leftWidth, y: TOP_BAR_HEIGHT, width: rightWidth, height: contentHeight });
+    swiggyView.setVisible(true);
   }
 }
 
@@ -841,16 +679,8 @@ function setActiveTab(tabId) {
   appConfig.currentTab = tabId;
   saveConfig(appConfig);
 
-  // Auto-reload Zomato or Swiggy if view was never loaded, blank, or on an invalid URL
-  if (tabId === 'zomato' && zomatoView && !zomatoView.webContents.isDestroyed()) {
-    const curUrl = zomatoView.webContents.getURL() || '';
-    if (!curUrl || curUrl === 'about:blank' || curUrl.includes('merchant.zomato.com')) {
-      const targetZomatoUrl = appConfig.zomatoUrl || 'https://www.zomato.com/partners/onlineordering';
-      zomatoView.webContents.loadURL(targetZomatoUrl).catch((err) => {
-        console.warn('Auto-reload Zomato failed:', err.message);
-      });
-    }
-  } else if (tabId === 'swiggy' && swiggyView && !swiggyView.webContents.isDestroyed()) {
+  // Auto-reload Swiggy if view was never loaded, blank, or on an invalid URL
+  if (tabId === 'swiggy' && swiggyView && !swiggyView.webContents.isDestroyed()) {
     const curUrl = swiggyView.webContents.getURL() || '';
     if (!curUrl || curUrl === 'about:blank') {
       const targetSwiggyUrl = appConfig.swiggyUrl || 'https://partner.swiggy.com';
@@ -870,28 +700,22 @@ function setActiveTab(tabId) {
 function reloadActiveView() {
   if (activeTab === 'pos' && posView) {
     posView.webContents.reload();
-  } else if (activeTab === 'zomato' && zomatoView) {
-    zomatoView.webContents.reload();
   } else if (activeTab === 'swiggy' && swiggyView) {
     swiggyView.webContents.reload();
   } else if (activeTab === 'split') {
     if (posView) posView.webContents.reload();
-    const aggView = splitAggregator === 'swiggy' ? swiggyView : zomatoView;
-    if (aggView) aggView.webContents.reload();
+    if (swiggyView) swiggyView.webContents.reload();
   }
 }
 
-function openPopoutWindow(aggregator) {
-  const isSwiggy = aggregator === 'swiggy';
-  const title = isSwiggy ? 'Swiggy Restaurant Partner' : 'Zomato Merchant Portal';
-  const url = isSwiggy
-    ? appConfig.swiggyUrl || 'https://partner.swiggy.com'
-    : appConfig.zomatoUrl || 'https://www.zomato.com/partners/onlineordering';
-  const sessionPartition = isSwiggy ? 'persist:swiggy' : 'persist:zomato';
+function openPopoutWindow(aggregator = 'swiggy') {
+  const title = 'Swiggy Restaurant Partner';
+  const url = appConfig.swiggyUrl || 'https://partner.swiggy.com';
+  const sessionPartition = 'persist:swiggy';
 
   // If already opened, focus existing
-  if (popoutWindows[aggregator] && !popoutWindows[aggregator].isDestroyed()) {
-    popoutWindows[aggregator].focus();
+  if (popoutWindows.swiggy && !popoutWindows.swiggy.isDestroyed()) {
+    popoutWindows.swiggy.focus();
     return;
   }
 
@@ -917,7 +741,6 @@ function openPopoutWindow(aggregator) {
   popWin.webContents.setWindowOpenHandler(({ url }) => {
     const lowerUrl = (url || '').toLowerCase();
     if (
-      lowerUrl.includes('zomato') ||
       lowerUrl.includes('swiggy') ||
       lowerUrl.includes('google') ||
       lowerUrl.includes('accounts') ||
@@ -955,9 +778,9 @@ function openPopoutWindow(aggregator) {
 
   popWin.loadURL(url);
 
-  popoutWindows[aggregator] = popWin;
+  popoutWindows.swiggy = popWin;
   popWin.on('closed', () => {
-    popoutWindows[aggregator] = null;
+    popoutWindows.swiggy = null;
   });
 }
 
@@ -1027,7 +850,7 @@ function createWindow() {
   mainWindow.maximize();
   buildMenu();
 
-  // Create views (Topbar + POS + Zomato + Swiggy)
+  // Create views (Topbar + POS + Swiggy)
   createViews();
 
   mainWindow.on('resize', () => {
@@ -1038,7 +861,6 @@ function createWindow() {
     mainWindow = null;
     topBarView = null;
     posView = null;
-    zomatoView = null;
     swiggyView = null;
   });
 
@@ -1108,18 +930,13 @@ async function buildMenu() {
           click: () => setActiveTab('pos'),
         },
         {
-          label: 'Zomato Merchant Partner',
-          accelerator: 'CmdOrCtrl+2',
-          click: () => setActiveTab('zomato'),
-        },
-        {
           label: 'Swiggy Restaurant Partner',
-          accelerator: 'CmdOrCtrl+3',
+          accelerator: 'CmdOrCtrl+2',
           click: () => setActiveTab('swiggy'),
         },
         {
-          label: 'Split View (POS + Aggregator)',
-          accelerator: 'CmdOrCtrl+4',
+          label: 'Split View (POS + Swiggy)',
+          accelerator: 'CmdOrCtrl+3',
           click: () => setActiveTab('split'),
         },
         { type: 'separator' },
@@ -1155,12 +972,10 @@ async function buildMenu() {
           accelerator: 'CmdOrCtrl+Shift+R',
           click: () => {
             if (activeTab === 'pos' && posView) posView.webContents.reloadIgnoringCache();
-            else if (activeTab === 'zomato' && zomatoView) zomatoView.webContents.reloadIgnoringCache();
             else if (activeTab === 'swiggy' && swiggyView) swiggyView.webContents.reloadIgnoringCache();
             else if (activeTab === 'split') {
               if (posView) posView.webContents.reloadIgnoringCache();
-              const agg = splitAggregator === 'swiggy' ? swiggyView : zomatoView;
-              if (agg) agg.webContents.reloadIgnoringCache();
+              if (swiggyView) swiggyView.webContents.reloadIgnoringCache();
             }
           },
         },
@@ -1182,23 +997,14 @@ async function buildMenu() {
       ],
     },
     {
-      label: 'Aggregators',
+      label: 'Swiggy Partner',
       submenu: [
-        {
-          label: 'Switch to Zomato Partner',
-          accelerator: 'Alt+Z',
-          click: () => setActiveTab('zomato'),
-        },
         {
           label: 'Switch to Swiggy Partner',
           accelerator: 'Alt+S',
           click: () => setActiveTab('swiggy'),
         },
         { type: 'separator' },
-        {
-          label: 'Pop Out Zomato Window (Dual Monitor)',
-          click: () => openPopoutWindow('zomato'),
-        },
         {
           label: 'Pop Out Swiggy Window (Dual Monitor)',
           click: () => openPopoutWindow('swiggy'),
@@ -1218,7 +1024,6 @@ async function buildMenu() {
           accelerator: 'F12',
           click: () => {
             if (activeTab === 'pos' && posView) posView.webContents.toggleDevTools();
-            else if (activeTab === 'zomato' && zomatoView) zomatoView.webContents.toggleDevTools();
             else if (activeTab === 'swiggy' && swiggyView) swiggyView.webContents.toggleDevTools();
             else if (mainWindow) mainWindow.webContents.toggleDevTools();
           },
@@ -1278,14 +1083,14 @@ app.whenReady().then(() => {
   app.on('browser-window-created', (event, newWin) => {
     if (mainWindow && newWin !== mainWindow) {
       newWin.on('closed', () => {
-        // When auth popup closes, auto-refresh zomatoView if it was waiting on the login page
-        if (zomatoView && !zomatoView.webContents.isDestroyed()) {
-          const curUrl = zomatoView.webContents.getURL() || '';
-          if (curUrl.includes('/partners/login')) {
-            const targetZomatoUrl = appConfig.zomatoUrl || 'https://www.zomato.com/partners/onlineordering';
+        // When auth popup closes, auto-refresh swiggyView if it was waiting on the login page
+        if (swiggyView && !swiggyView.webContents.isDestroyed()) {
+          const curUrl = swiggyView.webContents.getURL() || '';
+          if (curUrl.includes('/login') || curUrl.includes('/auth')) {
+            const targetSwiggyUrl = appConfig.swiggyUrl || 'https://partner.swiggy.com';
             setTimeout(() => {
-              if (zomatoView && !zomatoView.webContents.isDestroyed()) {
-                zomatoView.webContents.loadURL(targetZomatoUrl).catch(() => {});
+              if (swiggyView && !swiggyView.webContents.isDestroyed()) {
+                swiggyView.webContents.loadURL(targetSwiggyUrl).catch(() => {});
               }
             }, 600);
           }
