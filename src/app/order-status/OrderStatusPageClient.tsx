@@ -157,8 +157,11 @@ export default function OrderStatusPageClient({
 
   if (!isReady) {
     return (
-      <div className="min-h-screen bg-background flex items-center justify-center">
-        <div className="w-10 h-10 border-3 border-primary/20 border-t-primary rounded-full animate-spin" />
+      <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6 text-center">
+        <div className="w-32 h-32 rounded-3xl overflow-hidden shadow-lg border border-border/80 bg-card p-2 mb-3">
+          <img src="/Loadings.gif" alt="Loading order tracking" className="w-full h-full object-contain" />
+        </div>
+        <p className="text-xs text-muted-foreground font-medium animate-pulse">Loading order tracking...</p>
       </div>
     );
   }

@@ -157,82 +157,28 @@ export default function FoodCookingScreen({
       {/* Main Scrollable Body */}
       <div className="p-5 overflow-y-auto space-y-6 text-center">
 
-        {/* --- ANIMATED CHEF COOKING VISUAL --- */}
-        <div className="relative py-4 flex flex-col items-center justify-center">
-          {/* Glowing Aura */}
-          <div className="absolute w-44 h-44 rounded-full bg-gradient-to-tr from-amber-500/20 via-orange-500/20 to-red-500/20 blur-2xl pointer-events-none" />
+        {/* --- ANIMATED FOOD ORDER & PACKING TRACKING VISUAL --- */}
+        <div className="relative py-3 flex flex-col items-center justify-center">
+          {/* Ambient Glow Aura */}
+          <div className="absolute w-52 h-52 rounded-full bg-gradient-to-tr from-amber-500/25 via-orange-500/20 to-emerald-500/20 blur-3xl pointer-events-none" />
 
-          {/* Sizzling Pan & Food SVG Animation */}
-          <div className="relative z-10 w-36 h-36 flex items-center justify-center">
-            <svg viewBox="0 0 160 160" className="w-full h-full drop-shadow-lg">
-              <defs>
-                <linearGradient id="panGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#334155" />
-                  <stop offset="100%" stopColor="#0f172a" />
-                </linearGradient>
-                <linearGradient id="flameGrad" x1="0%" y1="100%" x2="0%" y2="0%">
-                  <stop offset="0%" stopColor="#ef4444" />
-                  <stop offset="50%" stopColor="#f97316" />
-                  <stop offset="100%" stopColor="#eab308" />
-                </linearGradient>
-                <linearGradient id="foodGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stopColor="#fbbf24" />
-                  <stop offset="100%" stopColor="#ea580c" />
-                </linearGradient>
-              </defs>
-
-              {/* Flame at Bottom */}
-              <g className="animate-[pulse_1.2s_ease-in-out_infinite]">
-                <path d="M 60 135 Q 70 115 80 135 Q 90 115 100 135 Q 80 148 60 135 Z" fill="url(#flameGrad)" />
-                <path d="M 68 135 Q 80 120 92 135 Q 80 142 68 135 Z" fill="#fef08a" />
-              </g>
-
-              {/* Frying Pan Handle */}
-              <rect x="18" y="98" width="38" height="8" rx="4" fill="#475569" transform="rotate(-15 35 100)" />
-
-              {/* Frying Pan Body */}
-              <ellipse cx="85" cy="105" rx="42" ry="16" fill="url(#panGrad)" stroke="#64748b" strokeWidth="2.5" />
-
-              {/* Sizzling Pan Base Inner */}
-              <ellipse cx="85" cy="104" rx="38" ry="13" fill="#1e293b" />
-
-              {/* Cooking Food Items in Pan */}
-              <g className="animate-[bounce_0.8s_ease-in-out_infinite]">
-                <circle cx="75" cy="103" r="6" fill="url(#foodGrad)" />
-                <circle cx="95" cy="102" r="5.5" fill="url(#foodGrad)" />
-                <circle cx="85" cy="99" r="6.5" fill="url(#foodGrad)" />
-                <circle cx="88" cy="105" r="4.5" fill="#22c55e" /> {/* Fresh Green Herb */}
-                <circle cx="78" cy="98" r="3.5" fill="#ef4444" /> {/* Chili/Tomato Dice */}
-              </g>
-
-              {/* Sizzling Floating Particles / Food Drops */}
-              <circle cx="70" cy="85" r="2" fill="#f97316" className="animate-[ping_1.5s_cubic-bezier(0,0,0.2,1)_infinite]" />
-              <circle cx="98" cy="82" r="2.5" fill="#eab308" className="animate-[ping_1.8s_cubic-bezier(0,0,0.2,1)_infinite]" />
-
-              {/* Steam Waves Rising */}
-              <g stroke="#ffffff" strokeWidth="2.5" strokeLinecap="round" opacity="0.65" fill="none">
-                <path d="M 72 88 Q 66 76 74 64 Q 82 52 74 40" className="animate-[steam_2.2s_ease-in-out_infinite]" />
-                <path d="M 85 84 Q 93 72 85 60 Q 77 48 85 36" className="animate-[steam_1.8s_ease-in-out_infinite]" style={{ animationDelay: '0.4s' }} />
-                <path d="M 98 88 Q 90 76 98 64 Q 106 52 98 40" className="animate-[steam_2.5s_ease-in-out_infinite]" style={{ animationDelay: '0.8s' }} />
-              </g>
-
-              {/* Floating Chef Hat */}
-              <g transform="translate(62, 10)">
-                <path d="M 18 10 Q 18 2 26 2 Q 34 2 34 10 Q 42 10 42 18 Q 42 26 34 26 L 18 26 Q 10 26 10 18 Q 10 10 18 10 Z" fill="#ffffff" stroke="#e2e8f0" strokeWidth="1.5" />
-                <rect x="14" y="25" width="24" height="5" rx="1.5" fill="#f1f5f9" stroke="#cbd5e1" strokeWidth="1" />
-                <path d="M 26 8 L 26 22 M 20 12 L 20 22 M 32 12 L 32 22" stroke="#e2e8f0" strokeWidth="1" strokeLinecap="round" />
-              </g>
-            </svg>
+          {/* Loadings.gif Animated Display */}
+          <div className="relative z-10 w-44 h-44 sm:w-48 sm:h-48 rounded-3xl overflow-hidden shadow-2xl border border-amber-500/30 bg-card/80 backdrop-blur-md flex items-center justify-center p-2.5">
+            <img
+              src="/Loadings.gif"
+              alt="Food preparation and packing in progress"
+              className="w-full h-full object-contain rounded-2xl drop-shadow-md select-none pointer-events-none"
+            />
           </div>
 
           {/* Heading */}
-          <div className="mt-3 space-y-1">
+          <div className="mt-4 space-y-1">
             <h2 className="text-xl font-black tracking-tight text-foreground flex items-center justify-center gap-1.5">
               <span>Your Food is Being Prepared!</span>
               <span className="inline-block animate-bounce">👨‍🍳</span>
             </h2>
             <p className="text-xs text-muted-foreground max-w-xs mx-auto leading-relaxed">
-              Our chefs are freshly cooking your meal right now. Savor the aroma, hot & delicious food will be served {displayTable.startsWith('Table') ? `at ${displayTable}` : 'to your table'} shortly!
+              Our chefs are freshly cooking and packing your meal right now. Hot & delicious food will be served {displayTable.startsWith('Table') ? `at ${displayTable}` : 'to your table'} shortly!
             </p>
           </div>
         </div>
@@ -435,14 +381,6 @@ export default function FoodCookingScreen({
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>
-
-      <style dangerouslySetInnerHTML={{__html: `
-        @keyframes steam {
-          0% { transform: translateY(0) scaleX(1); opacity: 0; }
-          40% { opacity: 0.8; }
-          100% { transform: translateY(-22px) scaleX(1.3); opacity: 0; }
-        }
-      `}} />
 
     </div>
   );

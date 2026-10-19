@@ -906,6 +906,26 @@ export default function MenuClient({ items, categories, settings }: { items: any
           </div>
         )}
 
+        {/* Full-screen Food Order Placing / Packing Overlay with Loadings.gif */}
+        {isSubmitting && (
+          <div className="fixed inset-0 z-[100] flex flex-col items-center justify-center bg-background/90 backdrop-blur-md p-6 text-center">
+            <div className="w-44 h-44 sm:w-48 sm:h-48 rounded-3xl overflow-hidden shadow-2xl border border-amber-500/30 bg-card p-2.5 mb-4 flex items-center justify-center">
+              <img
+                src="/Loadings.gif"
+                alt="Placing your food order"
+                className="w-full h-full object-contain rounded-2xl"
+              />
+            </div>
+            <h3 className="text-lg font-black text-foreground flex items-center gap-2 mb-1">
+              <span>{hasActiveOrder ? 'Adding to Running Order...' : 'Sending Order to Kitchen...'}</span>
+              <span className="text-amber-500 animate-bounce">👨‍🍳</span>
+            </h3>
+            <p className="text-xs text-muted-foreground max-w-xs leading-relaxed">
+              Dispatching to kitchen line & packing station. One moment please...
+            </p>
+          </div>
+        )}
+
         {/* Floating Live Order Tracker Pill */}
         {activeOrderId && !isTrackerOpen && (
           <div className={`fixed ${cart.length > 0 ? 'bottom-24' : 'bottom-4'} left-0 right-0 z-40 px-4 flex justify-center pointer-events-none`}>
