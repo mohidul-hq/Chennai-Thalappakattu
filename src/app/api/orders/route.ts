@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { placeOrderCore } from '@/app/actions';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(req: NextRequest) {
   try {
-    // Basic protection against oversized payloads
+    const clientIp = getClientIp(req);
+
+    // 1. Protection against oversized payloads (DoS mitigation)
     const contentLength = req.headers.get('content-length');
     if (contentLength && parseInt(contentLength, 10) > 256 * 1024) {
       return NextResponse.json(
@@ -38,6 +41,73 @@ export async function POST(req: NextRequest) {
     const cookieDeviceId = req.cookies.get('shifa_customer_device_id')?.value;
     const deviceId = String(orderData.deviceId || headerDeviceId || cookieDeviceId || '').trim();
 
+    // 2. Rate limiting for non-admin customer orders:
+    // Max 10 order submissions per 60 seconds per IP/device (blocks bot attacks & accidental multi-clicks)
+    if (!isAdmin) {
+      const rateLimitKey = `order_create:${deviceId || clientIp}`;
+      const rl = checkRateLimit(rateLimitKey, 10, 60);
+
+      if (!rl.success) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: `Too many order requests. Please wait ${rl.resetSeconds} seconds before placing another order.`,
+            retryAfter: rl.resetSeconds,
+          },
+          {
+            status: 429,
+            headers: {
+              'Retry-After': String(rl.resetSeconds),
+              'X-RateLimit-Limit': String(rl.limit),
+              'X-RateLimit-Remaining': '0',
+              'X-RateLimit-Reset': String(rl.resetSeconds),
+            },
+          }
+        );
+      }
+    }
+
+    // 3. Strict payload sanitization & validation
+    if (!Array.isArray(orderData.items) || orderData.items.length === 0) {
+      return NextResponse.json(
+        { success: false, error: 'Order cart is empty. Please select at least one item.' },
+        { status: 400 }
+      );
+    }
+
+    if (orderData.items.length > 50) {
+      return NextResponse.json(
+        { success: false, error: 'Order exceeds maximum limit of 50 distinct items.' },
+        { status: 400 }
+      );
+    }
+
+    // Validate item quantities and prices to prevent price manipulation
+    for (const item of orderData.items) {
+      const price = Number(item.price);
+      const qty = Number(item.quantity);
+      if (isNaN(price) || price < 0 || !Number.isFinite(price)) {
+        return NextResponse.json(
+          { success: false, error: `Invalid price for item: ${item.name || 'item'}` },
+          { status: 400 }
+        );
+      }
+      if (isNaN(qty) || qty <= 0 || qty > 99 || !Number.isInteger(qty)) {
+        return NextResponse.json(
+          { success: false, error: `Invalid quantity for item: ${item.name || 'item'}. Must be between 1 and 99.` },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Sanitize table and customer fields against XSS/injections
+    if (orderData.tableNumber) {
+      orderData.tableNumber = String(orderData.tableNumber).slice(0, 50).replace(/[<>'"]/g, '').trim();
+    }
+    if (orderData.customerName) {
+      orderData.customerName = String(orderData.customerName).slice(0, 60).replace(/[<>'"]/g, '').trim();
+    }
+
     const result = await placeOrderCore(orderData, idempotencyKey, isAdmin, deviceId);
 
     if (!result.success) {
@@ -50,6 +120,7 @@ export async function POST(req: NextRequest) {
         'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
         'Pragma': 'no-cache',
         'Expires': '0',
+        'X-Content-Type-Options': 'nosniff',
       },
     });
 

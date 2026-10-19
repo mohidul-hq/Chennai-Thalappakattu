@@ -16,6 +16,7 @@ import {
   computeZReportFromOrders,
 } from '@/lib/reports';
 import type { PaymentMethod, KOTBatch } from '@/lib/printer/types';
+import { checkRateLimit } from '@/lib/rateLimit';
 
 export type { DailyReportSummary, DailyReportsStore };
 
@@ -803,6 +804,18 @@ export async function placeOrderCore(
 ) {
   if (!orderData || typeof orderData !== 'object') {
     return { success: false, error: 'Invalid order data provided' };
+  }
+
+  // Rate limiting for customer orders: max 10 requests per 60s
+  if (!isAdmin) {
+    const rateLimitKey = `order_action:${incomingDeviceId || orderData?.deviceId || 'customer'}`;
+    const rl = checkRateLimit(rateLimitKey, 10, 60);
+    if (!rl.success) {
+      return {
+        success: false,
+        error: `Too many order requests. Please wait ${rl.resetSeconds} seconds before placing another order.`,
+      };
+    }
   }
 
   // Lazily trigger auto-shift check if 2:00 AM crossed

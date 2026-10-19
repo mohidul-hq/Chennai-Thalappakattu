@@ -14,6 +14,8 @@ import {
   Clock,
   Heart,
   Share2,
+  ShoppingCart,
+  Check,
 } from 'lucide-react';
 
 export interface CookingOrderData {
@@ -37,12 +39,27 @@ export interface CookingOrderData {
   kotBatches?: any[];
 }
 
+export function formatTableDisplay(tableNum?: string): string {
+  if (!tableNum) return 'Dine-in';
+  const clean = String(tableNum).trim();
+  const lower = clean.toLowerCase();
+  if (['na', 'n/a', 'none', 'undefined', 'null', ''].includes(lower)) {
+    return 'Dine-in';
+  }
+  if (lower.includes('takeaway')) return 'Takeaway';
+  const numOnly = clean.replace(/^table\s*[-#:]*/i, '').trim();
+  return numOnly ? `Table ${numOnly}` : 'Dine-in';
+}
+
 interface FoodCookingScreenProps {
   order: CookingOrderData;
   restaurantName?: string;
   restaurantPhone?: string;
   onClose?: () => void;
   onExploreMore?: () => void;
+  onAddToCart?: (dish: any) => void;
+  onOpenCart?: () => void;
+  cartItemCount?: number;
   isModal?: boolean;
 }
 
@@ -52,9 +69,13 @@ export default function FoodCookingScreen({
   restaurantPhone,
   onClose,
   onExploreMore,
+  onAddToCart,
+  onOpenCart,
+  cartItemCount = 0,
   isModal = false,
 }: FoodCookingScreenProps) {
   const [recommendedItems, setRecommendedItems] = useState<any[]>([]);
+  const [justAddedIds, setJustAddedIds] = useState<Record<string | number, boolean>>({});
 
   // Fetch menu items for the "Explore Other Dishes" section
   useEffect(() => {
@@ -84,9 +105,22 @@ export default function FoodCookingScreen({
     ]);
   }, [order.items]);
 
+  const handleDishAdd = (dish: any, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    if (onAddToCart) {
+      onAddToCart(dish);
+    }
+    setJustAddedIds(prev => ({ ...prev, [dish.id]: true }));
+    setTimeout(() => {
+      setJustAddedIds(prev => ({ ...prev, [dish.id]: false }));
+    }, 1800);
+  };
+
   const totalItemsCount = (order.items || [])
     .filter(i => !i.isVoided)
     .reduce((acc, i) => acc + (Number(i.quantity) || 1), 0);
+
+  const displayTable = formatTableDisplay(order.tableNumber);
 
   return (
     <div className={`w-full flex flex-col bg-card border border-border rounded-3xl shadow-2xl overflow-hidden ${isModal ? 'max-h-[90vh]' : 'min-h-[500px]'}`}>
@@ -98,7 +132,7 @@ export default function FoodCookingScreen({
             <ChefHat className="w-4 h-4" />
           </div>
           <div>
-            <div className="text-xs font-bold text-foreground">Table #{order.tableNumber}</div>
+            <div className="text-xs font-bold text-foreground">{displayTable}</div>
             <div className="text-[10px] text-muted-foreground font-mono">Order #{order.id.slice(-6)}</div>
           </div>
         </div>
@@ -158,14 +192,17 @@ export default function FoodCookingScreen({
 
               {/* Frying Pan Body */}
               <ellipse cx="85" cy="105" rx="42" ry="16" fill="url(#panGrad)" stroke="#64748b" strokeWidth="2.5" />
-              <ellipse cx="85" cy="103" rx="38" ry="12" fill="#1e293b" />
 
-              {/* Sizzling Food in Pan (Tossing Animation) */}
+              {/* Sizzling Pan Base Inner */}
+              <ellipse cx="85" cy="104" rx="38" ry="13" fill="#1e293b" />
+
+              {/* Cooking Food Items in Pan */}
               <g className="animate-[bounce_0.8s_ease-in-out_infinite]">
-                <ellipse cx="85" cy="101" rx="26" ry="7" fill="url(#foodGrad)" />
-                <circle cx="78" cy="98" r="3" fill="#15803d" />
-                <circle cx="92" cy="100" r="2.5" fill="#dc2626" />
-                <circle cx="84" cy="97" r="3" fill="#fde047" />
+                <circle cx="75" cy="103" r="6" fill="url(#foodGrad)" />
+                <circle cx="95" cy="102" r="5.5" fill="url(#foodGrad)" />
+                <circle cx="85" cy="99" r="6.5" fill="url(#foodGrad)" />
+                <circle cx="88" cy="105" r="4.5" fill="#22c55e" /> {/* Fresh Green Herb */}
+                <circle cx="78" cy="98" r="3.5" fill="#ef4444" /> {/* Chili/Tomato Dice */}
               </g>
 
               {/* Sizzling Floating Particles / Food Drops */}
@@ -195,7 +232,7 @@ export default function FoodCookingScreen({
               <span className="inline-block animate-bounce">👨‍🍳</span>
             </h2>
             <p className="text-xs text-muted-foreground max-w-xs mx-auto leading-relaxed">
-              Our chefs are freshly cooking your meal right now. Savor the aroma, hot & delicious food will be served at <strong>Table #{order.tableNumber}</strong> shortly!
+              Our chefs are freshly cooking your meal right now. Savor the aroma, hot & delicious food will be served {displayTable.startsWith('Table') ? `at ${displayTable}` : 'to your table'} shortly!
             </p>
           </div>
         </div>
@@ -208,50 +245,59 @@ export default function FoodCookingScreen({
               <span>Current Order ({totalItemsCount} items)</span>
               {order.items.some(i => (i.batchNumber || 1) > 1) && (
                 <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300 bg-purple-500/15 px-1.5 py-0.5 rounded border border-purple-500/20">
-                  🔄 Merged ({order.totalRounds || Math.max(...order.items.map(i => i.batchNumber || 1), 2)} Rounds)
+                  Round #{order.totalRounds || Math.max(...order.items.map(i => i.batchNumber || 1))}
                 </span>
               )}
             </span>
-            <span className="text-primary font-mono text-sm">₹{order.totalAmount.toFixed(2)}</span>
+            <span className="text-foreground font-mono text-sm">
+              ₹{order.totalAmount.toFixed(2)}
+            </span>
           </div>
 
-          <div className="space-y-2 max-h-48 overflow-y-auto pr-1">
+          {/* Itemized List */}
+          <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1 text-xs">
             {(() => {
               const activeItems = (order.items || []).filter(i => !i.isVoided);
-              const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number; isAddon?: boolean }>();
-              for (const item of activeItems) {
-                const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
+              const consolidatedMap = new Map<string, { item: any, totalQty: number, maxBatch: number, hasAddon: boolean }>();
+
+              for (const it of activeItems) {
+                const key = `${(it.id !== undefined && it.id !== null) ? it.id : it.name.toLowerCase().trim()}_${it.price}`;
                 const existing = consolidatedMap.get(key);
+                const currentQty = Number(it.quantity) || 1;
+                const batch = it.batchNumber || 1;
+                const isAddon = !!it.isAddon || batch > 1;
+
                 if (existing) {
-                  existing.quantity += (Number(item.quantity) || 1);
-                  if (item.isAddon || (item.batchNumber && item.batchNumber > 1)) existing.isAddon = true;
+                  existing.totalQty += currentQty;
+                  if (batch > existing.maxBatch) existing.maxBatch = batch;
+                  if (isAddon) existing.hasAddon = true;
                 } else {
                   consolidatedMap.set(key, {
-                    id: item.id,
-                    name: item.name,
-                    quantity: Number(item.quantity) || 1,
-                    price: Number(item.price) || 0,
-                    isAddon: Boolean(item.isAddon || (item.batchNumber && item.batchNumber > 1)),
+                    item: it,
+                    totalQty: currentQty,
+                    maxBatch: batch,
+                    hasAddon: isAddon,
                   });
                 }
               }
-              const displayItems = Array.from(consolidatedMap.values());
 
-              return displayItems.map((item, idx) => (
-                <div key={idx} className="flex justify-between items-center text-xs">
+              return Array.from(consolidatedMap.values()).map(({ item, totalQty, maxBatch, hasAddon }, idx) => (
+                <div key={idx} className="flex items-center justify-between py-1 border-b border-border/30 last:border-0">
                   <div className="flex items-center gap-2 truncate">
-                    <span className="font-bold text-foreground font-mono text-[11px] px-1.5 py-0.5 bg-muted rounded min-w-[22px] text-center shrink-0">
-                      {item.quantity}x
+                    <span className="w-5 text-center font-bold text-muted-foreground font-mono">
+                      {totalQty}x
                     </span>
-                    <span className="text-foreground/90 truncate font-medium">{item.name}</span>
-                    {item.isAddon && (
-                      <span className="text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1 py-0.2 rounded shrink-0">
-                        Add-on
+                    <span className="truncate text-foreground font-medium">
+                      {item.name}
+                    </span>
+                    {hasAddon && (
+                      <span className="text-[9px] font-bold text-purple-600 dark:text-purple-400 bg-purple-500/10 px-1 py-0.2 rounded shrink-0">
+                        R#{maxBatch}
                       </span>
                     )}
                   </div>
                   <span className="text-muted-foreground font-mono shrink-0 ml-2 font-bold">
-                    ₹{(item.price * item.quantity).toFixed(0)}
+                    ₹{(item.price * totalQty).toFixed(0)}
                   </span>
                 </div>
               ));
@@ -259,7 +305,7 @@ export default function FoodCookingScreen({
           </div>
         </div>
 
-        {/* --- EXPLORE OTHER DISHES SECTION --- */}
+        {/* --- EXPLORE OTHER DISHES / REORDER SECTION --- */}
         <div className="text-left space-y-3 pt-2">
           <div className="flex items-center justify-between">
             <div>
@@ -291,46 +337,99 @@ export default function FoodCookingScreen({
             )}
           </div>
 
-          {/* Recommended Dishes Grid */}
+          {/* Recommended Dishes Grid: Clicking card or + directly adds to cart! */}
           <div className="grid grid-cols-2 gap-2.5">
-            {recommendedItems.slice(0, 4).map((dish) => (
-              <div
-                key={dish.id}
-                onClick={onExploreMore}
-                className="p-3 rounded-2xl border border-border bg-background hover:border-amber-500/40 hover:bg-amber-500/5 transition-all cursor-pointer flex flex-col justify-between group shadow-2xs"
-              >
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className={`w-2 h-2 rounded-full ${dish.dietary === 'veg' ? 'bg-emerald-500' : 'bg-red-500'}`} />
-                    <span className="text-[10px] text-muted-foreground font-medium">{dish.category || 'Special'}</span>
+            {recommendedItems.slice(0, 4).map((dish) => {
+              const isAdded = justAddedIds[dish.id];
+              return (
+                <div
+                  key={dish.id}
+                  onClick={(e) => handleDishAdd(dish, e)}
+                  className={`p-3 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between group shadow-2xs select-none ${
+                    isAdded
+                      ? 'border-emerald-500 bg-emerald-500/10 ring-2 ring-emerald-500/30'
+                      : 'border-border bg-background hover:border-amber-500/40 hover:bg-amber-500/5'
+                  }`}
+                  title={`Add ${dish.name} directly to your cart`}
+                >
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <span className={`w-2 h-2 rounded-full ${dish.dietary === 'veg' ? 'bg-emerald-500' : 'bg-red-500'}`} />
+                      <span className="text-[10px] text-muted-foreground font-medium">{dish.category || 'Special'}</span>
+                    </div>
+                    <div className={`font-bold text-xs line-clamp-2 transition-colors ${isAdded ? 'text-emerald-700 dark:text-emerald-300' : 'text-foreground group-hover:text-amber-600 dark:group-hover:text-amber-400'}`}>
+                      {dish.name}
+                    </div>
                   </div>
-                  <div className="font-bold text-xs text-foreground group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors line-clamp-2">
-                    {dish.name}
-                  </div>
-                </div>
 
-                <div className="mt-2.5 flex items-center justify-between pt-1 border-t border-border/40">
-                  <span className="font-bold text-xs text-foreground font-mono">₹{dish.price}</span>
-                  <span className="p-1 rounded-lg bg-muted text-muted-foreground group-hover:bg-amber-500 group-hover:text-white transition-colors">
-                    <Plus className="w-3 h-3" />
-                  </span>
+                  <div className="mt-2.5 flex items-center justify-between pt-1 border-t border-border/40">
+                    <span className="font-bold text-xs text-foreground font-mono">₹{dish.price}</span>
+                    <button
+                      type="button"
+                      onClick={(e) => handleDishAdd(dish, e)}
+                      className={`px-2 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer active:scale-90 ${
+                        isAdded
+                          ? 'bg-emerald-500 text-white shadow-xs'
+                          : 'bg-muted text-muted-foreground group-hover:bg-amber-500 group-hover:text-white'
+                      }`}
+                    >
+                      {isAdded ? (
+                        <>
+                          <Check className="w-3 h-3 stroke-[3]" />
+                          <span className="text-[10px]">Added</span>
+                        </>
+                      ) : (
+                        <>
+                          <Plus className="w-3 h-3" />
+                          <span className="text-[10px]">Add</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
       </div>
 
+      {/* Floating Addon Action Banner inside Modal when items are in cart */}
+      {cartItemCount > 0 && (
+        <div className="px-5 py-2.5 bg-emerald-500/10 border-t border-emerald-500/20 flex items-center justify-between gap-3 shrink-0 animate-[slideUp_0.2s_ease-out]">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-lg bg-emerald-500 text-white flex items-center justify-center font-bold text-xs shrink-0">
+              {cartItemCount}
+            </div>
+            <div className="text-left min-w-0">
+              <div className="text-xs font-bold text-foreground truncate">Item added to Cart</div>
+              <div className="text-[10px] text-muted-foreground truncate">Ready to submit as Round #2</div>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (onOpenCart) onOpenCart();
+              else if (onExploreMore) onExploreMore();
+            }}
+            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+          >
+            <span>Review & Order</span>
+            <ArrowRight className="w-3 h-3" />
+          </button>
+        </div>
+      )}
+
       {/* Footer Action */}
       <div className="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-between gap-3 shrink-0">
-        <div className="text-[11px] text-muted-foreground">
+        <div className="text-[11px] text-muted-foreground truncate">
           {restaurantPhone ? `Staff Help: ${restaurantPhone}` : 'Relax & Enjoy your dining'}
         </div>
 
         <button
           onClick={onExploreMore || onClose}
-          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-md shadow-amber-500/20 cursor-pointer active:scale-95"
+          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-md shadow-amber-500/20 cursor-pointer active:scale-95 shrink-0"
         >
           <span>Explore More Dishes</span>
           <ArrowRight className="w-3.5 h-3.5" />

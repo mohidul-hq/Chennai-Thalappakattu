@@ -6,7 +6,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { Search, Sparkles, Phone, Gift, ShoppingCart, Plus, Minus, X, CheckCircle2, ReceiptText, Utensils, UtensilsCrossed, Lock, ChefHat, Clock, Flame, Bell, ArrowRight } from 'lucide-react';
 import { trackVisitor, placeOrder } from '@/app/actions';
-import FoodCookingScreen, { CookingOrderData } from '@/components/FoodCookingScreen';
+import FoodCookingScreen, { CookingOrderData, formatTableDisplay } from '@/components/FoodCookingScreen';
 
 const shimmer = (w: number, h: number) => `
 <svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
@@ -94,6 +94,19 @@ export default function MenuClient({ items, categories, settings }: { items: any
     const savedStamps = parseInt(localStorage.getItem('loyalty_stamps') || '0');
     setStamps(savedStamps);
     setIdempotencyKey(crypto.randomUUID());
+
+    // Restore persistent cart from localStorage if patron refreshed the browser
+    try {
+      const savedCart = localStorage.getItem('hotel_pos_customer_cart');
+      if (savedCart) {
+        const parsed = JSON.parse(savedCart);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          setCart(parsed);
+        }
+      }
+    } catch {
+      // ignore
+    }
 
     // Restore and strictly validate active order session from localStorage / URL
     if (typeof window !== 'undefined') {
@@ -197,18 +210,46 @@ export default function MenuClient({ items, categories, settings }: { items: any
     };
   }, [activeOrderId, activeOrderToken]);
 
+  const CART_STORAGE_KEY = 'hotel_pos_customer_cart';
+
+  const saveCartToStorage = (updatedCart: any[]) => {
+    if (typeof window === 'undefined') return;
+    try {
+      if (updatedCart.length > 0) {
+        localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(updatedCart));
+      } else {
+        localStorage.removeItem(CART_STORAGE_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  };
+
   const addToCart = (item: any) => {
     setCart(prev => {
       const existing = prev.find(i => i.id === item.id);
+      let updated: any[];
       if (existing) {
-        return prev.map(i => i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i);
+        updated = prev.map(i => i.id === item.id ? { ...i, quantity: i.quantity + 1 } : i);
+      } else {
+        updated = [...prev, { ...item, quantity: 1 }];
       }
-      return [...prev, { ...item, quantity: 1 }];
+      saveCartToStorage(updated);
+      return updated;
     });
   };
 
   const removeFromCart = (id: number) => {
-    setCart(prev => prev.map(i => i.id === id ? { ...i, quantity: i.quantity - 1 } : i).filter(i => i.quantity > 0));
+    setCart(prev => {
+      const updated = prev.map(i => i.id === id ? { ...i, quantity: i.quantity - 1 } : i).filter(i => i.quantity > 0);
+      saveCartToStorage(updated);
+      return updated;
+    });
+  };
+
+  const handleClearCart = () => {
+    setCart([]);
+    saveCartToStorage([]);
   };
   
   const getCartCount = () => cart.reduce((acc, i) => acc + i.quantity, 0);
@@ -342,7 +383,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
         setActiveOrderId(newOrderId);
         if (newToken) setActiveOrderToken(newToken);
         setIsTrackerOpen(true);
-        setCart([]);
+        handleClearCart();
         setIsCheckoutOpen(false);
         setIdempotencyKey(crypto.randomUUID()); // Reset for next order
 
@@ -716,7 +757,24 @@ export default function MenuClient({ items, categories, settings }: { items: any
                     {hasActiveOrder ? 'Add to Running Bill' : 'Order Summary'}
                   </h2>
                 </div>
-                <button onClick={() => setIsCheckoutOpen(false)} className="p-2 bg-muted hover:bg-muted/80 transition-colors rounded-full text-foreground"><X className="w-5 h-5" /></button>
+                <div className="flex items-center gap-2">
+                  {cart.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (confirm('Clear all items from your cart?')) {
+                          handleClearCart();
+                          setIsCheckoutOpen(false);
+                        }
+                      }}
+                      className="px-2.5 py-1 text-xs font-semibold text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition-colors cursor-pointer"
+                      title="Clear Cart"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button onClick={() => setIsCheckoutOpen(false)} className="p-2 bg-muted hover:bg-muted/80 transition-colors rounded-full text-foreground"><X className="w-5 h-5" /></button>
+                </div>
               </header>
               
               <div className="flex-1 overflow-y-auto p-5 pb-24">
@@ -878,7 +936,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                   <div className="text-left min-w-0">
                     <div className="flex items-center gap-1.5">
                       <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground truncate">
-                        {activeOrderData?.tableNumber ? (activeOrderData.tableNumber.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${activeOrderData.tableNumber}`) : 'Dining'}
+                        {formatTableDisplay(activeOrderData?.tableNumber)}
                       </span>
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse inline-block shrink-0" />
                     </div>
@@ -923,6 +981,14 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 onExploreMore={() => {
                   setIsTrackerOpen(false);
                 }}
+                onAddToCart={(dish) => {
+                  addToCart(dish);
+                }}
+                onOpenCart={() => {
+                  setIsTrackerOpen(false);
+                  setIsCheckoutOpen(true);
+                }}
+                cartItemCount={getCartCount()}
                 isModal={true}
               />
             </div>
