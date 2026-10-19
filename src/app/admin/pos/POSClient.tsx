@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useRef } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   Search,
   Plus,
@@ -129,6 +130,7 @@ export default function POSClient({
   const defaultTaxEnabled = settings?.pos?.defaultTaxEnabled ?? true;
   const taxRatePercent = Number(settings?.pos?.taxRate ?? 5);
 
+  const router = useRouter();
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Generate dynamic table numbers [1, 2, 3, ... tableCount]
@@ -1141,7 +1143,7 @@ export default function POSClient({
                 if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
                   (window as any).electronAPI.switchTab('zomato');
                 } else {
-                  window.open('https://www.zomato.com/partners/onlineordering', '_blank');
+                  router.push('/admin/zomato');
                 }
               }}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-600 dark:text-red-400 border border-red-500/30 text-xs font-bold transition-all cursor-pointer shadow-2xs active:scale-95"
@@ -1157,7 +1159,7 @@ export default function POSClient({
                 if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
                   (window as any).electronAPI.switchTab('swiggy');
                 } else {
-                  window.open('https://partner.swiggy.com', '_blank');
+                  router.push('/admin/swiggy');
                 }
               }}
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-orange-500/10 hover:bg-orange-500/20 text-orange-600 dark:text-orange-400 border border-orange-500/30 text-xs font-bold transition-all cursor-pointer shadow-2xs active:scale-95"

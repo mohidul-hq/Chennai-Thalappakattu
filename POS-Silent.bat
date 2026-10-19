@@ -12,6 +12,12 @@ echo.
 
 set "POS_DATA=%LOCALAPPDATA%\HotelPOS\Profile"
 
+REM 0. Prefer native Hotel POS Desktop Client (Integrated POS, Zomato & Swiggy in 1 window)
+if exist "%~dp0Hotel-POS.exe" (
+    start "" "%~dp0Hotel-POS.exe"
+    exit
+)
+
 REM 1. Try Google Chrome 64-bit
 if exist "C:\Program Files\Google\Chrome\Application\chrome.exe" (
     start "" "C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk-printing --user-data-dir="%POS_DATA%" --app=http://localhost:3000/admin/pos

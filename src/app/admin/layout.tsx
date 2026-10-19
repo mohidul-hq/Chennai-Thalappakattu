@@ -246,6 +246,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 href={item.href}
                 onClick={(e) => {
                   if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
+                    e.preventDefault();
                     (window as any).electronAPI.switchTab(isZomato ? 'zomato' : 'swiggy');
                   }
                 }}

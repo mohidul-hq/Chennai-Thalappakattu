@@ -522,6 +522,37 @@ function createViews() {
   });
   mainWindow.contentView.addChildView(posView);
 
+  // Keep Zomato and Swiggy links & navigations strictly WITHIN the app:
+  posView.webContents.setWindowOpenHandler(({ url }) => {
+    const lowerUrl = (url || '').toLowerCase();
+    if (lowerUrl.includes('zomato')) {
+      setActiveTab('zomato');
+      return { action: 'deny' };
+    }
+    if (lowerUrl.includes('swiggy')) {
+      setActiveTab('swiggy');
+      return { action: 'deny' };
+    }
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
+  posView.webContents.on('will-navigate', (event, url) => {
+    try {
+      const lowerUrl = (url || '').toLowerCase();
+      if (lowerUrl.includes('/admin/zomato') || lowerUrl.includes('zomato.com')) {
+        event.preventDefault();
+        setActiveTab('zomato');
+        return;
+      }
+      if (lowerUrl.includes('/admin/swiggy') || lowerUrl.includes('swiggy.com')) {
+        event.preventDefault();
+        setActiveTab('swiggy');
+        return;
+      }
+    } catch {}
+  });
+
   // 2. Zomato Restaurant Partner View (Persistent isolated session)
   const zomatoSession = session.fromPartition('persist:zomato');
   zomatoView = new WebContentsView({
@@ -552,14 +583,26 @@ function createViews() {
     }
   });
 
-  // Handle popups (OTP login, Google Auth, Chat) safely
+  // Handle popups (OTP login, Google Auth, Chat) safely without escaping to external browser
   zomatoView.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.includes('zomato') || url.includes('google') || url.includes('accounts') || url.includes('otp')) {
+    const lowerUrl = (url || '').toLowerCase();
+    if (
+      lowerUrl.includes('zomato') ||
+      lowerUrl.includes('google') ||
+      lowerUrl.includes('accounts') ||
+      lowerUrl.includes('otp') ||
+      lowerUrl.includes('login') ||
+      lowerUrl.includes('auth') ||
+      lowerUrl.includes('phonepe') ||
+      lowerUrl.includes('paytm') ||
+      lowerUrl.includes('razorpay') ||
+      lowerUrl.includes('rider')
+    ) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          width: 600,
-          height: 700,
+          width: 700,
+          height: 800,
           autoHideMenuBar: true,
         },
       };
@@ -598,12 +641,24 @@ function createViews() {
   });
 
   swiggyView.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.includes('swiggy') || url.includes('google') || url.includes('accounts') || url.includes('otp')) {
+    const lowerUrl = (url || '').toLowerCase();
+    if (
+      lowerUrl.includes('swiggy') ||
+      lowerUrl.includes('google') ||
+      lowerUrl.includes('accounts') ||
+      lowerUrl.includes('otp') ||
+      lowerUrl.includes('login') ||
+      lowerUrl.includes('auth') ||
+      lowerUrl.includes('phonepe') ||
+      lowerUrl.includes('paytm') ||
+      lowerUrl.includes('razorpay') ||
+      lowerUrl.includes('rider')
+    ) {
       return {
         action: 'allow',
         overrideBrowserWindowOptions: {
-          width: 600,
-          height: 700,
+          width: 700,
+          height: 800,
           autoHideMenuBar: true,
         },
       };
