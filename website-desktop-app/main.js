@@ -126,19 +126,24 @@ function loadConfig() {
     if (fs.existsSync(configFilePath)) {
       const data = fs.readFileSync(configFilePath, 'utf8');
       const parsed = JSON.parse(data);
-      // Migrate old non-existent merchant.zomato.com subdomain if present in cached config
       let zomatoUrl = parsed.zomatoUrl || defaultConfig.zomatoUrl;
-      if (zomatoUrl.includes('merchant.zomato.com')) {
+      if (!zomatoUrl || zomatoUrl.includes('merchant.zomato.com')) {
         zomatoUrl = 'https://www.zomato.com/partners/onlineordering';
       }
 
-      return {
+      const mergedConfig = {
         ...defaultConfig,
         ...parsed,
         zomatoUrl,
         url: formatAppUrl(detected || parsed.url || defaultConfig.url),
         configured: Boolean(detected || parsed.configured),
       };
+
+      if (parsed.zomatoUrl !== zomatoUrl) {
+        saveConfig(mergedConfig);
+      }
+
+      return mergedConfig;
     }
   } catch (e) {
     console.error('Error reading config file:', e);
@@ -742,6 +747,25 @@ function setActiveTab(tabId) {
   activeTab = tabId;
   appConfig.currentTab = tabId;
   saveConfig(appConfig);
+
+  // Auto-reload Zomato or Swiggy if view was never loaded, blank, or on an invalid URL
+  if (tabId === 'zomato' && zomatoView && !zomatoView.webContents.isDestroyed()) {
+    const curUrl = zomatoView.webContents.getURL() || '';
+    if (!curUrl || curUrl === 'about:blank' || curUrl.includes('merchant.zomato.com')) {
+      const targetZomatoUrl = appConfig.zomatoUrl || 'https://www.zomato.com/partners/onlineordering';
+      zomatoView.webContents.loadURL(targetZomatoUrl).catch((err) => {
+        console.warn('Auto-reload Zomato failed:', err.message);
+      });
+    }
+  } else if (tabId === 'swiggy' && swiggyView && !swiggyView.webContents.isDestroyed()) {
+    const curUrl = swiggyView.webContents.getURL() || '';
+    if (!curUrl || curUrl === 'about:blank') {
+      const targetSwiggyUrl = appConfig.swiggyUrl || 'https://partner.swiggy.com';
+      swiggyView.webContents.loadURL(targetSwiggyUrl).catch((err) => {
+        console.warn('Auto-reload Swiggy failed:', err.message);
+      });
+    }
+  }
 
   updateViewLayout();
 
