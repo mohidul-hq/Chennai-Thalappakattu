@@ -65,6 +65,16 @@ export default function ZomatoPartnerPage() {
               <Maximize2 className="w-4 h-4" />
               <span>{inAppActive ? 'View Embedded Portal' : 'Open In-App Portal'}</span>
             </button>
+            {!isElectron && (
+              <button
+                onClick={() => window.open(zomatoUrl, 'zomato_partner_popup', 'width=1150,height=850,menubar=no,toolbar=no')}
+                className="bg-red-800/40 hover:bg-red-800/70 text-white font-bold text-sm px-4 py-2.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border border-white/20"
+                title="Open login window directly"
+              >
+                <Laptop className="w-4 h-4" />
+                <span>Open Login Window</span>
+              </button>
+            )}
             <Link
               href="/admin/pos"
               className="bg-red-800/60 hover:bg-red-800 text-white font-bold text-sm px-4 py-2.5 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer border border-white/20"
@@ -103,6 +113,18 @@ export default function ZomatoPartnerPage() {
               </button>
             </div>
           </div>
+
+          {!isElectron && (
+            <div className="bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-400 p-2.5 rounded-xl text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <span>If Google Sign-In or OTP is restricted by browser third-party cookie policies, click <strong>Open Login Window</strong> or use the <strong>Hotel POS Desktop App</strong>.</span>
+              <button
+                onClick={() => window.open(zomatoUrl, 'zomato_partner_popup', 'width=1150,height=850')}
+                className="underline font-bold hover:text-amber-600 shrink-0 text-left cursor-pointer"
+              >
+                Open in Dedicated Window →
+              </button>
+            </div>
+          )}
 
           <div className="w-full h-[750px] rounded-xl overflow-hidden border border-border/60 bg-muted/20 relative">
             <iframe

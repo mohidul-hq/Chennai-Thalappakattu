@@ -21,6 +21,8 @@ app.commandLine.appendSwitch('disable-gpu-sandbox');
 app.commandLine.appendSwitch('kiosk-printing');
 // Allow audio to autoplay without requiring immediate user clicks (Crucial for Swiggy/Zomato order chimes)
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+// Prevent Chromium from blocking third-party auth cookies (Google Sign-In, Firebase, Zomato Auth)
+app.commandLine.appendSwitch('disable-features', 'BlockThirdPartyCookies');
 
 // Standard Windows Chrome User Agent to avoid bot detection / captcha on partner portals
 const CHROME_DESKTOP_UA =
@@ -560,6 +562,32 @@ function createViews() {
 
   // 2. Zomato Restaurant Partner View (Persistent isolated session)
   const zomatoSession = session.fromPartition('persist:zomato');
+  zomatoSession.setUserAgent(CHROME_DESKTOP_UA);
+
+  // Mask headers on all requests from zomatoSession (strips Electron & masks client hints for Google Auth & Akamai)
+  zomatoSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    const headers = { ...details.requestHeaders };
+    headers['User-Agent'] = CHROME_DESKTOP_UA;
+    headers['sec-ch-ua'] = '"Chromium";v="128", "Not;A=Brand";v="24", "Google Chrome";v="128"';
+    headers['sec-ch-ua-mobile'] = '?0';
+    headers['sec-ch-ua-platform'] = '"Windows"';
+    callback({ requestHeaders: headers });
+  });
+
+  // Ensure Cross-Origin-Opener-Policy allows Google OAuth and OTP popup communication
+  zomatoSession.webRequest.onHeadersReceived((details, callback) => {
+    const responseHeaders = { ...details.responseHeaders };
+    delete responseHeaders['cross-origin-opener-policy'];
+    delete responseHeaders['Cross-Origin-Opener-Policy'];
+    responseHeaders['Cross-Origin-Opener-Policy'] = ['unsafe-none'];
+    callback({ responseHeaders });
+  });
+
+  // Automatically approve required permissions (sound autoplay, notifications, clipboard, camera for barcode)
+  zomatoSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    callback(true);
+  });
+
   zomatoView = new WebContentsView({
     webPreferences: {
       session: zomatoSession,
@@ -577,6 +605,26 @@ function createViews() {
   const targetZomatoUrl = appConfig.zomatoUrl || 'https://www.zomato.com/partners/onlineordering';
   zomatoView.webContents.loadURL(targetZomatoUrl).catch((err) => {
     console.warn('Failed to load initial Zomato portal:', err.message);
+  });
+
+  // Auto-trigger login modal if landed on the login portal so merchant sees login fields immediately
+  zomatoView.webContents.on('did-finish-load', () => {
+    const curUrl = zomatoView.webContents.getURL() || '';
+    if (curUrl.includes('/partners/login')) {
+      zomatoView.webContents.executeJavaScript(`
+        (() => {
+          try {
+            const hasModal = document.querySelector('input[placeholder="Phone number"]') ||
+                             document.querySelector('div[aria-label="Continue with Google"]') ||
+                             document.querySelector('input[type="number"]');
+            if (!hasModal) {
+              const btn = Array.from(document.querySelectorAll('button')).find(b => (b.innerText || '').trim() === 'Login');
+              if (btn) btn.click();
+            }
+          } catch {}
+        })()
+      `).catch(() => {});
+    }
   });
 
   // Handle Zomato audio chimes for new incoming orders
@@ -598,6 +646,8 @@ function createViews() {
       lowerUrl.includes('otp') ||
       lowerUrl.includes('login') ||
       lowerUrl.includes('auth') ||
+      lowerUrl.includes('signin') ||
+      lowerUrl.includes('oauth') ||
       lowerUrl.includes('phonepe') ||
       lowerUrl.includes('paytm') ||
       lowerUrl.includes('razorpay') ||
@@ -608,7 +658,16 @@ function createViews() {
         overrideBrowserWindowOptions: {
           width: 700,
           height: 800,
+          parent: mainWindow,
+          modal: false,
           autoHideMenuBar: true,
+          webPreferences: {
+            session: zomatoSession,
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: false,
+            nativeWindowOpen: true,
+          },
         },
       };
     }
@@ -616,8 +675,31 @@ function createViews() {
     return { action: 'deny' };
   });
 
-  // 4. Swiggy Restaurant Partner View (Persistent isolated session)
+  // 3. Swiggy Restaurant Partner View (Persistent isolated session)
   const swiggySession = session.fromPartition('persist:swiggy');
+  swiggySession.setUserAgent(CHROME_DESKTOP_UA);
+
+  swiggySession.webRequest.onBeforeSendHeaders((details, callback) => {
+    const headers = { ...details.requestHeaders };
+    headers['User-Agent'] = CHROME_DESKTOP_UA;
+    headers['sec-ch-ua'] = '"Chromium";v="128", "Not;A=Brand";v="24", "Google Chrome";v="128"';
+    headers['sec-ch-ua-mobile'] = '?0';
+    headers['sec-ch-ua-platform'] = '"Windows"';
+    callback({ requestHeaders: headers });
+  });
+
+  swiggySession.webRequest.onHeadersReceived((details, callback) => {
+    const responseHeaders = { ...details.responseHeaders };
+    delete responseHeaders['cross-origin-opener-policy'];
+    delete responseHeaders['Cross-Origin-Opener-Policy'];
+    responseHeaders['Cross-Origin-Opener-Policy'] = ['unsafe-none'];
+    callback({ responseHeaders });
+  });
+
+  swiggySession.setPermissionRequestHandler((webContents, permission, callback) => {
+    callback(true);
+  });
+
   swiggyView = new WebContentsView({
     webPreferences: {
       session: swiggySession,
@@ -654,6 +736,8 @@ function createViews() {
       lowerUrl.includes('otp') ||
       lowerUrl.includes('login') ||
       lowerUrl.includes('auth') ||
+      lowerUrl.includes('signin') ||
+      lowerUrl.includes('oauth') ||
       lowerUrl.includes('phonepe') ||
       lowerUrl.includes('paytm') ||
       lowerUrl.includes('razorpay') ||
@@ -664,7 +748,16 @@ function createViews() {
         overrideBrowserWindowOptions: {
           width: 700,
           height: 800,
+          parent: mainWindow,
+          modal: false,
           autoHideMenuBar: true,
+          webPreferences: {
+            session: swiggySession,
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: false,
+            nativeWindowOpen: true,
+          },
         },
       };
     }
@@ -819,6 +912,47 @@ function openPopoutWindow(aggregator) {
   });
 
   popWin.webContents.setUserAgent(CHROME_DESKTOP_UA);
+
+  // Enable seamless Google/OTP auth popups inside companion window
+  popWin.webContents.setWindowOpenHandler(({ url }) => {
+    const lowerUrl = (url || '').toLowerCase();
+    if (
+      lowerUrl.includes('zomato') ||
+      lowerUrl.includes('swiggy') ||
+      lowerUrl.includes('google') ||
+      lowerUrl.includes('accounts') ||
+      lowerUrl.includes('otp') ||
+      lowerUrl.includes('login') ||
+      lowerUrl.includes('auth') ||
+      lowerUrl.includes('signin') ||
+      lowerUrl.includes('oauth') ||
+      lowerUrl.includes('phonepe') ||
+      lowerUrl.includes('paytm') ||
+      lowerUrl.includes('razorpay') ||
+      lowerUrl.includes('rider')
+    ) {
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          width: 700,
+          height: 800,
+          parent: popWin,
+          modal: false,
+          autoHideMenuBar: true,
+          webPreferences: {
+            session: session.fromPartition(sessionPartition),
+            nodeIntegration: false,
+            contextIsolation: true,
+            sandbox: false,
+            nativeWindowOpen: true,
+          },
+        },
+      };
+    }
+    shell.openExternal(url);
+    return { action: 'deny' };
+  });
+
   popWin.loadURL(url);
 
   popoutWindows[aggregator] = popWin;
@@ -1135,6 +1269,31 @@ async function buildMenu() {
 // APP LIFECYCLE
 // -------------------------------------------------------------
 app.whenReady().then(() => {
+  // Ensure every WebContents across the app uses Chrome Desktop UA to prevent Google OAuth blocks
+  app.on('web-contents-created', (event, contents) => {
+    contents.setUserAgent(CHROME_DESKTOP_UA);
+  });
+
+  // Track child/popup windows (such as Google OAuth or OTP modals)
+  app.on('browser-window-created', (event, newWin) => {
+    if (mainWindow && newWin !== mainWindow) {
+      newWin.on('closed', () => {
+        // When auth popup closes, auto-refresh zomatoView if it was waiting on the login page
+        if (zomatoView && !zomatoView.webContents.isDestroyed()) {
+          const curUrl = zomatoView.webContents.getURL() || '';
+          if (curUrl.includes('/partners/login')) {
+            const targetZomatoUrl = appConfig.zomatoUrl || 'https://www.zomato.com/partners/onlineordering';
+            setTimeout(() => {
+              if (zomatoView && !zomatoView.webContents.isDestroyed()) {
+                zomatoView.webContents.loadURL(targetZomatoUrl).catch(() => {});
+              }
+            }, 600);
+          }
+        }
+      });
+    }
+  });
+
   createWindow();
 
   if (process.argv.includes('--test-mode')) {
