@@ -1269,8 +1269,8 @@
     "fssai": "1020045504879",
     "printer": {
       "paperWidth": "80mm",
-      "autoPrintKot": false,
-      "autoPrintFrontDesk": true,
+      "autoPrintKot": true,
+      "autoPrintFrontDesk": false,
       "frontDeskPrintMode": "bill_only",
       "kitchenPrinterName": "",
       "frontDeskPrinterName": "",

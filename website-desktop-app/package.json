@@ -32,6 +32,8 @@
     "files": [
       "main.js",
       "preload.js",
+      "shell-preload.js",
+      "topbar.html",
       "loading.html",
       "icon.png"
     ],
