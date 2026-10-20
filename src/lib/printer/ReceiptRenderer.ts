@@ -15,7 +15,7 @@ export class ReceiptRenderer {
     try {
       const upiUrl = `upi://pay?pa=${encodeURIComponent(upiId)}&pn=${encodeURIComponent(
         restaurantName || 'Hotel POS'
-      )}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill-${orderId.slice(-6)}`)}`;
+      )}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Order-${orderId}`)}`;
 
       return await QRCode.toDataURL(upiUrl, {
         width: 130,
@@ -84,7 +84,7 @@ export class ReceiptRenderer {
         <div class="divider-double"></div>
 
         <div style="display: flex; justify-content: space-between; font-size: 0.95em;">
-          <span>Order: #${String(kot.orderId || kot.id || '').slice(-6)} ${isRunning ? `(Round #${kot.batchNumber})` : ''}</span>
+          <span>Order ID: <strong>${kot.orderId || kot.id || 'N/A'}</strong> ${isRunning ? `(Round #${kot.batchNumber})` : ''}</span>
           <span>${timeStr} | ${dateStr}</span>
         </div>
 
@@ -247,11 +247,15 @@ export class ReceiptRenderer {
 
         <div style="font-size: 0.9em;">
           <div style="display: flex; justify-content: space-between;">
-            <span>${order.invoiceNo ? `Invoice: #${order.invoiceNo}` : `Order: #${order.id.slice(-6)}`}</span>
+            <span class="bold">${order.invoiceNo ? `Invoice: #${order.invoiceNo}` : `Bill: Running`}</span>
             <span>${dateStr} ${timeStr}</span>
           </div>
           <div style="display: flex; justify-content: space-between; margin-top: 2px;">
+            <span>Order ID: <strong>${order.id || 'N/A'}</strong></span>
             <span class="bold">${isTakeaway ? 'TYPE: TAKEAWAY' : `TABLE: ${order.tableNumber}`}</span>
+          </div>
+          <div style="display: flex; justify-content: space-between; margin-top: 2px;">
+            <span>Customer: ${order.customerName || 'Guest'}</span>
             <span>Pay: ${paymentLabel}</span>
           </div>
           ${isMergedBill ? `

@@ -34,6 +34,7 @@ import {
   Edit3,
   Eye,
   AlertTriangle,
+  Tag,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import {
@@ -524,7 +525,7 @@ export default function POSClient({
     setSettlingOrderId(order.id);
     setIsNewClientMode(false);
     playAudioFeedback('add');
-    const label = order.customerName || `Client (#${order.id.slice(-6)})`;
+    const label = order.customerName ? `${order.customerName} (Order: ${order.id})` : `Order ${order.id}`;
     setSuccessToast(`Loaded ${label}'s bill (₹${order.totalAmount}) into cart`);
     setTimeout(() => setSuccessToast(''), 3000);
   };
@@ -557,7 +558,7 @@ export default function POSClient({
   };
 
   const handleClearClientInPOS = (order: any) => {
-    const label = order.customerName || `#${order.id.slice(-6)}`;
+    const label = order.customerName ? `${order.customerName} (Order: ${order.id})` : `Order ${order.id}`;
     setActionModalConfig({
       type: 'settle',
       tableNumber,
@@ -909,7 +910,7 @@ export default function POSClient({
       // If offline or remote action failed, generate deterministic offline order
       if (isPlacedOffline) {
         const termId = OfflineStorage.getTerminalId();
-        const offlineOrderId = `ORD-OFF-${termId}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+        const offlineOrderId = OfflineStorage.getNextOfflineOrderId();
         const offlineInvoice = invoiceNo && !invoiceNo.startsWith('INV-OFF') ? invoiceNo : OfflineStorage.getNextOfflineInvoiceNo();
 
         placedOrder = {
@@ -986,11 +987,12 @@ export default function POSClient({
         if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'bill').catch(() => {});
       }
 
+      const invTag = placedOrder.invoiceNo ? ` [Inv #${placedOrder.invoiceNo}]` : '';
       const toastMsg = isPlacedOffline
-        ? `Order #${placedOrder.id.slice(-6)} saved offline & printed! (Queued for auto-sync)`
+        ? `Order ${placedOrder.id} saved offline & printed! (Queued for auto-sync)`
         : printType === 'both'
-          ? `Order #${placedOrder.id.slice(-6)} placed! Printing KOT & Bill...`
-          : `Order #${placedOrder.id.slice(-6)} placed successfully!`;
+          ? `Order ${placedOrder.id}${invTag} placed! Printing KOT & Bill...`
+          : `Order ${placedOrder.id}${invTag} placed successfully!`;
 
       setSuccessToast(toastMsg);
       setTimeout(() => setSuccessToast(''), 4000);
@@ -1551,8 +1553,19 @@ export default function POSClient({
             </div>
           )}
 
-          <div className="flex items-center gap-1.5 bg-muted/60 px-2.5 py-1 rounded-xl">
-            <span className="text-muted-foreground">Invoice:</span>
+          {settlingOrderId && (
+            <div className="flex items-center gap-1.5 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25 px-2.5 py-1 rounded-xl shadow-2xs" title={`Active Table Order: ${settlingOrderId}`}>
+              <Tag className="w-3.5 h-3.5 text-indigo-500" />
+              <span className="text-[11px] font-bold">Order:</span>
+              <span className="font-mono font-bold">
+                {settlingOrderId}
+              </span>
+            </div>
+          )}
+
+          <div className="flex items-center gap-1.5 bg-muted/60 px-2.5 py-1 rounded-xl border border-border/60 shadow-2xs" title={`Next Tax Invoice to be generated upon settlement: #${invoiceNo}`}>
+            <Receipt className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span className="text-muted-foreground font-medium">Inv:</span>
             <span className="font-mono font-bold text-foreground">
               #{invoiceNo}
             </span>
@@ -1615,7 +1628,7 @@ export default function POSClient({
                 <span className="text-xs font-black text-amber-950 dark:text-amber-100 flex items-center gap-1.5 flex-wrap">
                   <span>⚠️ {ordersOnTable.length} Separate Bills on Table {tableNumber}</span>
                   <span className="text-muted-foreground font-normal">
-                    ({ordersOnTable.map((o) => `#${o.id.slice(-6)}`).join(' + ')})
+                    ({ordersOnTable.map((o) => o.customerName ? `${o.customerName} (${o.id})` : o.id).join(' + ')})
                   </span>
                   <span className="font-bold text-emerald-700 dark:text-emerald-300 font-mono">
                     • Total: ₹{combinedTotal}
@@ -1681,7 +1694,6 @@ export default function POSClient({
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
               {ordersOnTable.map((billOrd, idx) => {
                 const isLoaded = settlingOrderId === billOrd.id;
-                const billNum = billOrd.id.slice(-6);
                 const clientLabel = billOrd.customerName || `Client ${idx + 1}`;
 
                 return (
@@ -1696,12 +1708,20 @@ export default function POSClient({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="font-black text-xs text-foreground">
-                            Bill #{billNum}
+                          <span className="font-black text-xs text-foreground truncate">
+                            {clientLabel}
                           </span>
-                          <span className="text-[11px] font-bold text-muted-foreground truncate max-w-[120px]">
-                            ({clientLabel})
+                          <span
+                            className="text-[10px] font-mono font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-1.5 py-0.5 rounded shadow-2xs"
+                            title={`Order ID: ${billOrd.id}`}
+                          >
+                            ORD: {billOrd.id.length > 16 ? billOrd.id.slice(0, 14) + '…' : billOrd.id}
                           </span>
+                          {billOrd.invoiceNo && (
+                            <span className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 rounded shadow-2xs">
+                              Inv: #{billOrd.invoiceNo}
+                            </span>
+                          )}
                           {isLoaded && (
                             <span className="text-[9px] font-black bg-blue-600 text-white px-1.5 py-0.2 rounded-full">
                               Active in Cart ✓
@@ -1729,7 +1749,7 @@ export default function POSClient({
                             ? 'bg-blue-600 text-white shadow-2xs'
                             : 'bg-muted hover:bg-muted/80 text-foreground border border-border'
                         }`}
-                        title={`Load Bill #${billNum} into POS Cart`}
+                        title={`Load ${clientLabel} (Order: ${billOrd.id}) into POS Cart`}
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>{isLoaded ? 'Loaded ✓' : 'Load / View'}</span>
@@ -1742,11 +1762,11 @@ export default function POSClient({
                             type: 'settle',
                             tableNumber,
                             orders: [billOrd],
-                            title: `Settle Bill #${billNum} (${clientLabel} - ₹${billOrd.totalAmount})`,
+                            title: `Settle ${clientLabel} (Order: ${billOrd.id} - ₹${billOrd.totalAmount})`,
                           });
                         }}
                         className="flex-1 py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1 shadow-2xs active:scale-95"
-                        title={`Settle Bill #${billNum} separately with Cash / UPI / Card / Split`}
+                        title={`Settle ${clientLabel} separately with Cash / UPI / Card / Split`}
                       >
                         <Banknote className="w-3.5 h-3.5" />
                         <span>Settle Bill</span>
@@ -1759,7 +1779,7 @@ export default function POSClient({
                             type: 'transfer',
                             tableNumber,
                             orders: [billOrd],
-                            title: `Transfer Bill #${billNum} to Another Table`,
+                            title: `Transfer ${clientLabel} (Order: ${billOrd.id}) to Another Table`,
                           });
                         }}
                         className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-blue-600 border border-transparent hover:border-border transition-colors cursor-pointer"
@@ -1775,7 +1795,7 @@ export default function POSClient({
                             type: 'rename',
                             tableNumber,
                             orders: [billOrd],
-                            title: `Rename Client for Bill #${billNum}`,
+                            title: `Rename ${clientLabel} (Order: ${billOrd.id})`,
                           });
                         }}
                         className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-purple-600 border border-transparent hover:border-border transition-colors cursor-pointer"
@@ -2104,9 +2124,9 @@ export default function POSClient({
                         type="button"
                         onClick={() => handleLoadClientOrder(otherOrd)}
                         className="px-2 py-0.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/30 rounded-md text-[10px] font-bold cursor-pointer transition-all active:scale-95"
-                        title={`Switch to ${otherOrd.customerName || `Client ${idx + 1}`} (#${otherOrd.id.slice(-6)})`}
+                        title={`Switch to ${otherOrd.customerName || `Client ${idx + 1}`} (${otherOrd.id})`}
                       >
-                        #{otherOrd.id.slice(-6)} (₹{otherOrd.totalAmount})
+                        {otherOrd.customerName && otherOrd.customerName !== 'Guest' ? otherOrd.customerName : otherOrd.id} (₹{otherOrd.totalAmount})
                       </button>
                     ))}
                   </div>
@@ -2540,7 +2560,7 @@ export default function POSClient({
               <div className="px-3 py-1.5 border-t border-border bg-amber-500/10 flex items-center justify-between text-xs text-amber-900 dark:text-amber-200 shrink-0">
                 <span className="font-bold flex items-center gap-1">
                   <Banknote className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Settling Bill #{settlingOrderId.slice(-6)} ({customerName || 'Client'})</span>
+                  <span>Settling Order {settlingOrderId} ({customerName || 'Client'})</span>
                 </span>
                 <button
                   type="button"

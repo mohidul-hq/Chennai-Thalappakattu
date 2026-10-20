@@ -289,6 +289,27 @@ export class OfflineStorage {
   }
 
   /**
+   * Generate next sequential deterministic offline order ID for this terminal.
+   * Format: ORD-OFF-{TerminalID}-{001}
+   * Clean, easily readable, avoids messy long UUID strings.
+   */
+  static getNextOfflineOrderId(): string {
+    const termId = OfflineStorage.getTerminalId();
+    let currentSeq = 1;
+    try {
+      const savedSeq = localStorage.getItem('hotel_pos_offline_order_seq');
+      if (savedSeq) {
+        currentSeq = parseInt(savedSeq, 10) + 1;
+      }
+      localStorage.setItem('hotel_pos_offline_order_seq', currentSeq.toString());
+    } catch {
+      currentSeq = Date.now() % 1000;
+    }
+    const padded = String(currentSeq).padStart(3, '0');
+    return `ORD-OFF-${termId}-${padded}`;
+  }
+
+  /**
    * Generate next sequential deterministic offline invoice number for this terminal.
    * Format: INV-OFF-{TerminalID}-{001}
    * Never collides with other terminals even if operating concurrently offline.

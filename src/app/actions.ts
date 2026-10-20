@@ -1111,9 +1111,22 @@ export async function placeOrderCore(
       }
     }
 
+    const isCompletedSale = initialStatus === 'Completed' || Boolean(orderData.isSettled);
+    let assignedInvoice: string | undefined = undefined;
+    if (isCompletedSale) {
+      if (orderData.invoiceNo && !orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(orderData.invoiceNo).toUpperCase())) {
+        assignedInvoice = String(orderData.invoiceNo).trim();
+      } else {
+        assignedInvoice = await getNextInvoiceNumber();
+      }
+    }
+
     const newOrder = {
       ...orderData,
       id: orderId,
+      invoiceNo: assignedInvoice,
+      isSettled: isCompletedSale,
+      settledAt: isCompletedSale ? timestamp : undefined,
       deviceId: cleanDeviceId || undefined,
       trackingToken,
       items: initialItemsWithBatch,
@@ -1332,7 +1345,7 @@ export async function mergeTableOrders(
       sec.status = 'Cancelled';
       sec.isMerged = true;
       sec.mergedIntoOrderId = primary.id;
-      sec.note = `Merged into Table ${primary.tableNumber} Order #${primary.id.slice(-6)}`;
+      sec.note = `Merged into Table ${primary.tableNumber} Order ${primary.id}`;
       sec.updatedAt = timestamp;
     }
 
@@ -1366,7 +1379,7 @@ export async function mergeTableOrders(
       success: true,
       primaryOrder: primary,
       mergedOrderIds,
-      message: `Successfully merged ${secondaries.length} bill(s) into Order #${primary.id.slice(-6)} (Total: ₹${primary.totalAmount})`,
+      message: `Successfully merged ${secondaries.length} bill(s) into Order ${primary.id} (Total: ₹${primary.totalAmount})`,
     };
   });
 }
@@ -1551,8 +1564,13 @@ export async function settleOrderPayment(
     order.status = 'Completed';
     order.updatedAt = timestamp;
 
-    if (!order.invoiceNo) {
-      order.invoiceNo = customInvoiceNo || await getNextInvoiceNumber();
+    const isTempOrDuplicate = !order.invoiceNo ||
+      String(order.invoiceNo).startsWith('INV-OFF-') ||
+      orders.some((o: any) => o.id !== order.id && o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(order.invoiceNo).toUpperCase());
+
+    if (isTempOrDuplicate) {
+      const isCustomValid = customInvoiceNo && !orders.some((o: any) => o.id !== order.id && o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(customInvoiceNo).toUpperCase());
+      order.invoiceNo = isCustomValid ? customInvoiceNo : await getNextInvoiceNumber();
     }
 
     await saveOrders(orders);
@@ -1564,7 +1582,7 @@ export async function settleOrderPayment(
     return {
       success: true,
       order,
-      message: `Order #${order.id.slice(-6)} settled successfully (${paymentMode})`,
+      message: `Order ${order.id} settled successfully (Invoice #${order.invoiceNo}, ${paymentMode})`,
     };
   });
 }
@@ -1741,7 +1759,7 @@ export async function transferTableOrder(
       order,
       fromTable,
       toTable: cleanTarget,
-      message: `Order #${order.id.slice(-6)} moved from Table ${fromTable} to Table ${cleanTarget}.`,
+      message: `Order ${order.id} moved from Table ${fromTable} to Table ${cleanTarget}.`,
     };
   });
 }
@@ -1979,11 +1997,12 @@ export async function clearClientOrder(
     revalidatePath('/admin/pos');
     revalidatePath('/admin/orders');
 
-    const clientLabel = order.customerName ? `${order.customerName} (#${order.id.slice(-6)})` : `#${order.id.slice(-6)}`;
+    const clientLabel = order.customerName ? `${order.customerName} (Order: ${order.id})` : `Order: ${order.id}`;
+    const invLabel = order.invoiceNo ? ` [Inv: #${order.invoiceNo}]` : '';
     return {
       success: true,
       order,
-      message: `Client ${clientLabel} cleared & settled successfully (${order.paymentMode}).`,
+      message: `Client ${clientLabel} cleared & settled successfully (${order.paymentMode})${invLabel}.`,
     };
   });
 }
@@ -2327,20 +2346,36 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
 }
 
 export async function getNextInvoiceNumber(): Promise<string> {
-  const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   const orders = await getOrders();
   let maxSeq = 0;
+
   for (const o of orders) {
-    if (!o.createdAt) continue;
-    const orderDate = new Date(o.createdAt).toISOString().slice(0, 10).replace(/-/g, '');
-    if (orderDate === today && o.invoiceNo) {
-      const match = String(o.invoiceNo).match(/INV-(?:(?:\d+-)?(\d+))/);
+    if (o && o.invoiceNo) {
+      // Matches INV-001, INV-010, INV-20261020-001, etc.
+      const match = String(o.invoiceNo).match(/INV-(?:.*-)?(\d+)/i);
       if (match) {
         const num = parseInt(match[1], 10);
         if (!isNaN(num) && num > maxSeq) maxSeq = num;
       }
     }
   }
+
+  // Check archive as well to ensure continuous monotonically increasing invoice sequence
+  try {
+    const archived = await getArchivedOrders(2000);
+    for (const a of archived) {
+      if (a && a.invoiceNo) {
+        const match = String(a.invoiceNo).match(/INV-(?:.*-)?(\d+)/i);
+        if (match) {
+          const num = parseInt(match[1], 10);
+          if (!isNaN(num) && num > maxSeq) maxSeq = num;
+        }
+      }
+    }
+  } catch {
+    // ignore
+  }
+
   const seq = (maxSeq + 1).toString().padStart(3, '0');
   return `INV-${seq}`;
 }

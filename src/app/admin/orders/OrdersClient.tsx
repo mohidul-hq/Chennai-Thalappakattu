@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
 import {
   getLatestOrderTimestamp,
@@ -36,6 +36,9 @@ import {
   Banknote,
   QrCode,
   CreditCard,
+  Search,
+  Tag,
+  Filter,
 } from 'lucide-react';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { getStoredPrinterConfig, saveStoredPrinterConfig, syncStoredPrinterConfig } from '@/lib/printer/printerStorage';
@@ -79,6 +82,8 @@ export default function OrdersClient({
   const [autoPrintFrontDeskEnabled, setAutoPrintFrontDeskEnabled] = useState(false);
   const [syncState, setSyncState] = useState<OfflineSyncState>(offlineSyncEngine.getState());
   const [stationTab, setStationTab] = useState<'all' | 'new' | 'preparing' | 'completed'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [orderFilter, setOrderFilter] = useState<'all' | 'running' | 'billed' | 'takeaway' | 'dinein'>('all');
   const [tick, setTick] = useState(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -747,17 +752,57 @@ export default function OrdersClient({
     return str === 'completed' || str === 'ready' || str === 'served';
   };
 
-  const newOrders = orders.filter(o => isNewStatus(o.status));
-  const preparingOrders = orders.filter(o => isPreparingStatus(o.status));
+  // Filter orders by search query and type filters
+  const filteredOrders = useMemo(() => {
+    return orders.filter(o => {
+      if (!o) return false;
+
+      // Filter tab
+      if (orderFilter === 'running') {
+        if (o.status === 'Completed' || o.isSettled) return false;
+      } else if (orderFilter === 'billed') {
+        if (!o.invoiceNo && !o.isSettled) return false;
+      } else if (orderFilter === 'takeaway') {
+        if (!String(o.tableNumber || '').toLowerCase().includes('takeaway')) return false;
+      } else if (orderFilter === 'dinein') {
+        if (String(o.tableNumber || '').toLowerCase().includes('takeaway')) return false;
+      }
+
+      // Search query filter (Order ID, Invoice No, Table, Customer Name, Items)
+      if (searchQuery.trim()) {
+        const q = searchQuery.trim().toLowerCase();
+        const oid = String(o.id || '').toLowerCase();
+        const inv = String(o.invoiceNo || '').toLowerCase();
+        const table = String(o.tableNumber || '').toLowerCase();
+        const cust = String(o.customerName || '').toLowerCase();
+        const items = Array.isArray(o.items) ? o.items.map((i: any) => String(i.name || '').toLowerCase()).join(' ') : '';
+
+        const matchesOid = oid.includes(q) || oid.replace(/^ord-/, '').includes(q.replace(/^ord-/, ''));
+        const matchesInv = inv.includes(q) || inv.replace(/^inv-/, '').includes(q.replace(/^inv-/, ''));
+        const matchesTable = table.includes(q) || `table ${table}`.includes(q) || `t${table}`.includes(q);
+        const matchesCust = cust.includes(q);
+        const matchesItems = items.includes(q);
+
+        return matchesOid || matchesInv || matchesTable || matchesCust || matchesItems;
+      }
+
+      return true;
+    });
+  }, [orders, orderFilter, searchQuery]);
+
+  const newOrders = useMemo(() => filteredOrders.filter(o => isNewStatus(o.status)), [filteredOrders]);
+  const preparingOrders = useMemo(() => filteredOrders.filter(o => isPreparingStatus(o.status)), [filteredOrders]);
 
   // All completed orders, sorted by most recently finished/updated first
-  const allCompletedOrders = orders
-    .filter(o => isCompletedStatus(o.status))
-    .sort((a, b) => {
-      const timeB = Number(b.updatedAt || b.createdAt || 0);
-      const timeA = Number(a.updatedAt || a.createdAt || 0);
-      return timeB - timeA;
-    });
+  const allCompletedOrders = useMemo(() => {
+    return filteredOrders
+      .filter(o => isCompletedStatus(o.status))
+      .sort((a, b) => {
+        const timeB = Number(b.updatedAt || b.createdAt || 0);
+        const timeA = Number(a.updatedAt || a.createdAt || 0);
+        return timeB - timeA;
+      });
+  }, [filteredOrders]);
 
   // Calculate orders completed in today's business shift (2:00 AM local rollover)
   const currentBusinessDate = getBusinessDateKey();
@@ -810,6 +855,7 @@ export default function OrdersClient({
           }`}
         >
           <div className="flex items-center gap-2 flex-wrap">
+            {/* Table / Parcel Identifier */}
             <span className={`px-2 py-0.5 rounded-lg text-xs font-bold font-mono shadow-2xs flex items-center gap-1.5 ${
               order.tableNumber?.toLowerCase().includes('takeaway')
                 ? 'bg-blue-600 text-white'
@@ -827,11 +873,34 @@ export default function OrdersClient({
                 </>
               )}
             </span>
-            {order.invoiceNo && (
-              <span className="text-[10px] font-mono bg-muted/90 text-muted-foreground px-1.5 py-0.5 rounded-md border border-border/60">
-                #{order.invoiceNo}
+
+            {/* Clearly Identified Order Tracking ID Badge */}
+            <span
+              className="text-[11px] font-mono font-bold bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-md flex items-center gap-1 shadow-2xs"
+              title={`Order Tracking ID: ${order.id}`}
+            >
+              <Tag className="w-3 h-3 text-indigo-500" />
+              <span>{order.id}</span>
+            </span>
+
+            {/* Clearly Identified Official Tax Invoice Badge (if settled/billed) */}
+            {order.invoiceNo ? (
+              <span
+                className="text-[11px] font-mono font-bold bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/35 px-2 py-0.5 rounded-md flex items-center gap-1 shadow-2xs"
+                title={`Official Tax Invoice: #${order.invoiceNo}`}
+              >
+                <Receipt className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
+                <span>Inv: #{order.invoiceNo}</span>
+              </span>
+            ) : (
+              <span
+                className="text-[10px] font-mono font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 px-1.5 py-0.5 rounded-md"
+                title="Running dining order (Invoice generated upon settlement)"
+              >
+                Running
               </span>
             )}
+
             {(order.isMerged || (Array.isArray(order.kotBatches) && order.kotBatches.length > 1)) && (
               <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-1.5 py-0.5 rounded-md shadow-2xs">
                 🔄 Merged ({order.kotBatches?.length || order.totalRounds || 2} Rounds)
@@ -1036,7 +1105,7 @@ export default function OrdersClient({
           {(isNew || isPrep) && (
             <button
               onClick={async () => {
-                if (confirm(`Cancel Order #${order.id.slice(-6)}? A cancellation ticket will be sent to the kitchen.`)) {
+                if (confirm(`Cancel Order ${order.id}? A cancellation ticket will be sent to the kitchen.`)) {
                   handleUpdateStatus(order.id, 'Cancelled');
                   try {
                     await PrinterService.printKOTCancellation({
@@ -1044,7 +1113,7 @@ export default function OrdersClient({
                       tableNumber: order.tableNumber,
                       items: order.items,
                     });
-                    addToast('info', `Order #${order.id.slice(-6)} cancelled & kitchen ticket printed.`);
+                    addToast('info', `Order ${order.id} cancelled & kitchen ticket printed.`);
                   } catch (err) {
                     console.warn('Failed to print cancellation ticket:', err);
                   }
@@ -1265,6 +1334,94 @@ export default function OrdersClient({
         </div>
       </div>
 
+      {/* Search & Organization Filter Bar */}
+      <div className="bg-card border border-border/80 rounded-2xl p-3 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
+        <div className="relative flex-1">
+          <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search Order ID (e.g. ORD-187979 or 187), Invoice # (INV-001 or 001), Table, Customer..."
+            className="w-full pl-9 pr-8 py-2 bg-background border border-border rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-1 focus:ring-blue-500 shadow-2xs placeholder:text-muted-foreground"
+          />
+          {searchQuery && (
+            <button
+              onClick={() => setSearchQuery('')}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 rounded cursor-pointer"
+              title="Clear search"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+
+        {/* Filter Pills */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <span className="text-[11px] font-bold text-muted-foreground flex items-center gap-1 mr-1">
+            <Filter className="w-3 h-3 text-muted-foreground" />
+            <span>Filter:</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => setOrderFilter('all')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              orderFilter === 'all'
+                ? 'bg-primary text-primary-foreground shadow-2xs'
+                : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
+            }`}
+          >
+            All ({orders.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setOrderFilter('running')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              orderFilter === 'running'
+                ? 'bg-amber-500 text-slate-950 shadow-2xs'
+                : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
+            }`}
+            title="Active / Running Dine-In Table Orders (Not yet billed)"
+          >
+            Running ({orders.filter(o => o.status !== 'Completed' && !o.isSettled).length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setOrderFilter('billed')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              orderFilter === 'billed'
+                ? 'bg-emerald-600 text-white shadow-2xs'
+                : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
+            }`}
+            title="Settled Orders with Official Tax Invoice"
+          >
+            Billed / Invoiced ({orders.filter(o => o.invoiceNo || o.isSettled).length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setOrderFilter('dinein')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              orderFilter === 'dinein'
+                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-2xs'
+                : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
+            }`}
+          >
+            Dine-In
+          </button>
+          <button
+            type="button"
+            onClick={() => setOrderFilter('takeaway')}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              orderFilter === 'takeaway'
+                ? 'bg-blue-600 text-white shadow-2xs'
+                : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
+            }`}
+          >
+            Parcel
+          </button>
+        </div>
+      </div>
+
       {/* Mobile/Tablet Station Segmented Tab Switcher (< lg) */}
       <div className="flex lg:hidden items-center bg-card border border-border/80 rounded-2xl p-1 shadow-2xs gap-1">
         <button
@@ -1470,7 +1627,7 @@ export default function OrdersClient({
                 Qty: {voidModalItem.item.quantity}× &bull; Line Total: ₹{voidModalItem.item.price * voidModalItem.item.quantity}
               </div>
               <div className="text-[10px] text-muted-foreground mt-1">
-                Order #{voidModalItem.orderId.slice(-6)} &bull; Recalculates bill & sends void KOT to kitchen
+                Order: {voidModalItem.orderId} &bull; Recalculates bill & sends void KOT to kitchen
               </div>
             </div>
 

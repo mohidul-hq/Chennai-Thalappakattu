@@ -211,11 +211,21 @@ export default function MultiClientActionModal({
                 </div>
                 <div className="space-y-1.5 max-h-36 overflow-y-auto pr-1">
                   {orders.map((o, idx) => (
-                    <div key={o.id} className="flex items-center justify-between text-xs">
-                      <span className="font-medium text-foreground truncate max-w-[180px]">
-                        {o.customerName || `Client ${idx + 1}`} (#{o.id.slice(-6)})
-                      </span>
-                      <span className="font-mono font-bold text-foreground">₹{o.totalAmount}</span>
+                    <div key={o.id} className="flex items-center justify-between text-xs gap-2">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <span className="font-bold text-foreground truncate max-w-[130px]">
+                          {o.customerName || `Client ${idx + 1}`}
+                        </span>
+                        <span className="font-mono text-[10px] text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/50 px-1 py-0.5 rounded border border-indigo-200 dark:border-indigo-800">
+                          {o.id}
+                        </span>
+                        {o.invoiceNo && (
+                          <span className="font-mono text-[10px] text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/50 px-1 py-0.5 rounded border border-emerald-200 dark:border-emerald-800">
+                            #{o.invoiceNo}
+                          </span>
+                        )}
+                      </div>
+                      <span className="font-mono font-bold text-foreground shrink-0">₹{o.totalAmount}</span>
                     </div>
                   ))}
                 </div>
@@ -327,7 +337,7 @@ export default function MultiClientActionModal({
           {type === 'transfer' && (
             <div className="space-y-4">
               <p className="text-xs text-muted-foreground">
-                Move <strong>{primaryOrder?.customerName || 'this client'}</strong> (#{primaryOrder?.id.slice(-6)}) from <strong>Table {tableNumber}</strong> to:
+                Move <strong>{primaryOrder?.customerName || 'this client'}</strong> (Order: {primaryOrder?.id}) from <strong>Table {tableNumber}</strong> to:
               </p>
 
               <div>

@@ -97,14 +97,14 @@ export class EscPosGenerator {
     }
     this.doubleHeight(false).bold(false);
     if (isAddon) {
-      this.bold(true).line(`* MERGED INTO ORDER #${kot.orderId.slice(-6)} *`).bold(false);
+      this.bold(true).line(`* MERGED INTO ORDER: ${kot.orderId} *`).bold(false);
       this.line(`* NEW ITEMS ONLY - TABLE ${kot.tableNumber} *`);
     }
     this.line(this.formatter.divider('='));
 
     // Order Info
     this.align('left');
-    this.line(this.formatter.leftRight(`Order: #${kot.orderId.slice(-6)}${isAddon ? ` (R#${kot.batchNumber})` : ''}`, new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+    this.line(this.formatter.leftRight(`Order ID: ${kot.orderId}${isAddon ? ` (R#${kot.batchNumber})` : ''}`, new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
     
     // Large Table Number
     this.align('center');
@@ -202,15 +202,22 @@ export class EscPosGenerator {
 
     // Bill Info
     this.align('left');
-    const invoiceLabel = order.invoiceNo ? `Inv: #${order.invoiceNo}` : `Ord: #${order.id.slice(-6)}`;
     const dateLabel = new Date(order.createdAt).toLocaleDateString();
-    this.line(this.formatter.leftRight(invoiceLabel, dateLabel));
-    
     const timeLabel = new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+    if (order.invoiceNo) {
+      this.line(this.formatter.leftRight(`Invoice: #${order.invoiceNo}`, dateLabel));
+      this.line(this.formatter.leftRight(`Order ID: ${order.id}`, timeLabel));
+    } else {
+      this.line(this.formatter.leftRight(`Order ID: ${order.id}`, dateLabel));
+      this.line(this.formatter.leftRight('Status: Unsettled Bill', timeLabel));
+    }
+    
     const tableLabel = order.tableNumber.toLowerCase().includes('takeaway') 
       ? 'Type: Takeaway' 
       : `Table: ${order.tableNumber}`;
-    this.line(this.formatter.leftRight(tableLabel, timeLabel));
+    const customerLabel = order.customerName ? `Cust: ${order.customerName}` : '';
+    this.line(this.formatter.leftRight(tableLabel, customerLabel));
 
     const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
     for (const item of activeBillItems) {

@@ -27,6 +27,7 @@ export interface OrderStatusData {
   id: string;
   tableNumber: string;
   status: 'New' | 'Preparing' | 'Completed' | 'Cancelled' | string;
+  invoiceNo?: string;
   createdAt: number | string;
   items: Array<{
     id?: number | string;
@@ -316,9 +317,16 @@ export default function OrderStatusTracker({
                 Live
               </span>
             </div>
-            <p className="text-[11px] text-muted-foreground truncate font-mono">
-              #{orderId}
-            </p>
+            <div className="flex items-center gap-1.5 text-[11px] font-mono">
+              <span className="text-muted-foreground truncate" title={`Order ID: ${orderId}`}>
+                ORD: {orderId.length > 18 ? orderId.slice(0, 16) + '…' : orderId}
+              </span>
+              {order?.invoiceNo && (
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                  Inv: #{order.invoiceNo}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
@@ -641,7 +649,14 @@ export default function OrderStatusTracker({
 
                     {/* Order Reference Pill */}
                     <div className="pt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
-                      <span className="font-mono">ID: {orderId}</span>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="font-mono font-medium">Order ID: {orderId}</span>
+                        {order?.invoiceNo && (
+                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1 rounded">
+                            Inv #{order.invoiceNo}
+                          </span>
+                        )}
+                      </div>
                       <button
                         type="button"
                         onClick={handleCopyOrderId}

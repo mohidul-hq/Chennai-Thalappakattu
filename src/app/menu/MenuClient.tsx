@@ -489,7 +489,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
               </span>
               <div className="text-[11px] leading-tight truncate">
                 <span className="font-bold text-amber-800 dark:text-amber-300">
-                  Running Bill Active &bull; #{activeOrderId.slice(-6)} (Round #{activeOrderData?.totalRounds || 1})
+                  Running Bill Active &bull; Order: {activeOrderId} (Round #{activeOrderData?.totalRounds || 1})
                 </span>
                 <span className="text-muted-foreground block text-[10px] truncate mt-0.5">
                   Order more within 1 hr to add as Round #{(activeOrderData?.totalRounds || 1) + 1} to your bill & KOT
@@ -792,8 +792,11 @@ export default function MenuClient({ items, categories, settings }: { items: any
                         <span className="font-bold text-xs text-amber-800 dark:text-amber-300">
                           Adding to Running Bill
                         </span>
-                        <span className="text-[10px] font-mono bg-amber-500/20 text-amber-800 dark:text-amber-200 px-1.5 py-0.5 rounded font-bold">
-                          #{activeOrderId.slice(-6)}
+                        <span
+                          className="text-[10px] font-mono bg-amber-500/20 text-amber-800 dark:text-amber-200 px-1.5 py-0.5 rounded font-bold"
+                          title={`Order ID: ${activeOrderId}`}
+                        >
+                          ORD: {activeOrderId.length > 18 ? activeOrderId.slice(0, 16) + '…' : activeOrderId}
                         </span>
                         <span className="text-[10px] font-semibold text-muted-foreground">
                           ({activeOrderData?.tableNumber ? (activeOrderData.tableNumber.toLowerCase().includes('takeaway') ? 'Takeaway' : `Table ${activeOrderData.tableNumber}`) : 'Dining'})

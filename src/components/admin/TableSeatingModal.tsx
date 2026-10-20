@@ -128,7 +128,7 @@ export default function TableSeatingModal({
 
   // Handler: Clear an individual client order
   const handleClearClient = (order: any, tableNum: string) => {
-    const label = order.customerName || `#${order.id.slice(-6)}`;
+    const label = order.customerName ? `${order.customerName} (Order: ${order.id})` : `Order: ${order.id}`;
     setActionModalConfig({
       type: 'settle',
       tableNumber: tableNum,
@@ -408,11 +408,19 @@ export default function TableSeatingModal({
                                   <span className="font-extrabold text-xs text-foreground truncate">
                                     {clientName}
                                   </span>
-                                  <span className="text-[10px] font-mono text-muted-foreground bg-muted px-1.5 py-0.2 rounded">
-                                    #{ord.id.slice(-6)}
+                                  <span
+                                    className="text-[10px] font-mono font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-1.5 py-0.5 rounded shadow-2xs"
+                                    title={`Order ID: ${ord.id}`}
+                                  >
+                                    ORD: {ord.id.length > 18 ? ord.id.slice(0, 16) + '…' : ord.id}
                                   </span>
+                                  {ord.invoiceNo && (
+                                    <span className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 rounded shadow-2xs">
+                                      Inv: #{ord.invoiceNo}
+                                    </span>
+                                  )}
                                   {ord.status && (
-                                    <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/20">
                                       {ord.status}
                                     </span>
                                   )}

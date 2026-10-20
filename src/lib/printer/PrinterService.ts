@@ -81,7 +81,7 @@ export class PrinterService {
           const isAddon = kot.type === 'RUNNING' || kot.batchNumber > 1 || Boolean(kot.isAddon);
           if (isAddon) {
             lines.push(formatter.center(`*** ADD-ON KOT (ROUND #${kot.batchNumber}) ***`));
-            lines.push(formatter.center(`* MERGED INTO ORDER #${kot.orderId.slice(-6)} *`));
+            lines.push(formatter.center(`* MERGED INTO ORDER ${kot.orderId} *`));
             lines.push(formatter.center(`* NEW ITEMS ONLY - TABLE ${kot.tableNumber} *`));
           } else if (kot.type === 'CANCEL') {
             lines.push(formatter.center('*** CANCELLED KOT ***'));
@@ -91,7 +91,7 @@ export class PrinterService {
           lines.push(formatter.divider('='));
           lines.push(
             formatter.leftRight(
-              `Order: #${kot.orderId.slice(-6)}${isAddon ? ` (R#${kot.batchNumber})` : ''}`,
+              `Order: ${kot.orderId}${isAddon ? ` (R#${kot.batchNumber})` : ''}`,
               new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             )
           );
@@ -165,7 +165,7 @@ export class PrinterService {
             <div style="font-family: monospace; text-align: center; color: red; padding: 4mm;">
               <h2 style="margin: 0; font-size: 18px; border-bottom: 2px solid red; padding-bottom: 4px;">*** CANCELLED ORDER ***</h2>
               <h3 style="margin: 4px 0; color: #000;">DO NOT PREPARE</h3>
-              <p style="font-size: 14px; margin: 4px 0;"><strong>TABLE: ${order.tableNumber} | #${order.id.slice(-6)}</strong></p>
+              <p style="font-size: 14px; margin: 4px 0;"><strong>TABLE: ${order.tableNumber} | Order: ${order.id}</strong></p>
               <div style="border-top: 1px dashed #000; margin: 6px 0;"></div>
               ${(order.items || []).map((i: any) => `<div style="display: flex; justify-content: space-between; font-weight: bold; margin: 3px 0;"><span>CANCELLED: ${i.name}</span><span>${i.quantity}×</span></div>`).join('')}
               <div style="border-top: 2px solid red; margin: 6px 0;"></div>
@@ -186,7 +186,7 @@ export class PrinterService {
           lines.push(formatter.center('*** CANCELLED ORDER ***'));
           lines.push(formatter.center('!!! DO NOT PREPARE !!!'));
           lines.push(formatter.divider('='));
-          lines.push(formatter.leftRight(`Order: #${order.id.slice(-6)}`, new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+          lines.push(formatter.leftRight(`Order: ${order.id}`, new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
           lines.push(formatter.center(`TABLE: ${order.tableNumber}`));
           lines.push(formatter.divider('-'));
           for (const item of order.items || []) {
@@ -275,8 +275,18 @@ export class PrinterService {
           }
 
           lines.push(formatter.divider('='));
-          lines.push(formatter.leftRight(`Inv: #${order.invoiceNo || order.id.slice(-6)}`, new Date(order.createdAt).toLocaleDateString()));
-          lines.push(formatter.leftRight(`Table: ${order.tableNumber}`, new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+          const dateStr = new Date(order.createdAt).toLocaleDateString();
+          const timeStr = new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+          if (order.invoiceNo) {
+            lines.push(formatter.leftRight(`Invoice: #${order.invoiceNo}`, dateStr));
+            lines.push(formatter.leftRight(`Order ID: ${order.id}`, timeStr));
+          } else {
+            lines.push(formatter.leftRight(`Order ID: ${order.id}`, dateStr));
+            lines.push(formatter.leftRight('Status: Unsettled Bill', timeStr));
+          }
+          const tableLabel = order.tableNumber.toLowerCase().includes('takeaway') ? 'Type: Takeaway' : `Table: ${order.tableNumber}`;
+          const customerLabel = order.customerName ? `Cust: ${order.customerName}` : '';
+          lines.push(formatter.leftRight(tableLabel, customerLabel));
           const activeItems = (order.items || []).filter(item => !item.isVoided);
           const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
           for (const item of activeItems) {

@@ -452,10 +452,18 @@ export default function AdminDashboardClient({
                         )}
                       </div>
                       <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <span className="font-extrabold text-xs text-foreground font-mono">
-                            #{order.invoiceNumber || order.invoiceNo || String(order.id).slice(-6)}
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span
+                            className="font-mono font-bold text-xs text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-1.5 py-0.5 rounded shadow-2xs"
+                            title={`Order ID: ${order.id}`}
+                          >
+                            ORD: {String(order.id).length > 18 ? String(order.id).slice(0, 16) + '…' : order.id}
                           </span>
+                          {(order.invoiceNumber || order.invoiceNo) && (
+                            <span className="font-mono font-bold text-xs text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 rounded shadow-2xs">
+                              Inv: #{order.invoiceNumber || order.invoiceNo}
+                            </span>
+                          )}
                           <span
                             className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
                               isCompleted
