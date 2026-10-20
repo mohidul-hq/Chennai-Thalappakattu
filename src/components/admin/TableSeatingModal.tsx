@@ -1,0 +1,602 @@
+'use client';
+
+import { useState, useMemo } from 'react';
+import {
+  X,
+  Users,
+  UtensilsCrossed,
+  Plus,
+  Trash2,
+  CheckCircle,
+  ExternalLink,
+  Zap,
+  Clock,
+  ShoppingBag,
+  RotateCcw,
+  Sparkles,
+  CreditCard,
+  Banknote,
+  QrCode,
+  AlertTriangle,
+  ArrowRightLeft,
+  Edit3,
+} from 'lucide-react';
+import {
+  clearTableOrders,
+  clearClientOrder,
+  mergeTableOrders,
+  transferTableOrder,
+  updateOrderCustomerInfo,
+  settleMultipleOrders,
+} from '@/app/actions';
+import { PaymentMethod } from '@/lib/printer/types';
+import MultiClientActionModal, { ActionModalType } from '@/components/admin/MultiClientActionModal';
+
+interface TableSeatingModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  tableCount?: number;
+  liveOrders: any[];
+  onRefreshOrders?: () => void;
+  onSelectTableAndClient?: (tableNumber: string, orderId?: string, isNewClient?: boolean, newClientName?: string) => void;
+}
+
+export default function TableSeatingModal({
+  isOpen,
+  onClose,
+  tableCount = 10,
+  liveOrders,
+  onRefreshOrders,
+  onSelectTableAndClient,
+}: TableSeatingModalProps) {
+  const [filter, setFilter] = useState<'all' | 'occupied' | 'available'>('all');
+  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [toastMessage, setToastMessage] = useState<string>('');
+  const [actionModalConfig, setActionModalConfig] = useState<{
+    type: ActionModalType;
+    tableNumber: string;
+    orders: any[];
+    title?: string;
+  } | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => setToastMessage(''), 3500);
+  };
+
+  const count = Math.max(1, Number(tableCount) || 10);
+  const tableNumbers = useMemo(() => {
+    return Array.from({ length: count }, (_, i) => (i + 1).toString());
+  }, [count]);
+
+  // Helper to determine if order is active and keeps a table occupied
+  const isOrderActiveAndUnsettled = (o: any): boolean => {
+    if (!o || o.status === 'Cancelled') return false;
+    if (o.isSettled === true) return false;
+    if (o.isSettled === false) return true;
+    if (o.status === 'Completed' && o.paymentMode && String(o.paymentMode).toLowerCase() !== 'pending' && o.invoiceNo) {
+      return false;
+    }
+    return true;
+  };
+
+  // Group active orders by table
+  const activeOrdersByTable = useMemo(() => {
+    const map = new Map<string, any[]>();
+    (liveOrders || []).forEach((o) => {
+      if (isOrderActiveAndUnsettled(o)) {
+        const t = String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim();
+        if (t && !t.includes('takeaway')) {
+          const list = map.get(t) || [];
+          list.push(o);
+          map.set(t, list);
+        }
+      }
+    });
+    return map;
+  }, [liveOrders]);
+
+  // KPI stats
+  const totalOccupiedTables = useMemo(() => {
+    let occ = 0;
+    tableNumbers.forEach((t) => {
+      const orders = activeOrdersByTable.get(t.toLowerCase()) || [];
+      if (orders.length > 0) occ++;
+    });
+    return occ;
+  }, [tableNumbers, activeOrdersByTable]);
+
+  const totalSeatedClients = useMemo(() => {
+    let clients = 0;
+    activeOrdersByTable.forEach((orders) => {
+      clients += orders.length;
+    });
+    return clients;
+  }, [activeOrdersByTable]);
+
+  const totalOccupiedRevenue = useMemo(() => {
+    let rev = 0;
+    activeOrdersByTable.forEach((orders) => {
+      orders.forEach((o) => {
+        rev += Number(o.totalAmount || 0);
+      });
+    });
+    return rev;
+  }, [activeOrdersByTable]);
+
+  if (!isOpen) return null;
+
+  // Handler: Clear an individual client order
+  const handleClearClient = (order: any, tableNum: string) => {
+    const label = order.customerName || `#${order.id.slice(-6)}`;
+    setActionModalConfig({
+      type: 'settle',
+      tableNumber: tableNum,
+      orders: [order],
+      title: `Settle Client Bill (${label})`,
+    });
+  };
+
+  // Handler: Clear an entire table
+  const handleClearTable = (tableNum: string, ordersCount: number) => {
+    const cleanT = tableNum.toLowerCase().replace(/^table\s*/, '').trim();
+    const orders = activeOrdersByTable.get(cleanT) || [];
+    setActionModalConfig({
+      type: 'settle',
+      tableNumber: tableNum,
+      orders,
+      title: `Settle Entire Table ${tableNum} (${orders.length} Client${orders.length > 1 ? 's' : ''})`,
+    });
+  };
+
+  const handleActionModalSettle = async (
+    orderIds: string[],
+    selectedMode: PaymentMethod,
+    splitData?: { cashAmount?: number; upiAmount?: number; cardAmount?: number }
+  ) => {
+    if (orderIds.length === 1) {
+      const res: any = await clearClientOrder(orderIds[0], selectedMode, splitData);
+      if (!res.success) throw new Error(res.error || 'Failed to settle order');
+      showToast(res.message || 'Client bill settled!');
+    } else {
+      const res: any = await settleMultipleOrders(orderIds, selectedMode, splitData);
+      if (!res.success) throw new Error(res.error || 'Failed to settle table orders');
+      showToast(res.message || 'Table settled successfully!');
+    }
+    onRefreshOrders?.();
+  };
+
+  const handleActionModalTransfer = async (orderId: string, targetTable: string) => {
+    const res: any = await transferTableOrder(orderId, targetTable);
+    if (!res.success) throw new Error(res.error || 'Failed to transfer order');
+    showToast(res.message || `Moved to Table ${targetTable}!`);
+    onRefreshOrders?.();
+  };
+
+  const handleActionModalRename = async (orderId: string, newName: string) => {
+    const res: any = await updateOrderCustomerInfo(orderId, newName);
+    if (!res.success) throw new Error(res.error || 'Failed to rename client');
+    showToast(res.message || `Client renamed to ${newName}!`);
+    onRefreshOrders?.();
+  };
+
+  // Handler: Merge bills on a table
+  const handleMergeTable = async (tableNum: string) => {
+    if (!confirm(`Merge all separate bills for Table ${tableNum} into a single unified bill?`)) {
+      return;
+    }
+
+    setActionLoading(`merge-table-${tableNum}`);
+    try {
+      const res: any = await mergeTableOrders(tableNum);
+      if (res && res.success) {
+        showToast(res.message || `Bills merged successfully!`);
+        onRefreshOrders?.();
+      } else {
+        alert(res?.error || 'Failed to merge bills');
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Error merging bills');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-in fade-in duration-200">
+      <div className="bg-card border border-border w-full max-w-5xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+        
+        {/* Header Console */}
+        <div className="p-4 sm:p-6 border-b border-border bg-gradient-to-r from-card via-card/95 to-card flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 shadow-xs">
+              <Users className="w-6 h-6" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h2 className="text-lg sm:text-xl font-black text-foreground tracking-tight">
+                  Table Seating & Client Manager
+                </h2>
+                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
+                  Live Operations
+                </span>
+              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Seat multiple clients per table, manage active dining tabs, and clear tables with 1 click
+              </p>
+            </div>
+          </div>
+
+          <button
+            onClick={onClose}
+            className="w-9 h-9 rounded-xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer self-end sm:self-center shrink-0"
+            title="Close Manager"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Telemetry Stats Bar & Filter Controls */}
+        <div className="px-4 sm:px-6 py-3 bg-muted/30 border-b border-border/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          {/* Quick Metrics */}
+          <div className="flex items-center gap-2 sm:gap-4 flex-wrap text-xs">
+            <div className="flex items-center gap-1.5 font-bold text-foreground">
+              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span>{count - totalOccupiedTables} Available</span>
+            </div>
+            <span className="text-muted-foreground/50">&bull;</span>
+            <div className="flex items-center gap-1.5 font-bold text-amber-600 dark:text-amber-400">
+              <span className="w-2 h-2 rounded-full bg-amber-500" />
+              <span>{totalOccupiedTables} Tables Occupied</span>
+            </div>
+            <span className="text-muted-foreground/50">&bull;</span>
+            <div className="flex items-center gap-1.5 font-bold text-blue-600 dark:text-blue-400">
+              <Users className="w-3.5 h-3.5" />
+              <span>{totalSeatedClients} Seated Client(s)</span>
+            </div>
+            {totalOccupiedRevenue > 0 && (
+              <>
+                <span className="text-muted-foreground/50">&bull;</span>
+                <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
+                  Total Active: ₹{totalOccupiedRevenue}
+                </span>
+              </>
+            )}
+          </div>
+
+          {/* Filter Pills */}
+          <div className="flex items-center gap-1 bg-muted/80 p-0.5 rounded-xl border border-border">
+            <button
+              onClick={() => setFilter('all')}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                filter === 'all'
+                  ? 'bg-card text-foreground shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              All ({count})
+            </button>
+            <button
+              onClick={() => setFilter('occupied')}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                filter === 'occupied'
+                  ? 'bg-amber-500 text-white shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Occupied ({totalOccupiedTables})
+            </button>
+            <button
+              onClick={() => setFilter('available')}
+              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                filter === 'available'
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Available ({count - totalOccupiedTables})
+            </button>
+          </div>
+        </div>
+
+        {/* Floating Toast inside modal */}
+        {toastMessage && (
+          <div className="mx-6 mt-3 px-4 py-2 bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-lg flex items-center justify-between animate-in slide-in-from-top-2 duration-150">
+            <span>{toastMessage}</span>
+            <button onClick={() => setToastMessage('')} className="ml-2 opacity-80 hover:opacity-100">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Scrollable Tables Grid */}
+        <div className="p-4 sm:p-6 overflow-y-auto flex-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {tableNumbers
+            .filter((t) => {
+              const orders = activeOrdersByTable.get(t.toLowerCase()) || [];
+              const isOcc = orders.length > 0;
+              if (filter === 'occupied') return isOcc;
+              if (filter === 'available') return !isOcc;
+              return true;
+            })
+            .map((t) => {
+              const orders = activeOrdersByTable.get(t.toLowerCase()) || [];
+              const isOccupied = orders.length > 0;
+              const hasMultipleClients = orders.length > 1;
+              const tableTotal = orders.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
+              const isTableClearing = actionLoading === `clear-table-${t}`;
+              const isTableMerging = actionLoading === `merge-table-${t}`;
+
+              return (
+                <div
+                  key={t}
+                  className={`rounded-2xl border p-4 flex flex-col justify-between transition-all ${
+                    isOccupied
+                      ? hasMultipleClients
+                        ? 'bg-orange-500/5 border-orange-500/40 shadow-xs'
+                        : 'bg-amber-500/5 border-amber-500/35 shadow-xs'
+                      : 'bg-card border-border/80 hover:border-border shadow-2xs'
+                  }`}
+                >
+                  {/* Top Table Card Bar */}
+                  <div>
+                    <div className="flex items-center justify-between pb-3 border-b border-border/70">
+                      <div className="flex items-center gap-2">
+                        <div
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center font-black font-mono text-sm shadow-2xs ${
+                            isOccupied
+                              ? hasMultipleClients
+                                ? 'bg-orange-500 text-white'
+                                : 'bg-amber-500 text-white'
+                              : 'bg-muted text-muted-foreground'
+                          }`}
+                        >
+                          T{t}
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-black text-sm text-foreground">Table {t}</span>
+                            <span
+                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                                isOccupied
+                                  ? hasMultipleClients
+                                    ? 'bg-orange-500/15 text-orange-800 dark:text-orange-200 border-orange-500/30'
+                                    : 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/30'
+                                  : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                              }`}
+                            >
+                              {isOccupied
+                                ? `${orders.length} Client${orders.length > 1 ? 's' : ''}`
+                                : 'Available'}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-muted-foreground">
+                            {isOccupied ? `Total Bill: ₹${tableTotal}` : 'No active orders'}
+                          </span>
+                        </div>
+                      </div>
+
+                      {/* Clear Table button if occupied */}
+                      {isOccupied && (
+                        <button
+                          type="button"
+                          disabled={isTableClearing}
+                          onClick={() => handleClearTable(t, orders.length)}
+                          className="px-2.5 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 active:scale-95 disabled:opacity-50"
+                          title="Vacate and clear entire table"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                          <span>{isTableClearing ? 'Clearing...' : 'Clear Table'}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Client List on this table */}
+                    {isOccupied ? (
+                      <div className="mt-3 space-y-2">
+                        {orders.map((ord, idx) => {
+                          const clientName = ord.customerName || `Client ${idx + 1}`;
+                          const isClientClearing = actionLoading === `clear-order-${ord.id}`;
+
+                          return (
+                            <div
+                              key={ord.id}
+                              className="p-2.5 rounded-xl border border-border/80 bg-background/80 hover:bg-background transition-all flex items-center justify-between gap-2"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  <span className="font-extrabold text-xs text-foreground truncate">
+                                    {clientName}
+                                  </span>
+                                  <span className="text-[10px] font-mono text-muted-foreground bg-muted px-1.5 py-0.2 rounded">
+                                    #{ord.id.slice(-6)}
+                                  </span>
+                                  {ord.status && (
+                                    <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                                      {ord.status}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="flex items-center gap-2 mt-1 text-[11px] text-muted-foreground">
+                                  <span>{ord.items?.length || 0} items</span>
+                                  <span>&bull;</span>
+                                  <span className="font-mono font-bold text-foreground">
+                                    ₹{ord.totalAmount}
+                                  </span>
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-1 shrink-0">
+                                {/* Load in POS */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onSelectTableAndClient?.(t, ord.id, false);
+                                    onClose();
+                                  }}
+                                  className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[10px] font-bold shadow-2xs transition-all active:scale-95 cursor-pointer flex items-center gap-1"
+                                  title="Load this client's cart in POS"
+                                >
+                                  <span>Load</span>
+                                </button>
+
+                                {/* Rename this client */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActionModalConfig({
+                                      type: 'rename',
+                                      tableNumber: t,
+                                      orders: [ord],
+                                      title: `Rename Client (${clientName})`,
+                                    });
+                                  }}
+                                  className="p-1 bg-muted hover:bg-purple-500/20 text-muted-foreground hover:text-purple-600 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer"
+                                  title="Rename this client"
+                                >
+                                  <Edit3 className="w-3 h-3" />
+                                </button>
+
+                                {/* Transfer this client */}
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setActionModalConfig({
+                                      type: 'transfer',
+                                      tableNumber: t,
+                                      orders: [ord],
+                                      title: `Transfer ${clientName} to Another Table`,
+                                    });
+                                  }}
+                                  className="p-1 bg-muted hover:bg-blue-500/20 text-muted-foreground hover:text-blue-600 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer"
+                                  title="Transfer client to another table"
+                                >
+                                  <ArrowRightLeft className="w-3 h-3" />
+                                </button>
+
+                                {/* Clear / Settle this client */}
+                                <button
+                                  type="button"
+                                  disabled={isClientClearing}
+                                  onClick={() => handleClearClient(ord, t)}
+                                  className="px-2 py-1 bg-muted hover:bg-rose-500/20 text-muted-foreground hover:text-rose-600 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                                  title="Settle this client bill"
+                                >
+                                  {isClientClearing ? '...' : 'Settle'}
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <div className="py-6 flex flex-col items-center justify-center text-center text-muted-foreground">
+                        <UtensilsCrossed className="w-6 h-6 opacity-30 mb-1" />
+                        <span className="text-xs font-bold text-foreground/80">Table Clean & Empty</span>
+                        <span className="text-[11px] text-muted-foreground">Ready for new guests</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Card Bottom Actions */}
+                  <div className="mt-4 pt-3 border-t border-border/70 flex items-center justify-between gap-2 flex-wrap">
+                    {isOccupied ? (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const nextClientName = `Client ${orders.length + 1}`;
+                            onSelectTableAndClient?.(t, undefined, true, nextClientName);
+                            onClose();
+                          }}
+                          className="flex-1 py-1.5 px-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition-all active:scale-95 cursor-pointer shrink-0"
+                          title="Seat another client at this table"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>+ Add Client {orders.length + 1}</span>
+                        </button>
+
+                        {hasMultipleClients && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActionModalConfig({
+                                type: 'settle',
+                                tableNumber: t,
+                                orders,
+                                title: `Settle Table ${t} (${orders.length} Clients Together)`,
+                              });
+                            }}
+                            className="py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all active:scale-95 cursor-pointer flex items-center gap-1 shadow-2xs shrink-0"
+                            title="Settle all client bills together with Cash/UPI/Card/Split"
+                          >
+                            <Banknote className="w-3.5 h-3.5" />
+                            <span>Settle Together</span>
+                          </button>
+                        )}
+
+                        {hasMultipleClients && (
+                          <button
+                            type="button"
+                            disabled={isTableMerging}
+                            onClick={() => handleMergeTable(t)}
+                            className="py-1.5 px-2 bg-purple-600/15 hover:bg-purple-600/25 text-purple-700 dark:text-purple-300 border border-purple-500/30 rounded-xl text-xs font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50 shrink-0"
+                            title="Merge all client bills on this table into one"
+                          >
+                            <Zap className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onSelectTableAndClient?.(t, undefined, true, 'Client 1');
+                          onClose();
+                        }}
+                        className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
+                        title="Seat first client at Table"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Seat Client at Table {t}</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+
+        {/* Modal Footer */}
+        <div className="p-4 border-t border-border bg-muted/20 flex items-center justify-between gap-3 shrink-0">
+          <span className="text-xs text-muted-foreground">
+            💡 <strong>Tip:</strong> Multiple clients can order separately on the same table. Settle them individually, transfer seats, rename tabs, or settle all together.
+          </span>
+          <button
+            onClick={onClose}
+            className="px-4 py-2 bg-card hover:bg-muted text-foreground border border-border rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0"
+          >
+            Close
+          </button>
+        </div>
+
+      </div>
+
+      {/* Multi-Client Actions Modal (Settle / Transfer / Rename) */}
+      {actionModalConfig && (
+        <MultiClientActionModal
+          isOpen={Boolean(actionModalConfig)}
+          type={actionModalConfig.type}
+          tableNumber={actionModalConfig.tableNumber}
+          tableCount={count}
+          orders={actionModalConfig.orders}
+          title={actionModalConfig.title}
+          onClose={() => setActionModalConfig(null)}
+          onSettle={handleActionModalSettle}
+          onTransfer={handleActionModalTransfer}
+          onRename={handleActionModalRename}
+        />
+      )}
+    </div>
+  );
+}

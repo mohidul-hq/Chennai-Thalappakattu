@@ -25,9 +25,11 @@ import {
   ArrowRight,
   ExternalLink,
 } from 'lucide-react';
-import { updateMenuItem } from '@/app/actions';
+import { useRouter } from 'next/navigation';
+import { updateMenuItem, getOrders } from '@/app/actions';
 import TableQrModal from '@/components/admin/TableQrModal';
 import ZReportModal from '@/components/admin/ZReportModal';
+import TableSeatingModal from '@/components/admin/TableSeatingModal';
 
 interface AdminDashboardClientProps {
   items: any[];
@@ -43,12 +45,15 @@ export default function AdminDashboardClient({
   categories,
   visitorCount = 0,
   settings,
-  orders = [],
+  orders: initialOrders = [],
   salesSummary,
 }: AdminDashboardClientProps) {
+  const router = useRouter();
   const [items, setItems] = useState(initialItems);
+  const [orders, setOrders] = useState(initialOrders);
   const [isTableQrOpen, setIsTableQrOpen] = useState(false);
   const [isZReportOpen, setIsZReportOpen] = useState(false);
+  const [isTableSeatingOpen, setIsTableSeatingOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
 
@@ -57,6 +62,20 @@ export default function AdminDashboardClient({
   // Metrics computation
   const activeItemsCount = items.filter((i) => i.status === 'Available').length;
   const specialItemsCount = items.filter((i) => i.isSpecial).length;
+
+  // Active occupied tables count
+  const occupiedTablesCount = useMemo(() => {
+    const occ = new Set<string>();
+    orders.forEach((o) => {
+      if (o && o.status !== 'Cancelled' && !o.isSettled) {
+        const t = String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim();
+        if (t && !t.includes('takeaway')) {
+          occ.add(t);
+        }
+      }
+    });
+    return occ.size;
+  }, [orders]);
 
   // Active / Kitchen orders
   const activeOrders = useMemo(() => {
@@ -180,6 +199,20 @@ export default function AdminDashboardClient({
                 </span>
               )}
             </Link>
+
+            <button
+              onClick={() => setIsTableSeatingOpen(true)}
+              className="flex items-center gap-2 bg-card hover:bg-muted text-foreground border border-border/90 px-3.5 py-2.5 rounded-xl text-xs font-bold shadow-2xs hover:border-amber-500/40 transition-all active:scale-95 text-amber-600 dark:text-amber-400 cursor-pointer"
+              title="Table Seating & Multi-Client Manager"
+            >
+              <Users className="w-4 h-4" />
+              <span>Table Seating</span>
+              {occupiedTablesCount > 0 && (
+                <span className="flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-amber-500 text-black font-black text-[10px] leading-none shadow-xs">
+                  {occupiedTablesCount}
+                </span>
+              )}
+            </button>
 
             <button
               onClick={() => setIsZReportOpen(true)}
@@ -758,6 +791,26 @@ export default function AdminDashboardClient({
           isOpen={isZReportOpen}
           onClose={() => setIsZReportOpen(false)}
           restaurantName={restaurantName}
+        />
+      )}
+
+      {/* Table Seating & Multi-Client Manager Modal */}
+      {isTableSeatingOpen && (
+        <TableSeatingModal
+          isOpen={isTableSeatingOpen}
+          onClose={() => setIsTableSeatingOpen(false)}
+          tableCount={settings?.pos?.tableCount || 10}
+          liveOrders={orders}
+          onRefreshOrders={async () => {
+            try {
+              const fresh = await getOrders();
+              setOrders(fresh);
+            } catch {}
+          }}
+          onSelectTableAndClient={(tbl, orderId, isNew, newName) => {
+            setIsTableSeatingOpen(false);
+            router.push('/admin/pos');
+          }}
         />
       )}
     </div>

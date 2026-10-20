@@ -44,6 +44,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
   const [cart, setCart] = useState<any[]>([]);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [tableNumber, setTableNumber] = useState(_urlTable);
+  const [customerName, setCustomerName] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
   
@@ -272,6 +273,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
     const finalTable = (tableNumber.trim() || activeOrderData?.tableNumber || '').trim();
     const orderData = {
       tableNumber: finalTable,
+      customerName: customerName.trim() || undefined,
       existingOrderId: activeOrderId || undefined,
       activeOrderId: activeOrderId || undefined,
       deviceId,
@@ -831,7 +833,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 <div className="bg-card border border-border rounded-2xl p-5 shadow-sm relative overflow-hidden mb-5">
                   <div className="absolute top-0 right-0 w-24 h-24 bg-emerald-500/5 rounded-bl-full -mr-4 -mt-4 z-0"></div>
                   <label className="relative z-10 flex items-center gap-2 text-sm font-bold mb-3 text-foreground">
-                    <Utensils className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Table Number / Your Name <span className="text-red-500">*</span>
+                    <Utensils className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> Table Number <span className="text-red-500">*</span>
                     {tableFromUrl && (
                       <span className="ml-auto flex items-center gap-1 text-[10px] font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
                         <Lock className="w-2.5 h-2.5" /> Auto-filled
@@ -842,7 +844,7 @@ export default function MenuClient({ items, categories, settings }: { items: any
                     type="text" 
                     value={tableNumber}
                     onChange={(e) => { setTableNumber(e.target.value); setTableFromUrl(false); }}
-                    placeholder="e.g. Table 5, Window Seat, or Rahul"
+                    placeholder="e.g. Table 5"
                     readOnly={tableFromUrl}
                     className={`relative z-10 w-full bg-background border rounded-xl px-4 py-3.5 outline-none transition-all font-semibold placeholder:font-medium placeholder:text-muted-foreground/60 text-[15px] ${
                       tableFromUrl
@@ -850,8 +852,23 @@ export default function MenuClient({ items, categories, settings }: { items: any
                         : 'text-foreground border-border focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20'
                     }`}
                   />
+                  
+                  {/* Guest Name / Seat for shared tables */}
+                  <div className="mt-3 relative z-10">
+                    <label className="text-xs font-bold text-muted-foreground block mb-1.5">
+                      Your Name / Seat (Optional &bull; For separate bills on shared table)
+                    </label>
+                    <input
+                      type="text"
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="e.g. Rahul, Seat 1, Client A"
+                      className="w-full bg-background border border-border focus:border-emerald-600 focus:ring-2 focus:ring-emerald-600/20 rounded-xl px-4 py-2.5 outline-none transition-all font-semibold placeholder:font-normal placeholder:text-muted-foreground/60 text-sm text-foreground"
+                    />
+                  </div>
+
                   <p className="relative z-10 text-[11px] text-muted-foreground mt-2">
-                    {tableFromUrl ? '✓ Table detected from your QR code.' : 'Required so our staff knows where to bring your food.'}
+                    {tableFromUrl ? '✓ Table detected from your QR code. Enter your name or seat if sharing this table.' : 'Required so our staff knows where to bring your food.'}
                   </p>
                 </div>
 

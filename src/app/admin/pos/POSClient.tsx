@@ -29,6 +29,11 @@ import {
   Wifi,
   WifiOff,
   RefreshCw,
+  Users,
+  ArrowRightLeft,
+  Edit3,
+  Eye,
+  AlertTriangle,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import {
@@ -42,6 +47,12 @@ import {
   getItems,
   mergeTableOrders,
   settleOrderPayment,
+  clearTableOrders,
+  clearClientOrder,
+  updateRunningOrder,
+  transferTableOrder,
+  updateOrderCustomerInfo,
+  settleMultipleOrders,
 } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
@@ -52,6 +63,8 @@ import { OfflineOrder } from '@/lib/offline/types';
 import PrintPreviewModal from '@/components/pos/PrintPreviewModal';
 import PrinterSelectionModal from '@/components/pos/PrinterSelectionModal';
 import TableQrModal from '@/components/admin/TableQrModal';
+import TableSeatingModal from '@/components/admin/TableSeatingModal';
+import MultiClientActionModal, { ActionModalType } from '@/components/admin/MultiClientActionModal';
 
 interface POSClientProps {
   categories: any[];
@@ -175,6 +188,14 @@ export default function POSClient({
   const [successToast, setSuccessToast] = useState<string>('');
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
   const [isTableQrModalOpen, setIsTableQrModalOpen] = useState<boolean>(false);
+  const [isTableSeatingModalOpen, setIsTableSeatingModalOpen] = useState<boolean>(false);
+  const [isNewClientMode, setIsNewClientMode] = useState<boolean>(false);
+  const [actionModalConfig, setActionModalConfig] = useState<{
+    type: ActionModalType;
+    tableNumber: string;
+    orders: any[];
+    title?: string;
+  } | null>(null);
 
   // Live occupied tables & order tracking
   const [liveOrders, setLiveOrders] = useState<any[]>([]);
@@ -235,6 +256,23 @@ export default function POSClient({
       }
     });
     return map;
+  }, [activeOrdersByTable]);
+
+  // Overall restaurant seating metrics
+  const totalOccupiedTablesCount = useMemo(() => {
+    let cnt = 0;
+    activeOrdersByTable.forEach((orders) => {
+      if (orders.length > 0) cnt++;
+    });
+    return cnt;
+  }, [activeOrdersByTable]);
+
+  const totalSeatedClientsCount = useMemo(() => {
+    let cnt = 0;
+    activeOrdersByTable.forEach((orders) => {
+      cnt += orders.length;
+    });
+    return cnt;
   }, [activeOrdersByTable]);
 
   // Dynamic UPI Payment QR state
@@ -448,8 +486,220 @@ export default function POSClient({
     setSplitCashAmount('');
     setSplitUpiAmount('');
     setSettlingOrderId(null);
+    setIsNewClientMode(false);
     localStorage.removeItem('hotel_pos_draft_cart');
     localStorage.removeItem('shifa_pos_draft_cart');
+  };
+
+  // Multi-Client Seating & Table Management Handlers
+  const handleStartNewClientOnTable = (targetTable: string, customName?: string) => {
+    const cleanT = targetTable.toLowerCase().replace(/^table\s*/, '').trim();
+    const orders = activeOrdersByTable.get(cleanT) || [];
+    const nextClientNum = orders.length + 1;
+    const defaultName = customName || `Client ${nextClientNum}`;
+
+    setOrderType('Dine-In');
+    setTableNumber(targetTable);
+    setCart([]);
+    setSettlingOrderId(null);
+    setIsNewClientMode(true);
+    setCustomerName(defaultName);
+    setCustomerPhone('');
+    playAudioFeedback('add');
+    setSuccessToast(`Seating new client (${defaultName}) on Table ${targetTable}. Add items!`);
+    setTimeout(() => setSuccessToast(''), 4000);
+  };
+
+  const handleLoadClientOrder = (order: any) => {
+    setOrderType('Dine-In');
+    if (order.tableNumber) {
+      const cleanT = String(order.tableNumber).replace(/^table\s*/i, '').trim();
+      setTableNumber(cleanT || order.tableNumber);
+    }
+    setCart(consolidateOrderItems(order.items || []));
+    if (order.customerName) setCustomerName(order.customerName);
+    if (order.customerPhone) setCustomerPhone(order.customerPhone);
+    setSettlingOrderId(order.id);
+    setIsNewClientMode(false);
+    playAudioFeedback('add');
+    const label = order.customerName || `Client (#${order.id.slice(-6)})`;
+    setSuccessToast(`Loaded ${label}'s bill (₹${order.totalAmount}) into cart`);
+    setTimeout(() => setSuccessToast(''), 3000);
+  };
+
+  const handleSelectTable = (t: string) => {
+    if (orderType !== 'Dine-In') {
+      setOrderType('Dine-In');
+    }
+    if (t === tableNumber && settlingOrderId) {
+      return;
+    }
+
+    const cleanT = t.toLowerCase().replace(/^table\s*/, '').trim();
+    const ordersOnT = activeOrdersByTable.get(cleanT) || [];
+
+    setTableNumber(t);
+    setIsNewClientMode(false);
+
+    if (ordersOnT.length === 1) {
+      handleLoadClientOrder(ordersOnT[0]);
+    } else if (ordersOnT.length > 1) {
+      handleLoadClientOrder(ordersOnT[0]);
+      setSuccessToast(`Table ${t} has ${ordersOnT.length} seated clients. Loaded ${ordersOnT[0].customerName || 'Client 1'}.`);
+      setTimeout(() => setSuccessToast(''), 3000);
+    } else {
+      clearCart();
+      setCustomerName('');
+    }
+    playAudioFeedback('add');
+  };
+
+  const handleClearClientInPOS = (order: any) => {
+    const label = order.customerName || `#${order.id.slice(-6)}`;
+    setActionModalConfig({
+      type: 'settle',
+      tableNumber,
+      orders: [order],
+      title: `Settle Client Bill (${label})`,
+    });
+  };
+
+  const handleClearTableInPOS = (targetTable: string) => {
+    const cleanT = targetTable.toLowerCase().replace(/^table\s*/, '').trim();
+    const orders = activeOrdersByTable.get(cleanT) || [];
+    if (orders.length === 0) {
+      alert(`Table ${targetTable} has no active orders.`);
+      return;
+    }
+
+    setActionModalConfig({
+      type: 'settle',
+      tableNumber: targetTable,
+      orders,
+      title: `Settle Entire Table ${targetTable} (${orders.length} Client${orders.length > 1 ? 's' : ''})`,
+    });
+  };
+
+  const handleActionModalSettle = async (
+    orderIds: string[],
+    selectedMode: PaymentMethod,
+    splitData?: { cashAmount?: number; upiAmount?: number; cardAmount?: number },
+    shouldPrint?: boolean
+  ) => {
+    setIsSubmitting(true);
+    try {
+      if (orderIds.length === 1) {
+        const res: any = await clearClientOrder(orderIds[0], selectedMode, splitData);
+        if (!res.success) throw new Error(res.error || 'Failed to settle order');
+        if (shouldPrint && res.order) {
+          const restaurantDetails = {
+            name: settings?.restaurantName || 'Hotel',
+            address: settings?.address,
+            phone: settings?.phone,
+            gstin: settings?.gstin,
+            fssai: settings?.fssai,
+          };
+          PrinterService.printCustomerBill(res.order, restaurantDetails, false, {
+            ...settings?.printer,
+            windowsPrinterName: settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '',
+          });
+        }
+      } else {
+        const res: any = await settleMultipleOrders(orderIds, selectedMode, splitData);
+        if (!res.success) throw new Error(res.error || 'Failed to settle table orders');
+        if (shouldPrint) {
+          const restaurantDetails = {
+            name: settings?.restaurantName || 'Hotel',
+            address: settings?.address,
+            phone: settings?.phone,
+            gstin: settings?.gstin,
+            fssai: settings?.fssai,
+          };
+          const freshOrders = await getOrders();
+          for (const oid of orderIds) {
+            const o = freshOrders.find((x: any) => x.id === oid);
+            if (o) {
+              PrinterService.printCustomerBill(o, restaurantDetails, false, {
+                ...settings?.printer,
+                windowsPrinterName: settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '',
+              });
+            }
+          }
+        }
+      }
+
+      playAudioFeedback('settle');
+      clearCart();
+      const fresh = await getOrders();
+      setLiveOrders(fresh);
+
+      // Check if table still has remaining clients
+      const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+      const remaining = fresh.filter((o: any) =>
+        !o.isSettled &&
+        o.status !== 'Cancelled' &&
+        !(o.status === 'Completed' && o.invoiceNo) &&
+        !orderIds.includes(o.id) &&
+        String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim() === cleanT
+      );
+      if (remaining.length > 0) {
+        handleLoadClientOrder(remaining[0]);
+        setSuccessToast(`Settled! Switched to remaining client (${remaining[0].customerName || 'Client'}) on Table ${tableNumber}.`);
+      } else {
+        setSuccessToast(`Table ${tableNumber} is now vacant!`);
+      }
+      setTimeout(() => setSuccessToast(''), 4000);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleActionModalTransfer = async (orderId: string, targetTable: string) => {
+    const res: any = await transferTableOrder(orderId, targetTable);
+    if (!res.success) throw new Error(res.error || 'Failed to transfer order');
+    playAudioFeedback('add');
+    const fresh = await getOrders();
+    setLiveOrders(fresh);
+    handleSelectTable(targetTable);
+    setSuccessToast(res.message || `Moved to Table ${targetTable}!`);
+    setTimeout(() => setSuccessToast(''), 4000);
+  };
+
+  const handleActionModalRename = async (orderId: string, newName: string) => {
+    const res: any = await updateOrderCustomerInfo(orderId, newName);
+    if (!res.success) throw new Error(res.error || 'Failed to rename client');
+    playAudioFeedback('add');
+    const fresh = await getOrders();
+    setLiveOrders(fresh);
+    if (settlingOrderId === orderId) {
+      setCustomerName(newName);
+    }
+    setSuccessToast(res.message || `Client renamed to ${newName}!`);
+    setTimeout(() => setSuccessToast(''), 4000);
+  };
+
+  const handleMergeCurrentTable = async (cleanT: string) => {
+    setIsMergingTable(true);
+    try {
+      const res = await mergeTableOrders(cleanT);
+      if (res && res.success && 'primaryOrder' in res && res.primaryOrder) {
+        playAudioFeedback('settle');
+        setSuccessToast((res as any).message || 'Table bills merged successfully!');
+        setTimeout(() => setSuccessToast(''), 4000);
+        const fresh = await getOrders();
+        setLiveOrders(fresh);
+        setCart(consolidateOrderItems(res.primaryOrder.items || []));
+        if (res.primaryOrder.customerName) setCustomerName(res.primaryOrder.customerName);
+        setSettlingOrderId(res.primaryOrder.id);
+        setIsNewClientMode(false);
+      } else {
+        alert(res?.error || 'Failed to merge table orders');
+      }
+    } catch (err: any) {
+      alert(err?.message || 'Error merging table bills');
+    } finally {
+      setIsMergingTable(false);
+    }
   };
 
   // Financial calculations
@@ -586,31 +836,51 @@ export default function POSClient({
       if (isNetworkOnline) {
         try {
           if (settlingOrderId) {
-            const settleRes = await settleOrderPayment(settlingOrderId, selectedPayMode, splitData, invoiceNo, {
-              items: cart,
-              subtotal,
-              discountAmount,
-              taxAmount,
-              roundOff,
-              totalAmount: grandTotal,
-            });
-            if (settleRes && settleRes.success && settleRes.order) {
-              placedOrder = {
-                ...settleRes.order,
+            if (status === 'Completed') {
+              const settleRes = await settleOrderPayment(settlingOrderId, selectedPayMode, splitData, invoiceNo, {
                 items: cart,
                 subtotal,
                 discountAmount,
                 taxAmount,
                 roundOff,
                 totalAmount: grandTotal,
-                invoiceNo: settleRes.order.invoiceNo || invoiceNo,
-                paymentMode: selectedPayMode,
-                splitPayment: splitData,
-              };
+              });
+              if (settleRes && settleRes.success && settleRes.order) {
+                placedOrder = {
+                  ...settleRes.order,
+                  items: cart,
+                  subtotal,
+                  discountAmount,
+                  taxAmount,
+                  roundOff,
+                  totalAmount: grandTotal,
+                  invoiceNo: settleRes.order.invoiceNo || invoiceNo,
+                  paymentMode: selectedPayMode,
+                  splitPayment: splitData,
+                };
+              } else {
+                isPlacedOffline = true;
+              }
             } else {
-              const res = await placeOrder(orderPayload, idempotencyKey);
-              if (res && res.success && 'orderId' in res) {
-                placedOrder = { ...orderPayload, id: (res as any).orderId };
+              const updateRes = await updateRunningOrder(settlingOrderId, {
+                items: cart,
+                subtotal,
+                discountAmount,
+                taxAmount,
+                roundOff,
+                totalAmount: grandTotal,
+              });
+              if (updateRes && updateRes.success && updateRes.order) {
+                placedOrder = {
+                  ...updateRes.order,
+                  items: cart,
+                  subtotal,
+                  discountAmount,
+                  taxAmount,
+                  roundOff,
+                  totalAmount: grandTotal,
+                  invoiceNo: updateRes.order.invoiceNo || invoiceNo,
+                };
               } else {
                 isPlacedOffline = true;
               }
@@ -733,15 +1003,39 @@ export default function POSClient({
         // ignore
       }
 
-      // If this was settling an existing active table order, clear it
-      if (settlingOrderId) {
+      if (status === 'Completed') {
+        const justSettledId = settlingOrderId;
         setSettlingOrderId(null);
-      }
-      // Immediately refresh live orders so table status updates to Available
-      getOrders().then(setLiveOrders).catch(() => {});
+        setIsNewClientMode(false);
+        clearCart();
+        const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+        const fresh = await getOrders();
+        setLiveOrders(fresh);
 
-      // Reset cart and get next invoice sequence
-      clearCart();
+        // Check if there are remaining seated clients on this table
+        const remainingOnT = fresh.filter((o: any) =>
+          !o.isSettled &&
+          o.status !== 'Cancelled' &&
+          !(o.status === 'Completed' && o.invoiceNo) &&
+          o.id !== justSettledId &&
+          String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim() === cleanT
+        );
+
+        if (remainingOnT.length > 0) {
+          handleLoadClientOrder(remainingOnT[0]);
+          setSuccessToast(`Client settled! Switched to remaining client (${remainingOnT[0].customerName || 'Client'}) on Table ${tableNumber}.`);
+        } else {
+          setSuccessToast(`Table ${tableNumber} is now fully vacant!`);
+        }
+      } else {
+        // Order remains active on the table (running KOT or saved)
+        if (placedOrder?.id) {
+          setSettlingOrderId(placedOrder.id);
+          setIsNewClientMode(false);
+        }
+        getOrders().then(setLiveOrders).catch(() => {});
+      }
+
       if (isPlacedOffline) {
         setInvoiceNo(OfflineStorage.getNextOfflineInvoiceNo());
       } else {
@@ -773,8 +1067,7 @@ export default function POSClient({
     if (orderType === 'Takeaway') {
       setOrderType('Dine-In');
       const target = delta > 0 ? tableList[0] : tableList[tableList.length - 1];
-      setTableNumber(target);
-      playAudioFeedback('add');
+      handleSelectTable(target);
       setTimeout(() => {
         document.getElementById(`table-btn-${target}`)?.scrollIntoView({
           behavior: 'smooth',
@@ -800,8 +1093,7 @@ export default function POSClient({
     }
 
     const newTable = tableList[nextIndex];
-    setTableNumber(newTable);
-    playAudioFeedback('add');
+    handleSelectTable(newTable);
 
     setTimeout(() => {
       document.getElementById(`table-btn-${newTable}`)?.scrollIntoView({
@@ -949,7 +1241,7 @@ export default function POSClient({
                       <button
                         key={t}
                         id={`table-btn-${t}`}
-                        onClick={() => setTableNumber(t)}
+                        onClick={() => handleSelectTable(t)}
                         title={`Table ${t}${isOccupied ? ` • Occupied: ${ordersOnT.length} bill(s) (₹${tableTotal})` : ' • Available'}`}
                         className={`relative px-2.5 py-1 rounded-lg text-xs font-black transition-all shrink-0 flex items-center gap-1.5 cursor-pointer ${
                           isSelected
@@ -996,86 +1288,204 @@ export default function POSClient({
                 />
               </div>
 
-              {/* Active Table Order Notification & 1-Click Merge / Settle */}
+              {/* Seating & Multi-Client Manager Button */}
+              <button
+                type="button"
+                onClick={() => setIsTableSeatingModalOpen(true)}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-xs font-black transition-all cursor-pointer shadow-2xs active:scale-95 shrink-0"
+                title="Open Table Seating & Multi-Client Manager"
+              >
+                <Users className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>Seating ({totalOccupiedTablesCount} Occ / {totalSeatedClientsCount} Clients)</span>
+              </button>
+
+              {/* Dynamic Seating & Multi-Client Controls for Selected Table */}
               {(() => {
                 const cleanSelectedTable = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
                 const ordersOnTable = activeOrdersByTable.get(cleanSelectedTable) || [];
-                if (ordersOnTable.length === 0) return null;
-
-                const hasMultipleOrders = ordersOnTable.length > 1;
                 const combinedTotal = ordersOnTable.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
-                const activeForSelected = ordersOnTable[0];
 
-                if (hasMultipleOrders) {
+                if (ordersOnTable.length === 0) {
                   return (
-                    <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-amber-500/15 border-2 border-amber-500 rounded-xl text-xs text-amber-950 dark:text-amber-100 shadow-xs">
-                      <div className="flex items-center gap-1.5 truncate">
-                        <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping shrink-0" />
-                        <span className="text-[11px] truncate">
-                          <strong>⚠️ {ordersOnTable.length} Separate Bills</strong> ({ordersOnTable.map(o => `#${o.id.slice(-6)}`).join(' + ')}) &bull; Total: <strong>₹{combinedTotal}</strong>
-                        </span>
+                    <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 rounded-xl text-xs font-bold shadow-2xs">
+                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                        <span>Table {tableNumber}: Available</span>
                       </div>
-                      <button
-                        type="button"
-                        disabled={isMergingTable}
-                        onClick={async () => {
-                          setIsMergingTable(true);
-                          try {
-                            const res = await mergeTableOrders(cleanSelectedTable);
-                            if (res && res.success && 'primaryOrder' in res && res.primaryOrder) {
-                              playAudioFeedback('settle');
-                              setSuccessToast((res as any).message || 'Table bills merged successfully!');
-                              setTimeout(() => setSuccessToast(''), 4000);
-                              const fresh = await getOrders();
-                              setLiveOrders(fresh);
-                              setCart(consolidateOrderItems(res.primaryOrder.items || []));
-                              if (res.primaryOrder.customerName) setCustomerName(res.primaryOrder.customerName);
-                              setSettlingOrderId(res.primaryOrder.id);
-                            } else {
-                              alert(res?.error || 'Failed to merge table orders');
-                            }
-                          } catch (err: any) {
-                            alert(err?.message || 'Error merging table bills');
-                          } finally {
-                            setIsMergingTable(false);
-                          }
-                        }}
-                        className="px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white font-black rounded-lg text-[10px] shadow-xs active:scale-95 transition-all cursor-pointer shrink-0 flex items-center gap-1 disabled:opacity-50"
-                      >
-                        <Zap className="w-3 h-3" />
-                        <span>{isMergingTable ? 'Merging...' : '1-Click Merge'}</span>
-                      </button>
+                      <input
+                        type="text"
+                        value={customerName}
+                        onChange={e => setCustomerName(e.target.value)}
+                        placeholder="Client / Guest Name (Optional)"
+                        className="w-44 bg-background border border-border rounded-xl px-2.5 py-1 text-xs font-bold text-foreground focus:outline-hidden focus:ring-1 focus:ring-blue-500 shadow-2xs placeholder:text-muted-foreground"
+                        title="Customer or Seat Name"
+                      />
                     </div>
                   );
                 }
 
                 return (
-                  <div className="flex items-center justify-between gap-2 px-3 py-1 bg-amber-500/10 border border-amber-500/30 rounded-xl text-xs text-amber-900 dark:text-amber-200">
-                    <div className="flex items-center gap-1.5 truncate">
-                      <span className="w-2 h-2 rounded-full bg-amber-500 animate-ping shrink-0" />
-                      <span className="text-[11px] truncate">
-                        <strong>Active #{activeForSelected.id.slice(-6)}</strong> &bull; {activeForSelected.items?.length || 0} items &bull; <strong>₹{activeForSelected.totalAmount}</strong>
-                        {settlingOrderId === activeForSelected.id && (
-                          <span className="ml-1 text-[10px] text-emerald-600 dark:text-emerald-400 font-bold">(Loaded)</span>
-                        )}
-                      </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    {/* Seated Clients List */}
+                    <div className="flex items-center gap-1.5 overflow-x-auto max-w-[340px] sm:max-w-md py-0.5 scrollbar-thin">
+                      {ordersOnTable.map((clientOrd, idx) => {
+                        const isLoaded = settlingOrderId === clientOrd.id;
+                        const clientLabel = clientOrd.customerName || `Client ${idx + 1}`;
+
+                        return (
+                          <div
+                            key={clientOrd.id}
+                            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-bold transition-all shadow-2xs shrink-0 ${
+                              isLoaded
+                                ? 'bg-blue-600 text-white border-blue-600 ring-2 ring-blue-300 dark:ring-blue-800'
+                                : 'bg-card hover:bg-muted text-foreground border-border'
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleLoadClientOrder(clientOrd)}
+                              className="flex items-center gap-1.5 cursor-pointer text-left"
+                              title={`Click to load ${clientLabel}'s bill`}
+                            >
+                              <Users className="w-3 h-3 opacity-80" />
+                              <span className="truncate max-w-[90px]">{clientLabel}</span>
+                              <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
+                                isLoaded ? 'bg-white/20 text-white' : 'bg-muted text-foreground font-black'
+                              }`}>
+                                ₹{clientOrd.totalAmount}
+                              </span>
+                              {isLoaded && (
+                                <span className="text-[9px] bg-emerald-500 text-white px-1 rounded font-black">
+                                  ✓
+                                </span>
+                              )}
+                            </button>
+
+                            {/* Rename client */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActionModalConfig({
+                                  type: 'rename',
+                                  tableNumber,
+                                  orders: [clientOrd],
+                                  title: `Rename Client (${clientLabel})`,
+                                });
+                              }}
+                              className={`p-0.5 rounded-md transition-colors cursor-pointer ${
+                                isLoaded
+                                  ? 'hover:bg-white/20 text-white/80 hover:text-white'
+                                  : 'hover:bg-purple-500/20 text-muted-foreground hover:text-purple-600'
+                              }`}
+                              title={`Rename ${clientLabel}`}
+                            >
+                              <Edit3 className="w-3 h-3" />
+                            </button>
+
+                            {/* Transfer client */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setActionModalConfig({
+                                  type: 'transfer',
+                                  tableNumber,
+                                  orders: [clientOrd],
+                                  title: `Transfer ${clientLabel} to Another Table`,
+                                });
+                              }}
+                              className={`p-0.5 rounded-md transition-colors cursor-pointer ${
+                                isLoaded
+                                  ? 'hover:bg-white/20 text-white/80 hover:text-white'
+                                  : 'hover:bg-blue-500/20 text-muted-foreground hover:text-blue-600'
+                              }`}
+                              title={`Transfer ${clientLabel} to another table`}
+                            >
+                              <ArrowRightLeft className="w-3 h-3" />
+                            </button>
+
+                            {/* Settle this client bill separately */}
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleClearClientInPOS(clientOrd);
+                              }}
+                              className={`px-1.5 py-0.5 rounded-lg transition-all cursor-pointer ml-0.5 text-[10px] font-black flex items-center gap-1 ${
+                                isLoaded
+                                  ? 'bg-emerald-500 text-white hover:bg-emerald-600 shadow-2xs'
+                                  : 'bg-emerald-500/15 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/30'
+                              }`}
+                              title={`Settle ${clientLabel}'s bill separately with Cash / UPI / Card / Split`}
+                            >
+                              <Banknote className="w-3 h-3" />
+                              <span>Settle</span>
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
+
+                    {/* Settle Entire Table Together */}
+                    {ordersOnTable.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionModalConfig({
+                            type: 'settle',
+                            tableNumber,
+                            orders: ordersOnTable,
+                            title: `Settle All ${ordersOnTable.length} Clients on Table ${tableNumber} Together`,
+                          });
+                        }}
+                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1 shadow-2xs shrink-0 active:scale-95"
+                        title={`Settle all ${ordersOnTable.length} clients together with Cash/UPI/Card/Split`}
+                      >
+                        <Banknote className="w-3 h-3" />
+                        <span>Settle Together (₹{ordersOnTable.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0)})</span>
+                      </button>
+                    )}
+
+                    {/* + Add Client to Table Button */}
                     <button
                       type="button"
-                      onClick={() => {
-                        setCart(consolidateOrderItems(activeForSelected.items || []));
-                        if (activeForSelected.customerName) setCustomerName(activeForSelected.customerName);
-                        setSettlingOrderId(activeForSelected.id);
-                        playAudioFeedback('add');
-                      }}
-                      className={`px-2.5 py-0.5 font-bold rounded-lg text-[10px] shadow-2xs active:scale-95 transition-all cursor-pointer shrink-0 ${
-                        settlingOrderId === activeForSelected.id
-                          ? 'bg-emerald-600 text-white hover:bg-emerald-700'
-                          : 'bg-amber-500 hover:bg-amber-600 text-white'
+                      onClick={() => handleStartNewClientOnTable(tableNumber)}
+                      className={`px-2.5 py-1 rounded-xl text-xs font-black border transition-all cursor-pointer flex items-center gap-1 shadow-2xs shrink-0 active:scale-95 ${
+                        isNewClientMode
+                          ? 'bg-emerald-600 text-white border-emerald-600 animate-pulse'
+                          : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200 border-amber-500/30'
                       }`}
+                      title={`Seat another client at Table ${tableNumber}`}
                     >
-                      {settlingOrderId === activeForSelected.id ? 'Loaded ✓' : 'Load & Settle'}
+                      <Plus className="w-3.5 h-3.5" />
+                      <span>{isNewClientMode ? `Adding ${customerName || 'Client'}...` : `+ Add Client ${ordersOnTable.length + 1}`}</span>
                     </button>
+
+                    {/* Clear Entire Table Button */}
+                    <button
+                      type="button"
+                      onClick={() => handleClearTableInPOS(tableNumber)}
+                      className="px-2.5 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1 shadow-2xs shrink-0 active:scale-95"
+                      title={`Clear all ${ordersOnTable.length} clients on Table ${tableNumber}`}
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span className="hidden sm:inline">Clear Table</span>
+                    </button>
+
+                    {/* 1-Click Merge (if multiple clients want to combine) */}
+                    {ordersOnTable.length > 1 && (
+                      <button
+                        type="button"
+                        disabled={isMergingTable}
+                        onClick={() => handleMergeCurrentTable(cleanSelectedTable)}
+                        className="px-2 py-1 bg-purple-500/10 hover:bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-500/30 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1 shadow-2xs shrink-0 active:scale-95"
+                        title="Merge all client bills on this table"
+                      >
+                        <Zap className="w-3 h-3" />
+                        <span>{isMergingTable ? '...' : 'Merge'}</span>
+                      </button>
+                    )}
                   </div>
                 );
               })()}
@@ -1176,6 +1586,226 @@ export default function POSClient({
           </button>
         </div>
       </div>
+
+      {/* Separate Bills Management Panel: Prominently displayed whenever 2+ separate bills exist on this table */}
+      {orderType === 'Dine-In' && (() => {
+        const cleanSelectedTable = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+        const ordersOnTable = activeOrdersByTable.get(cleanSelectedTable) || [];
+        if (ordersOnTable.length <= 1) return null;
+        const combinedTotal = ordersOnTable.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
+
+        return (
+          <div className="bg-amber-500/10 border-2 border-amber-500/40 rounded-2xl p-3 shadow-xs shrink-0 space-y-2.5">
+            <div className="flex items-center justify-between flex-wrap gap-2">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping shrink-0" />
+                <span className="text-xs font-black text-amber-950 dark:text-amber-100 flex items-center gap-1.5 flex-wrap">
+                  <span>⚠️ {ordersOnTable.length} Separate Bills on Table {tableNumber}</span>
+                  <span className="text-muted-foreground font-normal">
+                    ({ordersOnTable.map((o) => `#${o.id.slice(-6)}`).join(' + ')})
+                  </span>
+                  <span className="font-bold text-emerald-700 dark:text-emerald-300 font-mono">
+                    • Total: ₹{combinedTotal}
+                  </span>
+                </span>
+                <span className="text-[11px] text-muted-foreground hidden lg:inline">
+                  &mdash; Settle individually below or settle all together
+                </span>
+              </div>
+
+              {/* Table-wide Actions */}
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionModalConfig({
+                      type: 'settle',
+                      tableNumber,
+                      orders: ordersOnTable,
+                      title: `Settle All ${ordersOnTable.length} Bills on Table ${tableNumber} Together`,
+                    });
+                  }}
+                  className="px-3 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
+                  title="Settle all separate bills on this table in one go"
+                >
+                  <Banknote className="w-3.5 h-3.5" />
+                  <span>Settle Both Together (₹{combinedTotal})</span>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={isMergingTable}
+                  onClick={() => handleMergeCurrentTable(cleanSelectedTable)}
+                  className="px-3 py-1.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95 disabled:opacity-50"
+                  title="Merge all separate bills into 1 unified bill"
+                >
+                  <Zap className="w-3.5 h-3.5" />
+                  <span>{isMergingTable ? 'Merging...' : '1-Click Merge'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleStartNewClientOnTable(tableNumber)}
+                  className="px-3 py-1.5 bg-card hover:bg-muted text-foreground border border-border rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shadow-2xs active:scale-95"
+                  title="Seat another customer at this table"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Add Bill #{ordersOnTable.length + 1}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsTableSeatingModalOpen(true)}
+                  className="p-1.5 bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border rounded-xl transition-all cursor-pointer"
+                  title="Open Seating Manager"
+                >
+                  <Users className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* Individual Bills Cards with direct Settle and Load options */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5">
+              {ordersOnTable.map((billOrd, idx) => {
+                const isLoaded = settlingOrderId === billOrd.id;
+                const billNum = billOrd.id.slice(-6);
+                const clientLabel = billOrd.customerName || `Client ${idx + 1}`;
+
+                return (
+                  <div
+                    key={billOrd.id}
+                    className={`p-3 rounded-xl border transition-all flex flex-col justify-between gap-2 shadow-2xs ${
+                      isLoaded
+                        ? 'bg-blue-500/10 border-blue-600 ring-2 ring-blue-300 dark:ring-blue-800'
+                        : 'bg-card border-border hover:border-amber-500/40'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="font-black text-xs text-foreground">
+                            Bill #{billNum}
+                          </span>
+                          <span className="text-[11px] font-bold text-muted-foreground truncate max-w-[120px]">
+                            ({clientLabel})
+                          </span>
+                          {isLoaded && (
+                            <span className="text-[9px] font-black bg-blue-600 text-white px-1.5 py-0.2 rounded-full">
+                              Active in Cart ✓
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground mt-0.5">
+                          {billOrd.items?.length || 0} item{(billOrd.items?.length || 0) === 1 ? '' : 's'}
+                        </div>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="font-mono font-black text-sm text-foreground">
+                          ₹{billOrd.totalAmount}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Action buttons for this specific bill */}
+                    <div className="flex items-center gap-1.5 pt-2 border-t border-border/60">
+                      <button
+                        type="button"
+                        onClick={() => handleLoadClientOrder(billOrd)}
+                        className={`flex-1 py-1.5 px-2 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1 ${
+                          isLoaded
+                            ? 'bg-blue-600 text-white shadow-2xs'
+                            : 'bg-muted hover:bg-muted/80 text-foreground border border-border'
+                        }`}
+                        title={`Load Bill #${billNum} into POS Cart`}
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>{isLoaded ? 'Loaded ✓' : 'Load / View'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionModalConfig({
+                            type: 'settle',
+                            tableNumber,
+                            orders: [billOrd],
+                            title: `Settle Bill #${billNum} (${clientLabel} - ₹${billOrd.totalAmount})`,
+                          });
+                        }}
+                        className="flex-1 py-1.5 px-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1 shadow-2xs active:scale-95"
+                        title={`Settle Bill #${billNum} separately with Cash / UPI / Card / Split`}
+                      >
+                        <Banknote className="w-3.5 h-3.5" />
+                        <span>Settle Bill</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionModalConfig({
+                            type: 'transfer',
+                            tableNumber,
+                            orders: [billOrd],
+                            title: `Transfer Bill #${billNum} to Another Table`,
+                          });
+                        }}
+                        className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-blue-600 border border-transparent hover:border-border transition-colors cursor-pointer"
+                        title="Transfer bill to another table"
+                      >
+                        <ArrowRightLeft className="w-3.5 h-3.5" />
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActionModalConfig({
+                            type: 'rename',
+                            tableNumber,
+                            orders: [billOrd],
+                            title: `Rename Client for Bill #${billNum}`,
+                          });
+                        }}
+                        className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-purple-600 border border-transparent hover:border-border transition-colors cursor-pointer"
+                        title="Rename client"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* New Client Seating Banner */}
+      {isNewClientMode && orderType === 'Dine-In' && (
+        <div className="bg-emerald-500/10 border-2 border-emerald-500/30 rounded-2xl px-4 py-2 flex items-center justify-between gap-3 text-xs text-emerald-950 dark:text-emerald-100 shadow-xs shrink-0">
+          <div className="flex items-center gap-2">
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
+            <span>
+              Punching new order for <strong>{customerName || 'New Client'}</strong> at <strong>Table {tableNumber}</strong> &mdash; Select dishes from catalog below!
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setIsNewClientMode(false);
+              const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+              const ordersOnT = activeOrdersByTable.get(cleanT) || [];
+              if (ordersOnT.length > 0) {
+                handleLoadClientOrder(ordersOnT[0]);
+              } else {
+                clearCart();
+              }
+            }}
+            className="px-2.5 py-1 bg-background hover:bg-muted text-foreground border border-border rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0"
+          >
+            Cancel New Client
+          </button>
+        </div>
+      )}
 
       {/* Main Grid: Left Catalog, Right Cart & Settlement */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1 min-h-0 overflow-hidden">
@@ -1372,7 +2002,7 @@ export default function POSClient({
         <div className="lg:col-span-5 xl:col-span-4 flex flex-col h-full bg-card border border-border rounded-2xl overflow-hidden shadow-xs">
           {/* Cart Header */}
           <div className="p-3 border-b border-border bg-muted/30 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <span className={`px-2.5 py-1 rounded-xl text-xs font-bold border shadow-2xs flex items-center gap-1.5 ${
                 orderType === 'Dine-In'
                   ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30'
@@ -1390,18 +2020,76 @@ export default function POSClient({
                   </>
                 )}
               </span>
+
+              {orderType === 'Dine-In' && (
+                settlingOrderId ? (
+                  <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    <span>{customerName || 'Client'} (Loaded ✓)</span>
+                  </span>
+                ) : isNewClientMode ? (
+                  <span className="text-[10px] font-black text-amber-800 dark:text-amber-200 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-lg flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
+                    <span>{customerName || 'New Client'}</span>
+                  </span>
+                ) : null
+              )}
+
               <span className="text-xs font-bold text-muted-foreground">
                 ({cart.reduce((a, b) => a + b.quantity, 0)} {cart.reduce((a, b) => a + b.quantity, 0) === 1 ? 'item' : 'items'})
               </span>
             </div>
-            {cart.length > 0 && (
-              <button
-                onClick={clearCart}
-                className="text-xs text-red-600 hover:text-red-700 font-bold flex items-center gap-1 transition-colors px-2 py-1 rounded-lg hover:bg-red-50 dark:hover:bg-red-950/40 border border-red-200 dark:border-red-900/50 shadow-2xs"
-              >
-                <Trash2 className="w-3.5 h-3.5" /> Clear
-              </button>
-            )}
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {/* Quick switch between separate bills on this table */}
+              {orderType === 'Dine-In' && (() => {
+                const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+                const otherOrdersOnTable = (activeOrdersByTable.get(cleanT) || []).filter(o => o.id !== settlingOrderId);
+                if (otherOrdersOnTable.length === 0) return null;
+
+                return (
+                  <div className="flex items-center gap-1">
+                    <span className="text-[10px] text-muted-foreground font-bold hidden sm:inline">Switch:</span>
+                    {otherOrdersOnTable.map((otherOrd, idx) => (
+                      <button
+                        key={otherOrd.id}
+                        type="button"
+                        onClick={() => handleLoadClientOrder(otherOrd)}
+                        className="px-2 py-0.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/30 rounded-md text-[10px] font-bold cursor-pointer transition-all active:scale-95"
+                        title={`Switch to ${otherOrd.customerName || `Client ${idx + 1}`} (#${otherOrd.id.slice(-6)})`}
+                      >
+                        #{otherOrd.id.slice(-6)} (₹{otherOrd.totalAmount})
+                      </button>
+                    ))}
+                  </div>
+                );
+              })()}
+
+              {settlingOrderId && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ord = liveOrders.find(o => o.id === settlingOrderId);
+                    if (ord) handleClearClientInPOS(ord);
+                  }}
+                  className="text-xs text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 font-bold flex items-center gap-1 transition-colors px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 shadow-2xs cursor-pointer"
+                  title="Settle this loaded bill separately with payment modal"
+                >
+                  <Banknote className="w-3.5 h-3.5" />
+                  <span>Settle Bill</span>
+                </button>
+              )}
+
+              {cart.length > 0 && (
+                <button
+                  onClick={clearCart}
+                  className="text-xs text-muted-foreground hover:text-foreground font-bold flex items-center gap-1 transition-colors px-2 py-1 rounded-lg hover:bg-muted border border-border shadow-2xs cursor-pointer"
+                  title="Empty Cart"
+                >
+                  <span>Reset Cart</span>
+                </button>
+              )}
+            </div>
           </div>
 
           {/* Cart Items List with High Contrast & Clear Legibility */}
@@ -1793,6 +2481,37 @@ export default function POSClient({
             </div>
           )}
 
+          {/* Multi-bill settlement indicator */}
+          {orderType === 'Dine-In' && settlingOrderId && (() => {
+            const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+            const ordersOnT = activeOrdersByTable.get(cleanT) || [];
+            if (ordersOnT.length <= 1) return null;
+            const tableTotal = ordersOnT.reduce((a, b) => a + (Number(b.totalAmount) || 0), 0);
+
+            return (
+              <div className="px-3 py-1.5 border-t border-border bg-amber-500/10 flex items-center justify-between text-xs text-amber-900 dark:text-amber-200 shrink-0">
+                <span className="font-bold flex items-center gap-1">
+                  <Banknote className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Settling Bill #{settlingOrderId.slice(-6)} ({customerName || 'Client'})</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionModalConfig({
+                      type: 'settle',
+                      tableNumber,
+                      orders: ordersOnT,
+                      title: `Settle All ${ordersOnT.length} Bills on Table ${tableNumber} Together`,
+                    });
+                  }}
+                  className="font-black underline text-emerald-700 dark:text-emerald-400 cursor-pointer hover:opacity-85 text-[11px]"
+                >
+                  Or Settle All {ordersOnT.length} Together (₹{tableTotal})
+                </button>
+              </div>
+            );
+          })()}
+
           {/* Primary Action Buttons Bar */}
           <div className="p-3 border-t border-border bg-background flex flex-col gap-2 shrink-0">
             {/* 1-Click Instant Cash & Settle - Prints Both KOT and Bill Separately */}
@@ -1950,6 +2669,50 @@ export default function POSClient({
             onPrinterSaved={(updated) => {
               setCurrentDevicePrinter(updated.frontDeskPrinterName || updated.windowsPrinterName || '');
             }}
+          />
+        )}
+
+        {/* Table Seating & Multi-Client Manager Modal */}
+        {isTableSeatingModalOpen && (
+          <TableSeatingModal
+            isOpen={isTableSeatingModalOpen}
+            onClose={() => setIsTableSeatingModalOpen(false)}
+            tableCount={configuredTableCount}
+            liveOrders={liveOrders}
+            onRefreshOrders={async () => {
+              try {
+                const fresh = await getOrders();
+                setLiveOrders(fresh);
+              } catch {}
+            }}
+            onSelectTableAndClient={(tbl, orderId, isNew, newName) => {
+              setOrderType('Dine-In');
+              setTableNumber(tbl);
+              if (isNew) {
+                handleStartNewClientOnTable(tbl, newName);
+              } else if (orderId) {
+                const matched = liveOrders.find((o) => o.id === orderId);
+                if (matched) {
+                  handleLoadClientOrder(matched);
+                }
+              }
+            }}
+          />
+        )}
+
+        {/* Multi-Client Actions Modal (Settle / Transfer / Rename) */}
+        {actionModalConfig && (
+          <MultiClientActionModal
+            isOpen={Boolean(actionModalConfig)}
+            type={actionModalConfig.type}
+            tableNumber={actionModalConfig.tableNumber}
+            tableCount={configuredTableCount}
+            orders={actionModalConfig.orders}
+            title={actionModalConfig.title}
+            onClose={() => setActionModalConfig(null)}
+            onSettle={handleActionModalSettle}
+            onTransfer={handleActionModalTransfer}
+            onRename={handleActionModalRename}
           />
         )}
       </div>

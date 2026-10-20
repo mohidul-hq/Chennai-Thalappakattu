@@ -1097,6 +1097,20 @@ export async function placeOrderCore(
     // Placed from a new device, or >1 hour has elapsed, or admin POS order
     const orderId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
     const initialItemsWithBatch = sanitizedItems.map((it: any) => ({ ...it, batchNumber: 1, isAddon: false }));
+    // Auto-disambiguate client names if multiple guests are seated at the same table
+    let resolvedCustomerName = cleanCustomerName;
+    if (cleanTable.toLowerCase() !== 'takeaway' && (!orderData.customerName || cleanCustomerName.toLowerCase() === 'guest')) {
+      const activeOnThisTable = orders.filter((o: any) =>
+        !o.isSettled &&
+        o.status !== 'Cancelled' &&
+        !(o.status === 'Completed' && o.invoiceNo) &&
+        normalizeTable(o.tableNumber) === incomingNormTable
+      );
+      if (activeOnThisTable.length > 0) {
+        resolvedCustomerName = `Client ${activeOnThisTable.length + 1}`;
+      }
+    }
+
     const newOrder = {
       ...orderData,
       id: orderId,
@@ -1109,7 +1123,7 @@ export async function placeOrderCore(
       roundOff,
       totalAmount,
       tableNumber: cleanTable,
-      customerName: cleanCustomerName,
+      customerName: resolvedCustomerName,
       status: initialStatus,
       createdAt: timestamp,
       idempotencyKey: safeIdempotencyKey,
@@ -1194,7 +1208,14 @@ export async function updateOrderStatus(orderId: string, status: string) {
   return { success: true };
 }
 
-export async function mergeTableOrders(tableNumber: string, primaryOrderId?: string) {
+export type MergeTableResult =
+  | { success: true; primaryOrder: any; mergedOrderIds: string[]; message: string; error?: undefined }
+  | { success: false; error: string; primaryOrder?: undefined; mergedOrderIds?: undefined; message?: undefined };
+
+export async function mergeTableOrders(
+  tableNumber: string,
+  primaryOrderId?: string
+): Promise<MergeTableResult> {
   const cleanTable = String(tableNumber || '').trim();
   const normalizeTable = (tbl: any): string => {
     if (!tbl) return '';
@@ -1544,6 +1565,425 @@ export async function settleOrderPayment(
       success: true,
       order,
       message: `Order #${order.id.slice(-6)} settled successfully (${paymentMode})`,
+    };
+  });
+}
+
+export type UpdateRunningOrderResult =
+  | { success: true; order: any; newKotBatch?: any; message: string; error?: undefined }
+  | { success: false; error: string; order?: undefined; newKotBatch?: undefined; message?: undefined };
+
+/**
+ * Updates an active running table order with new items/add-ons and recalculates totals
+ * WITHOUT marking it settled or completing it. Keeps it active at the table.
+ * Also generates a running KOT batch for any new items.
+ */
+export async function updateRunningOrder(
+  orderId: string,
+  updatedData: {
+    items: any[];
+    subtotal?: number;
+    discountAmount?: number;
+    taxAmount?: number;
+    roundOff?: number;
+    totalAmount?: number;
+  }
+): Promise<UpdateRunningOrderResult> {
+  const cleanOrderId = String(orderId || '').trim();
+  if (!cleanOrderId) {
+    return { success: false, error: 'Order ID is required' };
+  }
+
+  return await ordersLock.runExclusive(async () => {
+    const orders = await getOrders(true);
+    const order = orders.find((o: any) => {
+      if (!o?.id) return false;
+      const oid = String(o.id).trim().toUpperCase();
+      const cid = cleanOrderId.toUpperCase();
+      return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
+    });
+
+    if (!order) {
+      return { success: false, error: 'Order not found' };
+    }
+
+    if (order.isSettled || (order.status === 'Completed' && order.invoiceNo)) {
+      return { success: false, error: 'Cannot update an order that is already settled.' };
+    }
+
+    const timestamp = Date.now();
+    const existingItems = Array.isArray(order.items) ? order.items : [];
+    const incomingItems = Array.isArray(updatedData.items) ? updatedData.items : [];
+
+    // Detect new items or increased quantities to form the add-on KOT batch
+    const newItemsForKot: any[] = [];
+    const currentBatches = Array.isArray(order.kotBatches) && order.kotBatches.length > 0 ? order.kotBatches : [];
+    const nextBatchNumber = currentBatches.length + 1;
+
+    for (const inc of incomingItems) {
+      const match = existingItems.find((e: any) =>
+        (e.id !== undefined && inc.id !== undefined && e.id === inc.id) ||
+        (e.name && inc.name && e.name.toLowerCase().trim() === inc.name.toLowerCase().trim() && Number(e.price) === Number(inc.price))
+      );
+      if (!match) {
+        newItemsForKot.push({
+          ...inc,
+          batchNumber: nextBatchNumber,
+          isAddon: true,
+        });
+      } else if (Number(inc.quantity) > Number(match.quantity)) {
+        const addedQty = Number(inc.quantity) - Number(match.quantity);
+        newItemsForKot.push({
+          ...inc,
+          quantity: addedQty,
+          batchNumber: nextBatchNumber,
+          isAddon: true,
+        });
+      }
+    }
+
+    let newBatch: any = null;
+    if (newItemsForKot.length > 0) {
+      newBatch = {
+        id: `${order.id}-b${nextBatchNumber}`,
+        orderId: order.id,
+        tableNumber: order.tableNumber || 'Table',
+        batchNumber: nextBatchNumber,
+        timestamp,
+        items: newItemsForKot,
+        type: 'RUNNING' as const,
+        isAddon: true,
+      };
+      order.kotBatches = [...currentBatches, newBatch];
+      order.pendingKotBatch = newBatch;
+      order.totalRounds = nextBatchNumber;
+      order.hasAddons = true;
+      order.lastAddonAt = timestamp;
+    }
+
+    order.items = incomingItems;
+    if (typeof updatedData.subtotal === 'number') order.subtotal = updatedData.subtotal;
+    if (typeof updatedData.discountAmount === 'number') order.discountAmount = updatedData.discountAmount;
+    if (typeof updatedData.taxAmount === 'number') order.taxAmount = updatedData.taxAmount;
+    if (typeof updatedData.roundOff === 'number') order.roundOff = updatedData.roundOff;
+    if (typeof updatedData.totalAmount === 'number') order.totalAmount = updatedData.totalAmount;
+
+    order.updatedAt = timestamp;
+    if (order.status !== 'Ready') {
+      order.status = 'Preparing';
+    }
+
+    await saveOrders(orders);
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/pos');
+    revalidatePath('/admin/orders');
+
+    return {
+      success: true,
+      order,
+      newKotBatch: newBatch,
+      message: newBatch ? `Running order updated & Round ${nextBatchNumber} KOT queued!` : 'Order updated successfully!',
+    };
+  });
+}
+
+export type TransferTableResult =
+  | { success: true; order: any; fromTable: string; toTable: string; message: string; error?: undefined }
+  | { success: false; error: string; order?: undefined; fromTable?: undefined; toTable?: undefined; message?: undefined };
+
+/**
+ * Transfers an active order from its current table to another table.
+ */
+export async function transferTableOrder(
+  orderId: string,
+  targetTable: string
+): Promise<TransferTableResult> {
+  const cleanOrderId = String(orderId || '').trim();
+  const cleanTarget = String(targetTable || '').trim();
+  if (!cleanOrderId || !cleanTarget) {
+    return { success: false, error: 'Order ID and target table are required.' };
+  }
+
+  return await ordersLock.runExclusive(async () => {
+    const orders = await getOrders(true);
+    const order = orders.find((o: any) => {
+      if (!o?.id) return false;
+      const oid = String(o.id).trim().toUpperCase();
+      const cid = cleanOrderId.toUpperCase();
+      return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
+    });
+
+    if (!order) {
+      return { success: false, error: 'Order not found' };
+    }
+
+    const fromTable = String(order.tableNumber || '');
+    const timestamp = Date.now();
+    order.tableNumber = cleanTarget;
+    order.updatedAt = timestamp;
+
+    if (Array.isArray(order.kotBatches)) {
+      order.kotBatches = order.kotBatches.map((b: any) => ({
+        ...b,
+        tableNumber: cleanTarget,
+      }));
+    }
+
+    await saveOrders(orders);
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/pos');
+    revalidatePath('/admin/orders');
+
+    return {
+      success: true,
+      order,
+      fromTable,
+      toTable: cleanTarget,
+      message: `Order #${order.id.slice(-6)} moved from Table ${fromTable} to Table ${cleanTarget}.`,
+    };
+  });
+}
+
+export type UpdateCustomerInfoResult =
+  | { success: true; order: any; message: string; error?: undefined }
+  | { success: false; error: string; order?: undefined; message?: undefined };
+
+/**
+ * Renames or tags an active client order (e.g. from "Client 2" to "Rahul" or "Seat 2").
+ */
+export async function updateOrderCustomerInfo(
+  orderId: string,
+  customerName: string,
+  customerPhone?: string
+): Promise<UpdateCustomerInfoResult> {
+  const cleanOrderId = String(orderId || '').trim();
+  const cleanName = String(customerName || '').trim();
+  if (!cleanOrderId) {
+    return { success: false, error: 'Order ID is required' };
+  }
+
+  return await ordersLock.runExclusive(async () => {
+    const orders = await getOrders(true);
+    const order = orders.find((o: any) => {
+      if (!o?.id) return false;
+      const oid = String(o.id).trim().toUpperCase();
+      const cid = cleanOrderId.toUpperCase();
+      return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
+    });
+
+    if (!order) {
+      return { success: false, error: 'Order not found' };
+    }
+
+    order.customerName = cleanName || 'Guest';
+    if (customerPhone !== undefined) {
+      order.customerPhone = String(customerPhone).trim();
+    }
+    order.updatedAt = Date.now();
+
+    await saveOrders(orders);
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/pos');
+    revalidatePath('/admin/orders');
+
+    return {
+      success: true,
+      order,
+      message: `Client renamed to "${order.customerName}" successfully!`,
+    };
+  });
+}
+
+export type SettleMultipleResult =
+  | { success: true; settledCount: number; orderIds: string[]; invoiceNos: string[]; totalAmount: number; message: string; error?: undefined }
+  | { success: false; error: string; settledCount?: undefined; orderIds?: undefined; invoiceNos?: undefined; totalAmount?: undefined; message?: undefined };
+
+/**
+ * Settles multiple orders together (e.g., all clients at the same table paying together).
+ * Supports Cash, UPI, Card, or Split.
+ */
+export async function settleMultipleOrders(
+  orderIds: string[],
+  paymentMode: PaymentMethod = 'Cash',
+  splitPayment?: { cashAmount?: number; upiAmount?: number; cardAmount?: number }
+): Promise<SettleMultipleResult> {
+  if (!Array.isArray(orderIds) || orderIds.length === 0) {
+    return { success: false, error: 'At least one order ID is required.' };
+  }
+
+  return await ordersLock.runExclusive(async () => {
+    const orders = await getOrders(true);
+    const timestamp = Date.now();
+    const settledIds: string[] = [];
+    const invoiceNos: string[] = [];
+    let combinedTotal = 0;
+
+    const targetOrderSet = new Set(orderIds.map(id => String(id).toUpperCase().replace(/^ORD-/, '')));
+
+    for (const order of orders) {
+      if (!order || order.status === 'Cancelled' || order.isSettled) continue;
+      const cleanOid = String(order.id).toUpperCase().replace(/^ORD-/, '');
+      if (targetOrderSet.has(cleanOid)) {
+        order.isSettled = true;
+        order.settledAt = timestamp;
+        order.status = 'Completed';
+        order.paymentMode = paymentMode;
+        if (paymentMode === 'Split' && splitPayment) {
+          order.splitPayment = splitPayment;
+        }
+        order.updatedAt = timestamp;
+        if (!order.invoiceNo) {
+          order.invoiceNo = await getNextInvoiceNumber();
+        }
+        settledIds.push(order.id);
+        invoiceNos.push(order.invoiceNo);
+        combinedTotal += (Number(order.totalAmount) || 0);
+      }
+    }
+
+    if (settledIds.length === 0) {
+      return { success: false, error: 'No active unsettled orders found matching the provided IDs.' };
+    }
+
+    await saveOrders(orders);
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/pos');
+    revalidatePath('/admin/orders');
+
+    return {
+      success: true,
+      settledCount: settledIds.length,
+      orderIds: settledIds,
+      invoiceNos,
+      totalAmount: combinedTotal,
+      message: `Successfully settled ${settledIds.length} client bill(s) totaling ₹${combinedTotal} (${paymentMode}).`,
+    };
+  });
+}
+
+export type ClearTableResult =
+  | { success: true; clearedCount: number; clearedOrderIds: string[]; message: string; error?: undefined }
+  | { success: false; error: string; clearedCount?: undefined; clearedOrderIds?: undefined; message?: undefined };
+
+export type ClearClientResult =
+  | { success: true; order: any; message: string; error?: undefined }
+  | { success: false; error: string; order?: undefined; message?: undefined };
+
+/**
+ * Clears an entire dining table by settling all active unsettled orders on that table.
+ * Vacates the table immediately.
+ */
+export async function clearTableOrders(
+  tableNumber: string,
+  paymentMode: PaymentMethod = 'Cash',
+  splitPayment?: { cashAmount?: number; upiAmount?: number; cardAmount?: number }
+): Promise<ClearTableResult> {
+  const cleanTable = String(tableNumber || '').trim();
+  const normalizeTable = (tbl: any): string => {
+    if (!tbl) return '';
+    return String(tbl).trim().toLowerCase().replace(/^table\s*[-_:]*\s*/i, '').trim();
+  };
+  const targetNorm = normalizeTable(cleanTable);
+  if (!targetNorm) {
+    return { success: false, error: 'Valid table number is required to clear table.' };
+  }
+
+  return await ordersLock.runExclusive(async () => {
+    const orders = await getOrders(true);
+    const timestamp = Date.now();
+    const clearedOrderIds: string[] = [];
+
+    for (const order of orders) {
+      if (!order || order.status === 'Cancelled' || order.isSettled) continue;
+      if (normalizeTable(order.tableNumber) === targetNorm) {
+        order.isSettled = true;
+        order.settledAt = timestamp;
+        order.status = 'Completed';
+        order.paymentMode = paymentMode;
+        if (paymentMode === 'Split' && splitPayment) {
+          order.splitPayment = splitPayment;
+        }
+        order.updatedAt = timestamp;
+        if (!order.invoiceNo) {
+          order.invoiceNo = await getNextInvoiceNumber();
+        }
+        clearedOrderIds.push(order.id);
+      }
+    }
+
+    if (clearedOrderIds.length > 0) {
+      await saveOrders(orders);
+      revalidatePath('/admin');
+      revalidatePath('/admin/pos');
+      revalidatePath('/admin/orders');
+    }
+
+    return {
+      success: true,
+      clearedCount: clearedOrderIds.length,
+      clearedOrderIds,
+      message: clearedOrderIds.length > 0
+        ? `Table ${cleanTable} cleared successfully (${clearedOrderIds.length} client bill(s) settled via ${paymentMode}).`
+        : `Table ${cleanTable} has no active orders to clear.`,
+    };
+  });
+}
+
+/**
+ * Clears / settles a specific client bill on a table.
+ * Frees that client's seat while preserving any other clients at the same table.
+ */
+export async function clearClientOrder(
+  orderId: string,
+  paymentMode: PaymentMethod = 'Cash',
+  splitPayment?: { cashAmount?: number; upiAmount?: number; cardAmount?: number }
+): Promise<ClearClientResult> {
+  const cleanOrderId = String(orderId || '').trim();
+  if (!cleanOrderId) {
+    return { success: false, error: 'Order ID is required to clear client order.' };
+  }
+
+  return await ordersLock.runExclusive(async () => {
+    const orders = await getOrders(true);
+    const order = orders.find((o: any) => {
+      if (!o?.id) return false;
+      const oid = String(o.id).trim().toUpperCase();
+      const cid = cleanOrderId.toUpperCase();
+      return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
+    });
+
+    if (!order) {
+      return { success: false, error: 'Order not found' };
+    }
+
+    const timestamp = Date.now();
+    order.isSettled = true;
+    order.settledAt = timestamp;
+    order.status = 'Completed';
+    order.paymentMode = paymentMode;
+    if (paymentMode === 'Split' && splitPayment) {
+      order.splitPayment = splitPayment;
+    }
+    order.updatedAt = timestamp;
+    if (!order.invoiceNo) {
+      order.invoiceNo = await getNextInvoiceNumber();
+    }
+
+    await saveOrders(orders);
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/pos');
+    revalidatePath('/admin/orders');
+
+    const clientLabel = order.customerName ? `${order.customerName} (#${order.id.slice(-6)})` : `#${order.id.slice(-6)}`;
+    return {
+      success: true,
+      order,
+      message: `Client ${clientLabel} cleared & settled successfully (${order.paymentMode}).`,
     };
   });
 }

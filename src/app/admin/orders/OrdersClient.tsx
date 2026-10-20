@@ -817,12 +817,12 @@ export default function OrdersClient({
               {order.tableNumber?.toLowerCase().includes('takeaway') ? (
                 <>
                   <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>Parcel</span>
+                  <span>Parcel{order.customerName && order.customerName !== 'Guest' ? ` • ${order.customerName}` : ''}</span>
                 </>
               ) : (
                 <>
                   <UtensilsCrossed className="w-3.5 h-3.5" />
-                  <span>T{order.tableNumber}</span>
+                  <span>T{order.tableNumber}{order.customerName && order.customerName !== 'Guest' ? ` • ${order.customerName}` : ''}</span>
                 </>
               )}
             </span>
