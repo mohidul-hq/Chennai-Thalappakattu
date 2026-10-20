@@ -105,6 +105,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   const isLoginPage = pathname === '/admin/login';
+  const isPOSPage = Boolean(pathname && pathname.startsWith('/admin/pos'));
 
   if (isLoginPage) {
     return (
@@ -126,7 +127,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const PageIcon = pageInfo.icon;
 
   return (
-    <div className="flex min-h-screen bg-background text-foreground selection:bg-blue-500/20">
+    <div className={`flex bg-background text-foreground selection:bg-blue-500/20 ${isPOSPage ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'}`}>
       <AdminBackgroundPrinter />
 
       {/* Top Mobile Header */}
@@ -147,7 +148,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         {/* Quick Mobile Shortcuts */}
         <div className="flex items-center gap-1.5">
-          {pathname !== '/admin/pos' && (
+          {!isPOSPage && (
             <Link
               href="/admin/pos"
               className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-black shadow-xs active:scale-95 transition-all"
@@ -337,71 +338,77 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       </aside>
 
       {/* Main Wrapper */}
-      <div className="flex-1 lg:ml-[260px] flex flex-col min-h-screen">
-        {/* Desktop Sticky Header */}
-        <header className="hidden lg:flex sticky top-0 z-30 h-16 bg-background/85 backdrop-blur-md border-b border-border/80 px-8 items-center justify-between shadow-2xs transition-all">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-primary/10 text-primary">
-              <PageIcon className="w-4 h-4" />
-            </div>
-            <div className="flex items-center gap-2 text-sm">
-              <span className="font-semibold text-muted-foreground">{restaurantName}</span>
-              <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/60" />
-              <span className="font-bold text-foreground">{pageInfo.title}</span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {/* Quick Online Aggregator Pills in Header */}
-            <div className="flex items-center gap-1.5 bg-muted/40 p-1 rounded-xl border border-border/80">
-              <button
-                type="button"
-                onClick={() => {
-                  if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
-                    (window as any).electronAPI.switchTab('swiggy');
-                  } else {
-                    router.push('/admin/swiggy');
-                  }
-                }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 border border-transparent hover:border-orange-500/30 transition-all active:scale-95 cursor-pointer"
-                title="Switch to Swiggy Partner (Ctrl+2)"
-              >
-                <span className="w-2 h-2 rounded-full bg-orange-500" />
-                <span>Swiggy</span>
-              </button>
-            </div>
-
-            {/* Live Clock & Shift Badge */}
-            {timeString && (
-              <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-muted/60 border border-border/80 text-xs font-semibold text-muted-foreground">
-                <Clock className="w-3.5 h-3.5 text-primary" />
-                <span className="font-mono text-foreground font-bold">{timeString}</span>
-                <span>•</span>
-                <span>{dateString}</span>
+      <div className={`flex-1 lg:ml-[260px] flex flex-col ${
+        isPOSPage
+          ? 'h-[100dvh] max-h-[100dvh] overflow-hidden min-h-0'
+          : 'min-h-screen'
+      }`}>
+        {/* Desktop Sticky Header (Hidden on /admin/pos because POS terminal has its own full header & needs full viewport height) */}
+        {!isPOSPage && (
+          <header className="hidden lg:flex sticky top-0 z-30 h-16 bg-background/85 backdrop-blur-md border-b border-border/80 px-8 items-center justify-between shadow-2xs transition-all">
+            <div className="flex items-center gap-3">
+              <div className="p-2 rounded-xl bg-primary/10 text-primary">
+                <PageIcon className="w-4 h-4" />
               </div>
-            )}
+              <div className="flex items-center gap-2 text-sm">
+                <span className="font-semibold text-muted-foreground">{restaurantName}</span>
+                <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/60" />
+                <span className="font-bold text-foreground">{pageInfo.title}</span>
+              </div>
+            </div>
 
-            {/* Quick POS Counter Shortcut */}
-            <Link
-              href="/admin/pos"
-              className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-sm hover:shadow-md transition-all active:scale-95 cursor-pointer"
-            >
-              <Zap className="w-3.5 h-3.5 fill-current" />
-              <span>Counter POS</span>
-            </Link>
-          </div>
-        </header>
+            <div className="flex items-center gap-3">
+              {/* Quick Online Aggregator Pills in Header */}
+              <div className="flex items-center gap-1.5 bg-muted/40 p-1 rounded-xl border border-border/80">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
+                      (window as any).electronAPI.switchTab('swiggy');
+                    } else {
+                      router.push('/admin/swiggy');
+                    }
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 border border-transparent hover:border-orange-500/30 transition-all active:scale-95 cursor-pointer"
+                  title="Switch to Swiggy Partner (Ctrl+2)"
+                >
+                  <span className="w-2 h-2 rounded-full bg-orange-500" />
+                  <span>Swiggy</span>
+                </button>
+              </div>
+
+              {/* Live Clock & Shift Badge */}
+              {timeString && (
+                <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-muted/60 border border-border/80 text-xs font-semibold text-muted-foreground">
+                  <Clock className="w-3.5 h-3.5 text-primary" />
+                  <span className="font-mono text-foreground font-bold">{timeString}</span>
+                  <span>•</span>
+                  <span>{dateString}</span>
+                </div>
+              )}
+
+              {/* Quick POS Counter Shortcut */}
+              <Link
+                href="/admin/pos"
+                className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2 rounded-xl text-xs shadow-sm hover:shadow-md transition-all active:scale-95 cursor-pointer"
+              >
+                <Zap className="w-3.5 h-3.5 fill-current" />
+                <span>Counter POS</span>
+              </Link>
+            </div>
+          </header>
+        )}
 
         {/* Page Content Area */}
-        <main className={`flex-1 transition-all ${
-          pathname === '/admin/pos'
-            ? 'p-2 sm:p-3 md:p-4 pt-18 lg:pt-3 flex flex-col h-[100dvh] overflow-hidden'
+        <main className={`flex-1 transition-all box-border ${
+          isPOSPage
+            ? 'h-[calc(100dvh-4rem)] lg:h-full mt-16 lg:mt-0 p-1.5 sm:p-2 lg:p-2.5 flex flex-col overflow-hidden min-h-0'
             : 'p-3 sm:p-5 md:p-6 lg:p-8 pt-20 lg:pt-6'
         }`}>
-          <div className={`w-full overflow-x-hidden ${
-            pathname === '/admin/pos'
-              ? 'max-w-[1920px] mx-auto flex-1 flex flex-col h-full min-h-0'
-              : 'max-w-[1550px] mx-auto'
+          <div className={`w-full ${
+            isPOSPage
+              ? 'max-w-[1920px] mx-auto flex-1 flex flex-col h-full min-h-0 overflow-hidden'
+              : 'max-w-[1550px] mx-auto overflow-x-hidden'
           }`}>
             {children}
           </div>

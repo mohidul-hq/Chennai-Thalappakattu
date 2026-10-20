@@ -1174,9 +1174,9 @@ export default function POSClient({
   };
 
   return (
-    <div className="flex flex-col h-full flex-1 min-h-0 gap-2.5 sm:gap-3 overflow-hidden select-none relative">
+    <div className="flex flex-col h-full flex-1 min-h-0 gap-2 sm:gap-2.5 overflow-hidden select-none relative">
       {/* Top Bar: Dynamic Hotel Title, Order Type & Dynamic Table Selection */}
-      <div className="bg-gradient-to-r from-card via-card/95 to-card border border-border/80 rounded-2xl p-3 shadow-xs flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="bg-gradient-to-r from-card via-card/95 to-card border border-border/80 rounded-2xl p-2 sm:p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2 shrink-0">
         <div className="flex flex-wrap items-center gap-3">
           {/* Dynamic Hotel Name Title */}
           <div className="flex items-center gap-2.5 pr-3 border-r border-border/80">
@@ -1597,7 +1597,7 @@ export default function POSClient({
         const combinedTotal = ordersOnTable.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
 
         return (
-          <div className="bg-amber-500/10 border-2 border-amber-500/40 rounded-2xl p-3 shadow-xs shrink-0 space-y-2.5">
+          <div className="bg-amber-500/10 border-2 border-amber-500/40 rounded-2xl p-2.5 shadow-xs shrink-0 space-y-2 max-h-36 overflow-y-auto">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500 animate-ping shrink-0" />
@@ -1842,10 +1842,10 @@ export default function POSClient({
         </button>
       </div>
 
-      {/* Main Grid: Left Catalog, Right Cart & Settlement */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-3 flex-1 min-h-0 overflow-hidden">
-        {/* LEFT COLUMN: Catalog (7 cols on lg, 8 cols on xl) */}
-        <div className={`lg:col-span-7 xl:col-span-8 flex flex-col h-full bg-card border border-border rounded-2xl overflow-hidden shadow-xs ${mobileTab === 'catalog' ? 'flex' : 'hidden lg:flex'}`}>
+      {/* Main Container: Left Catalog, Right Cart & Settlement */}
+      <div className="flex flex-col lg:flex-row gap-2 sm:gap-2.5 flex-1 min-h-0 overflow-hidden">
+        {/* LEFT COLUMN: Catalog */}
+        <div className={`flex-1 min-w-0 flex-col h-full min-h-0 bg-card border border-border rounded-2xl overflow-hidden shadow-xs ${mobileTab === 'catalog' ? 'flex' : 'hidden'} lg:flex`}>
           {/* Search & Category Filter */}
           <div className="p-3 border-b border-border space-y-2.5 bg-muted/20 shrink-0">
             {/* Search Input */}
@@ -1940,7 +1940,7 @@ export default function POSClient({
           </div>
 
           {/* Menu Items Grid */}
-          <div className="p-3 flex-1 overflow-y-auto">
+          <div className="p-2 sm:p-2.5 flex-1 min-h-0 overflow-y-auto">
             {filteredItems.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-16">
                 <UtensilsCrossed className="w-10 h-10 opacity-30 mb-2" />
@@ -2036,7 +2036,7 @@ export default function POSClient({
         </div>
 
         {/* RIGHT COLUMN: Real-Time Cart & Settle Panel */}
-        <div className={`lg:col-span-5 xl:col-span-4 flex flex-col h-full bg-card border border-border rounded-2xl overflow-hidden shadow-xs ${mobileTab === 'cart' ? 'flex' : 'hidden lg:flex'}`}>
+        <div className={`w-full lg:w-[380px] xl:w-[410px] 2xl:w-[450px] shrink-0 flex-col h-full min-h-0 bg-card border border-border rounded-2xl overflow-hidden shadow-xs ${mobileTab === 'cart' ? 'flex' : 'hidden'} lg:flex`}>
           {/* Cart Header */}
           <div className="p-3 border-b border-border bg-muted/30 flex items-center justify-between shrink-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -2130,7 +2130,7 @@ export default function POSClient({
           </div>
 
           {/* Cart Items List with High Contrast & Clear Legibility */}
-          <div className="p-3 flex-1 min-h-0 overflow-y-auto space-y-2.5 bg-muted/15">
+          <div className="p-2 sm:p-2.5 flex-1 min-h-0 overflow-y-auto space-y-2 bg-muted/15">
             {cart.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-12">
                 <div className="w-14 h-14 rounded-2xl bg-muted/60 flex items-center justify-center mb-3 text-muted-foreground/60">
@@ -2145,7 +2145,7 @@ export default function POSClient({
               cart.map(item => (
                 <div
                   key={item.id}
-                  className="bg-card border-2 border-border/80 hover:border-blue-500/60 rounded-xl p-3 space-y-2.5 shadow-xs transition-all"
+                  className="bg-card border-2 border-border/80 hover:border-blue-500/60 rounded-xl p-2.5 space-y-2 shadow-xs transition-all"
                 >
                   {/* Item Title, FSSAI Dietary Badge, Prominent QTY Badge & Price */}
                   <div className="flex items-start justify-between gap-2.5">
@@ -2227,7 +2227,7 @@ export default function POSClient({
           </div>
 
           {/* Compact & Organized Pricing Summary, GST & Discount */}
-          <div className="px-3 py-2 border-t border-border bg-muted/15 space-y-1.5 text-xs shrink-0">
+          <div className="px-3 py-1.5 border-t border-border bg-muted/15 space-y-1 text-xs shrink-0">
             {/* Row 1: Subtotal and Inline Discount */}
             <div className="flex items-center justify-between text-[11px]">
               <div className="flex items-center gap-1 text-muted-foreground">
@@ -2550,12 +2550,12 @@ export default function POSClient({
           })()}
 
           {/* Primary Action Buttons Bar */}
-          <div className="p-3 border-t border-border bg-background flex flex-col gap-2 shrink-0">
+          <div className="p-2.5 sm:p-3 border-t border-border bg-background flex flex-col gap-1.5 shrink-0">
             {/* 1-Click Instant Cash & Settle - Prints Both KOT and Bill Separately */}
             <button
               onClick={handleQuickCashSettle}
               disabled={isSubmitting || cart.length === 0}
-              className="w-full py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed group cursor-pointer"
+              className="w-full py-2 sm:py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed group cursor-pointer"
               title="Settle order in Cash and print both KOT and Bill separately at one click (Alt+Q)"
             >
               <Zap className="w-4 h-4 fill-current text-emerald-200 group-hover:scale-110 transition-transform" />
@@ -2570,7 +2570,7 @@ export default function POSClient({
               <button
                 onClick={() => handleSubmitOrder('New', 'kot')}
                 disabled={isSubmitting || cart.length === 0}
-                className="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                className="py-2 sm:py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 title="Save order and fire KOT to kitchen printer (F8)"
               >
                 <ChefHat className="w-3.5 h-3.5" />
@@ -2583,7 +2583,7 @@ export default function POSClient({
               <button
                 onClick={() => handleSubmitOrder('Completed', 'bill')}
                 disabled={isSubmitting || cart.length === 0}
-                className="py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+                className="py-2 sm:py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 title="Settle with active payment mode and print bill (F4)"
               >
                 <Receipt className="w-3.5 h-3.5" />
