@@ -246,7 +246,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                 <div className="flex items-center gap-1.5">
                   <button 
                     onClick={() => toggleSpecial(item)} 
-                    className={`p-1.5 transition-all rounded-lg cursor-pointer ${
+                    className={`p-2 transition-all rounded-xl cursor-pointer min-w-[38px] min-h-[38px] flex items-center justify-center ${
                       item.isSpecial 
                         ? 'text-amber-500 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30' 
                         : 'text-muted-foreground hover:text-amber-500 hover:bg-muted'
@@ -259,14 +259,14 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                   </button>
                   <button 
                     onClick={() => openEditModal(item)} 
-                    className="p-1.5 text-muted-foreground hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 rounded-lg transition-colors cursor-pointer" 
+                    className="p-2 text-muted-foreground hover:text-blue-600 dark:hover:text-blue-400 hover:bg-blue-500/10 rounded-xl transition-colors cursor-pointer min-w-[38px] min-h-[38px] flex items-center justify-center" 
                     title="Edit Item"
                   >
                     <Edit className="w-4 h-4" />
                   </button>
                   <button 
                     onClick={() => handleDelete(item.id)} 
-                    className="p-1.5 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors cursor-pointer" 
+                    className="p-2 text-muted-foreground hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-500/10 rounded-xl transition-colors cursor-pointer min-w-[38px] min-h-[38px] flex items-center justify-center" 
                     title="Delete Item"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -280,26 +280,26 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
 
       {/* Modal */}
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
-          <div className="bg-card w-full max-w-lg rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
-            <div className="px-6 py-4 border-b border-border flex justify-between items-center">
-              <h2 className="text-lg font-semibold">{editingItem ? 'Edit Item' : 'Add New Item'}</h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-muted-foreground hover:text-foreground">&times;</button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4">
+          <div className="bg-card w-full max-w-lg rounded-2xl shadow-2xl border border-border overflow-hidden flex flex-col max-h-[90dvh] animate-in zoom-in-95 duration-150">
+            <div className="px-5 py-4 border-b border-border flex justify-between items-center bg-muted/30 shrink-0">
+              <h2 className="text-base font-black text-foreground">{editingItem ? 'Edit Item' : 'Add New Item'}</h2>
+              <button onClick={() => setIsModalOpen(false)} className="text-muted-foreground hover:text-foreground text-xl cursor-pointer p-1 rounded-md leading-none">&times;</button>
             </div>
-            <form onSubmit={handleSave} className="p-6 overflow-y-auto flex flex-col gap-4">
-              <div className="grid gap-2">
-                <label className="text-sm font-medium text-foreground">Name</label>
-                <input required value={name} onChange={e => setName(e.target.value)} type="text" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
+            <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-5 sm:p-6 flex flex-col gap-4">
+              <div className="grid gap-1.5">
+                <label className="text-xs font-bold text-foreground">Name</label>
+                <input required value={name} onChange={e => setName(e.target.value)} type="text" className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs" />
               </div>
               
-              <div className="grid grid-cols-2 gap-4">
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium text-foreground">Price (₹)</label>
-                  <input required value={price} onChange={e => setPrice(e.target.value)} type="number" className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary" />
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                <div className="grid gap-1.5">
+                  <label className="text-xs font-bold text-foreground">Price (₹)</label>
+                  <input required value={price} onChange={e => setPrice(e.target.value)} type="number" className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs" />
                 </div>
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium text-foreground">Category</label>
-                  <select value={categoryId} onChange={e => setCategoryId(Number(e.target.value))} className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary">
+                <div className="grid gap-1.5">
+                  <label className="text-xs font-bold text-foreground">Category</label>
+                  <select value={categoryId} onChange={e => setCategoryId(Number(e.target.value))} className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs cursor-pointer">
                     {categories.map(c => (
                       <option key={c.id} value={c.id}>{c.name}</option>
                     ))}
@@ -307,28 +307,28 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium text-foreground">Dietary</label>
-                  <select value={dietary} onChange={e => setDietary(e.target.value)} className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary">
+              <div className="grid grid-cols-2 gap-3 sm:gap-4">
+                <div className="grid gap-1.5">
+                  <label className="text-xs font-bold text-foreground">Dietary</label>
+                  <select value={dietary} onChange={e => setDietary(e.target.value)} className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs cursor-pointer">
                     <option>Veg</option>
                     <option>Non-Veg</option>
                   </select>
                 </div>
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium text-foreground">Status</label>
-                  <select value={status} onChange={e => setStatus(e.target.value)} className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary">
+                <div className="grid gap-1.5">
+                  <label className="text-xs font-bold text-foreground">Status</label>
+                  <select value={status} onChange={e => setStatus(e.target.value)} className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs cursor-pointer">
                     <option>Available</option>
                     <option>Unavailable</option>
                   </select>
                 </div>
               </div>
 
-              <div className="grid gap-2">
-                <label className="text-sm font-medium text-foreground">Image URL</label>
+              <div className="grid gap-1.5">
+                <label className="text-xs font-bold text-foreground">Image URL</label>
                 <div className="flex gap-2">
-                  <input value={image} onChange={e => setImage(e.target.value)} type="text" placeholder="https://..." className="flex-1 border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary placeholder:text-muted-foreground" />
-                  <label className={`flex items-center justify-center px-4 border border-border rounded-md text-sm font-medium cursor-pointer hover:bg-muted transition-colors ${isUploading ? 'opacity-50 pointer-events-none' : ''}`}>
+                  <input value={image} onChange={e => setImage(e.target.value)} type="text" placeholder="https://..." className="flex-1 border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs placeholder:text-muted-foreground" />
+                  <label className={`flex items-center justify-center px-3.5 border border-border rounded-xl text-xs font-bold cursor-pointer hover:bg-muted transition-colors shrink-0 shadow-2xs ${isUploading ? 'opacity-50 pointer-events-none' : ''}`}>
                     {isUploading ? 'Uploading...' : 'Upload'}
                     <input 
                       type="file" 
@@ -354,19 +354,19 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                 </div>
               </div>
 
-              <div className="grid gap-2">
-                <label className="text-sm font-medium text-foreground">Description</label>
-                <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary resize-none placeholder:text-muted-foreground" />
+              <div className="grid gap-1.5">
+                <label className="text-xs font-bold text-foreground">Description</label>
+                <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-medium outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 resize-none placeholder:text-muted-foreground shadow-2xs" />
               </div>
 
-              <div className="flex items-center gap-3 py-2">
-                <input type="checkbox" id="isSpecial" checked={isSpecial} onChange={e => setIsSpecial(e.target.checked)} className="w-4 h-4 accent-amber-500" />
-                <label htmlFor="isSpecial" className="text-sm font-medium cursor-pointer">Mark as "Today's Special"</label>
+              <div className="flex items-center gap-2.5 py-1">
+                <input type="checkbox" id="isSpecial" checked={isSpecial} onChange={e => setIsSpecial(e.target.checked)} className="w-4 h-4 accent-amber-500 rounded" />
+                <label htmlFor="isSpecial" className="text-xs font-bold cursor-pointer text-foreground">Mark as "Today's Special"</label>
               </div>
 
-              <div className="pt-4 flex justify-end gap-3">
-                <button type="button" onClick={() => setIsModalOpen(false)} disabled={isSaving} className="px-4 py-2 border border-border rounded-md text-sm font-medium hover:bg-muted disabled:opacity-50">Cancel</button>
-                <button type="submit" disabled={isSaving} className="px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm font-medium hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed">
+              <div className="pt-3 border-t border-border mt-auto flex justify-end gap-2.5 shrink-0">
+                <button type="button" onClick={() => setIsModalOpen(false)} disabled={isSaving} className="px-4 py-2 border border-border rounded-xl text-xs font-bold hover:bg-muted disabled:opacity-50 cursor-pointer">Cancel</button>
+                <button type="submit" disabled={isSaving} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-all active:scale-95">
                   {isSaving ? 'Saving...' : 'Save Item'}
                 </button>
               </div>

@@ -130,31 +130,53 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       <AdminBackgroundPrinter />
 
       {/* Top Mobile Header */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-slate-950/90 backdrop-blur-md text-slate-100 border-b border-slate-800/80 z-40 flex items-center justify-between px-4 shadow-sm">
-        <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-extrabold text-xs shadow-md shadow-blue-500/20 ring-1 ring-white/10">
+      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-slate-950/90 backdrop-blur-md text-slate-100 border-b border-slate-800/80 z-40 flex items-center justify-between px-3 sm:px-4 shadow-sm">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white font-extrabold text-xs shadow-md shadow-blue-500/20 ring-1 ring-white/10">
             {getInitials(restaurantName)}
           </div>
-          <div>
-            <span className="font-extrabold tracking-wide text-sm text-white truncate max-w-[150px] sm:max-w-[200px] block leading-tight">
+          <div className="min-w-0">
+            <span className="font-extrabold tracking-wide text-xs sm:text-sm text-white truncate max-w-[130px] sm:max-w-[180px] block leading-tight">
               {restaurantName}
             </span>
             <span className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Active Console
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" /> Active
             </span>
           </div>
         </div>
-        <button
-          onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-          className="relative p-2.5 -mr-2 text-slate-300 hover:text-white hover:bg-slate-850 rounded-xl transition-all cursor-pointer"
-        >
-          {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
-          {pendingOrderCount > 0 && !isMobileMenuOpen && (
-            <span className="absolute top-1 right-1 flex h-4 min-w-[16px] px-1 items-center justify-center rounded-full bg-sky-400 text-black font-extrabold text-[9px] shadow-sm leading-none">
-              {pendingOrderCount}
-            </span>
+
+        {/* Quick Mobile Shortcuts */}
+        <div className="flex items-center gap-1.5">
+          {pathname !== '/admin/pos' && (
+            <Link
+              href="/admin/pos"
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-black shadow-xs active:scale-95 transition-all"
+              title="Open Counter POS"
+            >
+              <Zap className="w-3.5 h-3.5 fill-current" />
+              <span className="text-[11px]">POS</span>
+            </Link>
           )}
-        </button>
+
+          {pendingOrderCount > 0 && (
+            <Link
+              href="/admin/orders"
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-sky-500/20 text-sky-300 border border-sky-500/40 rounded-lg text-xs font-bold active:scale-95 transition-all"
+              title="View Kitchen Queue"
+            >
+              <Bell className="w-3.5 h-3.5" />
+              <span className="font-mono font-black text-[11px]">{pendingOrderCount}</span>
+            </Link>
+          )}
+
+          <button
+            onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
+            className="p-2 text-slate-300 hover:text-white hover:bg-slate-800/80 rounded-xl transition-all cursor-pointer relative"
+            aria-label="Toggle navigation menu"
+          >
+            {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
+          </button>
+        </div>
       </div>
 
       {/* Mobile Sidebar Overlay */}
@@ -371,8 +393,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         </header>
 
         {/* Page Content Area */}
-        <main className="flex-1 p-4 sm:p-6 md:p-8 pt-20 lg:pt-6 transition-all">
-          <div className="max-w-[1400px] mx-auto overflow-x-hidden">
+        <main className={`flex-1 transition-all ${
+          pathname === '/admin/pos'
+            ? 'p-2 sm:p-3 md:p-4 pt-18 lg:pt-3 flex flex-col h-[100dvh] overflow-hidden'
+            : 'p-3 sm:p-5 md:p-6 lg:p-8 pt-20 lg:pt-6'
+        }`}>
+          <div className={`w-full overflow-x-hidden ${
+            pathname === '/admin/pos'
+              ? 'max-w-[1920px] mx-auto flex-1 flex flex-col h-full min-h-0'
+              : 'max-w-[1550px] mx-auto'
+          }`}>
             {children}
           </div>
         </main>

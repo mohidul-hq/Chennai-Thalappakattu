@@ -78,6 +78,7 @@ export default function OrdersClient({
   const [autoPrintKitchenEnabled, setAutoPrintKitchenEnabled] = useState(false);
   const [autoPrintFrontDeskEnabled, setAutoPrintFrontDeskEnabled] = useState(false);
   const [syncState, setSyncState] = useState<OfflineSyncState>(offlineSyncEngine.getState());
+  const [stationTab, setStationTab] = useState<'all' | 'new' | 'preparing' | 'completed'>('all');
   const [tick, setTick] = useState(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -994,24 +995,42 @@ export default function OrdersClient({
           </div>
         </div>
 
-        {/* Automated Status Indicator & Action Bar */}
-        <div className="flex items-center justify-between gap-2 px-4 pb-3 pt-2 bg-muted/10">
+        {/* Interactive Status Indicator & Action Bar */}
+        <div className="flex items-center justify-between gap-2 px-4 pb-3.5 pt-2.5 bg-muted/15 border-t border-border/70">
           {isNew && (
-            <div className="flex-1 flex items-center gap-2 bg-blue-500/10 border border-blue-500/20 text-blue-700 dark:text-blue-300 px-3 py-1.5 rounded-xl text-xs font-bold">
-              <span className="w-2 h-2 rounded-full bg-blue-500 animate-ping shrink-0" />
-              <span className="truncate text-[11px]">Received &bull; Auto-transitioning to kitchen</span>
-            </div>
+            <button
+              onClick={() => handleUpdateStatus(order.id, 'Preparing')}
+              className="flex-1 flex items-center justify-between gap-2 bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-black shadow-sm transition-all active:scale-95 cursor-pointer min-h-[42px] group"
+              title="Send order to Kitchen now"
+            >
+              <div className="flex items-center gap-2 truncate">
+                <ChefHat className="w-4 h-4 shrink-0" />
+                <span className="truncate">Send to Kitchen</span>
+              </div>
+              <span className="text-[10px] font-black uppercase opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
+                Start &rarr;
+              </span>
+            </button>
           )}
           {isPrep && (
-            <div className="flex-1 flex items-center gap-2 bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 px-3 py-1.5 rounded-xl text-xs font-bold">
-              <ChefHat className="w-3.5 h-3.5 text-amber-600 animate-pulse shrink-0" />
-              <span className="truncate text-[11px]">Cooking in Kitchen &bull; Auto-completing</span>
-            </div>
+            <button
+              onClick={() => handleUpdateStatus(order.id, 'Completed')}
+              className="flex-1 flex items-center justify-between gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-black shadow-sm transition-all active:scale-95 cursor-pointer min-h-[42px] group"
+              title="Mark order Ready and Served"
+            >
+              <div className="flex items-center gap-2 truncate">
+                <CheckCircle className="w-4 h-4 shrink-0" />
+                <span className="truncate">Mark Ready &amp; Served</span>
+              </div>
+              <span className="text-[10px] font-black uppercase opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
+                Done &rarr;
+              </span>
+            </button>
           )}
           {isCompleted && (
-            <div className="flex-1 flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3 py-1.5 rounded-xl text-xs font-bold">
-              <CheckCircle className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
-              <span className="truncate text-[11px]">Completed &bull; Served</span>
+            <div className="flex-1 flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-bold min-h-[42px]">
+              <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+              <span className="truncate text-xs font-bold">Completed &bull; Served</span>
             </div>
           )}
           {(isNew || isPrep) && (
@@ -1031,7 +1050,7 @@ export default function OrdersClient({
                   }
                 }
               }}
-              className="w-8 h-8 flex items-center justify-center border border-red-500/30 text-red-500 rounded-lg hover:bg-red-500/10 active:scale-95 transition-all shrink-0 cursor-pointer"
+              className="w-10 h-10 flex items-center justify-center border border-red-500/30 text-red-500 hover:bg-red-500/10 rounded-xl active:scale-95 transition-all shrink-0 cursor-pointer"
               title="Cancel Order (Sends VOID ticket to kitchen)"
             >
               <X className="w-4 h-4" />
@@ -1093,23 +1112,6 @@ export default function OrdersClient({
               <span>Online</span>
             </div>
           )}
-
-          {/* Quick Auto-Print Toggle: Front Desk 1 Copy */}
-          <button
-            onClick={handleToggleAutoPrintFrontDesk}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all shadow-xs cursor-pointer ${
-              autoPrintFrontDeskEnabled
-                ? 'border-blue-500/50 bg-blue-500/15 text-blue-700 dark:text-blue-300'
-                : 'border-border bg-card text-muted-foreground hover:bg-muted'
-            }`}
-            title="Automatically print exactly 1 copy of the Customer Bill to Front Desk when new orders arrive"
-          >
-            <Building2 className="w-3.5 h-3.5 text-blue-600" />
-            <span className={`w-2 h-2 rounded-full ${autoPrintFrontDeskEnabled ? 'bg-blue-500 animate-pulse' : 'bg-muted-foreground/40'}`} />
-            <span>
-              Auto-Print (Front 1 Copy): {autoPrintFrontDeskEnabled ? 'ON' : 'OFF'}
-            </span>
-          </button>
 
           <button
             onClick={() => setIsZModalOpen(true)}
@@ -1252,10 +1254,73 @@ export default function OrdersClient({
         </div>
       </div>
 
+      {/* Mobile/Tablet Station Segmented Tab Switcher (< lg) */}
+      <div className="flex lg:hidden items-center bg-card border border-border/80 rounded-2xl p-1 shadow-2xs gap-1">
+        <button
+          onClick={() => setStationTab('all')}
+          className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-bold transition-all text-center cursor-pointer ${
+            stationTab === 'all'
+              ? 'bg-primary text-primary-foreground shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          All
+        </button>
+        <button
+          onClick={() => setStationTab('new')}
+          className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            stationTab === 'new'
+              ? 'bg-blue-600 text-white shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <span>New</span>
+          {newOrders.length > 0 && (
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
+              stationTab === 'new' ? 'bg-white/20 text-white' : 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
+            }`}>
+              {newOrders.length}
+            </span>
+          )}
+        </button>
+        <button
+          onClick={() => setStationTab('preparing')}
+          className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            stationTab === 'preparing'
+              ? 'bg-amber-500 text-slate-950 shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <span>Kitchen</span>
+          {preparingOrders.length > 0 && (
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
+              stationTab === 'preparing' ? 'bg-slate-950/20 text-slate-950' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+            }`}>
+              {preparingOrders.length}
+            </span>
+          )}
+        </button>
+        <button
+          onClick={() => setStationTab('completed')}
+          className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            stationTab === 'completed'
+              ? 'bg-emerald-600 text-white shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <span>Done</span>
+          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
+            stationTab === 'completed' ? 'bg-white/20 text-white' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+          }`}>
+            {totalDoneTodayCount}
+          </span>
+        </button>
+      </div>
+
       {/* Kanban Board */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Column 1: New Orders */}
-        <div className="flex flex-col gap-3">
+        <div className={`flex-col gap-3 ${stationTab === 'all' || stationTab === 'new' ? 'flex' : 'hidden lg:flex'}`}>
           <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
             <h2 className="font-black text-sm flex items-center gap-2 text-foreground">
               <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse" />
@@ -1276,7 +1341,7 @@ export default function OrdersClient({
         </div>
 
         {/* Column 2: In Kitchen */}
-        <div className="flex flex-col gap-3">
+        <div className={`flex-col gap-3 ${stationTab === 'all' || stationTab === 'preparing' ? 'flex' : 'hidden lg:flex'}`}>
           <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
             <h2 className="font-black text-sm flex items-center gap-2 text-foreground">
               <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
@@ -1297,7 +1362,7 @@ export default function OrdersClient({
         </div>
 
         {/* Column 3: Completed */}
-        <div className="flex flex-col gap-3">
+        <div className={`flex-col gap-3 ${stationTab === 'all' || stationTab === 'completed' ? 'flex' : 'hidden lg:flex'}`}>
           <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />

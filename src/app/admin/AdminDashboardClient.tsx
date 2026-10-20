@@ -244,7 +244,7 @@ export default function AdminDashboardClient({
       </header>
 
       {/* KPI Overview Cards Grid */}
-      <section className="grid grid-cols-2 lg:grid-cols-5 gap-3.5 sm:gap-4">
+      <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-5 gap-3.5 sm:gap-4">
         {/* Today Revenue */}
         <div className="relative overflow-hidden bg-card border border-border/90 hover:border-blue-500/50 p-4 sm:p-5 rounded-2xl shadow-xs transition-all flex flex-col justify-between group">
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 to-indigo-500 opacity-80" />
@@ -332,7 +332,7 @@ export default function AdminDashboardClient({
           </div>
         </div>
 
-        {/* Store Visitors */}
+        {/* Store Guests */}
         <div className="relative overflow-hidden bg-card border border-border/90 hover:border-purple-500/50 p-4 sm:p-5 rounded-2xl shadow-xs transition-all flex flex-col justify-between group">
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-purple-500 to-pink-500 opacity-80" />
           <div className="flex items-center justify-between">
@@ -352,7 +352,7 @@ export default function AdminDashboardClient({
         </div>
 
         {/* Active Dishes in Catalog */}
-        <div className="relative overflow-hidden bg-card border border-border/90 hover:border-emerald-500/50 p-4 sm:p-5 rounded-2xl shadow-xs transition-all flex flex-col justify-between group col-span-2 lg:col-span-1">
+        <div className="relative overflow-hidden bg-card border border-border/90 hover:border-emerald-500/50 p-4 sm:p-5 rounded-2xl shadow-xs transition-all flex flex-col justify-between group col-span-2 md:col-span-1">
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-teal-500 to-emerald-500 opacity-80" />
           <div className="flex items-center justify-between">
             <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Food Catalog</span>
@@ -681,8 +681,78 @@ export default function AdminDashboardClient({
           </div>
         </div>
 
-        {/* Table Content */}
-        <div className="overflow-x-auto">
+        {/* Responsive Catalog View: Mobile Cards (<md) + Desktop Table (md+) */}
+        {/* Mobile Cards List (< md) */}
+        <div className="block md:hidden divide-y divide-border/60">
+          {filteredItems.slice(0, 15).map((row) => (
+            <div key={row.id} className="p-3.5 flex flex-col gap-2.5 bg-card hover:bg-muted/20 transition-colors">
+              <div className="flex items-start justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span
+                    className={`w-2.5 h-2.5 rounded-full shrink-0 border ${
+                      row.dietary === 'Veg'
+                        ? 'border-emerald-600 bg-emerald-500'
+                        : 'border-rose-600 bg-rose-500'
+                    }`}
+                    title={row.dietary || 'Non-Veg'}
+                  />
+                  <span className="font-extrabold text-sm text-foreground truncate">{row.name}</span>
+                  {row.isSpecial && (
+                    <span className="text-amber-500 shrink-0" title="Today's Special">
+                      <Star className="w-3.5 h-3.5 fill-current" />
+                    </span>
+                  )}
+                </div>
+                <span className="font-mono font-black text-sm text-foreground shrink-0">
+                  ₹{Number(row.price).toFixed(2)}
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between gap-2 pt-1 text-xs">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="px-2 py-0.5 rounded-md bg-muted text-[10px] font-bold text-muted-foreground">
+                    {getCategoryName(row.categoryId)}
+                  </span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-black border ${
+                      row.status === 'Available'
+                        ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                        : 'bg-muted text-muted-foreground border-border'
+                    }`}
+                  >
+                    {row.status}
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    onClick={() => toggleSpecial(row)}
+                    className={`px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all flex items-center gap-1 cursor-pointer min-h-[36px] ${
+                      row.isSpecial
+                        ? 'text-amber-600 bg-amber-500/15 border border-amber-500/30'
+                        : 'text-muted-foreground hover:text-amber-600 bg-muted/60 border border-border/80'
+                    }`}
+                    title={row.isSpecial ? "Remove from Today's Special" : "Mark as Today's Special"}
+                  >
+                    <Star className={`w-3.5 h-3.5 ${row.isSpecial ? 'fill-current' : ''}`} />
+                    <span className="text-[10px]">{row.isSpecial ? 'Special' : 'Mark'}</span>
+                  </button>
+
+                  <Link
+                    href="/admin/menu-items"
+                    className="p-1.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20 border border-blue-500/20 transition-all flex items-center justify-center min-w-[36px] min-h-[36px]"
+                    title="Edit Item in Catalog"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {/* Desktop Table (md+) */}
+        <div className="hidden md:block overflow-x-auto">
           <table className="w-full text-left text-xs whitespace-nowrap">
             <thead className="bg-muted/40 text-muted-foreground font-black border-b border-border/80 text-[10px] uppercase tracking-wider">
               <tr>

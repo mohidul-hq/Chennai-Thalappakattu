@@ -51,32 +51,81 @@ function SortableCategoryRow({ cat, onEdit, onDelete }: { cat: any, onEdit: (c: 
   };
 
   return (
-    <div ref={setNodeRef} style={style} className={`grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 items-center bg-card hover:bg-muted/30 transition-colors group ${isDragging ? 'shadow-lg opacity-90 relative z-50 bg-background border-y border-primary/20' : ''}`}>
-      <div className="flex justify-center cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground" {...attributes} {...listeners}>
-        <GripVertical className="w-5 h-5" />
+    <div
+      ref={setNodeRef}
+      style={style}
+      className={`p-3 sm:p-4 bg-card hover:bg-muted/30 transition-colors group ${
+        isDragging ? 'shadow-lg opacity-90 relative z-50 bg-background border-y border-primary/20' : ''
+      }`}
+    >
+      {/* Mobile Card Layout (< sm) */}
+      <div className="flex sm:hidden items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div
+            className="flex items-center justify-center p-2 rounded-lg hover:bg-muted cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground shrink-0 touch-none"
+            {...attributes}
+            {...listeners}
+          >
+            <GripVertical className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <h3 className="font-extrabold text-sm text-foreground truncate">{cat.name}</h3>
+            <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold border shadow-2xs ${
+              cat.status === 'Active'
+                ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
+                : 'bg-muted text-muted-foreground border-border'
+            }`}>
+              {cat.status}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            onClick={() => onEdit(cat)}
+            className="p-2.5 text-muted-foreground hover:text-primary transition-colors hover:bg-muted rounded-xl min-w-[40px] min-h-[40px] flex items-center justify-center cursor-pointer"
+            title="Edit Category"
+          >
+            <Edit className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => onDelete(cat.id)}
+            className="p-2.5 text-muted-foreground hover:text-destructive transition-colors hover:bg-destructive/10 rounded-xl min-w-[40px] min-h-[40px] flex items-center justify-center cursor-pointer"
+            title="Delete Category"
+          >
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
       </div>
-      
-      <div className="font-bold text-base text-foreground">{cat.name}</div>
-      
-      <div className="text-center">
-        <span className="bg-muted text-muted-foreground px-2.5 py-1 rounded-full text-xs font-medium">
-          -- items
-        </span>
-      </div>
-      
-      <div className="text-center">
-        <span className={`px-2.5 py-1 rounded-full text-xs font-bold border shadow-xs ${cat.status === 'Active' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30' : 'bg-muted text-muted-foreground border-border'}`}>
-          {cat.status}
-        </span>
-      </div>
-      
-      <div className="flex items-center justify-end gap-2 opacity-60 group-hover:opacity-100 transition-opacity">
-        <button onClick={() => onEdit(cat)} className="p-1.5 text-muted-foreground hover:text-primary transition-colors hover:bg-muted rounded-md" title="Edit">
-          <Edit className="w-4 h-4" />
-        </button>
-        <button onClick={() => onDelete(cat.id)} className="p-1.5 text-muted-foreground hover:text-destructive transition-colors hover:bg-destructive/10 rounded-md" title="Delete">
-          <Trash2 className="w-4 h-4" />
-        </button>
+
+      {/* Desktop/Tablet Grid Layout (sm+) */}
+      <div className="hidden sm:grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 items-center">
+        <div className="flex justify-center cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground touch-none" {...attributes} {...listeners}>
+          <GripVertical className="w-5 h-5" />
+        </div>
+        
+        <div className="font-bold text-base text-foreground">{cat.name}</div>
+        
+        <div className="text-center">
+          <span className="bg-muted text-muted-foreground px-2.5 py-1 rounded-full text-xs font-medium">
+            -- items
+          </span>
+        </div>
+        
+        <div className="text-center">
+          <span className={`px-2.5 py-1 rounded-full text-xs font-bold border shadow-xs ${cat.status === 'Active' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30' : 'bg-muted text-muted-foreground border-border'}`}>
+            {cat.status}
+          </span>
+        </div>
+        
+        <div className="flex items-center justify-end gap-2 opacity-60 group-hover:opacity-100 transition-opacity">
+          <button onClick={() => onEdit(cat)} className="p-2 text-muted-foreground hover:text-primary transition-colors hover:bg-muted rounded-md min-w-[36px] min-h-[36px] flex items-center justify-center cursor-pointer" title="Edit">
+            <Edit className="w-4 h-4" />
+          </button>
+          <button onClick={() => onDelete(cat.id)} className="p-2 text-muted-foreground hover:text-destructive transition-colors hover:bg-destructive/10 rounded-md min-w-[36px] min-h-[36px] flex items-center justify-center cursor-pointer" title="Delete">
+            <Trash2 className="w-4 h-4" />
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -203,9 +252,9 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
           </div>
         )}
         
-        <div className="overflow-x-auto">
-          <div className="min-w-[600px]">
-            <div className="grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 border-b border-border/80 bg-muted/40 text-[10px] font-black text-muted-foreground uppercase tracking-wider">
+        <div className="w-full">
+          <div className="w-full">
+            <div className="hidden sm:grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 border-b border-border/80 bg-muted/40 text-[10px] font-black text-muted-foreground uppercase tracking-wider">
               <div className="text-center">Order</div>
               <div>Category Name</div>
               <div className="text-center">Items</div>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw } from 'lucide-react';
+import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword } from '@/app/actions';
 import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
@@ -10,6 +10,7 @@ import TableQrModal from '@/components/admin/TableQrModal';
 export default function SettingsClient({ initialSettings }: { initialSettings: any }) {
   const [settings, setSettings] = useState(initialSettings || {});
   const [isTableQrModalOpen, setIsTableQrModalOpen] = useState(false);
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'all' | 'profile' | 'pos' | 'printers' | 'desktop'>('all');
 
   const [restaurantName, setRestaurantName] = useState(settings.restaurantName || '');
   const [address, setAddress] = useState(settings.address || '');
@@ -362,12 +363,44 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
         </button>
       </header>
 
+      {/* Settings Navigation Tabs */}
+      <div className="sticky top-16 lg:top-18 z-20 bg-background/95 backdrop-blur-md py-2 border-b border-border/60 -mx-2 px-2 sm:mx-0 sm:px-0">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+          {[
+            { id: 'all', label: 'All Settings', icon: Sliders },
+            { id: 'profile', label: 'Profile & Brand', icon: Store },
+            { id: 'pos', label: 'POS & Billing', icon: Receipt },
+            { id: 'printers', label: 'Thermal Printers', icon: Printer },
+            { id: 'desktop', label: 'Windows Desktop App', icon: Laptop },
+          ].map(tab => {
+            const Icon = tab.icon;
+            const isActive = activeSettingsTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveSettingsTab(tab.id as any)}
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                  isActive
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border/70'
+                }`}
+              >
+                <Icon className="w-3.5 h-3.5" />
+                <span>{tab.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
       <div className="flex flex-col gap-6">
-        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
-          <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
-            <Store className="w-5 h-5 text-muted-foreground" />
-            <h2 className="font-semibold text-lg">Restaurant Profile</h2>
-          </div>
+        {(activeSettingsTab === 'all' || activeSettingsTab === 'profile') && (
+          <>
+            <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden">
+              <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
+                <Store className="w-5 h-5 text-muted-foreground" />
+                <h2 className="font-semibold text-lg">Restaurant Profile</h2>
+              </div>
           
           <div className="p-6 flex flex-col gap-5">
             <div className="grid gap-2">
@@ -551,13 +584,16 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
             </div>
           </div>
         </section>
+          </>
+        )}
 
         {/* POS & Counter Billing Preferences Section */}
-        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
-          <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
-            <Receipt className="w-5 h-5 text-blue-600" />
-            <h2 className="font-semibold text-lg">POS Counter Preferences</h2>
-          </div>
+        {(activeSettingsTab === 'all' || activeSettingsTab === 'pos') && (
+          <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden">
+            <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
+              <Receipt className="w-5 h-5 text-blue-600" />
+              <h2 className="font-semibold text-lg">POS Counter Preferences</h2>
+            </div>
 
           <div className="p-6 flex flex-col gap-5">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -647,16 +683,18 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
             </div>
           </div>
         </section>
+        )}
 
         {/* Thermal Printer & Multi-Station POS Section */}
-        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
-          <div className="border-b border-border bg-muted/20 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 rounded-lg">
-                <Printer className="w-5 h-5" />
-              </div>
-              <div>
-                <h2 className="font-semibold text-lg">Thermal Printers & Multi-Station Routing</h2>
+        {(activeSettingsTab === 'all' || activeSettingsTab === 'printers') && (
+          <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden">
+            <div className="border-b border-border bg-muted/20 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <div className="p-2 bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 rounded-lg">
+                  <Printer className="w-5 h-5" />
+                </div>
+                <div>
+                  <h2 className="font-semibold text-lg">Thermal Printers & Multi-Station Routing</h2>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Configure independent printers for Kitchen Cook Station and Front Desk Cashier
                 </p>
@@ -975,14 +1013,16 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
             </div>
           </div>
         </section>
+        )}
 
         {/* Windows Desktop POS Client Application Section */}
-        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden mt-6">
-          <div className="border-b border-border bg-blue-50/50 dark:bg-blue-950/20 px-6 py-4 flex items-center justify-between">
-            <div className="flex items-center gap-2.5">
-              <Laptop className="w-5 h-5 text-blue-600" />
-              <h2 className="font-semibold text-lg">Windows POS Desktop Application</h2>
-            </div>
+        {(activeSettingsTab === 'all' || activeSettingsTab === 'desktop') && (
+          <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden mt-6">
+            <div className="border-b border-border bg-blue-50/50 dark:bg-blue-950/20 px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Laptop className="w-5 h-5 text-blue-600" />
+                <h2 className="font-semibold text-lg">Windows POS Desktop Application</h2>
+              </div>
             <span className="text-xs font-semibold px-2.5 py-1 bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 rounded-full">
               Windows 10 / 11 / POS Terminals
             </span>
@@ -1170,58 +1210,62 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
             )}
           </div>
         </section>
+        )}
 
-        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden mt-6">
-          <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2 text-red-500">
-            <h2 className="font-semibold text-lg">Danger Zone</h2>
-          </div>
-          <div className="p-6 flex flex-col gap-5">
-            <div className="flex items-center justify-between">
-              <div>
-                <span className="text-sm font-medium block">Site Under Maintenance</span>
-                <span className="text-xs text-muted-foreground">Take the site offline for visitors. Password required.</span>
-              </div>
-              <button 
-                onClick={handleMaintenanceToggleClick} 
-                className={`px-4 py-2 rounded-md font-semibold text-sm ${isMaintenanceMode ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-secondary text-secondary-foreground hover:bg-secondary/80'}`}
-              >
-                {isMaintenanceMode ? 'Turn Off Maintenance' : 'Turn On Maintenance'}
-              </button>
+        {/* Danger Zone */}
+        {(activeSettingsTab === 'all' || activeSettingsTab === 'profile') && (
+          <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden mt-6">
+            <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2 text-red-500">
+              <h2 className="font-semibold text-lg">Danger Zone</h2>
             </div>
-            
-            {showPasswordPrompt && (
-              <div className="mt-4 p-4 border border-border rounded-md bg-muted/30">
-                <label className="text-sm font-medium block mb-2">Enter Maintenance Password:</label>
-                <div className="flex gap-2">
-                  <input 
-                    type="password" 
-                    value={maintenancePassword}
-                    onChange={(e) => setMaintenancePassword(e.target.value)}
-                    className="border border-border rounded-md px-3 py-2 text-sm outline-none focus:border-primary flex-1"
-                    placeholder="Password"
-                  />
-                  <button 
-                    onClick={handleConfirmMaintenance}
-                    className="bg-primary text-primary-foreground px-4 py-2 rounded-md font-semibold text-sm hover:bg-primary/90"
-                  >
-                    Confirm
-                  </button>
-                  <button 
-                    onClick={() => setShowPasswordPrompt(false)}
-                    className="bg-secondary text-secondary-foreground px-4 py-2 rounded-md font-semibold text-sm hover:bg-secondary/80"
-                  >
-                    Cancel
-                  </button>
+            <div className="p-6 flex flex-col gap-5">
+              <div className="flex items-center justify-between">
+                <div>
+                  <span className="text-sm font-medium block">Site Under Maintenance</span>
+                  <span className="text-xs text-muted-foreground">Take the site offline for visitors. Password required.</span>
                 </div>
+                <button 
+                  onClick={handleMaintenanceToggleClick} 
+                  className={`px-4 py-2 rounded-md font-semibold text-sm ${isMaintenanceMode ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-secondary text-secondary-foreground hover:bg-secondary/80'}`}
+                >
+                  {isMaintenanceMode ? 'Turn Off Maintenance' : 'Turn On Maintenance'}
+                </button>
               </div>
-            )}
-          </div>
-        </section>
+              
+              {showPasswordPrompt && (
+                <div className="mt-4 p-4 border border-border rounded-md bg-muted/30">
+                  <label className="text-sm font-medium block mb-2">Enter Maintenance Password:</label>
+                  <div className="flex gap-2">
+                    <input 
+                      type="password" 
+                      value={maintenancePassword}
+                      onChange={(e) => setMaintenancePassword(e.target.value)}
+                      className="border border-border rounded-md px-3 py-2 text-sm outline-none focus:border-primary flex-1"
+                      placeholder="Password"
+                    />
+                    <button 
+                      onClick={handleConfirmMaintenance}
+                      className="bg-primary text-primary-foreground px-4 py-2 rounded-md font-semibold text-sm hover:bg-primary/90"
+                    >
+                      Confirm
+                    </button>
+                    <button 
+                      onClick={() => setShowPasswordPrompt(false)}
+                      className="bg-secondary text-secondary-foreground px-4 py-2 rounded-md font-semibold text-sm hover:bg-secondary/80"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
 
         <div className="flex justify-end pt-4">
-          <button onClick={handleSave} className="flex items-center gap-2 bg-primary text-primary-foreground px-6 py-3 rounded-md font-semibold hover:bg-primary/90 transition-colors shadow-sm">
+          <button onClick={handleSave} className="flex items-center gap-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white px-6 py-3 rounded-xl font-black text-xs shadow-md shadow-blue-500/20 hover:shadow-lg transition-all active:scale-95 cursor-pointer">
             <Save className="w-4 h-4" />
-            Save Changes
+            Save All Settings
           </button>
         </div>
       </div>
