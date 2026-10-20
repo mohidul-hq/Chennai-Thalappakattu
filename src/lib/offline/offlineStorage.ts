@@ -166,26 +166,18 @@ export class OfflineStorage {
   }
 
   /**
-   * Queue a status mutation made while offline.
+   * Save or update a status mutation in persistent queue.
    */
-  static async queueOfflineStatusUpdate(orderId: string, status: string): Promise<void> {
-    const update: OfflineStatusUpdate = {
-      id: `STAT-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
-      orderId,
-      status,
-      timestamp: Date.now(),
-    };
-
-    // Update fallback
+  static async saveOfflineStatusUpdate(update: OfflineStatusUpdate): Promise<void> {
     try {
       const existing = OfflineStorage.getFallbackStatusUpdates();
-      existing.push(update);
-      localStorage.setItem(LS_FALLBACK_STATUS_KEY, JSON.stringify(existing));
+      const filtered = existing.filter(u => u.id !== update.id);
+      filtered.push(update);
+      localStorage.setItem(LS_FALLBACK_STATUS_KEY, JSON.stringify(filtered));
     } catch {
       // ignore
     }
 
-    // Update IndexedDB
     try {
       const db = await openDatabase();
       await new Promise<void>((resolve, reject) => {
@@ -196,8 +188,22 @@ export class OfflineStorage {
         req.onerror = () => reject(req.error);
       });
     } catch (e) {
-      console.warn('IndexedDB status queue failed:', e);
+      console.warn('IndexedDB status save failed:', e);
     }
+  }
+
+  /**
+   * Queue a status mutation made while offline.
+   */
+  static async queueOfflineStatusUpdate(orderId: string, status: string): Promise<void> {
+    const update: OfflineStatusUpdate = {
+      id: `STAT-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
+      orderId,
+      status,
+      timestamp: Date.now(),
+      syncAttempts: 0,
+    };
+    await OfflineStorage.saveOfflineStatusUpdate(update);
   }
 
   /**

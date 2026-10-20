@@ -1090,7 +1090,7 @@ export default function OrdersClient({
               <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin" />
               <span>Syncing...</span>
             </div>
-          ) : syncState.status === 'offline' || syncState.pendingCount > 0 ? (
+          ) : syncState.status === 'offline' ? (
             <button
               onClick={handleManualRefresh}
               className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95"
@@ -1101,6 +1101,17 @@ export default function OrdersClient({
                 Offline {syncState.pendingCount > 0 ? `(${syncState.pendingCount} Queued)` : ''}
               </span>
               <span className="text-[10px] underline ml-0.5 opacity-80">Sync</span>
+            </button>
+          ) : syncState.pendingCount > 0 ? (
+            <button
+              onClick={handleManualRefresh}
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 text-blue-800 dark:text-blue-200 border border-blue-500/30 text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95"
+              title="Online. Pending updates queued for sync. Click to sync immediately."
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span>
+                Online • {syncState.pendingCount} to Sync
+              </span>
             </button>
           ) : (
             <div

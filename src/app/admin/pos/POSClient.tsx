@@ -890,7 +890,7 @@ export default function POSClient({
           } else {
             const res = await Promise.race([
               placeOrder(orderPayload, idempotencyKey),
-              new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Network timeout')), 4000)),
+              new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Network timeout')), 12000)),
             ]);
             if (res && res.success && 'orderId' in res) {
               placedOrder = { ...orderPayload, id: (res as any).orderId };
@@ -1517,7 +1517,7 @@ export default function POSClient({
               <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin" />
               <span>Syncing...</span>
             </div>
-          ) : syncState.status === 'offline' || syncState.pendingCount > 0 ? (
+          ) : syncState.status === 'offline' ? (
             <button
               onClick={handleManualSync}
               className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-xs font-bold transition-all shadow-2xs cursor-pointer active:scale-95"
@@ -1528,6 +1528,17 @@ export default function POSClient({
                 Offline {syncState.pendingCount > 0 ? `(${syncState.pendingCount} Queued)` : ''}
               </span>
               <span className="text-[10px] underline ml-0.5 opacity-80">Sync</span>
+            </button>
+          ) : syncState.pendingCount > 0 ? (
+            <button
+              onClick={handleManualSync}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 text-blue-800 dark:text-blue-200 border border-blue-500/30 text-xs font-bold transition-all shadow-2xs cursor-pointer active:scale-95"
+              title="Online. Pending orders queued for sync. Click to sync immediately."
+            >
+              <RefreshCw className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span>
+                Online • {syncState.pendingCount} to Sync
+              </span>
             </button>
           ) : (
             <div

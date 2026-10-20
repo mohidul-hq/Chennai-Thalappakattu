@@ -20,6 +20,8 @@ class OfflineSyncEngine {
   private isSyncing = false;
   private heartbeatTimer: any = null;
   private channel: BroadcastChannel | null = null;
+  private consecutiveFailures = 0;
+  private autoSyncDebounceTimer: any = null;
 
   constructor() {
     if (typeof window !== 'undefined') {
@@ -33,7 +35,11 @@ class OfflineSyncEngine {
           this.channel = new BroadcastChannel('hotel_pos_offline_channel');
           this.channel.onmessage = (event) => {
             if (event.data?.type === 'QUEUE_CHANGED') {
-              this.refreshPendingCount();
+              this.refreshPendingCount().then((count) => {
+                if (count > 0 && this.status === 'online' && !this.isSyncing) {
+                  this.scheduleAutoSync();
+                }
+              });
             } else if (event.data?.type === 'SYNC_TRIGGERED') {
               this.refreshPendingCount();
             }
@@ -46,36 +52,42 @@ class OfflineSyncEngine {
       // Initial check & auto-sync if back online
       setTimeout(() => {
         if (navigator.onLine) {
-          this.triggerSync();
+          this.checkHeartbeat(true);
         }
-      }, 2000);
+      }, 1500);
     }
   }
 
   private initListeners() {
     window.addEventListener('online', () => {
+      this.consecutiveFailures = 0;
       this.status = 'online';
       this.notify();
-      this.triggerSync();
+      this.scheduleAutoSync();
     });
 
     window.addEventListener('offline', () => {
+      this.consecutiveFailures = Math.max(this.consecutiveFailures, 2);
       this.status = 'offline';
       this.notify();
     });
 
-    // Heartbeat check every 20 seconds
+    // Heartbeat check every 25 seconds
     this.heartbeatTimer = setInterval(() => {
       this.checkHeartbeat();
-    }, 20000);
+    }, 25000);
   }
 
   /**
-   * Lightweight connection probe to verify actual server reachability.
+   * Resilient connection probe to verify actual server reachability.
+   * Eliminates false-positive 'offline' drops when internet is connected.
    */
-  async checkHeartbeat(): Promise<boolean> {
+  async checkHeartbeat(force = false): Promise<boolean> {
     if (typeof window === 'undefined') return false;
+
+    // 1. Hardware/OS level offline: if navigator.onLine is false, definitely offline.
     if (!navigator.onLine) {
+      this.consecutiveFailures = Math.max(this.consecutiveFailures, 2);
       if (this.status !== 'offline') {
         this.status = 'offline';
         this.notify();
@@ -83,34 +95,56 @@ class OfflineSyncEngine {
       return false;
     }
 
-    try {
-      // Fast probe to server with 3-second timeout
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3500);
+    // Helper probe using lightweight /api/ping
+    const probe = async (timeoutMs: number): Promise<boolean> => {
+      try {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-      const res = await fetch('/api/orders', {
-        method: 'OPTIONS',
-        headers: { 'Cache-Control': 'no-cache' },
-        signal: controller.signal,
-      }).catch(() => null);
+        const res = await fetch(`/api/ping?_t=${Date.now()}`, {
+          method: 'GET',
+          headers: { 'Cache-Control': 'no-cache' },
+          signal: controller.signal,
+        });
 
-      clearTimeout(timeoutId);
-
-      const isReachable = res ? true : false;
-      const prevStatus = this.status;
-      this.status = isReachable ? 'online' : 'offline';
-
-      if (prevStatus !== this.status) {
-        this.notify();
-        if (this.status === 'online') {
-          this.triggerSync();
-        }
+        clearTimeout(timeoutId);
+        return res.ok || (res.status >= 200 && res.status < 400);
+      } catch {
+        return false;
       }
-      return isReachable;
-    } catch {
-      if (this.status !== 'offline') {
-        this.status = 'offline';
+    };
+
+    // First probe attempt with 5000ms timeout
+    let isReachable = await probe(5000);
+
+    // If first probe failed, BUT navigator.onLine is true, retry once before jumping to conclusions!
+    // Transient network lag, WiFi packet drops, or dev server compiles shouldn't falsely trip offline!
+    if (!isReachable && navigator.onLine) {
+      await new Promise((r) => setTimeout(r, 1000));
+      isReachable = await probe(6000);
+    }
+
+    const prevStatus = this.status;
+
+    if (isReachable) {
+      this.consecutiveFailures = 0;
+      this.status = 'online';
+      if (prevStatus !== 'online') {
         this.notify();
+        this.scheduleAutoSync();
+      } else if (this.pendingCount > 0 && !this.isSyncing) {
+        this.scheduleAutoSync();
+      }
+      return true;
+    } else {
+      this.consecutiveFailures += 1;
+      // Only switch status to offline after 2 consecutive failed heartbeat cycles (or if forced)
+      // to eliminate flickering during minor internet spikes!
+      if (this.consecutiveFailures >= 2 || force) {
+        if (this.status !== 'offline') {
+          this.status = 'offline';
+          this.notify();
+        }
       }
       return false;
     }
@@ -132,10 +166,29 @@ class OfflineSyncEngine {
   }
 
   /**
-   * Broadcast queue change to other open browser tabs.
+   * Schedules a debounced auto-sync attempt when back online.
+   */
+  private scheduleAutoSync(delayMs = 600) {
+    if (this.autoSyncDebounceTimer) {
+      clearTimeout(this.autoSyncDebounceTimer);
+    }
+    this.autoSyncDebounceTimer = setTimeout(() => {
+      if (this.status === 'online' && !this.isSyncing) {
+        this.triggerSync();
+      }
+    }, delayMs);
+  }
+
+  /**
+   * Broadcast queue change to other open browser tabs and trigger auto-sync if online.
    */
   broadcastQueueChange() {
-    this.refreshPendingCount();
+    this.refreshPendingCount().then((count) => {
+      if (count > 0 && this.status === 'online' && !this.isSyncing) {
+        this.scheduleAutoSync();
+      }
+    });
+
     try {
       this.channel?.postMessage({ type: 'QUEUE_CHANGED', timestamp: Date.now() });
     } catch {
@@ -181,6 +234,16 @@ class OfflineSyncEngine {
             if (successfullyHandled.has(order.id) || successfullyHandled.has(order.idempotencyKey)) {
               await OfflineStorage.removeOfflineOrder(order.id);
               syncedOrdersCount++;
+            } else {
+              // Track failed attempts so invalid orders don't deadlock the queue indefinitely
+              const attempts = (order.syncAttempts || 0) + 1;
+              if (attempts >= 5) {
+                console.warn(`Order ${order.id} failed to sync 5 times. Removing from queue:`, order);
+                await OfflineStorage.removeOfflineOrder(order.id);
+              } else {
+                order.syncAttempts = attempts;
+                await OfflineStorage.saveOfflineOrder(order);
+              }
             }
           }
 
@@ -203,6 +266,15 @@ class OfflineSyncEngine {
             if (handledStatusIds.has(update.id)) {
               await OfflineStorage.removeOfflineStatusUpdate(update.id);
               syncedStatusCount++;
+            } else {
+              const attempts = (update.syncAttempts || 0) + 1;
+              if (attempts >= 5) {
+                console.warn(`Status update ${update.id} failed 5 times. Removing from queue:`, update);
+                await OfflineStorage.removeOfflineStatusUpdate(update.id);
+              } else {
+                update.syncAttempts = attempts;
+                await OfflineStorage.saveOfflineStatusUpdate(update);
+              }
             }
           }
         }
@@ -214,7 +286,10 @@ class OfflineSyncEngine {
     } catch (err: any) {
       console.warn('Network sync attempt failed, will retry later:', err);
       this.lastError = err?.message || 'Network sync error';
-      this.status = 'offline';
+      // Only flip to offline if OS/browser reports no internet
+      if (typeof navigator !== 'undefined' && !navigator.onLine) {
+        this.status = 'offline';
+      }
     } finally {
       this.isSyncing = false;
       await this.refreshPendingCount();
@@ -264,6 +339,7 @@ class OfflineSyncEngine {
 
   destroy() {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    if (this.autoSyncDebounceTimer) clearTimeout(this.autoSyncDebounceTimer);
     if (this.channel) this.channel.close();
   }
 }
