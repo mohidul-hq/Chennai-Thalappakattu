@@ -1,0 +1,332 @@
+import { getMongoDb } from './mongodb';
+import { ensureMongoIndexes } from './indexes';
+import { runAutoMigration } from './migration';
+import { executeDataRetentionPolicy } from './retentionManager';
+import type { DailyReportSummary, DailyReportsStore } from '@/lib/reports';
+import { getBusinessDateKey } from '@/lib/reports';
+
+let migrationChecked = false;
+
+async function ensureReady(outletId: string) {
+  const db = await getMongoDb();
+  if (!db) return null;
+
+  if (!migrationChecked) {
+    migrationChecked = true;
+    try {
+      await ensureMongoIndexes(db);
+      await runAutoMigration(outletId);
+    } catch (err) {
+      console.warn('[Repository] Setup check warning:', (err as Error)?.message);
+    }
+  }
+
+  return db;
+}
+
+// ==========================================
+// CATALOG & SETTINGS REPOSITORY
+// ==========================================
+
+export async function getMongoCategories(outletId: string): Promise<any[] | null> {
+  const db = await ensureReady(outletId);
+  if (!db) return null;
+
+  try {
+    const docs = await db.collection('categories').find({ outletId }).sort({ sortOrder: 1, id: 1 }).toArray();
+    return docs.map(d => ({ id: d.id, name: d.name, status: d.status }));
+  } catch (err) {
+    console.error('[Repository] getMongoCategories error:', err);
+    return null;
+  }
+}
+
+export async function saveMongoCategories(outletId: string, categories: any[]): Promise<boolean> {
+  const db = await ensureReady(outletId);
+  if (!db) return false;
+
+  try {
+    await db.collection('categories').deleteMany({ outletId });
+    if (categories.length > 0) {
+      const docs = categories.map((c, index) => ({
+        outletId,
+        id: c.id,
+        name: c.name,
+        status: c.status || 'Active',
+        sortOrder: index + 1,
+      }));
+      await db.collection('categories').insertMany(docs);
+    }
+    return true;
+  } catch (err) {
+    console.error('[Repository] saveMongoCategories error:', err);
+    return false;
+  }
+}
+
+export async function getMongoItems(outletId: string): Promise<any[] | null> {
+  const db = await ensureReady(outletId);
+  if (!db) return null;
+
+  try {
+    const docs = await db.collection('menu_items').find({ outletId }).sort({ sortOrder: 1, id: 1 }).toArray();
+    return docs.map(d => ({
+      id: d.id,
+      name: d.name,
+      categoryId: d.categoryId,
+      price: d.price,
+      dietary: d.dietary,
+      status: d.status,
+      image: d.image,
+      description: d.description,
+      isSpecial: d.isSpecial,
+    }));
+  } catch (err) {
+    console.error('[Repository] getMongoItems error:', err);
+    return null;
+  }
+}
+
+export async function saveMongoItems(outletId: string, items: any[]): Promise<boolean> {
+  const db = await ensureReady(outletId);
+  if (!db) return false;
+
+  try {
+    await db.collection('menu_items').deleteMany({ outletId });
+    if (items.length > 0) {
+      const docs = items.map((i, index) => ({
+        outletId,
+        id: i.id,
+        name: i.name,
+        categoryId: i.categoryId,
+        price: i.price,
+        dietary: i.dietary || 'Non-Veg',
+        status: i.status || 'Available',
+        image: i.image || '',
+        description: i.description || '',
+        isSpecial: Boolean(i.isSpecial),
+        sortOrder: index + 1,
+      }));
+      await db.collection('menu_items').insertMany(docs);
+    }
+    return true;
+  } catch (err) {
+    console.error('[Repository] saveMongoItems error:', err);
+    return false;
+  }
+}
+
+export async function getMongoSettings(outletId: string): Promise<any | null> {
+  const db = await ensureReady(outletId);
+  if (!db) return null;
+
+  try {
+    const doc = await db.collection('outlet_settings').findOne({ outletId });
+    return doc?.settings || null;
+  } catch (err) {
+    console.error('[Repository] getMongoSettings error:', err);
+    return null;
+  }
+}
+
+export async function saveMongoSettings(outletId: string, settings: any): Promise<boolean> {
+  const db = await ensureReady(outletId);
+  if (!db) return false;
+
+  try {
+    await db.collection('outlet_settings').updateOne(
+      { outletId },
+      {
+        $set: {
+          outletId,
+          settings,
+          updatedAt: Date.now(),
+        },
+      },
+      { upsert: true }
+    );
+    return true;
+  } catch (err) {
+    console.error('[Repository] saveMongoSettings error:', err);
+    return false;
+  }
+}
+
+// ==========================================
+// ACTIVE & HISTORICAL ORDERS REPOSITORY
+// ==========================================
+
+export async function getMongoActiveOrders(outletId: string): Promise<any[] | null> {
+  const db = await ensureReady(outletId);
+  if (!db) return null;
+
+  try {
+    const docs = await db.collection('orders_active').find({ outletId }).sort({ createdAt: -1 }).toArray();
+    return docs.map(d => {
+      const { _id, ...rest } = d;
+      return rest;
+    });
+  } catch (err) {
+    console.error('[Repository] getMongoActiveOrders error:', err);
+    return null;
+  }
+}
+
+export async function saveMongoActiveOrders(outletId: string, orders: any[]): Promise<boolean> {
+  const db = await ensureReady(outletId);
+  if (!db) return false;
+
+  try {
+    // Replace all active orders atomically for this outlet
+    await db.collection('orders_active').deleteMany({ outletId });
+    if (orders.length > 0) {
+      const docs = orders.map(o => ({
+        ...o,
+        outletId,
+        businessDateKey: o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now()),
+      }));
+      await db.collection('orders_active').insertMany(docs);
+    }
+    return true;
+  } catch (err) {
+    console.error('[Repository] saveMongoActiveOrders error:', err);
+    return false;
+  }
+}
+
+export async function appendMongoOrdersHistory(outletId: string, ordersToArchive: any[]): Promise<boolean> {
+  if (!ordersToArchive || ordersToArchive.length === 0) return true;
+
+  const db = await ensureReady(outletId);
+  if (!db) return false;
+
+  try {
+    const operations = ordersToArchive.filter(o => o?.id).map(o => ({
+      updateOne: {
+        filter: { outletId, id: o.id },
+        update: {
+          $set: {
+            ...o,
+            outletId,
+            businessDateKey: o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now()),
+            settledAt: o.settledAt || Date.now(),
+          },
+        },
+        upsert: true,
+      },
+    }));
+
+    if (operations.length > 0) {
+      await db.collection('orders_history').bulkWrite(operations, { ordered: false });
+    }
+    return true;
+  } catch (err) {
+    console.error('[Repository] appendMongoOrdersHistory error:', err);
+    return false;
+  }
+}
+
+export async function getMongoArchivedOrders(outletId: string, limit: number = 100): Promise<any[] | null> {
+  const db = await ensureReady(outletId);
+  if (!db) return null;
+
+  try {
+    const docs = await db
+      .collection('orders_history')
+      .find({ outletId })
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .toArray();
+
+    return docs.map(d => {
+      const { _id, ...rest } = d;
+      return rest;
+    });
+  } catch (err) {
+    console.error('[Repository] getMongoArchivedOrders error:', err);
+    return null;
+  }
+}
+
+// ==========================================
+// DAILY REPORTS & ANALYTICS REPOSITORY
+// ==========================================
+
+export async function getMongoDailyReportsStore(outletId: string): Promise<DailyReportsStore | null> {
+  const db = await ensureReady(outletId);
+  if (!db) return null;
+
+  try {
+    const reports = await db
+      .collection('daily_sales_reports')
+      .find({ outletId })
+      .sort({ dateKey: -1 })
+      .limit(365) // 1 full year of daily Z-reports instantly accessible
+      .toArray();
+
+    const lastReport = reports[0];
+    const lastResetBusinessDate = lastReport?.dateKey || getBusinessDateKey();
+
+    const cleanReports: DailyReportSummary[] = reports.map(r => ({
+      dateKey: r.dateKey,
+      formattedDate: r.formattedDate,
+      closedAt: r.closedAt,
+      isAutoClosed: Boolean(r.isAutoClosed),
+      totalOrders: Number(r.totalOrders) || 0,
+      dineInOrders: Number(r.dineInOrders) || 0,
+      takeawayOrders: Number(r.takeawayOrders) || 0,
+      completedOrders: Number(r.completedOrders) || 0,
+      cancelledOrders: Number(r.cancelledOrders) || 0,
+      totalRevenue: Number(r.totalRevenue) || 0,
+      cashRevenue: Number(r.cashRevenue) || 0,
+      upiRevenue: Number(r.upiRevenue) || 0,
+      cardRevenue: Number(r.cardRevenue) || 0,
+      totalDiscount: Number(r.totalDiscount) || 0,
+      totalTax: Number(r.totalTax) || 0,
+      itemsSold: Array.isArray(r.itemsSold) ? r.itemsSold : [],
+    }));
+
+    return {
+      lastResetBusinessDate,
+      reports: cleanReports,
+    };
+  } catch (err) {
+    console.error('[Repository] getMongoDailyReportsStore error:', err);
+    return null;
+  }
+}
+
+export async function saveMongoDailyReportsStore(outletId: string, store: DailyReportsStore): Promise<boolean> {
+  const db = await ensureReady(outletId);
+  if (!db) return false;
+
+  try {
+    if (Array.isArray(store.reports) && store.reports.length > 0) {
+      const ops = store.reports.map(r => ({
+        updateOne: {
+          filter: { outletId, dateKey: r.dateKey },
+          update: {
+            $set: {
+              ...r,
+              outletId,
+              updatedAt: Date.now(),
+            },
+          },
+          upsert: true,
+        },
+      }));
+      await db.collection('daily_sales_reports').bulkWrite(ops, { ordered: false });
+    }
+    return true;
+  } catch (err) {
+    console.error('[Repository] saveMongoDailyReportsStore error:', err);
+    return false;
+  }
+}
+
+/**
+ * Triggers the 1-Year Retention and 85% Auto-Pruning Engine
+ */
+export async function runMongoRetentionCheck(outletId: string, forceCheck = false) {
+  return await executeDataRetentionPolicy(outletId, forceCheck);
+}

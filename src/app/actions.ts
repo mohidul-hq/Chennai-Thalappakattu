@@ -18,6 +18,23 @@ import {
 import type { PaymentMethod, KOTBatch } from '@/lib/printer/types';
 import { checkRateLimit } from '@/lib/rateLimit';
 
+import { isMongoConfigured, getDatabaseStorageMetrics } from '@/lib/db/mongodb';
+import {
+  getMongoCategories,
+  saveMongoCategories,
+  getMongoItems,
+  saveMongoItems,
+  getMongoSettings,
+  saveMongoSettings,
+  getMongoActiveOrders,
+  saveMongoActiveOrders,
+  appendMongoOrdersHistory,
+  getMongoArchivedOrders,
+  getMongoDailyReportsStore,
+  saveMongoDailyReportsStore,
+  runMongoRetentionCheck,
+} from '@/lib/db/repository';
+
 export type { DailyReportSummary, DailyReportsStore };
 
 const execPromise = util.promisify(exec);
@@ -119,8 +136,16 @@ async function atomicWriteFile(filePath: string, data: string | Buffer): Promise
  * Returns the unique key prefix for this restaurant/project.
  * Safe fallback to 'shifa-hotel' so missing env does not crash the server in production.
  */
+function getActiveOutletId(): string {
+  return process.env.RESTAURANT_ID || 'shifa-hotel';
+}
+
+export async function getOutletId(): Promise<string> {
+  return getActiveOutletId();
+}
+
 function getRedisPrefix(): string {
-  return process.env.RESTAURANT_ID || 'hotel-pos';
+  return getActiveOutletId();
 }
 
 // Pre-built key helpers — call these inside any function that touches Redis
@@ -140,6 +165,30 @@ interface DbCache {
 let dbMemoryCache: DbCache | null = null;
 
 export async function getDb(): Promise<any> {
+  const outletId = getActiveOutletId();
+  if (isMongoConfigured()) {
+    try {
+      const [categories, items, settings] = await Promise.all([
+        getMongoCategories(outletId),
+        getMongoItems(outletId),
+        getMongoSettings(outletId),
+      ]);
+      if (categories !== null && items !== null) {
+        let cleanSettings = settings || {};
+        if (cleanSettings.restaurantName === 'Shifa Hotel' || cleanSettings.restaurantName === 'SHIFA HOTEL') {
+          cleanSettings.restaurantName = 'Hotel Name';
+        }
+        return {
+          categories,
+          items,
+          settings: cleanSettings,
+        };
+      }
+    } catch (mongoErr) {
+      console.warn('[MongoDB] getDb error, falling back to local/redis:', (mongoErr as Error)?.message);
+    }
+  }
+
   if (!redis) {
     try {
       const stats = await fs.stat(DB_PATH);
@@ -188,6 +237,19 @@ export async function getDb(): Promise<any> {
 }
 
 export async function saveDb(data: any): Promise<void> {
+  const outletId = getActiveOutletId();
+  if (isMongoConfigured()) {
+    try {
+      await Promise.all([
+        data.categories ? saveMongoCategories(outletId, data.categories) : Promise.resolve(true),
+        data.items ? saveMongoItems(outletId, data.items) : Promise.resolve(true),
+        data.settings ? saveMongoSettings(outletId, data.settings) : Promise.resolve(true),
+      ]);
+    } catch (mongoErr) {
+      console.warn('[MongoDB] saveDb error:', (mongoErr as Error)?.message);
+    }
+  }
+
   if (!redis) {
     await dbLock.runExclusive(async () => {
       const jsonStr = JSON.stringify(data, null, 2);
@@ -647,6 +709,29 @@ export async function getOrders(skipShiftCheck = false): Promise<any[]> {
     await maybeCheckAutoResetShift();
   }
 
+  const outletId = getActiveOutletId();
+  if (isMongoConfigured()) {
+    try {
+      const mongoOrders = await getMongoActiveOrders(outletId);
+      if (mongoOrders !== null) {
+        const ordersById = new Map<string, any>();
+        mongoOrders.forEach((o) => {
+          if (o?.id) ordersById.set(o.id, o);
+        });
+        ordersMemoryCache = {
+          orders: mongoOrders,
+          ordersById,
+          mtimeMs: Date.now(),
+          badgeCounts: computeBadgeCounts(mongoOrders),
+        };
+        return mongoOrders;
+      }
+    } catch (err) {
+      console.warn('[MongoDB] getOrders fallback to cache/local:', (err as Error)?.message);
+      if (ordersMemoryCache) return ordersMemoryCache.orders;
+    }
+  }
+
   if (redis) {
     try {
       const ordersData = await redis.lrange(ordersKey(), 0, -1);
@@ -705,11 +790,20 @@ export async function getOrderBadgeCount(): Promise<BadgeCounts> {
 }
 
 /**
- * Appends archived orders to permanent orders_history.json store.
+ * Appends archived orders to permanent orders_history.json store and MongoDB.
  * Guarantees no historical order is ever lost even across shifts or after operational pruning.
  */
 async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
   if (!ordersToArchive || ordersToArchive.length === 0) return;
+  const outletId = getActiveOutletId();
+  if (isMongoConfigured()) {
+    try {
+      await appendMongoOrdersHistory(outletId, ordersToArchive);
+    } catch (err) {
+      console.error('[MongoDB] Failed to append to orders history:', err);
+    }
+  }
+
   try {
     let existingHistory: any[] = [];
     try {
@@ -734,6 +828,18 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
 }
 
 export async function getArchivedOrders(limit = 100): Promise<any[]> {
+  const outletId = getActiveOutletId();
+  if (isMongoConfigured()) {
+    try {
+      const mongoHistory = await getMongoArchivedOrders(outletId, limit);
+      if (mongoHistory !== null) {
+        return mongoHistory;
+      }
+    } catch (err) {
+      console.warn('[MongoDB] getArchivedOrders fallback to local file:', err);
+    }
+  }
+
   try {
     const data = await fs.readFile(ORDERS_HISTORY_PATH, 'utf-8');
     const parsed = JSON.parse(data);
@@ -757,6 +863,15 @@ async function saveOrders(orders: any[]): Promise<void> {
       appendToOrdersHistory(toArchive).catch((err) => console.error('Archive on saveOrders prune error:', err));
     }
     boundedOrders = [...active, ...toKeep];
+  }
+
+  const outletId = getActiveOutletId();
+  if (isMongoConfigured()) {
+    try {
+      await saveMongoActiveOrders(outletId, boundedOrders);
+    } catch (err) {
+      console.error('[MongoDB] saveOrders error:', err);
+    }
   }
 
   if (redis) {
@@ -2389,6 +2504,18 @@ const dailyReportsKey = () => `${getRedisPrefix()}:daily_reports`;
 
 
 export async function getDailyReportsStore(): Promise<DailyReportsStore> {
+  const outletId = getActiveOutletId();
+  if (isMongoConfigured()) {
+    try {
+      const mongoStore = await getMongoDailyReportsStore(outletId);
+      if (mongoStore !== null) {
+        return mongoStore;
+      }
+    } catch (err) {
+      console.warn('[MongoDB] getDailyReportsStore fallback to local/redis:', (err as Error)?.message);
+    }
+  }
+
   if (redis) {
     try {
       const raw = await redis.get(dailyReportsKey());
@@ -2411,6 +2538,15 @@ export async function getDailyReportsStore(): Promise<DailyReportsStore> {
 }
 
 async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
+  const outletId = getActiveOutletId();
+  if (isMongoConfigured()) {
+    try {
+      await saveMongoDailyReportsStore(outletId, store);
+    } catch (err) {
+      console.error('[MongoDB] saveDailyReportsStore error:', err);
+    }
+  }
+
   if (redis) {
     await redis.set(dailyReportsKey(), JSON.stringify(store));
   } else {
@@ -2421,7 +2557,7 @@ async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
 /**
  * Checks if the current local time has crossed 02:00 AM into a new business day.
  * If yes, archives yesterday's Z-Report, resets the operational dashboard,
- * and purges orders older than 7 days from user queries.
+ * triggers the 1-Year Retention & 85% Auto-Pruner, and archives past shift orders.
  */
 export async function checkAndAutoResetShift(): Promise<boolean> {
   const currentBusinessDate = getBusinessDateKey();
@@ -2435,8 +2571,9 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
     store.reports = store.reports.filter(r => r.dateKey !== previousDateKey);
     store.reports.unshift(previousZReport);
 
-    if (store.reports.length > 30) {
-      store.reports = store.reports.slice(0, 30);
+    // Maintain a full 365-day history of daily rollups for annual analytics
+    if (store.reports.length > 365) {
+      store.reports = store.reports.slice(0, 365);
     }
     store.lastResetBusinessDate = currentBusinessDate;
     await saveDailyReportsStore(store);
@@ -2456,6 +2593,15 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
         await appendToOrdersHistory(archived);
       }
       await saveOrders(freshOrders);
+    }
+
+    // Trigger the MongoDB 1-Year Retention Guarantee & 85% Storage Auto-Pruning Engine
+    if (isMongoConfigured()) {
+      try {
+        await runMongoRetentionCheck(getActiveOutletId());
+      } catch (err) {
+        console.error('[MongoDB Retention] Auto-prune error during shift rollover:', err);
+      }
     }
 
     try {
@@ -2659,3 +2805,15 @@ export async function printSilentViaWindows(
     }
   });
 }
+
+// ==========================================
+// MONGODB 512 MB RETENTION & STORAGE ACTIONS
+// ==========================================
+
+export async function getDatabaseMetricsAction() {
+  return await getDatabaseStorageMetrics(getActiveOutletId());
+}
+
+export async function triggerDatabaseRetentionAction(forceCheck = false) {
+  return await runMongoRetentionCheck(getActiveOutletId(), forceCheck);
+}

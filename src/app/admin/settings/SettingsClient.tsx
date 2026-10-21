@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders } from 'lucide-react';
-import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword } from '@/app/actions';
+import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
+import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword, getDatabaseMetricsAction, triggerDatabaseRetentionAction } from '@/app/actions';
 import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import TableQrModal from '@/components/admin/TableQrModal';
@@ -10,7 +10,72 @@ import TableQrModal from '@/components/admin/TableQrModal';
 export default function SettingsClient({ initialSettings }: { initialSettings: any }) {
   const [settings, setSettings] = useState(initialSettings || {});
   const [isTableQrModalOpen, setIsTableQrModalOpen] = useState(false);
-  const [activeSettingsTab, setActiveSettingsTab] = useState<'all' | 'profile' | 'pos' | 'printers' | 'desktop'>('all');
+  const [activeSettingsTab, setActiveSettingsTab] = useState<'all' | 'profile' | 'pos' | 'printers' | 'desktop' | 'danger'>('all');
+
+  // MongoDB Atlas 512MB & Retention State (Protected in Danger Zone)
+  const [showDbPasswordPrompt, setShowDbPasswordPrompt] = useState<boolean>(false);
+  const [dbPassword, setDbPassword] = useState<string>('');
+  const [isDbUnlocked, setIsDbUnlocked] = useState<boolean>(false);
+  const [dbUnlockError, setDbUnlockError] = useState<string>('');
+  const [isVerifyingDbPass, setIsVerifyingDbPass] = useState<boolean>(false);
+  const [dbMetrics, setDbMetrics] = useState<any>(null);
+  const [isLoadingDbMetrics, setIsLoadingDbMetrics] = useState<boolean>(false);
+  const [isPruningDb, setIsPruningDb] = useState<boolean>(false);
+  const [pruneResultMsg, setPruneResultMsg] = useState<string>('');
+
+  const loadDbMetrics = async () => {
+    setIsLoadingDbMetrics(true);
+    try {
+      const m = await getDatabaseMetricsAction();
+      setDbMetrics(m);
+    } catch (e) {
+      console.error('Error fetching db metrics:', e);
+    } finally {
+      setIsLoadingDbMetrics(false);
+    }
+  };
+
+  const handleUnlockDatabase = async () => {
+    if (!dbPassword.trim()) {
+      setDbUnlockError('Maintenance password is required');
+      return;
+    }
+    setIsVerifyingDbPass(true);
+    setDbUnlockError('');
+    try {
+      const res = await verifyMaintenancePassword(dbPassword.trim());
+      if (res.success) {
+        setIsDbUnlocked(true);
+        setShowDbPasswordPrompt(false);
+        setDbPassword('');
+        loadDbMetrics();
+      } else {
+        setDbUnlockError(res.error || 'Invalid maintenance password');
+      }
+    } catch (err: any) {
+      setDbUnlockError(err?.message || 'Verification failed');
+    } finally {
+      setIsVerifyingDbPass(false);
+    }
+  };
+
+  const handleRunRetentionCheck = async () => {
+    setIsPruningDb(true);
+    setPruneResultMsg('');
+    try {
+      const res = await triggerDatabaseRetentionAction(true);
+      setPruneResultMsg(res.message);
+      if (res.spaceMetricsAfter) {
+        setDbMetrics(res.spaceMetricsAfter);
+      } else {
+        await loadDbMetrics();
+      }
+    } catch (err: any) {
+      setPruneResultMsg(err?.message || 'Error executing retention check');
+    } finally {
+      setIsPruningDb(false);
+    }
+  };
 
   const [restaurantName, setRestaurantName] = useState(settings.restaurantName || '');
   const [address, setAddress] = useState(settings.address || '');
@@ -372,6 +437,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
             { id: 'pos', label: 'POS & Billing', icon: Receipt },
             { id: 'printers', label: 'Thermal Printers', icon: Printer },
             { id: 'desktop', label: 'Windows Desktop App', icon: Laptop },
+            { id: 'danger', label: 'Danger Zone & DB', icon: AlertCircle },
           ].map(tab => {
             const Icon = tab.icon;
             const isActive = activeSettingsTab === tab.id;
@@ -1212,52 +1278,278 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
         </section>
         )}
 
-        {/* Danger Zone */}
-        {(activeSettingsTab === 'all' || activeSettingsTab === 'profile') && (
-          <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden mt-6">
-            <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2 text-red-500">
-              <h2 className="font-semibold text-lg">Danger Zone</h2>
-            </div>
-            <div className="p-6 flex flex-col gap-5">
-              <div className="flex items-center justify-between">
+        {/* Danger Zone & Database Console */}
+        {(activeSettingsTab === 'all' || activeSettingsTab === 'profile' || activeSettingsTab === 'danger') && (
+          <section className="bg-card border-2 border-red-500/30 rounded-2xl shadow-xs overflow-hidden mt-6">
+            <div className="border-b border-red-500/20 bg-red-500/5 px-6 py-4 flex items-center justify-between">
+              <div className="flex items-center gap-2 text-red-600 dark:text-red-400">
+                <AlertCircle className="w-5 h-5 shrink-0" />
                 <div>
-                  <span className="text-sm font-medium block">Site Under Maintenance</span>
-                  <span className="text-xs text-muted-foreground">Take the site offline for visitors. Password required.</span>
+                  <h2 className="font-bold text-lg">Danger Zone</h2>
+                  <p className="text-xs text-muted-foreground">High-privilege system controls and emergency maintenance</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="p-6 flex flex-col gap-6 divide-y divide-border/60">
+              {/* 1. Site Maintenance Mode */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6">
+                <div>
+                  <span className="text-sm font-bold block text-foreground">Site Under Maintenance</span>
+                  <span className="text-xs text-muted-foreground">Take the public website offline for visitors while keeping POS operational. Password required.</span>
                 </div>
                 <button 
                   onClick={handleMaintenanceToggleClick} 
-                  className={`px-4 py-2 rounded-md font-semibold text-sm ${isMaintenanceMode ? 'bg-red-500 text-white hover:bg-red-600' : 'bg-secondary text-secondary-foreground hover:bg-secondary/80'}`}
+                  className={`px-4 py-2.5 rounded-xl font-bold text-xs shadow-xs transition-all active:scale-95 cursor-pointer shrink-0 ${isMaintenanceMode ? 'bg-red-600 text-white hover:bg-red-700' : 'bg-muted hover:bg-muted/80 text-foreground border border-border'}`}
                 >
                   {isMaintenanceMode ? 'Turn Off Maintenance' : 'Turn On Maintenance'}
                 </button>
               </div>
               
               {showPasswordPrompt && (
-                <div className="mt-4 p-4 border border-border rounded-md bg-muted/30">
-                  <label className="text-sm font-medium block mb-2">Enter Maintenance Password:</label>
+                <div className="p-4 border border-border rounded-xl bg-muted/30 mb-2">
+                  <label className="text-xs font-bold block mb-2 text-foreground">Enter Maintenance Password:</label>
                   <div className="flex gap-2">
                     <input 
                       type="password" 
                       value={maintenancePassword}
                       onChange={(e) => setMaintenancePassword(e.target.value)}
-                      className="border border-border rounded-md px-3 py-2 text-sm outline-none focus:border-primary flex-1"
+                      className="border border-border rounded-xl px-3 py-2 text-sm bg-background text-foreground outline-none focus:border-red-500 flex-1"
                       placeholder="Password"
                     />
                     <button 
                       onClick={handleConfirmMaintenance}
-                      className="bg-primary text-primary-foreground px-4 py-2 rounded-md font-semibold text-sm hover:bg-primary/90"
+                      className="bg-red-600 text-white px-4 py-2 rounded-xl font-bold text-xs hover:bg-red-700 transition-all cursor-pointer"
                     >
                       Confirm
                     </button>
                     <button 
                       onClick={() => setShowPasswordPrompt(false)}
-                      className="bg-secondary text-secondary-foreground px-4 py-2 rounded-md font-semibold text-sm hover:bg-secondary/80"
+                      className="bg-muted text-muted-foreground hover:text-foreground px-4 py-2 rounded-xl font-bold text-xs border border-border transition-all cursor-pointer"
                     >
                       Cancel
                     </button>
                   </div>
                 </div>
               )}
+
+              {/* 2. Advanced System Controls (Reveals Database Console upon password verification) */}
+              <div className="pt-6 flex flex-col gap-4">
+                {!isDbUnlocked ? (
+                  <>
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div>
+                        <span className="text-sm font-bold block text-foreground">Advanced System Controls</span>
+                        <span className="text-xs text-muted-foreground">Access maintenance console with your security credentials.</span>
+                      </div>
+                      <button 
+                        type="button"
+                        onClick={() => {
+                          setShowDbPasswordPrompt(!showDbPasswordPrompt);
+                          setDbUnlockError('');
+                        }} 
+                        className="bg-muted hover:bg-muted/80 text-foreground border border-border px-4 py-2.5 rounded-xl font-bold text-xs shadow-xs transition-all active:scale-95 cursor-pointer shrink-0"
+                      >
+                        {showDbPasswordPrompt ? 'Cancel' : 'Unlock Controls'}
+                      </button>
+                    </div>
+
+                    {showDbPasswordPrompt && (
+                      <div className="p-4 border border-border rounded-xl bg-muted/30">
+                        <label className="text-xs font-bold block mb-2 text-foreground">Enter Maintenance Password:</label>
+                        <div className="flex gap-2">
+                          <input 
+                            type="password" 
+                            value={dbPassword}
+                            onChange={(e) => setDbPassword(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter') handleUnlockDatabase();
+                            }}
+                            className="border border-border rounded-xl px-3 py-2 text-sm bg-background text-foreground outline-none focus:border-red-500 flex-1"
+                            placeholder="Password"
+                          />
+                          <button 
+                            type="button"
+                            onClick={handleUnlockDatabase}
+                            disabled={isVerifyingDbPass}
+                            className="bg-red-600 text-white px-4 py-2 rounded-xl font-bold text-xs hover:bg-red-700 transition-all cursor-pointer disabled:opacity-50"
+                          >
+                            {isVerifyingDbPass ? 'Verifying...' : 'Confirm'}
+                          </button>
+                          <button 
+                            type="button"
+                            onClick={() => {
+                              setShowDbPasswordPrompt(false);
+                              setDbUnlockError('');
+                              setDbPassword('');
+                            }}
+                            className="bg-muted text-muted-foreground hover:text-foreground px-4 py-2 rounded-xl font-bold text-xs border border-border transition-all cursor-pointer"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                        {dbUnlockError && (
+                          <span className="text-xs text-red-500 font-medium block mt-2">{dbUnlockError}</span>
+                        )}
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  /* Unlocked: Reveals MongoDB Atlas & 512 MB Storage Engine Dashboard */
+                  <div className="flex flex-col gap-6">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                      <div className="flex items-center gap-2.5">
+                        <Database className="w-5 h-5 text-blue-600 dark:text-blue-400 shrink-0" />
+                        <div>
+                          <h3 className="font-bold text-base text-foreground">MongoDB Atlas & 512 MB Storage Engine</h3>
+                          <p className="text-xs text-muted-foreground">Multi-outlet storage, 1-Year retention guarantee, and 85% emergency auto-pruner</p>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border ${
+                            dbMetrics?.connected
+                              ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
+                              : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/20'
+                          }`}
+                        >
+                          <span className={`w-2 h-2 rounded-full ${dbMetrics?.connected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'}`} />
+                          {dbMetrics?.connected ? 'Atlas Cluster Connected' : 'Local File / Redis Fallback'}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={loadDbMetrics}
+                          disabled={isLoadingDbMetrics}
+                          className="p-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground transition-all cursor-pointer"
+                          title="Refresh Database Metrics"
+                        >
+                          <RefreshCw className={`w-4 h-4 ${isLoadingDbMetrics ? 'animate-spin' : ''}`} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsDbUnlocked(false);
+                            setShowDbPasswordPrompt(false);
+                            setDbPassword('');
+                          }}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-muted/40 hover:bg-muted text-xs font-bold text-muted-foreground hover:text-foreground transition-all cursor-pointer"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          <span>Lock Console</span>
+                        </button>
+                      </div>
+                    </div>
+                    {/* Storage Capacity Gauge */}
+                    <div className="p-4 rounded-xl border border-border/80 bg-muted/10 flex flex-col gap-3">
+                      <div className="flex items-center justify-between text-xs font-semibold">
+                        <div className="flex items-center gap-1.5 text-foreground">
+                          <HardDrive className="w-4 h-4 text-blue-600" />
+                          <span>Atlas M0 Free Tier Storage Usage</span>
+                        </div>
+                        <span className="font-mono text-muted-foreground">
+                          {dbMetrics?.totalSizeMB ?? 0} MB / 512 MB ({dbMetrics?.usagePercentage ?? 0}%)
+                        </span>
+                      </div>
+
+                      {/* Progress bar */}
+                      <div className="w-full h-3 bg-muted rounded-full overflow-hidden p-0.5 border border-border/60">
+                        <div
+                          className={`h-full rounded-full transition-all duration-500 ${
+                            (dbMetrics?.usagePercentage ?? 0) >= 85
+                              ? 'bg-red-500'
+                              : (dbMetrics?.usagePercentage ?? 0) >= 65
+                              ? 'bg-amber-500'
+                              : 'bg-blue-600'
+                          }`}
+                          style={{ width: `${Math.min(100, Math.max(1, dbMetrics?.usagePercentage ?? 2))}%` }}
+                        />
+                      </div>
+
+                      <div className="flex items-center justify-between text-[11px] text-muted-foreground">
+                        <span>Safety Threshold: 85% (435 MB)</span>
+                        <span className="font-medium text-foreground">
+                          {Math.max(0, 512 - (dbMetrics?.totalSizeMB ?? 0)).toFixed(1)} MB Available
+                        </span>
+                      </div>
+
+                      {dbMetrics?.isAbove85Percent && (
+                        <div className="p-2.5 rounded-lg bg-red-500/10 border border-red-500/20 text-red-600 dark:text-red-400 text-xs flex items-center gap-2">
+                          <AlertCircle className="w-4 h-4 shrink-0" />
+                          <span>
+                            <strong>Capacity Alert:</strong> Database storage has crossed 85%! Emergency 30-day block pruning will automatically activate for records older than 365 days.
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Metrics Grid */}
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="p-3.5 rounded-xl border border-border/70 bg-card flex flex-col">
+                        <span className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">Active Orders</span>
+                        <span className="text-xl font-black text-foreground mt-1">{dbMetrics?.activeOrdersCount ?? 0}</span>
+                        <span className="text-[10px] text-muted-foreground mt-0.5">Live tables & kitchen</span>
+                      </div>
+                      <div className="p-3.5 rounded-xl border border-border/70 bg-card flex flex-col">
+                        <span className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">Archived Orders</span>
+                        <span className="text-xl font-black text-foreground mt-1">{dbMetrics?.historicalOrdersCount ?? 0}</span>
+                        <span className="text-[10px] text-muted-foreground mt-0.5">In 365-day archive</span>
+                      </div>
+                      <div className="p-3.5 rounded-xl border border-border/70 bg-card flex flex-col">
+                        <span className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">Daily Reports</span>
+                        <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{dbMetrics?.dailyReportsCount ?? 0}</span>
+                        <span className="text-[10px] text-muted-foreground mt-0.5">Permanent rollups</span>
+                      </div>
+                      <div className="p-3.5 rounded-xl border border-border/70 bg-card flex flex-col">
+                        <span className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">Oldest Order</span>
+                        <span className="text-sm font-bold text-foreground mt-2 font-mono truncate">{dbMetrics?.oldestOrderDate || 'No past orders'}</span>
+                        <span className="text-[10px] text-muted-foreground mt-0.5">Retention tracking</span>
+                      </div>
+                    </div>
+
+                    {/* 1-Year Retention Guarantee Banner */}
+                    <div className="p-4 rounded-xl border border-blue-500/20 bg-blue-500/5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex items-start gap-3">
+                        <div className="p-2 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 shrink-0">
+                          <ShieldCheck className="w-5 h-5" />
+                        </div>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-bold text-sm text-foreground">Strict 1-Year Data Protection Guarantee</span>
+                          <span className="text-xs text-muted-foreground leading-relaxed">
+                            All orders younger than 365 days are locked and protected from deletion. Nightly at 02:00 AM, the system rolls off Day 366+ data. Daily Z-reports and sales analytics are kept permanently.
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleRunRetentionCheck}
+                        disabled={isPruningDb}
+                        className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs hover:shadow-md transition-all active:scale-95 shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        <Clock className={`w-3.5 h-3.5 ${isPruningDb ? 'animate-spin' : ''}`} />
+                        <span>{isPruningDb ? 'Checking...' : 'Run Retention Check'}</span>
+                      </button>
+                    </div>
+
+                    {pruneResultMsg && (
+                      <div className="p-3 rounded-lg border border-border bg-muted/30 text-xs font-mono text-foreground">
+                        ℹ️ {pruneResultMsg}
+                      </div>
+                    )}
+
+                    {/* Multi-Outlet Configuration Note */}
+                    <div className="p-3.5 rounded-xl border border-border/70 bg-card flex items-center justify-between text-xs">
+                      <div>
+                        <span className="font-bold text-foreground block">Current Outlet Scope:</span>
+                        <span className="text-muted-foreground">Data isolated under outlet ID: <code>{process.env.NEXT_PUBLIC_RESTAURANT_ID || 'shifa-hotel'}</code></span>
+                      </div>
+                      <span className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2.5 py-1 rounded-md border border-blue-500/20">
+                        Multi-Outlet Ready
+                      </span>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </section>
         )}
