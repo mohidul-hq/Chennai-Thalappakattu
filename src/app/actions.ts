@@ -782,14 +782,15 @@ export async function uploadImage(formData: FormData) {
   }
 
   const bytes = await file.arrayBuffer();
-  let buffer = Buffer.from(bytes);
+  let buffer: Buffer = Buffer.from(bytes);
 
   // Sanitize and optimize image via Sharp: strips EXIF/polyglot data, re-encodes to webp, caps dimensions
   try {
-    buffer = await sharp(buffer)
+    const optimized = await sharp(buffer)
       .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 85 })
       .toBuffer();
+    buffer = Buffer.from(optimized);
   } catch (sharpErr) {
     console.warn('Sharp image optimization fallback:', sharpErr);
   }
