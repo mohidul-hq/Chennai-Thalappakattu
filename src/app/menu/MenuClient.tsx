@@ -176,6 +176,12 @@ export default function MenuClient({
     }
   }, [searchParams]);
 
+  useEffect(() => {
+    if (settings.showPopularDishes === false && activeCategory === 'Popular') {
+      setActiveCategory('All');
+    }
+  }, [settings.showPopularDishes, activeCategory]);
+
   // Real-time polling for floating status bar & live modal sync
   useEffect(() => {
     if (!activeOrderId) return;
@@ -447,6 +453,7 @@ export default function MenuClient({
   const filteredItems = items.filter(item => {
     if (item.status !== 'Available') return false;
     if (activeCategory === 'Popular') {
+      if (settings.showPopularDishes === false) return true;
       return popularDishes.some(p => p.id === item.id);
     }
     if (activeCategory !== 'All' && getCategoryName(item.categoryId) !== activeCategory) return false;
@@ -581,7 +588,7 @@ export default function MenuClient({
             >
               All
             </button>
-            {popularDishes.length > 0 && (
+            {settings.showPopularDishes !== false && popularDishes.length > 0 && (
               <button 
                 onClick={() => setActiveCategory('Popular')}
                 className={`shrink-0 rounded-full px-3.5 py-2.5 text-xs snap-center flex items-center gap-1.5 transition-all cursor-pointer ${
@@ -649,163 +656,76 @@ export default function MenuClient({
           
           <section className="pt-4">
             
-            {/* Top 10 Popular Dishes Card Section (Max 10 Dishes) */}
+            {/* Top 10 Popular Dishes Card Section (Max 10 Dishes, Styled like Today's Special) */}
             {settings.showPopularDishes !== false && popularDishes.length > 0 && !query && activeCategory === 'All' && activeDietary === 'All' && (
               <div className="mb-8">
-                <div className="flex items-center justify-between mb-3 px-0.5">
+                <div className="flex items-center justify-between mb-4">
                   <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-xl bg-gradient-to-br from-amber-500/20 to-orange-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30">
-                      <Flame className="w-4 h-4 fill-amber-500 text-amber-500" />
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-1.5">
-                        <h2 className="text-base font-black text-foreground">Popular Dishes</h2>
-                        <span className="text-[10px] font-extrabold uppercase bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded-md">
-                          Top 10
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-muted-foreground">Most ordered & customer favourites</p>
-                    </div>
+                    <Flame className="w-4 h-4 text-amber-500 fill-amber-500" />
+                    <h2 className="text-lg font-bold text-primary">Popular Dishes</h2>
                   </div>
                   <button
                     onClick={() => setActiveCategory('Popular')}
-                    className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-0.5 cursor-pointer"
+                    className="text-xs font-semibold text-primary hover:underline flex items-center gap-0.5 cursor-pointer"
                   >
                     <span>View all</span>
-                    <ArrowRight className="w-3 h-3" />
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
 
-                <div className="flex gap-3 overflow-x-auto pb-3 scrollbar-hide snap-x -mx-4 px-4">
-                  {popularDishes.slice(0, 10).map((item, idx) => {
-                    const inCartQty = getCartItemQuantity(item.id);
-                    return (
-                      <div
-                        key={`popular-${item.id}`}
-                        className="snap-start shrink-0 w-[164px] bg-card border border-border/80 hover:border-amber-500/40 rounded-2xl p-2.5 flex flex-col justify-between shadow-2xs hover:shadow-md transition-all group"
-                      >
-                        {/* Image Container with Badges */}
-                        <div
-                          onClick={() => setSelectedItem(item)}
-                          className="h-[124px] w-full rounded-xl overflow-hidden relative bg-muted/40 cursor-pointer mb-2"
-                        >
-                          {item.image ? (
-                            <Image
-                              src={item.image}
-                              alt={item.name}
-                              fill
-                              sizes="164px"
-                              quality={80}
-                              placeholder="blur"
-                              blurDataURL={shimmerDataUrl}
-                              className="object-cover group-hover:scale-105 transition-transform duration-300"
-                            />
-                          ) : (
-                            <div className="w-full h-full flex items-center justify-center text-xs font-semibold text-muted-foreground p-2 text-center">
-                              {item.name}
-                            </div>
-                          )}
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent pointer-events-none" />
-
-                          {/* Rank Badge */}
-                          <div className="absolute top-1.5 left-1.5">
+                <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide snap-x -mx-4 px-4">
+                  {popularDishes.slice(0, 10).map((item) => (
+                    <button
+                      key={`popular-${item.id}`}
+                      onClick={() => setSelectedItem(item)}
+                      className="snap-center shrink-0 w-[160px] flex flex-col text-left group cursor-pointer"
+                    >
+                      <div className="h-[140px] w-full rounded-2xl overflow-hidden relative shadow-sm mb-3 border border-border/50 bg-accent/20 flex items-center justify-center font-medium text-accent-foreground text-sm p-2 text-center">
+                        {item.image ? (
+                          <Image
+                            src={item.image}
+                            alt={item.name}
+                            fill
+                            sizes="160px"
+                            quality={75}
+                            placeholder="blur"
+                            blurDataURL={shimmerDataUrl}
+                            className="object-cover group-hover:scale-110 transition-transform duration-500"
+                          />
+                        ) : (
+                          item.name
+                        )}
+                        <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-60 pointer-events-none" />
+                        <div className="absolute bottom-2 left-3">
+                          <p className="text-white font-bold text-sm tracking-tight drop-shadow-md">₹{item.price}</p>
+                        </div>
+                        {settings.showDietary && (
+                          <div className="absolute top-2.5 right-2.5">
                             <span
-                              className={`text-[9px] font-black px-1.5 py-0.5 rounded-md shadow-xs flex items-center gap-0.5 text-white ${
-                                idx === 0
-                                  ? 'bg-amber-500'
-                                  : idx === 1
-                                  ? 'bg-slate-500'
-                                  : idx === 2
-                                  ? 'bg-amber-700'
-                                  : 'bg-black/60 backdrop-blur-xs'
+                              className={`w-4 h-4 rounded-md flex items-center justify-center bg-white/95 dark:bg-black/80 shadow-2xs border ${
+                                item.dietary === 'Veg' ? 'border-emerald-500' : 'border-rose-500'
                               }`}
+                              title={item.dietary}
                             >
-                              {idx === 0 ? '🥇 #1' : idx === 1 ? '🥈 #2' : idx === 2 ? '🥉 #3' : `🔥 #${idx + 1}`}
+                              <span
+                                className={`w-1.5 h-1.5 rounded-full ${
+                                  item.dietary === 'Veg' ? 'bg-emerald-600' : 'bg-rose-600'
+                                }`}
+                              />
                             </span>
                           </div>
-
-                          {/* Dietary Badge */}
-                          {settings.showDietary && (
-                            <div className="absolute top-1.5 right-1.5">
-                              <span
-                                className={`w-4 h-4 rounded-md flex items-center justify-center bg-white/95 dark:bg-black/80 shadow-2xs border ${
-                                  item.dietary === 'Veg' ? 'border-emerald-500' : 'border-rose-500'
-                                }`}
-                                title={item.dietary}
-                              >
-                                <span
-                                  className={`w-1.5 h-1.5 rounded-full ${
-                                    item.dietary === 'Veg' ? 'bg-emerald-600' : 'bg-rose-600'
-                                  }`}
-                                />
-                              </span>
-                            </div>
-                          )}
-
-                          {/* Price Tag in Image */}
-                          <div className="absolute bottom-1.5 left-2">
-                            <p className="text-white font-black text-sm tracking-tight drop-shadow-md">
-                              ₹{item.price}
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Title & Category */}
-                        <div
-                          onClick={() => setSelectedItem(item)}
-                          className="cursor-pointer mb-2 px-0.5"
-                        >
-                          <p className="font-extrabold text-[12px] leading-snug text-foreground line-clamp-1 group-hover:text-primary transition-colors">
-                            {item.name}
-                          </p>
-                          <p className="text-[10px] text-muted-foreground truncate mt-0.5">
-                            {getCategoryName(item.categoryId)}
-                          </p>
-                        </div>
-
-                        {/* Cart Stepper / Add Button */}
-                        <div className="mt-auto pt-1">
-                          {inCartQty > 0 ? (
-                            <div className="flex items-center justify-between bg-primary/10 border border-primary/30 rounded-xl p-1">
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  removeFromCart(item.id);
-                                }}
-                                className="w-6 h-6 rounded-lg bg-background text-foreground flex items-center justify-center font-bold text-xs shadow-2xs hover:bg-muted active:scale-95 transition-all cursor-pointer"
-                              >
-                                <Minus className="w-3 h-3" />
-                              </button>
-                              <span className="font-black text-xs text-primary">{inCartQty}</span>
-                              <button
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  addToCart(item);
-                                }}
-                                className="w-6 h-6 rounded-lg bg-primary text-primary-foreground flex items-center justify-center font-bold text-xs shadow-2xs hover:opacity-90 active:scale-95 transition-all cursor-pointer"
-                              >
-                                <Plus className="w-3 h-3" />
-                              </button>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                addToCart(item);
-                              }}
-                              className="w-full py-1.5 rounded-xl bg-primary/10 hover:bg-primary text-primary hover:text-primary-foreground font-bold text-xs flex items-center justify-center gap-1 transition-all active:scale-95 border border-primary/20 shadow-2xs cursor-pointer"
-                            >
-                              <Plus className="w-3.5 h-3.5" />
-                              <span>Add</span>
-                            </button>
-                          )}
-                        </div>
+                        )}
                       </div>
-                    );
-                  })}
+                      <p className="font-semibold text-[13px] leading-tight text-foreground line-clamp-1 group-hover:text-primary transition-colors">
+                        {item.name}
+                      </p>
+                      {settings.showDietary && (
+                        <p className={`text-[10px] font-semibold mt-1 ${item.dietary === 'Veg' ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}`}>
+                          {item.dietary}
+                        </p>
+                      )}
+                    </button>
+                  ))}
                 </div>
               </div>
             )}

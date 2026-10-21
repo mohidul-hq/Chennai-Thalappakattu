@@ -177,17 +177,14 @@ export default function LandingClient({
           )}
 
           {/* Top 10 Popular Dishes Showcase */}
-          {popularDishes.length > 0 && mounted && (
+          {settings?.showPopularDishes !== false && popularDishes.length > 0 && mounted && (
             <div className="w-full flex flex-col gap-3 text-left pt-2 border-t border-border/70">
               <div className="flex items-center justify-between px-1">
                 <div className="flex items-center gap-1.5">
                   <div className="p-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
                     <Flame className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
                   </div>
-                  <h3 className="font-black text-sm text-foreground">Top Popular Dishes</h3>
-                  <span className="text-[10px] font-black uppercase bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded-md">
-                    Top 10
-                  </span>
+                  <h3 className="font-black text-sm text-foreground">Popular Dishes</h3>
                 </div>
                 <Link href="/menu" className="text-xs font-bold text-primary flex items-center gap-0.5 hover:underline">
                   <span>See all</span>
@@ -196,7 +193,7 @@ export default function LandingClient({
               </div>
 
               <div className="flex gap-2.5 overflow-x-auto pb-2 scrollbar-hide snap-x -mx-6 px-6">
-                {popularDishes.slice(0, 10).map((dish: any, idx: number) => (
+                {popularDishes.slice(0, 10).map((dish: any) => (
                   <Link
                     key={dish.id}
                     href="/menu"
@@ -219,14 +216,26 @@ export default function LandingClient({
                           {dish.name}
                         </div>
                       )}
-                      <div className="absolute top-1 left-1">
-                        <span className="bg-black/60 text-white text-[9px] font-black px-1.5 py-0.5 rounded-md backdrop-blur-xs">
-                          {idx === 0 ? '🥇 #1' : idx === 1 ? '🥈 #2' : idx === 2 ? '🥉 #3' : `🔥 #${idx + 1}`}
-                        </span>
+                      <div className="absolute inset-0 bg-gradient-to-t from-black/60 to-transparent opacity-60 pointer-events-none" />
+                      <div className="absolute bottom-1.5 left-2">
+                        <p className="text-white font-black text-xs tracking-tight drop-shadow-md">₹{dish.price}</p>
                       </div>
-                      <div className="absolute bottom-1 right-1 bg-black/70 text-white font-black text-[11px] px-1.5 py-0.5 rounded-md backdrop-blur-xs">
-                        ₹{dish.price}
-                      </div>
+                      {dish.dietary && (
+                        <div className="absolute top-1.5 right-1.5">
+                          <span
+                            className={`w-3.5 h-3.5 rounded-md flex items-center justify-center bg-white/95 dark:bg-black/80 shadow-2xs border ${
+                              dish.dietary === 'Veg' ? 'border-emerald-500' : 'border-rose-500'
+                            }`}
+                            title={dish.dietary}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                dish.dietary === 'Veg' ? 'bg-emerald-600' : 'bg-rose-600'
+                              }`}
+                            />
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <span className="font-bold text-[11px] leading-tight text-foreground line-clamp-1 group-hover:text-primary transition-colors">
                       {dish.name}
