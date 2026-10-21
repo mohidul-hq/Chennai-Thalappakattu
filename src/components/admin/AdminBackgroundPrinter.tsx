@@ -28,6 +28,7 @@ export default function AdminBackgroundPrinter() {
   const restaurantDetailsRef = useRef<any>({ name: 'Hotel POS' });
   const prevFrontDeskAutoRef = useRef<boolean>(false);
   const prevKotAutoRef = useRef<boolean>(false);
+  const prevAutoBillDelayRef = useRef<number>(0);
 
   // Load printed IDs from localStorage on mount
   useEffect(() => {
@@ -130,15 +131,18 @@ export default function AdminBackgroundPrinter() {
         const cfg = getStoredPrinterConfig();
         const isFrontDeskAuto = Boolean(cfg.autoPrintFrontDesk);
         const isKotAuto = Boolean(cfg.autoPrintKot);
+        const autoBillDelayMinutes = Math.max(0, Number(cfg.autoBillDelayMinutes ?? 0));
         const isAnyAuto = isFrontDeskAuto || isKotAuto;
 
         const wasFrontDeskOff = !prevFrontDeskAutoRef.current;
         const wasKotOff = !prevKotAutoRef.current;
+        const delayChanged = autoBillDelayMinutes !== prevAutoBillDelayRef.current;
         prevFrontDeskAutoRef.current = isFrontDeskAuto;
         prevKotAutoRef.current = isKotAuto;
+        prevAutoBillDelayRef.current = autoBillDelayMinutes;
 
-        // Detect if either auto-print was just toggled from OFF to ON
-        const autoPrintJustEnabled = (isFrontDeskAuto && wasFrontDeskOff) || (isKotAuto && wasKotOff);
+        // Detect if either auto-print was just toggled from OFF to ON, or timing changed
+        const autoPrintJustEnabled = (isFrontDeskAuto && wasFrontDeskOff) || (isKotAuto && wasKotOff) || delayChanged;
 
         const currentTimestamp = await getLatestOrderTimestamp();
         const prevTimestamp = lastTimestampRef.current;
@@ -148,10 +152,10 @@ export default function AdminBackgroundPrinter() {
         // Trigger conditions:
         // 1. A new order arrived (timestamp changed)
         // 2. First boot poll
-        // 3. User just turned Auto-Print ON (must check for pending unprinted orders that arrived while OFF!)
+        // 3. User just turned Auto-Print ON or changed timing (must check for pending unprinted orders)
         // 4. Forced sweep from visibility change or broadcast event
-        // 5. Periodic fallback check every 8 seconds (every 4 ticks) when auto-print is ON, guaranteeing no order ever stays unprinted
-        const isPeriodicSweep = isAnyAuto && pollCountRef.current % 4 === 0;
+        // 5. Periodic fallback check every 4 seconds (every 2 ticks) when auto-print is ON, guaranteeing no order ever stays unprinted
+        const isPeriodicSweep = isAnyAuto && pollCountRef.current % 2 === 0;
 
         if (isFirstPoll || hasNewOrderOnServer || autoPrintJustEnabled || forceSweep || isPeriodicSweep) {
           const freshOrders = await getOrders();
@@ -282,6 +286,7 @@ export default function AdminBackgroundPrinter() {
           // ---------------------------------------------------------------
           if (isFrontDeskAuto) {
             const frontDeskPrinter = cfg.frontDeskPrinterName || cfg.windowsPrinterName || '';
+            const delayMs = autoBillDelayMinutes * 60 * 1000;
 
             const unprintedEligibleOrders = merged.filter((order) => {
               if (!order || !order.id) return false;
@@ -298,7 +303,13 @@ export default function AdminBackgroundPrinter() {
                 (!order.printCount || order.printCount === 0) &&
                 !autoPrintedBillIdsRef.current.has(billPrintKey);
 
-              return isRecent && isActive && isUnprinted;
+              // Auto Bill timing delay check:
+              // If autoBillDelayMinutes > 0, wait until elapsed time reaches delayMs
+              const orderCreatedAt = Number(order.createdAt) || now;
+              const elapsedMs = now - orderCreatedAt;
+              const isDelayMet = delayMs <= 0 || elapsedMs >= delayMs;
+
+              return isRecent && isActive && isUnprinted && isDelayMet;
             });
 
             unprintedEligibleOrders.sort((a, b) => (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0));
@@ -334,6 +345,7 @@ export default function AdminBackgroundPrinter() {
                 roundOff,
                 totalAmount,
                 paymentMode: order.paymentMode || 'Cash',
+                splitPayment: order.splitPayment,
                 status: order.status || 'New',
                 createdAt: order.createdAt || Date.now(),
                 isMerged: Boolean(order.isMerged || (order.totalRounds && order.totalRounds > 1)),

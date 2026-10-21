@@ -733,15 +733,26 @@ export default function POSClient({
     return { exactTotal: exact, grandTotal: rounded, roundOff: rOff };
   }, [subtotal, discountAmount, taxAmount]);
 
-  // Generate dynamic scannable UPI QR code whenever cart grandTotal or UPI ID updates
+  // Generate dynamic scannable UPI QR code whenever cart grandTotal, paymentMode, or split amounts update
   useEffect(() => {
     if (!configuredUpiId || grandTotal <= 0) {
       setUpiQrDataUrl(null);
       return;
     }
+
+    const isSplit = paymentMode === 'Split';
+    const effectiveUpi = isSplit
+      ? (typeof splitUpiAmount === 'number' ? splitUpiAmount : Math.max(0, grandTotal - (Number(splitCashAmount) || 0)))
+      : grandTotal;
+
+    if (isSplit && effectiveUpi <= 0) {
+      setUpiQrDataUrl(null);
+      return;
+    }
+
     const upiUrl = `upi://pay?pa=${encodeURIComponent(configuredUpiId)}&pn=${encodeURIComponent(
       (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'
-    )}&am=${grandTotal.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill-${invoiceNo || 'POS'}`)}`;
+    )}&am=${effectiveUpi.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill-${invoiceNo || 'POS'}${isSplit ? '-SplitUPI' : ''}`)}`;
 
     QRCode.toDataURL(upiUrl, {
       width: 280,
@@ -751,7 +762,7 @@ export default function POSClient({
     })
       .then(setUpiQrDataUrl)
       .catch(() => setUpiQrDataUrl(null));
-  }, [configuredUpiId, grandTotal, invoiceNo, settings?.restaurantName]);
+  }, [configuredUpiId, grandTotal, invoiceNo, paymentMode, splitUpiAmount, splitCashAmount, settings?.restaurantName]);
 
   // Cash change calculations
   const changeDue = useMemo(() => {
@@ -2496,9 +2507,16 @@ export default function POSClient({
                   />
                 </div>
                 <div className="space-y-0.5">
-                  <label className="text-[10px] font-semibold text-muted-foreground flex items-center gap-1">
-                    <QrCode className="w-3 h-3 text-blue-600" /> UPI QR (₹)
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-[10px] font-semibold text-muted-foreground flex items-center gap-1">
+                      <QrCode className="w-3 h-3 text-blue-600" /> UPI QR (₹)
+                    </label>
+                    {Number(splitUpiAmount) > 0 && (
+                      <span className="text-[9px] font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.2 rounded border border-blue-500/20">
+                        QR: ₹{Number(splitUpiAmount).toFixed(0)} only
+                      </span>
+                    )}
+                  </div>
                   <input
                     type="number"
                     min="0"
@@ -2536,6 +2554,16 @@ export default function POSClient({
                   </div>
                 );
               })()}
+
+              {/* Split UPI QR note */}
+              {Number(splitUpiAmount) > 0 && (
+                <div className="flex items-center justify-between text-[10px] text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-1 rounded-md border border-blue-500/20 font-semibold">
+                  <span className="flex items-center gap-1">
+                    <QrCode className="w-3 h-3" /> UPI QR Bill Share
+                  </span>
+                  <span className="text-[10px] font-mono font-bold">Only ₹{Number(splitUpiAmount).toFixed(2)} added to QR code</span>
+                </div>
+              )}
             </div>
           )}
 

@@ -40,9 +40,16 @@ import {
   Search,
   Tag,
   Filter,
+  ChevronDown,
+  Timer,
 } from 'lucide-react';
 import { PrinterService } from '@/lib/printer/PrinterService';
-import { getStoredPrinterConfig, saveStoredPrinterConfig, syncStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import {
+  getStoredPrinterConfig,
+  saveStoredPrinterConfig,
+  syncStoredPrinterConfig,
+  AUTO_BILL_TIMING_OPTIONS,
+} from '@/lib/printer/printerStorage';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 import ZReportModal from '@/components/admin/ZReportModal';
@@ -81,6 +88,8 @@ export default function OrdersClient({
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [autoPrintKitchenEnabled, setAutoPrintKitchenEnabled] = useState(false);
   const [autoPrintFrontDeskEnabled, setAutoPrintFrontDeskEnabled] = useState(false);
+  const [autoBillDelayMinutes, setAutoBillDelayMinutes] = useState<number>(0);
+  const [showAutoBillPopover, setShowAutoBillPopover] = useState<boolean>(false);
   const [syncState, setSyncState] = useState<OfflineSyncState>(offlineSyncEngine.getState());
   const [stationTab, setStationTab] = useState<'all' | 'new' | 'preparing' | 'completed' | 'cancelled'>('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -200,8 +209,10 @@ export default function OrdersClient({
 
         const isFrontDeskAuto = Boolean(s.printer?.autoPrintFrontDesk ?? localConfig.autoPrintFrontDesk ?? false);
         setAutoPrintFrontDeskEnabled(isFrontDeskAuto);
-        if (isFrontDeskAuto !== localConfig.autoPrintFrontDesk) {
-          saveStoredPrinterConfig({ autoPrintFrontDesk: isFrontDeskAuto });
+        const storedDelay = Number(s.printer?.autoBillDelayMinutes ?? localConfig.autoBillDelayMinutes ?? 0);
+        setAutoBillDelayMinutes(storedDelay);
+        if (isFrontDeskAuto !== localConfig.autoPrintFrontDesk || storedDelay !== localConfig.autoBillDelayMinutes) {
+          saveStoredPrinterConfig({ autoPrintFrontDesk: isFrontDeskAuto, autoBillDelayMinutes: storedDelay });
         }
       }
     });
@@ -280,11 +291,15 @@ export default function OrdersClient({
     );
   };
 
-  // Toggle Auto-Print Front Desk (Exactly 1 Copy of Customer Bill)
+  // Toggle Auto-Print Front Desk (Customer Bill)
   const handleToggleAutoPrintFrontDesk = async () => {
     const nextVal = !autoPrintFrontDeskEnabled;
     setAutoPrintFrontDeskEnabled(nextVal);
-    saveStoredPrinterConfig({ autoPrintFrontDesk: nextVal, frontDeskPrintMode: 'bill_only' });
+    saveStoredPrinterConfig({
+      autoPrintFrontDesk: nextVal,
+      autoBillDelayMinutes: autoBillDelayMinutes,
+      frontDeskPrintMode: 'bill_only',
+    });
 
     try {
       const s = await getSettings();
@@ -294,6 +309,7 @@ export default function OrdersClient({
           printer: {
             ...s.printer,
             autoPrintFrontDesk: nextVal,
+            autoBillDelayMinutes: autoBillDelayMinutes,
             frontDeskPrintMode: 'bill_only',
           },
         });
@@ -304,8 +320,62 @@ export default function OrdersClient({
 
     addToast(
       nextVal ? 'success' : 'info',
-      `Auto-Print Front Desk (1 Bill Copy) turned ${nextVal ? 'ON' : 'OFF'}`
+      `Auto Bill turned ${nextVal ? `ON (${autoBillDelayMinutes === 0 ? 'Insta' : `${autoBillDelayMinutes}m delay`})` : 'OFF'}`
     );
+  };
+
+  // Set Auto Bill Timing Preset: null (OFF), 0 (Insta), 1, 3, 5, 7, 10, 15, 20, 25, 30
+  const handleSelectAutoBillTiming = async (minutes: number | null) => {
+    if (minutes === null) {
+      setAutoPrintFrontDeskEnabled(false);
+      saveStoredPrinterConfig({ autoPrintFrontDesk: false });
+      try {
+        const s = await getSettings();
+        if (s) {
+          await updateSettings({
+            ...s,
+            printer: {
+              ...s.printer,
+              autoPrintFrontDesk: false,
+            },
+          });
+        }
+      } catch {
+        // ignore
+      }
+      addToast('info', 'Auto Bill turned OFF');
+      setShowAutoBillPopover(false);
+      return;
+    }
+
+    setAutoPrintFrontDeskEnabled(true);
+    setAutoBillDelayMinutes(minutes);
+    saveStoredPrinterConfig({
+      autoPrintFrontDesk: true,
+      autoBillDelayMinutes: minutes,
+      frontDeskPrintMode: 'bill_only',
+    });
+
+    try {
+      const s = await getSettings();
+      if (s) {
+        await updateSettings({
+          ...s,
+          printer: {
+            ...s.printer,
+            autoPrintFrontDesk: true,
+            autoBillDelayMinutes: minutes,
+            frontDeskPrintMode: 'bill_only',
+          },
+        });
+      }
+    } catch {
+      // ignore
+    }
+
+    const label = minutes === 0 ? 'Insta (immediately on order)' : `${minutes} min after order`;
+    addToast('success', `Auto Bill timing set to ${label}`);
+    setShowAutoBillPopover(false);
   };
 
   // Polling loop with rock-solid auto-print of exactly ONE copy per order
@@ -969,6 +1039,35 @@ export default function OrdersClient({
                 <XCircle className="w-2.5 h-2.5" /> CANCELLED
               </span>
             )}
+            {/* Auto Bill Timing Status Badge */}
+            {autoPrintFrontDeskEnabled && !order.invoiceNo && !order.billPrintCount && !order.printCount && !isCompleted && !isCancelled && (() => {
+              const delayMs = (autoBillDelayMinutes || 0) * 60 * 1000;
+              const orderTime = Number(order.createdAt) || Date.now();
+              const elapsed = Date.now() - orderTime;
+              const remainingMs = Math.max(0, delayMs - elapsed);
+              const remainingMins = Math.ceil(remainingMs / 60000);
+
+              if (delayMs > 0 && remainingMs > 0) {
+                return (
+                  <span
+                    className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 px-1.5 py-0.5 rounded-md shadow-2xs"
+                    title={`Auto Bill scheduled to print in ${remainingMins} minute${remainingMins > 1 ? 's' : ''}`}
+                  >
+                    <Clock className="w-2.5 h-2.5 animate-pulse text-blue-600 dark:text-blue-400" />
+                    <span>Auto Bill: {remainingMins}m</span>
+                  </span>
+                );
+              }
+              return (
+                <span
+                  className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 px-1.5 py-0.5 rounded-md shadow-2xs"
+                  title="Auto Bill ready or printing"
+                >
+                  <Receipt className="w-2.5 h-2.5 text-blue-600 dark:text-blue-400" />
+                  <span>Auto Bill: {autoBillDelayMinutes === 0 ? 'Insta' : 'Ready'}</span>
+                </span>
+              );
+            })()}
           </div>
           <div className="flex items-center gap-2.5">
             {(order.updatedAt || order.createdAt) && (
@@ -1308,18 +1407,101 @@ export default function OrdersClient({
             <span>Auto KOT: {autoPrintKitchenEnabled ? 'ON' : 'OFF'}</span>
           </button>
 
-          <button
-            onClick={handleToggleAutoPrintFrontDesk}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all shadow-xs cursor-pointer ${
-              autoPrintFrontDeskEnabled
-                ? 'border-blue-500/50 bg-blue-500/15 text-blue-700 dark:text-blue-300 hover:bg-blue-500/25'
-                : 'border-border bg-card text-muted-foreground hover:bg-muted'
-            }`}
-            title="Auto-Print Front Desk Customer Bill on Order Arrival"
-          >
-            <Receipt className={`w-4 h-4 ${autoPrintFrontDeskEnabled ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground'}`} />
-            <span>Auto Bill: {autoPrintFrontDeskEnabled ? 'ON' : 'OFF'}</span>
-          </button>
+          {/* Auto Bill Timing Preset Control */}
+          <div className="relative">
+            <div className="flex items-center rounded-xl border border-border/80 bg-card overflow-hidden shadow-xs">
+              <button
+                type="button"
+                onClick={handleToggleAutoPrintFrontDesk}
+                className={`flex items-center gap-1.5 px-3 py-2 text-xs font-bold transition-all cursor-pointer ${
+                  autoPrintFrontDeskEnabled
+                    ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 hover:bg-blue-500/25'
+                    : 'text-muted-foreground hover:bg-muted'
+                }`}
+                title="Toggle Auto-Print Front Desk Customer Bill"
+              >
+                <Receipt className={`w-4 h-4 ${autoPrintFrontDeskEnabled ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground'}`} />
+                <span>
+                  Auto Bill: {autoPrintFrontDeskEnabled ? (autoBillDelayMinutes === 0 ? 'Insta' : `${autoBillDelayMinutes}m`) : 'OFF'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAutoBillPopover(!showAutoBillPopover)}
+                className={`px-2 py-2 border-l border-border/60 text-xs font-bold transition-all cursor-pointer hover:bg-muted ${
+                  autoPrintFrontDeskEnabled ? 'text-blue-700 dark:text-blue-300' : 'text-muted-foreground'
+                }`}
+                title="Choose Auto Bill Timing (Insta, 1m, 3m, 5m, 7m, 10m, 15m, 20m, 25m, 30m)"
+              >
+                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAutoBillPopover ? 'rotate-180 text-blue-600' : ''}`} />
+              </button>
+            </div>
+
+            {/* Timing Dropdown / Popover */}
+            {showAutoBillPopover && (
+              <div className="absolute right-0 top-full mt-2 w-72 bg-card border border-border rounded-2xl shadow-xl p-3 z-50 animate-[fadeIn_0.15s_ease-out]">
+                <div className="flex items-center justify-between pb-2 mb-2 border-b border-border/80">
+                  <div className="flex items-center gap-1.5">
+                    <Clock className="w-3.5 h-3.5 text-blue-600" />
+                    <span className="font-bold text-xs text-foreground">Auto Bill Timing</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowAutoBillPopover(false)}
+                    className="p-1 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+                <p className="text-[11px] text-muted-foreground mb-2.5 leading-snug">
+                  Choose how long after an order is placed before the customer bill prints automatically:
+                </p>
+
+                {/* OFF Option */}
+                <button
+                  type="button"
+                  onClick={() => handleSelectAutoBillTiming(null)}
+                  className={`w-full py-1.5 px-2.5 rounded-lg text-xs font-bold flex items-center justify-between transition-all mb-2 cursor-pointer ${
+                    !autoPrintFrontDeskEnabled
+                      ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30'
+                      : 'bg-muted/40 text-muted-foreground hover:bg-muted border border-transparent'
+                  }`}
+                >
+                  <span className="flex items-center gap-1.5">
+                    <span className="w-2 h-2 rounded-full bg-rose-500" />
+                    <span>Auto Bill Disabled (OFF)</span>
+                  </span>
+                  {!autoPrintFrontDeskEnabled && <CheckCircle className="w-3.5 h-3.5 text-rose-600" />}
+                </button>
+
+                {/* Timing Grid: Insta, 1, 3, 5, 7, 10, 15, 20, 25, 30 */}
+                <div className="grid grid-cols-5 gap-1.5">
+                  {AUTO_BILL_TIMING_OPTIONS.map((opt) => {
+                    const isSelected = autoPrintFrontDeskEnabled && autoBillDelayMinutes === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => handleSelectAutoBillTiming(opt.value)}
+                        className={`py-1.5 px-1 rounded-lg text-xs font-bold text-center transition-all cursor-pointer flex flex-col items-center justify-center ${
+                          isSelected
+                            ? 'bg-blue-600 text-white shadow-xs ring-2 ring-blue-400'
+                            : 'bg-muted/50 hover:bg-muted text-foreground border border-border/60 hover:border-blue-500/50'
+                        }`}
+                        title={opt.desc}
+                      >
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div className="mt-2.5 pt-2 border-t border-border/60 text-[10px] text-muted-foreground flex items-center justify-between">
+                  <span>Current: <strong>{autoPrintFrontDeskEnabled ? (autoBillDelayMinutes === 0 ? 'Insta (0m)' : `${autoBillDelayMinutes}m delay`) : 'OFF'}</strong></span>
+                  <span className="text-blue-600 dark:text-blue-400 font-medium">10 Presets</span>
+                </div>
+              </div>
+            )}
+          </div>
 
           <button
             onClick={handleTestPrint}

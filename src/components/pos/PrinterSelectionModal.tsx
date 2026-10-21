@@ -1,8 +1,8 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Printer, RefreshCw, Check, X, ChefHat, Building2, Zap, AlertCircle, Laptop } from 'lucide-react';
-import { getStoredPrinterConfig, saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import { Printer, RefreshCw, Check, X, ChefHat, Building2, Zap, AlertCircle, Laptop, Clock } from 'lucide-react';
+import { getStoredPrinterConfig, saveStoredPrinterConfig, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { PrinterConfig } from '@/lib/printer/types';
 
@@ -264,6 +264,43 @@ export default function PrinterSelectionModal({
               >
                 Apply
               </button>
+            </div>
+          </div>
+
+          {/* Auto Bill Print Timing Preset */}
+          <div className="p-3.5 rounded-xl bg-muted/30 border border-border space-y-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span className="font-semibold text-foreground text-xs">Auto Bill Delay Timing:</span>
+              </div>
+              <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded-full border border-blue-200 dark:border-blue-800">
+                {(config.autoBillDelayMinutes ?? 0) === 0 ? 'Insta (0m)' : `${config.autoBillDelayMinutes}m delay`}
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground leading-tight">
+              Customer bill auto-print timing after order placed:
+            </p>
+            <div className="grid grid-cols-5 gap-1.5">
+              {AUTO_BILL_TIMING_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => {
+                    const updated = saveStoredPrinterConfig({ autoBillDelayMinutes: opt.value });
+                    setConfig(updated);
+                    onPrinterSaved?.(updated);
+                  }}
+                  className={`py-1.5 px-1 rounded-lg text-center text-[11px] font-bold transition-all cursor-pointer ${
+                    (config.autoBillDelayMinutes ?? 0) === opt.value
+                      ? 'bg-blue-600 text-white shadow-xs ring-2 ring-blue-500/20'
+                      : 'bg-background border border-border text-muted-foreground hover:text-foreground'
+                  }`}
+                  title={opt.desc}
+                >
+                  {opt.label}
+                </button>
+              ))}
             </div>
           </div>
 

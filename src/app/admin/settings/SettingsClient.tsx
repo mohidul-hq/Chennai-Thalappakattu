@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword, getDatabaseMetricsAction, triggerDatabaseRetentionAction } from '@/app/actions';
-import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import { saveStoredPrinterConfig, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import TableQrModal from '@/components/admin/TableQrModal';
 
@@ -99,6 +99,9 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
     settings.printer?.frontDeskPrinterName !== undefined
       ? settings.printer.frontDeskPrinterName
       : (settings.printer?.windowsPrinterName || '')
+  );
+  const [autoBillDelayMinutes, setAutoBillDelayMinutes] = useState<number>(
+    settings.printer?.autoBillDelayMinutes !== undefined ? Number(settings.printer.autoBillDelayMinutes) : 0
   );
 
   const [upiId, setUpiId] = useState<string>(settings.printer?.upiId || '');
@@ -360,6 +363,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
         paperWidth: printerPaperWidth,
         autoPrintKot: kitchenAutoPrint,
         autoPrintFrontDesk: frontDeskAutoPrint,
+        autoBillDelayMinutes,
         frontDeskPrintMode,
         kitchenPrinterName: selectedKitchenPrinter,
         frontDeskPrinterName: selectedFrontDeskPrinter,
@@ -388,6 +392,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       paperWidth: printerPaperWidth,
       autoPrintKot: kitchenAutoPrint,
       autoPrintFrontDesk: frontDeskAutoPrint,
+      autoBillDelayMinutes,
       frontDeskPrintMode,
       kitchenPrinterName: selectedKitchenPrinter,
       frontDeskPrinterName: selectedFrontDeskPrinter,
@@ -980,6 +985,39 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                         Prints exactly 1 Customer Bill copy automatically
                       </span>
                     </button>
+                  </div>
+                </div>
+
+                {/* Auto Bill Timing Setting (Insta, 1, 3, 5, 7, 10, 15, 20, 25, 30m) */}
+                <div className="grid gap-1.5 p-3 rounded-lg bg-background border border-border">
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-1.5">
+                      <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                      <label className="text-xs font-bold text-foreground">Auto Bill Print Delay Timing</label>
+                    </div>
+                    <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded-full border border-blue-200 dark:border-blue-800">
+                      {autoBillDelayMinutes === 0 ? 'Insta (0m)' : `${autoBillDelayMinutes} min delay`}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground leading-tight">
+                    Select how long to wait before printing the customer bill: Instant prints immediately on new order arrival, while timed delays give kitchen prep and customer seating time.
+                  </p>
+                  <div className="grid grid-cols-5 gap-1.5 mt-1.5">
+                    {AUTO_BILL_TIMING_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        onClick={() => setAutoBillDelayMinutes(opt.value)}
+                        className={`py-1.5 px-1 rounded-md border text-center font-bold text-xs transition-all cursor-pointer ${
+                          autoBillDelayMinutes === opt.value
+                            ? 'border-blue-600 bg-blue-600 text-white shadow-xs ring-2 ring-blue-500/20'
+                            : 'border-border bg-muted/30 hover:bg-muted/70 text-foreground'
+                        }`}
+                        title={opt.desc}
+                      >
+                        {opt.label}
+                      </button>
+                    ))}
                   </div>
                 </div>
 

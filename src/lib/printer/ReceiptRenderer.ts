@@ -144,8 +144,12 @@ export class ReceiptRenderer {
     isDuplicate = false
   ): Promise<string> {
     const is58mm = config?.paperWidth === '58mm';
-    const upiQrDataUrl = config?.upiId
-      ? await this.generateUpiQrDataUrl(config.upiId, restaurantDetails.name, order.totalAmount, order.id)
+    const isSplitPayment = order.paymentMode === 'Split' || Boolean(order.splitPayment && Number(order.splitPayment.upiAmount) > 0);
+    const splitUpiVal = isSplitPayment && order.splitPayment ? Number(order.splitPayment.upiAmount || 0) : null;
+    const targetUpiAmount = splitUpiVal !== null ? splitUpiVal : Number(order.totalAmount || 0);
+
+    const upiQrDataUrl = (config?.upiId && targetUpiAmount > 0)
+      ? await this.generateUpiQrDataUrl(config.upiId, restaurantDetails.name, targetUpiAmount, order.id)
       : null;
 
     const subtotal = Number(order.subtotal || 0);
@@ -369,9 +373,13 @@ export class ReceiptRenderer {
           upiQrDataUrl
             ? `
           <div class="qr-container center">
-            <div style="font-size: 0.85em; font-weight: bold; margin-bottom: 2px;">SCAN & PAY VIA UPI</div>
+            <div style="font-size: 0.85em; font-weight: bold; margin-bottom: 2px;">
+              ${isSplitPayment ? `SCAN & PAY UPI SHARE: &#8377;${targetUpiAmount.toFixed(2)}` : 'SCAN & PAY VIA UPI'}
+            </div>
             <img src="${upiQrDataUrl}" alt="UPI QR Code" />
-            <div style="font-size: 0.8em; margin-top: 2px;">UPI: ${config.upiId}</div>
+            <div style="font-size: 0.8em; margin-top: 2px;">
+              UPI: ${config.upiId} ${isSplitPayment ? `(Cash: &#8377;${Number(order.splitPayment?.cashAmount || 0).toFixed(2)} | UPI: &#8377;${targetUpiAmount.toFixed(2)})` : ''}
+            </div>
           </div>
           <div class="divider-dash"></div>
         `

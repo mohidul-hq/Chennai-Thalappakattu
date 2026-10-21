@@ -17,6 +17,7 @@ export interface PrinterConfig {
   autoPrintKot: boolean;
   autoPrintFrontDesk?: boolean;
   frontDeskPrintMode?: FrontDeskPrintMode;
+  autoBillDelayMinutes?: number; // 0 = Insta (immediate), 1, 3, 5, 7, 10, 15, 20, 25, 30
   upiId?: string;
   gstin?: string;
   fssai?: string;
