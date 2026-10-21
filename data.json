@@ -1284,6 +1284,7 @@
       "defaultPaymentMode": "UPI",
       "defaultTaxEnabled": true,
       "taxRate": 5
-    }
+    },
+    "showPopularDishes": true
   }
 }

@@ -51,3 +51,4 @@ next-env.d.ts
 !public/downloads/pos-client.exe
 website-desktop-app/dist/
 website-desktop-app/node_modules/
+scratch/
