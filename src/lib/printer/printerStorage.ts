@@ -1,20 +1,8 @@
-import { PrinterConfig } from './types';
+import { PrinterConfig, AUTO_BILL_TIMING_OPTIONS } from './types';
+export { AUTO_BILL_TIMING_OPTIONS };
 
 const STORAGE_KEY = 'hotel_pos_printer_config';
 const LEGACY_STORAGE_KEY = 'shifa_hotel_printer_config';
-
-export const AUTO_BILL_TIMING_OPTIONS = [
-  { value: 0, label: 'Insta', desc: 'Instant (0m)' },
-  { value: 1, label: '1m', desc: '1 minute' },
-  { value: 3, label: '3m', desc: '3 minutes' },
-  { value: 5, label: '5m', desc: '5 minutes' },
-  { value: 7, label: '7m', desc: '7 minutes' },
-  { value: 10, label: '10m', desc: '10 minutes' },
-  { value: 15, label: '15m', desc: '15 minutes' },
-  { value: 20, label: '20m', desc: '20 minutes' },
-  { value: 25, label: '25m', desc: '25 minutes' },
-  { value: 30, label: '30m', desc: '30 minutes' },
-] as const;
 
 export const DEFAULT_PRINTER_CONFIG: PrinterConfig = {
   paperWidth: '80mm',

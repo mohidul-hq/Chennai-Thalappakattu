@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword, getDatabaseMetricsAction, triggerDatabaseRetentionAction } from '@/app/actions';
-import { saveStoredPrinterConfig, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/printerStorage';
+import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import { AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import TableQrModal from '@/components/admin/TableQrModal';
 
@@ -1003,7 +1004,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                     Select how long to wait before printing the customer bill: Instant prints immediately on new order arrival, while timed delays give kitchen prep and customer seating time.
                   </p>
                   <div className="grid grid-cols-5 gap-1.5 mt-1.5">
-                    {AUTO_BILL_TIMING_OPTIONS.map((opt) => (
+                    {(AUTO_BILL_TIMING_OPTIONS || []).map((opt) => (
                       <button
                         key={opt.value}
                         type="button"

@@ -48,13 +48,12 @@ import {
   getStoredPrinterConfig,
   saveStoredPrinterConfig,
   syncStoredPrinterConfig,
-  AUTO_BILL_TIMING_OPTIONS,
 } from '@/lib/printer/printerStorage';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 import ZReportModal from '@/components/admin/ZReportModal';
 import { getBusinessDateKey } from '@/lib/reports';
-import { KOTBatch } from '@/lib/printer/types';
+import { KOTBatch, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
 
 interface ToastItem {
   id: string;
@@ -1476,7 +1475,7 @@ export default function OrdersClient({
 
                 {/* Timing Grid: Insta, 1, 3, 5, 7, 10, 15, 20, 25, 30 */}
                 <div className="grid grid-cols-5 gap-1.5">
-                  {AUTO_BILL_TIMING_OPTIONS.map((opt) => {
+                  {(AUTO_BILL_TIMING_OPTIONS || []).map((opt) => {
                     const isSelected = autoPrintFrontDeskEnabled && autoBillDelayMinutes === opt.value;
                     return (
                       <button

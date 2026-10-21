@@ -2,9 +2,9 @@
 
 import { useState, useEffect } from 'react';
 import { Printer, RefreshCw, Check, X, ChefHat, Building2, Zap, AlertCircle, Laptop, Clock } from 'lucide-react';
-import { getStoredPrinterConfig, saveStoredPrinterConfig, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/printerStorage';
+import { getStoredPrinterConfig, saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
-import { PrinterConfig } from '@/lib/printer/types';
+import { PrinterConfig, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
 
 interface PrinterSelectionModalProps {
   isOpen: boolean;
@@ -282,7 +282,7 @@ export default function PrinterSelectionModal({
               Customer bill auto-print timing after order placed:
             </p>
             <div className="grid grid-cols-5 gap-1.5">
-              {AUTO_BILL_TIMING_OPTIONS.map((opt) => (
+              {(AUTO_BILL_TIMING_OPTIONS || []).map((opt) => (
                 <button
                   key={opt.value}
                   type="button"
