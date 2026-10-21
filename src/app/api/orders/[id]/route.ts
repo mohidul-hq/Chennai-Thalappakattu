@@ -40,7 +40,8 @@ export async function GET(
 
     const res = await getOrderStatus(id, token);
     if (!res.success) {
-      return NextResponse.json({ error: res.error || 'Order not found' }, { status: 404 });
+      const isForbidden = res.error?.toLowerCase().includes('token') || res.error?.toLowerCase().includes('unauthorized');
+      return NextResponse.json({ error: res.error || 'Order not found' }, { status: isForbidden ? 403 : 404 });
     }
 
     return NextResponse.json(res, {

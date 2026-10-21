@@ -35,7 +35,7 @@ export default function LoginPage() {
 
     // Check if device is offline or server unreachable
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      tryOfflineLogin(cleanUser, password);
+      tryOfflineLogin(cleanUser);
       return;
     }
 
@@ -46,6 +46,7 @@ export default function LoginPage() {
         try {
           localStorage.setItem('hotel_pos_offline_auth', JSON.stringify({
             user: cleanUser,
+            token: res.token,
             timestamp: Date.now()
           }));
         } catch {
@@ -59,34 +60,31 @@ export default function LoginPage() {
       }
     } catch (err: any) {
       console.warn('Network call failed, attempting offline verification:', err);
-      // Fallback to offline verification if network request failed
-      tryOfflineLogin(cleanUser, password);
+      tryOfflineLogin(cleanUser);
     }
   };
 
-  const tryOfflineLogin = (cleanUser: string, pass: string) => {
+  const tryOfflineLogin = (cleanUser: string) => {
     try {
       let isAllowed = false;
+      let cachedToken = '';
       const cached = localStorage.getItem('hotel_pos_offline_auth');
       if (cached) {
         const parsed = JSON.parse(cached);
-        if (parsed?.user === cleanUser) {
+        if (parsed?.user === cleanUser && parsed?.token) {
           isAllowed = true;
+          cachedToken = parsed.token;
         }
       }
-      // If no cache or first offline launch, verify against standard admin credentials
-      if (!isAllowed && cleanUser === 'admin' && pass === 'password123') {
-        isAllowed = true;
-      }
 
-      if (isAllowed) {
-        // Set offline authentication session cookie client-side
-        document.cookie = 'admin_session=authenticated; path=/; max-age=28800; SameSite=Lax';
+      if (isAllowed && cachedToken) {
+        // Set offline authentication session cookie using valid cached token
+        document.cookie = `admin_session=${cachedToken}; path=/; max-age=28800; SameSite=Lax`;
         sessionStorage.setItem('hotel_pos_offline_active', 'true');
         router.push('/admin/pos');
         return;
       } else {
-        setError('Invalid offline credentials. Please use your saved admin login.');
+        setError('No verified offline session found for this device. Please connect to the network for first-time login.');
         setLoading(false);
       }
     } catch {

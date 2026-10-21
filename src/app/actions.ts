@@ -19,6 +19,7 @@ import type { PaymentMethod, KOTBatch } from '@/lib/printer/types';
 import { checkRateLimit } from '@/lib/rateLimit';
 
 import { isMongoConfigured, getDatabaseStorageMetrics } from '@/lib/db/mongodb';
+import { createSessionToken, verifySessionToken } from '@/lib/session';
 import {
   getMongoCategories,
   saveMongoCategories,
@@ -53,9 +54,14 @@ const redis = process.env.REDIS_URL
     })
   : null;
 
-// Lightweight in-process mutex to serialize concurrent writes safely with timeout protection
+// Enterprise mutex: serializes concurrent writes in-process and supports distributed Redis locking in multi-instance deployments
 class AsyncMutex {
   private queue: Promise<void> = Promise.resolve();
+  private name: string;
+
+  constructor(name: string = 'global') {
+    this.name = name;
+  }
 
   async runExclusive<T>(fn: () => Promise<T>, timeoutMs = 15000): Promise<T> {
     let release: () => void;
@@ -75,8 +81,55 @@ class AsyncMutex {
         }, timeoutMs);
       });
 
+      const executeWithDistributedLock = async (): Promise<T> => {
+        let redisLockId: string | null = null;
+        const redisLockKey = `mutex_lock:${this.name}`;
+        
+        // If Redis is active, acquire distributed lock to coordinate across multi-node server instances
+        if (redis) {
+          const lockVal = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}`;
+          const acquireStart = Date.now();
+          const lockTtlMs = Math.max(5000, timeoutMs);
+          
+          while (Date.now() - acquireStart < timeoutMs) {
+            try {
+              // SET resource lock_val NX PX ttl
+              const acquired = await redis.set(redisLockKey, lockVal, 'PX', lockTtlMs, 'NX');
+              if (acquired === 'OK') {
+                redisLockId = lockVal;
+                break;
+              }
+            } catch (err) {
+              console.warn('[RedisLock] Redis locking attempt failed, falling back to local lock:', err);
+              break;
+            }
+            await new Promise((r) => setTimeout(r, 50));
+          }
+        }
+
+        try {
+          return await fn();
+        } finally {
+          if (redis && redisLockId) {
+            try {
+              // Safe Lua script release: only delete if the lock value matches our lock ID
+              const releaseScript = `
+                if redis.call("get", KEYS[1]) == ARGV[1] then
+                  return redis.call("del", KEYS[1])
+                else
+                  return 0
+                end
+              `;
+              await redis.eval(releaseScript, 1, redisLockKey, redisLockId);
+            } catch (err) {
+              console.warn('[RedisLock] Redis lock release warning:', err);
+            }
+          }
+        }
+      };
+
       try {
-        return await Promise.race([fn(), timeoutPromise]);
+        return await Promise.race([executeWithDistributedLock(), timeoutPromise]);
       } finally {
         if (timer) clearTimeout(timer);
       }
@@ -86,8 +139,8 @@ class AsyncMutex {
   }
 }
 
-const dbLock = new AsyncMutex();
-const ordersLock = new AsyncMutex();
+const dbLock = new AsyncMutex('db');
+const ordersLock = new AsyncMutex('orders');
 
 /**
  * Atomically writes data to disk using temporary file + rename.
@@ -129,6 +182,33 @@ async function atomicWriteFile(filePath: string, data: string | Buffer): Promise
     } catch {
       // ignore cleanup error
     }
+  }
+}
+
+/**
+ * Security: Asserts that the request carries a cryptographically valid HMAC-SHA256 session token.
+ * Throws an error to abort unauthorized Server Action invocations.
+ */
+export async function assertAdminSession(): Promise<boolean> {
+  const cookieStore = await cookies();
+  const sessionToken = cookieStore.get('admin_session')?.value;
+  const isValid = await verifySessionToken(sessionToken);
+  if (!isValid) {
+    throw new Error('Unauthorized: Valid admin session required');
+  }
+  return true;
+}
+
+/**
+ * Security: Safe boolean check for admin authorization without throwing.
+ */
+export async function isCurrentUserAdmin(): Promise<boolean> {
+  try {
+    const cookieStore = await cookies();
+    const sessionToken = cookieStore.get('admin_session')?.value;
+    return await verifySessionToken(sessionToken);
+  } catch {
+    return false;
   }
 }
 
@@ -388,6 +468,7 @@ export async function trackVisitor() {
 }
 
 export async function addCategory(name: string) {
+  await assertAdminSession();
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     if (!db.categories) db.categories = [];
@@ -403,6 +484,7 @@ export async function addCategory(name: string) {
 }
 
 export async function deleteCategory(id: number) {
+  await assertAdminSession();
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     if (db.categories) {
@@ -417,6 +499,7 @@ export async function deleteCategory(id: number) {
 }
 
 export async function updateCategory(id: number, data: any) {
+  await assertAdminSession();
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     if (db.categories) {
@@ -431,6 +514,7 @@ export async function updateCategory(id: number, data: any) {
 }
 
 export async function reorderCategories(orderedIds: number[]) {
+  await assertAdminSession();
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     if (!db.categories) return;
@@ -457,6 +541,7 @@ export async function reorderCategories(orderedIds: number[]) {
 }
 
 export async function addItem(itemData: any) {
+  await assertAdminSession();
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     if (!db.items) db.items = [];
@@ -472,6 +557,7 @@ export async function addItem(itemData: any) {
 }
 
 export async function updateMenuItem(id: number, itemData: any) {
+  await assertAdminSession();
   try {
     await dbLock.runExclusive(async () => {
       const db = await getDb();
@@ -491,6 +577,7 @@ export async function updateMenuItem(id: number, itemData: any) {
 }
 
 export async function deleteItem(id: number) {
+  await assertAdminSession();
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     if (db.items) {
@@ -505,6 +592,7 @@ export async function deleteItem(id: number) {
 }
 
 export async function updateSettings(settingsData: any) {
+  await assertAdminSession();
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     db.settings = { ...db.settings, ...settingsData };
@@ -543,11 +631,7 @@ export async function toggleMaintenanceMode(password: string, status: boolean) {
 }
 
 export async function uploadImage(formData: FormData) {
-  const cookieStore = await cookies();
-  const isAdmin = cookieStore.get('admin_session')?.value === 'authenticated';
-  if (!isAdmin) {
-    throw new Error('Unauthorized: Admin authentication required to upload images');
-  }
+  await assertAdminSession();
 
   const file = formData.get('file') as File | null;
   if (!file) {
@@ -590,23 +674,29 @@ const LOCKOUT_MS = 15 * 60 * 1000; // 15 minutes
 
 export async function loginAdmin(user: string, pass: string) {
   const headersList = await headers();
-  const rawIp = headersList.get('x-forwarded-for') || headersList.get('x-real-ip') || 'unknown';
-  const ip = rawIp.split(',')[0].trim();
+  const rawIp =
+    headersList.get('cf-connecting-ip') ||
+    headersList.get('x-real-ip') ||
+    headersList.get('x-forwarded-for')?.split(',')[0].trim() ||
+    '127.0.0.1';
+  const ip = rawIp.trim();
+  const cleanUser = String(user || '').trim().toLowerCase();
+  const rateLimitKey = `${cleanUser}_${ip}`;
   
   if (redis) {
-    const attempts = await redis.get(loginKey(ip));
+    const attempts = await redis.get(loginKey(rateLimitKey));
     if (attempts && parseInt(attempts) >= MAX_ATTEMPTS) {
       return { success: false, error: 'Too many login attempts. Please try again later.' };
     }
   } else {
-    const record = failedAttempts.get(ip);
+    const record = failedAttempts.get(rateLimitKey);
     if (record) {
       if (Date.now() - record.timestamp < LOCKOUT_MS) {
         if (record.count >= MAX_ATTEMPTS) {
           return { success: false, error: 'Too many login attempts. Please try again later.' };
         }
       } else {
-        failedAttempts.delete(ip);
+        failedAttempts.delete(rateLimitKey);
       }
     }
   }
@@ -617,31 +707,32 @@ export async function loginAdmin(user: string, pass: string) {
   // Strict check: both user and pass must be non-empty and match configured credentials
   if (envUser && envPass && user === envUser && pass === envPass) {
     if (redis) {
-      await redis.del(loginKey(ip));
+      await redis.del(loginKey(rateLimitKey));
     } else {
-      failedAttempts.delete(ip);
+      failedAttempts.delete(rateLimitKey);
     }
     
-    (await cookies()).set('admin_session', 'authenticated', {
+    const sessionToken = await createSessionToken();
+    (await cookies()).set('admin_session', sessionToken, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
       maxAge: 60 * 60 * 8, // 8-hour shift
       path: '/',
     });
-    return { success: true };
+    return { success: true, token: sessionToken };
   }
   
   if (redis) {
-    const current = await redis.incr(loginKey(ip));
+    const current = await redis.incr(loginKey(rateLimitKey));
     if (current === 1) {
-      await redis.expire(loginKey(ip), 15 * 60);
+      await redis.expire(loginKey(rateLimitKey), 15 * 60);
     }
   } else {
-    const record = failedAttempts.get(ip) || { count: 0, timestamp: Date.now() };
+    const record = failedAttempts.get(rateLimitKey) || { count: 0, timestamp: Date.now() };
     record.count += 1;
     record.timestamp = Date.now();
-    failedAttempts.set(ip, record);
+    failedAttempts.set(rateLimitKey, record);
   }
 
   return { success: false, error: 'Invalid credentials' };
@@ -941,45 +1032,73 @@ export async function placeOrderCore(
     return { success: false, error: 'Cart is empty. Please select at least one item.' };
   }
 
-  const sanitizedItems = orderData.items.slice(0, 100).map((item: any) => ({
-    id: item.id ?? undefined,
-    name: String(item.name || 'Item').slice(0, 100),
-    price: Math.max(0, Number(item.price) || 0),
-    quantity: Math.max(1, Math.min(99, Math.floor(Number(item.quantity) || 1))),
-    dietary: item.dietary ? String(item.dietary).slice(0, 30) : undefined,
-    notes: item.notes ? String(item.notes).slice(0, 200) : undefined,
-  }));
+  // Fetch genuine menu items from catalog to prevent price tampering
+  const catalog = (await getItems()) || [];
+  const catalogMap = new Map<number, any>(
+    catalog.map((c: any) => [Number(c.id), c])
+  );
+
+  const sanitizedItems: any[] = [];
+  for (const rawItem of orderData.items.slice(0, 50)) {
+    const rawId = rawItem.id != null ? Number(rawItem.id) : null;
+    const catalogItem = rawId != null ? catalogMap.get(rawId) : undefined;
+
+    let price = 0;
+    let name = String(rawItem.name || 'Item').slice(0, 100);
+    let dietary = rawItem.dietary ? String(rawItem.dietary).slice(0, 30) : undefined;
+
+    if (!isAdmin) {
+      // Security: Public customer orders MUST match an existing menu item in catalog
+      if (!catalogItem) {
+        return { success: false, error: `Item "${name}" is not currently available on the menu.` };
+      }
+      // Strictly enforce genuine catalog price
+      price = Number(catalogItem.price) || 0;
+      name = catalogItem.name || name;
+      dietary = catalogItem.dietary || dietary;
+    } else {
+      // Authenticated POS Cashier: use catalog price, or allow custom POS cashier price if explicitly set
+      if (catalogItem && (rawItem.price == null || Number(rawItem.price) === Number(catalogItem.price))) {
+        price = Number(catalogItem.price) || 0;
+      } else {
+        price = Math.max(0, Number(rawItem.price) || 0);
+      }
+    }
+
+    const quantity = Math.max(1, Math.min(99, Math.floor(Number(rawItem.quantity) || 1)));
+    sanitizedItems.push({
+      id: rawId ?? undefined,
+      name,
+      price,
+      quantity,
+      dietary,
+      notes: rawItem.notes ? String(rawItem.notes).slice(0, 200) : undefined,
+    });
+  }
 
   const computedSubtotal = sanitizedItems.reduce((acc: number, it: any) => acc + it.price * it.quantity, 0);
-  const subtotal =
-    typeof orderData.subtotal === 'number' && Number.isFinite(orderData.subtotal) && orderData.subtotal >= 0
-      ? Math.round(orderData.subtotal * 100) / 100
-      : computedSubtotal;
+  const subtotal = computedSubtotal;
 
+  // Security: Only authenticated POS users can grant discounts. Public customers can never inject discounts.
   const discountAmount =
-    typeof orderData.discountAmount === 'number' && Number.isFinite(orderData.discountAmount) && orderData.discountAmount >= 0
-      ? Math.round(orderData.discountAmount * 100) / 100
+    isAdmin && typeof orderData.discountAmount === 'number' && Number.isFinite(orderData.discountAmount) && orderData.discountAmount >= 0
+      ? Math.min(subtotal, Math.round(orderData.discountAmount * 100) / 100)
       : 0;
 
   const taxableAmount = Math.max(0, subtotal - discountAmount);
 
-  // 5% GST on every bill: calculated on taxable amount, keeping exact floating paise
-  const taxAmount =
-    typeof orderData.taxAmount === 'number' && Number.isFinite(orderData.taxAmount) && orderData.taxAmount >= 0
-      ? Math.round(orderData.taxAmount * 100) / 100
-      : Math.round(taxableAmount * 0.05 * 100) / 100;
+  // 5% GST on every bill: calculated on taxable amount
+  const taxAmount = Math.round(taxableAmount * 0.05 * 100) / 100;
 
   // Round Off: Round ONLY the floating decimal amount (paise, strictly < 1) to make the final bill .00 round!
   const exactTotal = Math.round((taxableAmount + taxAmount) * 100) / 100;
   const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
   const computedRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
-  const roundOff =
-    typeof orderData.roundOff === 'number' && Number.isFinite(orderData.roundOff)
-      ? Math.round(orderData.roundOff * 100) / 100
-      : computedRoundOff;
+  const roundOff = computedRoundOff;
 
+  // Total amount: Strictly computed by server for customers. Only POS cashiers can adjust if needed.
   const totalAmount =
-    typeof orderData.totalAmount === 'number' && Number.isFinite(orderData.totalAmount) && orderData.totalAmount > 0
+    isAdmin && typeof orderData.totalAmount === 'number' && Number.isFinite(orderData.totalAmount) && orderData.totalAmount > 0
       ? (orderData.totalAmount % 1 === 0 ? orderData.totalAmount : Math.floor(orderData.totalAmount))
       : Math.floor(exactTotal);
 
@@ -1308,13 +1427,14 @@ export async function placeOrderCore(
 
 export async function placeOrder(orderData: any, idempotencyKey: string) {
   const cookieStore = await cookies();
-  const isAdmin = cookieStore.get('admin_session')?.value === 'authenticated';
+  const isAdmin = await isCurrentUserAdmin();
   const cookieDeviceId = cookieStore.get('shifa_customer_device_id')?.value;
   const deviceId = orderData?.deviceId || cookieDeviceId || '';
   return placeOrderCore(orderData, idempotencyKey, isAdmin, deviceId);
 }
 
 export async function updateOrderStatus(orderId: string, status: string) {
+  await assertAdminSession();
   const cleanId = String(orderId || '').trim();
   await ordersLock.runExclusive(async () => {
     const orders = await getOrders(true);
@@ -1344,6 +1464,7 @@ export async function mergeTableOrders(
   tableNumber: string,
   primaryOrderId?: string
 ): Promise<MergeTableResult> {
+  await assertAdminSession();
   const cleanTable = String(tableNumber || '').trim();
   const normalizeTable = (tbl: any): string => {
     if (!tbl) return '';
@@ -1504,6 +1625,7 @@ export async function voidOrderItem(
   itemIdentifier: number | string,
   reason: string
 ) {
+  await assertAdminSession();
   const cleanOrderId = String(orderId || '').trim();
   const cleanReason = String(reason || 'Item Cancelled').trim();
 
@@ -1625,6 +1747,7 @@ export async function settleOrderPayment(
     totalAmount?: number;
   }
 ) {
+  await assertAdminSession();
   const cleanOrderId = String(orderId || '').trim();
 
   return await ordersLock.runExclusive(async () => {
@@ -1722,6 +1845,7 @@ export async function updateRunningOrder(
     totalAmount?: number;
   }
 ): Promise<UpdateRunningOrderResult> {
+  await assertAdminSession();
   const cleanOrderId = String(orderId || '').trim();
   if (!cleanOrderId) {
     return { success: false, error: 'Order ID is required' };
@@ -1832,6 +1956,7 @@ export async function transferTableOrder(
   orderId: string,
   targetTable: string
 ): Promise<TransferTableResult> {
+  await assertAdminSession();
   const cleanOrderId = String(orderId || '').trim();
   const cleanTarget = String(targetTable || '').trim();
   if (!cleanOrderId || !cleanTarget) {
@@ -1943,6 +2068,7 @@ export async function settleMultipleOrders(
   paymentMode: PaymentMethod = 'Cash',
   splitPayment?: { cashAmount?: number; upiAmount?: number; cardAmount?: number }
 ): Promise<SettleMultipleResult> {
+  await assertAdminSession();
   if (!Array.isArray(orderIds) || orderIds.length === 0) {
     return { success: false, error: 'At least one order ID is required.' };
   }
@@ -2015,6 +2141,7 @@ export async function clearTableOrders(
   paymentMode: PaymentMethod = 'Cash',
   splitPayment?: { cashAmount?: number; upiAmount?: number; cardAmount?: number }
 ): Promise<ClearTableResult> {
+  await assertAdminSession();
   const cleanTable = String(tableNumber || '').trim();
   const normalizeTable = (tbl: any): string => {
     if (!tbl) return '';
@@ -2342,12 +2469,18 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
       return { success: false, error: 'Order not found' };
     }
     const order = matchedOrder;
-
-    // Validate ownership token if provided, but NEVER block read-only tracking with 403
-    // In dining / restaurant tracking, anyone with the Order ID or receipt can track their food status
+    const isAdmin = await isCurrentUserAdmin();
     const isOwner = Boolean(
       trackingToken && order.trackingToken && trackingToken === order.trackingToken
     );
+
+    // Security: Only the verified order owner or authenticated POS staff can access receipt details
+    if (!isAdmin && !isOwner) {
+      return {
+        success: false,
+        error: 'Order verification token is required to view order details',
+      };
+    }
 
     return {
       success: true,
@@ -2621,6 +2754,7 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
  * Archives current totals into daily reports and clears completed orders from active view.
  */
 export async function resetDailyShift(): Promise<{ success: boolean; report: DailyReportSummary }> {
+  await assertAdminSession();
   const currentBusinessDate = getBusinessDateKey();
   const orders = await getOrders(true);
   const report = computeZReportFromOrders(orders, currentBusinessDate, false);
@@ -2811,9 +2945,11 @@ export async function printSilentViaWindows(
 // ==========================================
 
 export async function getDatabaseMetricsAction() {
+  await assertAdminSession();
   return await getDatabaseStorageMetrics(getActiveOutletId());
 }
 
 export async function triggerDatabaseRetentionAction(forceCheck = false) {
+  await assertAdminSession();
   return await runMongoRetentionCheck(getActiveOutletId(), forceCheck);
 }

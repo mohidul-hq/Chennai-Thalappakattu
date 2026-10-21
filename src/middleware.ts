@@ -1,17 +1,23 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { verifySessionToken } from '@/lib/session';
 
-export function middleware(request: NextRequest) {
+export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   // Protect /admin routes except /admin/login and static assets
   if (pathname.startsWith('/admin') && !pathname.startsWith('/admin/login')) {
     const authCookie = request.cookies.get('admin_session');
+    const isValid = await verifySessionToken(authCookie?.value);
 
-    if (!authCookie || authCookie.value !== 'authenticated') {
+    if (!isValid) {
       const loginUrl = new URL('/admin/login', request.url);
       loginUrl.searchParams.set('from', pathname);
-      return NextResponse.redirect(loginUrl);
+      const res = NextResponse.redirect(loginUrl);
+      if (authCookie) {
+        res.cookies.delete('admin_session');
+      }
+      return res;
     }
   }
 

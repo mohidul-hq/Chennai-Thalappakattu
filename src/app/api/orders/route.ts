@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { placeOrderCore } from '@/app/actions';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { verifySessionToken } from '@/lib/session';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,7 +37,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const isAdmin = req.cookies.get('admin_session')?.value === 'authenticated';
+    const isAdmin = await verifySessionToken(req.cookies.get('admin_session')?.value);
     const headerDeviceId = req.headers.get('x-device-id');
     const cookieDeviceId = req.cookies.get('shifa_customer_device_id')?.value;
     const deviceId = String(orderData.deviceId || headerDeviceId || cookieDeviceId || '').trim();

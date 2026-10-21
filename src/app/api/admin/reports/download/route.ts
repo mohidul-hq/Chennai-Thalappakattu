@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
 import { get7DayZReports, getDailySalesSummary, getSettings, getOrders } from '@/app/actions';
 import { getBusinessDateKey } from '@/lib/reports';
+import { verifySessionToken } from '@/lib/session';
 
 function escapeCsv(val: any): string {
   const str = String(val ?? '');
@@ -14,7 +15,7 @@ function escapeCsv(val: any): string {
 export async function GET(req: NextRequest) {
   try {
     const cookieStore = await cookies();
-    const isAdmin = cookieStore.get('admin_session')?.value === 'authenticated';
+    const isAdmin = await verifySessionToken(cookieStore.get('admin_session')?.value);
     if (!isAdmin) {
       return NextResponse.json({ error: 'Unauthorized: Admin login required' }, { status: 401 });
     }

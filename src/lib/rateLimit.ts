@@ -89,17 +89,18 @@ export function checkRateLimit(
 export function getClientIp(req: Request | { headers: Headers }): string {
   try {
     const headers = req.headers;
+    const cfConnectingIp = headers.get('cf-connecting-ip');
+    if (cfConnectingIp) return cfConnectingIp.trim();
+
+    const xRealIp = headers.get('x-real-ip');
+    if (xRealIp) return xRealIp.trim();
+
     const xForwardedFor = headers.get('x-forwarded-for');
     if (xForwardedFor) {
       // First IP in comma-separated chain is the client
       const ip = xForwardedFor.split(',')[0].trim();
       if (ip) return ip;
     }
-    const cfConnectingIp = headers.get('cf-connecting-ip');
-    if (cfConnectingIp) return cfConnectingIp.trim();
-
-    const xRealIp = headers.get('x-real-ip');
-    if (xRealIp) return xRealIp.trim();
   } catch {
     // ignore
   }
