@@ -3,8 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { loginAdmin } from '@/app/actions';
-import { Lock, WifiOff, ShieldCheck } from 'lucide-react';
-import FlowPosLogo from '@/components/FlowPosLogo';
+import { WifiOff, ShieldCheck } from 'lucide-react';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -102,13 +101,10 @@ export default function LoginPage() {
       <div className="w-full max-w-[400px] bg-card border border-border rounded-2xl shadow-xl overflow-hidden">
         
         <div className="p-8 pb-6 flex flex-col items-center text-center border-b border-border bg-muted/20">
-          <div className="mb-3 flex justify-center">
-            <FlowPosLogo size={76} iconOnly={true} />
-          </div>
           <h1 className="text-3xl font-black tracking-tight text-foreground flex items-center justify-center gap-1">
             Flow<span className="text-primary">POS</span>
           </h1>
-          <p className="text-xs text-muted-foreground mt-1 font-medium">
+          <p className="text-xs text-muted-foreground mt-1.5 font-medium">
             Sign in to manage your restaurant console & orders
           </p>
           {isOffline && (
