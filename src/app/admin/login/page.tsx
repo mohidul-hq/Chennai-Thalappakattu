@@ -103,7 +103,7 @@ export default function LoginPage() {
         
         <div className="p-8 pb-6 flex flex-col items-center text-center border-b border-border bg-muted/20">
           <div className="mb-3 flex justify-center">
-            <FlowPosLogo size={58} iconOnly={true} />
+            <FlowPosLogo size={76} iconOnly={true} />
           </div>
           <h1 className="text-3xl font-black tracking-tight text-foreground flex items-center justify-center gap-1">
             Flow<span className="text-primary">POS</span>
