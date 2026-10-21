@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useState, useRef } from 'react';
-import { Gift, CheckCircle, ArrowLeft, Star } from 'lucide-react';
+import { Gift, CheckCircle, ArrowLeft, Star, Loader2 } from 'lucide-react';
+import { verifyLoyaltyStaffPin } from '@/app/actions';
 
 const InstagramIcon = ({ className }: { className?: string }) => (
   <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" className={className}>
@@ -220,18 +221,30 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
     setPinError('');
   };
 
-  const submitPin = () => {
-    const correctPin = settings.staffPin || '1234';
-    if (pinInput === correctPin) {
-      const newStamps = stamps + 1;
-      setStamps(newStamps);
-      setJustEarned(true);
-      setCanClaim(false);
-      setShowPinModal(false);
-      localStorage.setItem('loyalty_stamps', newStamps.toString());
-      localStorage.setItem('loyalty_lastVisitTime', Date.now().toString());
-    } else {
-      setPinError('Incorrect PIN. Please ask staff.');
+  const [isSubmittingPin, setIsSubmittingPin] = useState(false);
+
+  const submitPin = async () => {
+    if (!pinInput || pinInput.length < 4 || isSubmittingPin) return;
+    setIsSubmittingPin(true);
+    setPinError('');
+
+    try {
+      const res = await verifyLoyaltyStaffPin(pinInput);
+      if (res.success) {
+        const newStamps = stamps + 1;
+        setStamps(newStamps);
+        setJustEarned(true);
+        setCanClaim(false);
+        setShowPinModal(false);
+        localStorage.setItem('loyalty_stamps', newStamps.toString());
+        localStorage.setItem('loyalty_lastVisitTime', Date.now().toString());
+      } else {
+        setPinError(res.error || 'Incorrect PIN. Please ask staff.');
+      }
+    } catch {
+      setPinError('Unable to verify PIN. Please try again.');
+    } finally {
+      setIsSubmittingPin(false);
     }
   };
 
@@ -546,8 +559,10 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
               </button>
               <button 
                 onClick={submitPin}
-                className="flex-1 bg-primary text-primary-foreground py-3 rounded-xl font-bold hover:bg-primary/90 transition-colors"
+                disabled={isSubmittingPin || pinInput.length < 4}
+                className="flex-1 bg-primary text-primary-foreground py-3 rounded-xl font-bold hover:bg-primary/90 transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
               >
+                {isSubmittingPin && <Loader2 className="w-4 h-4 animate-spin" />}
                 Confirm
               </button>
             </div>

@@ -5,12 +5,11 @@ import { Readable } from 'stream';
 import { getSettings } from '@/app/actions';
 
 // GitHub Release Assets for Hotel POS Desktop executables
-const GITHUB_REPO = 'mohidul-hq/MenuCodeBase';
+const GITHUB_REPO = process.env.GITHUB_REPO || 'mohidul-hq/MenuCodeBase';
 const ASSET_IDS = {
   standalone: '634329011', // Hotel-POS.exe (111 MB)
   installer: '634333229',  // Hotel-POS-Setup.exe (111 MB)
 };
-const DEFAULT_GH_TOKEN = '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';
 
 function findLocalExecutable(isInstaller: boolean): string | null {
   const specificCandidates = isInstaller
@@ -72,7 +71,11 @@ function findLocalExecutable(isInstaller: boolean): string | null {
 
 async function getRemoteSignedUrl(isInstaller: boolean): Promise<string | null> {
   const assetId = isInstaller ? ASSET_IDS.installer : ASSET_IDS.standalone;
-  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || DEFAULT_GH_TOKEN;
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+
+  if (!token) {
+    return null;
+  }
 
   try {
     const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/assets/${assetId}`, {

@@ -387,7 +387,7 @@ export async function getSettings() {
     try {
       const redisVisitors = await redis.get(`${getRedisPrefix()}:visitors`);
       if (redisVisitors) {
-        return {
+        settings = {
           ...settings,
           visitors: parseInt(redisVisitors, 10) || settings.visitors || 0,
         };
@@ -396,13 +396,59 @@ export async function getSettings() {
       // ignore redis error
     }
   }
+
+  // Security: Protect staff PIN from public leakage unless authenticated as admin
+  const isAdmin = await isCurrentUserAdmin();
+  if (!isAdmin && settings?.loyalty?.staffPin) {
+    const sanitizedLoyalty = { ...settings.loyalty };
+    delete sanitizedLoyalty.staffPin;
+    settings = { ...settings, loyalty: sanitizedLoyalty };
+  }
+
   return settings;
 }
 
 export async function getLoyaltySettings() {
   const db = await getDb();
-  const loyalty = db.settings?.loyalty || { enabled: false };
+  const loyalty = db.settings?.loyalty ? { ...db.settings.loyalty } : { enabled: false };
+  // Security: Never serialize staff PIN to public client browser
+  delete loyalty.staffPin;
   return { ...loyalty, social: db.settings?.social };
+}
+
+export async function verifyLoyaltyStaffPin(pin: string): Promise<{ success: boolean; error?: string }> {
+  try {
+    const headersList = await headers();
+    const rawIp =
+      headersList.get('cf-connecting-ip') ||
+      headersList.get('x-real-ip') ||
+      headersList.get('x-forwarded-for')?.split(',')[0].trim() ||
+      '127.0.0.1';
+
+    // Rate limit: max 5 PIN attempts per 10 minutes
+    const rl = checkRateLimit(`loyalty_pin:${rawIp}`, 5, 600);
+    if (!rl.success) {
+      return { success: false, error: `Too many PIN attempts. Please wait ${rl.resetSeconds} seconds before trying again.` };
+    }
+
+    const cleanPin = String(pin || '').trim();
+    if (!cleanPin) {
+      return { success: false, error: 'PIN is required' };
+    }
+
+    const db = await getDb();
+    const correctPin = String(db.settings?.loyalty?.staffPin || '1234').trim();
+
+    const bufA = Buffer.from(cleanPin);
+    const bufB = Buffer.from(correctPin);
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+      return { success: false, error: 'Incorrect PIN. Please ask staff.' };
+    }
+
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: 'Verification failed' };
+  }
 }
 
 // Debounced visitor tracking batcher to avoid rewriting data.json on every guest visit
@@ -607,17 +653,39 @@ export async function updateSettings(settingsData: any) {
 }
 
 export async function verifyMaintenancePassword(password: string): Promise<{ success: boolean; error?: string }> {
-  const envPass = process.env.MAINTENANCE_PASSWORD;
-  if (!envPass || password !== envPass) {
-    return { success: false, error: 'Invalid maintenance password' };
+  try {
+    const headersList = await headers();
+    const rawIp =
+      headersList.get('cf-connecting-ip') ||
+      headersList.get('x-real-ip') ||
+      headersList.get('x-forwarded-for')?.split(',')[0].trim() ||
+      '127.0.0.1';
+
+    const rl = checkRateLimit(`maint_pw:${rawIp}`, 5, 900);
+    if (!rl.success) {
+      return { success: false, error: `Too many password attempts. Please try again in ${rl.resetSeconds} seconds.` };
+    }
+
+    const envPass = process.env.MAINTENANCE_PASSWORD;
+    if (!envPass || !password) {
+      return { success: false, error: 'Invalid maintenance password' };
+    }
+
+    const bufA = Buffer.from(String(password).trim());
+    const bufB = Buffer.from(String(envPass).trim());
+    if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
+      return { success: false, error: 'Invalid maintenance password' };
+    }
+    return { success: true };
+  } catch (err: any) {
+    return { success: false, error: 'Verification failed' };
   }
-  return { success: true };
 }
 
 export async function toggleMaintenanceMode(password: string, status: boolean) {
-  const envPass = process.env.MAINTENANCE_PASSWORD;
-  if (!envPass || password !== envPass) {
-    return { success: false, error: 'Invalid password' };
+  const verified = await verifyMaintenancePassword(password);
+  if (!verified.success) {
+    return { success: false, error: verified.error || 'Invalid maintenance password' };
   }
 
   const db = await getDb();
@@ -795,7 +863,7 @@ async function maybeCheckAutoResetShift(): Promise<void> {
   }
 }
 
-export async function getOrders(skipShiftCheck = false): Promise<any[]> {
+async function getOrdersInternal(skipShiftCheck = false): Promise<any[]> {
   if (!skipShiftCheck) {
     await maybeCheckAutoResetShift();
   }
@@ -869,11 +937,21 @@ export async function getOrders(skipShiftCheck = false): Promise<any[]> {
   }
 }
 
+/**
+ * Public Server Action for fetching active orders.
+ * Strictly requires verified admin session.
+ */
+export async function getOrders(skipShiftCheck = false): Promise<any[]> {
+  await assertAdminSession();
+  return await getOrdersInternal(skipShiftCheck);
+}
+
 export async function getOrderBadgeCount(): Promise<BadgeCounts> {
+  await assertAdminSession();
   if (ordersMemoryCache?.badgeCounts) {
     return ordersMemoryCache.badgeCounts;
   }
-  const orders = await getOrders();
+  const orders = await getOrdersInternal();
   if (ordersMemoryCache?.badgeCounts) {
     return ordersMemoryCache.badgeCounts;
   }
@@ -918,7 +996,7 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
   }
 }
 
-export async function getArchivedOrders(limit = 100): Promise<any[]> {
+async function getArchivedOrdersInternal(limit = 100): Promise<any[]> {
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
     try {
@@ -938,6 +1016,15 @@ export async function getArchivedOrders(limit = 100): Promise<any[]> {
   } catch {
     return [];
   }
+}
+
+/**
+ * Public Server Action for fetching archived orders.
+ * Strictly requires verified admin session.
+ */
+export async function getArchivedOrders(limit = 100): Promise<any[]> {
+  await assertAdminSession();
+  return await getArchivedOrdersInternal(limit);
 }
 
 async function saveOrders(orders: any[]): Promise<void> {
@@ -1127,7 +1214,7 @@ export async function placeOrderCore(
       }
     }
 
-    const orders = await getOrders();
+    const orders = await getOrdersInternal();
     const existing = orders.find((o: any) =>
       o.idempotencyKey === safeIdempotencyKey ||
       (Array.isArray(o.idempotencyKeys) && o.idempotencyKeys.includes(safeIdempotencyKey))
@@ -2016,6 +2103,7 @@ export async function updateOrderCustomerInfo(
   customerName: string,
   customerPhone?: string
 ): Promise<UpdateCustomerInfoResult> {
+  await assertAdminSession();
   const cleanOrderId = String(orderId || '').trim();
   const cleanName = String(customerName || '').trim();
   if (!cleanOrderId) {
@@ -2202,6 +2290,7 @@ export async function clearClientOrder(
   paymentMode: PaymentMethod = 'Cash',
   splitPayment?: { cashAmount?: number; upiAmount?: number; cardAmount?: number }
 ): Promise<ClearClientResult> {
+  await assertAdminSession();
   const cleanOrderId = String(orderId || '').trim();
   if (!cleanOrderId) {
     return { success: false, error: 'Order ID is required to clear client order.' };
@@ -2250,6 +2339,7 @@ export async function clearClientOrder(
 }
 
 export async function syncOfflineOrders(offlineOrders: any[]) {
+  await assertAdminSession();
   if (!Array.isArray(offlineOrders) || offlineOrders.length === 0) {
     return { success: true, syncedIds: [], alreadyExistsIds: [], errors: [] };
   }
@@ -2261,7 +2351,7 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
   const errors: string[] = [];
 
   return await ordersLock.runExclusive(async () => {
-    const orders = await getOrders(true);
+    const orders = await getOrdersInternal(true);
     let ordersModified = false;
 
     for (const rawOrder of offlineOrders) {
@@ -2374,6 +2464,7 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
 }
 
 export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
+  await assertAdminSession();
   if (!Array.isArray(statusUpdates) || statusUpdates.length === 0) {
     return { success: true, syncedIds: [] };
   }
@@ -2381,7 +2472,7 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
   const syncedIds: string[] = [];
 
   await ordersLock.runExclusive(async () => {
-    const orders = await getOrders(true);
+    const orders = await getOrdersInternal(true);
     let modified = false;
 
     for (const update of statusUpdates) {
@@ -2428,7 +2519,7 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
     }
 
     // Always fetch fresh orders to guarantee disk mtime / Redis synchronization
-    const orders = await getOrders();
+    const orders = await getOrdersInternal();
     const upperId = cleanId.toUpperCase();
 
     // Robust matching across various user inputs:
@@ -2450,7 +2541,7 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
     // If not in active memory, check the permanent orders history archive
     if (!matchedOrder) {
       try {
-        const archived = await getArchivedOrders(5000);
+        const archived = await getArchivedOrdersInternal(5000);
         matchedOrder = archived.find((o: any) => {
           if (!o) return false;
           const oid = String(o.id || '').trim().toUpperCase();
@@ -2526,9 +2617,10 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
  * Guarantees cashiers and managers can find and reprint past orders even from days ago.
  */
 export async function searchOrdersAcrossHistory(query: string, limit = 50): Promise<any[]> {
+  await assertAdminSession();
   const cleanQ = String(query || '').trim().toLowerCase();
-  const activeOrders = await getOrders(true);
-  const archivedOrders = await getArchivedOrders(5000);
+  const activeOrders = await getOrdersInternal(true);
+  const archivedOrders = await getArchivedOrdersInternal(5000);
 
   const all = [...activeOrders, ...archivedOrders];
   const seenIds = new Set<string>();
@@ -2576,8 +2668,9 @@ export async function getLatestOrderTimestamp() {
 }
 
 export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
+  await assertAdminSession();
   await ordersLock.runExclusive(async () => {
-    const orders = await getOrders();
+    const orders = await getOrdersInternal();
     const index = orders.findIndex((o: any) => o.id === orderId);
     if (index !== -1) {
       if (type === 'bill') {
@@ -2594,7 +2687,7 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
 }
 
 export async function getNextInvoiceNumber(): Promise<string> {
-  const orders = await getOrders();
+  const orders = await getOrdersInternal();
   let maxSeq = 0;
 
   for (const o of orders) {
@@ -2610,7 +2703,7 @@ export async function getNextInvoiceNumber(): Promise<string> {
 
   // Check archive as well to ensure continuous monotonically increasing invoice sequence
   try {
-    const archived = await getArchivedOrders(2000);
+    const archived = await getArchivedOrdersInternal(2000);
     for (const a of archived) {
       if (a && a.invoiceNo) {
         const match = String(a.invoiceNo).match(/INV-(?:.*-)?(\d+)/i);
@@ -2784,11 +2877,13 @@ export async function resetDailyShift(): Promise<{ success: boolean; report: Dai
 
 /**
  * Retrieves Z-Reports for the last 7 business days.
+ * Strictly requires verified admin session.
  */
 export async function get7DayZReports(): Promise<DailyReportSummary[]> {
+  await assertAdminSession();
   await checkAndAutoResetShift();
   const store = await getDailyReportsStore();
-  const orders = await getOrders();
+  const orders = await getOrdersInternal();
   const currentBusinessDate = getBusinessDateKey();
 
   const archivedToday = store.reports.find(r => r.dateKey === currentBusinessDate);
@@ -2838,9 +2933,10 @@ export async function get7DayZReports(): Promise<DailyReportSummary[]> {
 }
 
 export async function getDailySalesSummary(targetDateKey?: string): Promise<any> {
+  await assertAdminSession();
   await checkAndAutoResetShift();
   const dateKey = targetDateKey || getBusinessDateKey();
-  const orders = await getOrders();
+  const orders = await getOrdersInternal();
   const store = await getDailyReportsStore();
   const archivedToday = store.reports.find(r => r.dateKey === dateKey);
   const liveShiftReport = computeZReportFromOrders(orders, dateKey);
@@ -2886,6 +2982,7 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
 }
 
 export async function getInstalledWindowsPrinters(): Promise<string[]> {
+  await assertAdminSession();
   if (process.platform !== 'win32') return [];
   try {
     const { stdout } = await execPromise(
@@ -2907,8 +3004,15 @@ export async function printSilentViaWindows(
   textContent: string,
   printerName?: string
 ): Promise<{ success: boolean; message?: string }> {
+  await assertAdminSession();
   if (process.platform !== 'win32') {
     return { success: false, message: 'Direct Windows spooler is only supported on Windows.' };
+  }
+
+  // Security: strict regex validation on printerName to prevent PowerShell injection
+  const cleanPrinter = printerName ? printerName.trim() : '';
+  if (cleanPrinter && !/^[a-zA-Z0-9_\-\s.()]+$/.test(cleanPrinter)) {
+    return { success: false, message: 'Invalid printer name characters.' };
   }
 
   return await windowsPrinterLock.runExclusive(async () => {
@@ -2919,7 +3023,7 @@ export async function printSilentViaWindows(
       const feedAndCut = '\r\n\x1B\x64\x03\x1D\x56\x01\r\n';
       await fs.writeFile(tempFile, textContent + feedAndCut, 'utf-8');
 
-      const printerArg = printerName && printerName.trim() ? `-Name "${printerName.replace(/"/g, '`"')}"` : '';
+      const printerArg = cleanPrinter ? `-Name "${cleanPrinter.replace(/"/g, '`"')}"` : '';
       const cmd = `powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -LiteralPath '${tempFile.replace(/'/g, "''")}' -Raw | Out-Printer ${printerArg}"`;
 
       await execPromise(cmd, { timeout: 8000 });

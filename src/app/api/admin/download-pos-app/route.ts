@@ -1,14 +1,33 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import { getSettings } from '@/app/actions';
 import { buildWindowsAppPackage } from '@/lib/zip/buildWindowsAppPackage';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+
+function safeCompare(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
 export async function POST(req: NextRequest) {
   try {
+    const clientIp = getClientIp(req);
+    const rl = checkRateLimit(`maint_dl:${clientIp}`, 10, 600);
+    if (!rl.success) {
+      return NextResponse.json(
+        { error: `Too many attempts. Please try again in ${rl.resetSeconds} seconds.` },
+        { status: 429 }
+      );
+    }
+
     const body = await req.json();
     const { password, webAppUrl } = body || {};
 
     const envPass = process.env.MAINTENANCE_PASSWORD;
-    if (!envPass || password !== envPass) {
+    if (!envPass || !safeCompare(password, envPass)) {
       return NextResponse.json({ error: 'Invalid maintenance password' }, { status: 401 });
     }
 
@@ -43,12 +62,21 @@ export async function POST(req: NextRequest) {
 
 export async function GET(req: NextRequest) {
   try {
+    const clientIp = getClientIp(req);
+    const rl = checkRateLimit(`maint_dl:${clientIp}`, 10, 600);
+    if (!rl.success) {
+      return NextResponse.json(
+        { error: `Too many attempts. Please try again in ${rl.resetSeconds} seconds.` },
+        { status: 429 }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     const password = searchParams.get('password');
     const webAppUrl = searchParams.get('webAppUrl') || searchParams.get('url');
 
     const envPass = process.env.MAINTENANCE_PASSWORD;
-    if (!envPass || password !== envPass) {
+    if (!envPass || !safeCompare(password, envPass)) {
       return NextResponse.json({ error: 'Invalid maintenance password' }, { status: 401 });
     }
 
