@@ -3,7 +3,8 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { loginAdmin } from '@/app/actions';
-import { Lock, WifiOff, Zap, ShieldCheck } from 'lucide-react';
+import { Lock, WifiOff, ShieldCheck } from 'lucide-react';
+import FlowPosLogo from '@/components/FlowPosLogo';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -101,8 +102,8 @@ export default function LoginPage() {
       <div className="w-full max-w-[400px] bg-card border border-border rounded-2xl shadow-xl overflow-hidden">
         
         <div className="p-8 pb-6 flex flex-col items-center text-center border-b border-border bg-muted/20">
-          <div className="w-14 h-14 bg-gradient-to-tr from-primary via-primary to-blue-600 text-primary-foreground rounded-2xl flex items-center justify-center mb-3 shadow-lg shadow-primary/25">
-            <Zap className="w-7 h-7 fill-current" />
+          <div className="mb-3 flex justify-center">
+            <FlowPosLogo size={58} iconOnly={true} />
           </div>
           <h1 className="text-3xl font-black tracking-tight text-foreground flex items-center justify-center gap-1">
             Flow<span className="text-primary">POS</span>
