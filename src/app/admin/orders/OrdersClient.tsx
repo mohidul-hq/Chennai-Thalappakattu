@@ -17,6 +17,7 @@ import {
   BellOff,
   Volume2,
   CheckCircle,
+  XCircle,
   ChefHat,
   Clock,
   X,
@@ -81,9 +82,9 @@ export default function OrdersClient({
   const [autoPrintKitchenEnabled, setAutoPrintKitchenEnabled] = useState(false);
   const [autoPrintFrontDeskEnabled, setAutoPrintFrontDeskEnabled] = useState(false);
   const [syncState, setSyncState] = useState<OfflineSyncState>(offlineSyncEngine.getState());
-  const [stationTab, setStationTab] = useState<'all' | 'new' | 'preparing' | 'completed'>('all');
+  const [stationTab, setStationTab] = useState<'all' | 'new' | 'preparing' | 'completed' | 'cancelled'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [orderFilter, setOrderFilter] = useState<'all' | 'running' | 'billed' | 'takeaway' | 'dinein'>('all');
+  const [orderFilter, setOrderFilter] = useState<'all' | 'running' | 'billed' | 'takeaway' | 'dinein' | 'cancelled'>('all');
   const [tick, setTick] = useState(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -381,10 +382,26 @@ export default function OrdersClient({
     mergeWithOfflineOrders(initialOrders).then(setOrders);
   }, [initialOrders]);
 
-  const handleUpdateStatus = async (id: string, newStatus: string) => {
+  const handleUpdateStatus = async (id: string, newStatus: string, reason?: string) => {
     const now = Date.now();
+    const cleanReason = String(reason || 'Cancelled by staff').trim();
     // 1. Optimistic UI update
-    setOrders(prev => prev.map(o => (o.id === id ? { ...o, status: newStatus, updatedAt: now } : o)));
+    setOrders(prev =>
+      prev.map(o => {
+        if (o.id === id) {
+          return {
+            ...o,
+            status: newStatus,
+            updatedAt: now,
+            isSettled: newStatus === 'Cancelled' ? true : o.isSettled,
+            cancelledAt: newStatus === 'Cancelled' ? now : o.cancelledAt,
+            cancelReason: newStatus === 'Cancelled' ? cleanReason : o.cancelReason,
+            pendingKotBatch: newStatus === 'Cancelled' ? null : o.pendingKotBatch,
+          };
+        }
+        return o;
+      })
+    );
 
     // 2. Check if this is an offline order pending in local queue
     try {
@@ -392,6 +409,10 @@ export default function OrdersClient({
       const offlineMatch = offlineOrders.find(o => o.id === id);
       if (offlineMatch) {
         offlineMatch.status = newStatus as any;
+        if (newStatus === 'Cancelled') {
+          offlineMatch.isSettled = true;
+          (offlineMatch as any).cancelReason = cleanReason;
+        }
         await OfflineStorage.saveOfflineOrder(offlineMatch);
         offlineSyncEngine.broadcastQueueChange();
         addToast('info', `Order status updated locally to ${newStatus}`);
@@ -405,7 +426,7 @@ export default function OrdersClient({
     const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
     if (isOnline) {
       try {
-        await updateOrderStatus(id, newStatus);
+        await updateOrderStatus(id, newStatus, cleanReason);
         addToast('info', `Order status updated to ${newStatus}`);
       } catch (err) {
         console.warn('updateOrderStatus failed, queuing offline status update:', err);
@@ -751,6 +772,7 @@ export default function OrdersClient({
     const str = String(s || '').toLowerCase().trim();
     return str === 'completed' || str === 'ready' || str === 'served';
   };
+  const isCancelledStatus = (s?: string) => String(s || '').toLowerCase().trim() === 'cancelled';
 
   // Filter orders by search query and type filters
   const filteredOrders = useMemo(() => {
@@ -759,9 +781,11 @@ export default function OrdersClient({
 
       // Filter tab
       if (orderFilter === 'running') {
-        if (o.status === 'Completed' || o.isSettled) return false;
+        if (isCompletedStatus(o.status) || isCancelledStatus(o.status) || o.isSettled) return false;
       } else if (orderFilter === 'billed') {
-        if (!o.invoiceNo && !o.isSettled) return false;
+        if (isCancelledStatus(o.status) || (!o.invoiceNo && !o.isSettled)) return false;
+      } else if (orderFilter === 'cancelled') {
+        if (!isCancelledStatus(o.status)) return false;
       } else if (orderFilter === 'takeaway') {
         if (!String(o.tableNumber || '').toLowerCase().includes('takeaway')) return false;
       } else if (orderFilter === 'dinein') {
@@ -804,6 +828,25 @@ export default function OrdersClient({
       });
   }, [filteredOrders]);
 
+  // All cancelled orders, sorted by most recently cancelled first
+  const cancelledOrders = useMemo(() => {
+    return filteredOrders
+      .filter(o => isCancelledStatus(o.status))
+      .sort((a, b) => {
+        const timeB = Number(b.cancelledAt || b.updatedAt || b.createdAt || 0);
+        const timeA = Number(a.cancelledAt || a.updatedAt || a.createdAt || 0);
+        return timeB - timeA;
+      });
+  }, [filteredOrders]);
+
+  const runningOrdersCount = useMemo(() => {
+    return orders.filter(o => !isCompletedStatus(o.status) && !isCancelledStatus(o.status) && !o.isSettled).length;
+  }, [orders]);
+
+  const totalCancelledCount = useMemo(() => {
+    return orders.filter(o => isCancelledStatus(o.status)).length;
+  }, [orders]);
+
   // Calculate orders completed in today's business shift (2:00 AM local rollover)
   const currentBusinessDate = getBusinessDateKey();
   const completedTodayInSession = allCompletedOrders.filter(o => {
@@ -832,12 +875,15 @@ export default function OrdersClient({
     const isCompleted = isCompletedStatus(order.status);
     const isPrep = isPreparingStatus(order.status);
     const isNew = isNewStatus(order.status);
+    const isCancelled = isCancelledStatus(order.status);
 
     return (
       <div
         key={order.id}
         className={`bg-card border rounded-2xl shadow-xs overflow-hidden flex flex-col transition-all hover:shadow-md ${
-          isCompleted
+          isCancelled
+            ? 'border-rose-500/40 hover:border-rose-500/70 shadow-rose-500/5 bg-rose-500/[0.02]'
+            : isCompleted
             ? 'border-emerald-500/30 hover:border-emerald-500/60'
             : isPrep
             ? 'border-amber-500/40 hover:border-amber-500/70 shadow-amber-500/5'
@@ -847,7 +893,9 @@ export default function OrdersClient({
         {/* Top Ticket Header Banner */}
         <div
           className={`flex items-center justify-between px-4 py-3 border-b ${
-            isNew
+            isCancelled
+              ? 'bg-rose-500/15 border-rose-500/30'
+              : isNew
               ? 'bg-blue-500/10 border-blue-500/20'
               : isPrep
               ? 'bg-amber-500/10 border-amber-500/20'
@@ -914,6 +962,11 @@ export default function OrdersClient({
             {isCompleted && (
               <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded-md shadow-2xs">
                 <CheckCircle className="w-2.5 h-2.5" /> Served
+              </span>
+            )}
+            {isCancelled && (
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded-md shadow-2xs">
+                <XCircle className="w-2.5 h-2.5" /> CANCELLED
               </span>
             )}
           </div>
@@ -1066,64 +1119,104 @@ export default function OrdersClient({
 
         {/* Interactive Status Indicator & Action Bar */}
         <div className="flex items-center justify-between gap-2 px-4 pb-3.5 pt-2.5 bg-muted/15 border-t border-border/70">
-          {isNew && (
-            <button
-              onClick={() => handleUpdateStatus(order.id, 'Preparing')}
-              className="flex-1 flex items-center justify-between gap-2 bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-black shadow-sm transition-all active:scale-95 cursor-pointer min-h-[42px] group"
-              title="Send order to Kitchen now"
-            >
-              <div className="flex items-center gap-2 truncate">
-                <ChefHat className="w-4 h-4 shrink-0" />
-                <span className="truncate">Send to Kitchen</span>
+          {isCancelled ? (
+            <div className="flex-1 flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
+              <div className="flex items-center gap-2 bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 px-3 py-2 rounded-xl text-xs font-bold min-h-[42px] flex-1 min-w-0">
+                <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-bold">Order Cancelled</div>
+                  <div className="text-[10px] font-normal text-muted-foreground truncate">
+                    {order.cancelReason || 'Cancelled by staff'}
+                  </div>
+                </div>
               </div>
-              <span className="text-[10px] font-black uppercase opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
-                Start &rarr;
-              </span>
-            </button>
-          )}
-          {isPrep && (
-            <button
-              onClick={() => handleUpdateStatus(order.id, 'Completed')}
-              className="flex-1 flex items-center justify-between gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-black shadow-sm transition-all active:scale-95 cursor-pointer min-h-[42px] group"
-              title="Mark order Ready and Served"
-            >
-              <div className="flex items-center gap-2 truncate">
-                <CheckCircle className="w-4 h-4 shrink-0" />
-                <span className="truncate">Mark Ready &amp; Served</span>
-              </div>
-              <span className="text-[10px] font-black uppercase opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
-                Done &rarr;
-              </span>
-            </button>
-          )}
-          {isCompleted && (
-            <div className="flex-1 flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-bold min-h-[42px]">
-              <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-              <span className="truncate text-xs font-bold">Completed &bull; Served</span>
-            </div>
-          )}
-          {(isNew || isPrep) && (
-            <button
-              onClick={async () => {
-                if (confirm(`Cancel Order ${order.id}? A cancellation ticket will be sent to the kitchen.`)) {
-                  handleUpdateStatus(order.id, 'Cancelled');
+              <button
+                type="button"
+                onClick={async () => {
                   try {
                     await PrinterService.printKOTCancellation({
                       id: order.id,
                       tableNumber: order.tableNumber,
                       items: order.items,
                     });
-                    addToast('info', `Order ${order.id} cancelled & kitchen ticket printed.`);
+                    addToast('info', `Reprinted cancellation ticket for ${order.id}`);
                   } catch (err) {
                     console.warn('Failed to print cancellation ticket:', err);
                   }
-                }
-              }}
-              className="w-10 h-10 flex items-center justify-center border border-red-500/30 text-red-500 hover:bg-red-500/10 rounded-xl active:scale-95 transition-all shrink-0 cursor-pointer"
-              title="Cancel Order (Sends VOID ticket to kitchen)"
-            >
-              <X className="w-4 h-4" />
-            </button>
+                }}
+                className="px-3 py-2 border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs active:scale-95"
+                title="Reprint Kitchen Cancellation Ticket"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>Reprint Void</span>
+              </button>
+            </div>
+          ) : (
+            <>
+              {isNew && (
+                <button
+                  onClick={() => handleUpdateStatus(order.id, 'Preparing')}
+                  className="flex-1 flex items-center justify-between gap-2 bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-black shadow-sm transition-all active:scale-95 cursor-pointer min-h-[42px] group"
+                  title="Send order to Kitchen now"
+                >
+                  <div className="flex items-center gap-2 truncate">
+                    <ChefHat className="w-4 h-4 shrink-0" />
+                    <span className="truncate">Send to Kitchen</span>
+                  </div>
+                  <span className="text-[10px] font-black uppercase opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
+                    Start &rarr;
+                  </span>
+                </button>
+              )}
+              {isPrep && (
+                <button
+                  onClick={() => handleUpdateStatus(order.id, 'Completed')}
+                  className="flex-1 flex items-center justify-between gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-black shadow-sm transition-all active:scale-95 cursor-pointer min-h-[42px] group"
+                  title="Mark order Ready and Served"
+                >
+                  <div className="flex items-center gap-2 truncate">
+                    <CheckCircle className="w-4 h-4 shrink-0" />
+                    <span className="truncate">Mark Ready &amp; Served</span>
+                  </div>
+                  <span className="text-[10px] font-black uppercase opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
+                    Done &rarr;
+                  </span>
+                </button>
+              )}
+              {isCompleted && (
+                <div className="flex-1 flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-bold min-h-[42px]">
+                  <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span className="truncate text-xs font-bold">Completed &bull; Served</span>
+                </div>
+              )}
+              {(isNew || isPrep) && (
+                <button
+                  onClick={async () => {
+                    const reason = prompt(
+                      `Cancel Order ${order.id}?\nEnter cancellation reason (optional):`,
+                      'Customer requested cancellation'
+                    );
+                    if (reason === null) return;
+                    const cleanReason = reason.trim() || 'Cancelled by staff';
+                    await handleUpdateStatus(order.id, 'Cancelled', cleanReason);
+                    try {
+                      await PrinterService.printKOTCancellation({
+                        id: order.id,
+                        tableNumber: order.tableNumber,
+                        items: order.items,
+                      });
+                      addToast('info', `Order ${order.id} cancelled & kitchen void ticket printed.`);
+                    } catch (err) {
+                      console.warn('Failed to print cancellation ticket:', err);
+                    }
+                  }}
+                  className="w-10 h-10 flex items-center justify-center border border-red-500/30 text-red-500 hover:bg-red-500/10 rounded-xl active:scale-95 transition-all shrink-0 cursor-pointer"
+                  title="Cancel Order (Sends VOID ticket to kitchen)"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -1383,7 +1476,7 @@ export default function OrdersClient({
             }`}
             title="Active / Running Dine-In Table Orders (Not yet billed)"
           >
-            Running ({orders.filter(o => o.status !== 'Completed' && !o.isSettled).length})
+            Running ({runningOrdersCount})
           </button>
           <button
             type="button"
@@ -1395,7 +1488,7 @@ export default function OrdersClient({
             }`}
             title="Settled Orders with Official Tax Invoice"
           >
-            Billed / Invoiced ({orders.filter(o => o.invoiceNo || o.isSettled).length})
+            Billed / Invoiced ({orders.filter(o => !isCancelledStatus(o.status) && (o.invoiceNo || o.isSettled)).length})
           </button>
           <button
             type="button"
@@ -1419,14 +1512,32 @@ export default function OrdersClient({
           >
             Parcel
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOrderFilter('cancelled');
+              setStationTab('cancelled');
+            }}
+            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+              orderFilter === 'cancelled'
+                ? 'bg-rose-600 text-white shadow-2xs'
+                : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
+            }`}
+            title="Cancelled and Voided Orders"
+          >
+            Cancelled ({totalCancelledCount})
+          </button>
         </div>
       </div>
 
       {/* Mobile/Tablet Station Segmented Tab Switcher (< lg) */}
-      <div className="flex lg:hidden items-center bg-card border border-border/80 rounded-2xl p-1 shadow-2xs gap-1">
+      <div className="flex lg:hidden items-center bg-card border border-border/80 rounded-2xl p-1 shadow-2xs gap-1 overflow-x-auto scrollbar-hide">
         <button
-          onClick={() => setStationTab('all')}
-          className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-bold transition-all text-center cursor-pointer ${
+          onClick={() => {
+            setStationTab('all');
+            if (orderFilter === 'cancelled') setOrderFilter('all');
+          }}
+          className={`flex-1 min-w-[50px] py-2 px-2.5 rounded-xl text-xs font-bold transition-all text-center cursor-pointer ${
             stationTab === 'all'
               ? 'bg-primary text-primary-foreground shadow-xs'
               : 'text-muted-foreground hover:text-foreground'
@@ -1435,8 +1546,11 @@ export default function OrdersClient({
           All
         </button>
         <button
-          onClick={() => setStationTab('new')}
-          className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          onClick={() => {
+            setStationTab('new');
+            if (orderFilter === 'cancelled') setOrderFilter('all');
+          }}
+          className={`flex-1 min-w-[65px] py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
             stationTab === 'new'
               ? 'bg-blue-600 text-white shadow-xs'
               : 'text-muted-foreground hover:text-foreground'
@@ -1452,8 +1566,11 @@ export default function OrdersClient({
           )}
         </button>
         <button
-          onClick={() => setStationTab('preparing')}
-          className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          onClick={() => {
+            setStationTab('preparing');
+            if (orderFilter === 'cancelled') setOrderFilter('all');
+          }}
+          className={`flex-1 min-w-[70px] py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
             stationTab === 'preparing'
               ? 'bg-amber-500 text-slate-950 shadow-xs'
               : 'text-muted-foreground hover:text-foreground'
@@ -1469,8 +1586,11 @@ export default function OrdersClient({
           )}
         </button>
         <button
-          onClick={() => setStationTab('completed')}
-          className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+          onClick={() => {
+            setStationTab('completed');
+            if (orderFilter === 'cancelled') setOrderFilter('all');
+          }}
+          className={`flex-1 min-w-[65px] py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
             stationTab === 'completed'
               ? 'bg-emerald-600 text-white shadow-xs'
               : 'text-muted-foreground hover:text-foreground'
@@ -1483,96 +1603,167 @@ export default function OrdersClient({
             {totalDoneTodayCount}
           </span>
         </button>
+        <button
+          onClick={() => {
+            setStationTab('cancelled');
+            setOrderFilter('cancelled');
+          }}
+          className={`flex-1 min-w-[75px] py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
+            stationTab === 'cancelled'
+              ? 'bg-rose-600 text-white shadow-xs'
+              : 'text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <span>Void</span>
+          {totalCancelledCount > 0 && (
+            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
+              stationTab === 'cancelled' ? 'bg-white/20 text-white' : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
+            }`}>
+              {totalCancelledCount}
+            </span>
+          )}
+        </button>
       </div>
 
-      {/* Kanban Board */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Column 1: New Orders */}
-        <div className={`flex-col gap-3 ${stationTab === 'all' || stationTab === 'new' ? 'flex' : 'hidden lg:flex'}`}>
-          <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
-            <h2 className="font-black text-sm flex items-center gap-2 text-foreground">
-              <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse" />
-              <span>New Orders</span>
-            </h2>
-            <span className="bg-blue-500/15 text-blue-700 dark:text-blue-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-blue-500/20">
-              {newOrders.length}
+      {/* Main Board View */}
+      {orderFilter === 'cancelled' || stationTab === 'cancelled' ? (
+        /* Dedicated Cancelled Orders Grid View */
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between p-3.5 rounded-xl bg-card border border-rose-500/30 shadow-2xs">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+              <h2 className="font-black text-sm text-foreground">Cancelled &amp; Voided Orders</h2>
+            </div>
+            <span className="bg-rose-500/15 text-rose-700 dark:text-rose-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-rose-500/20 shadow-2xs">
+              {cancelledOrders.length} Cancelled
             </span>
           </div>
-          {newOrders.length === 0 ? (
+
+          {cancelledOrders.length === 0 ? (
             <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
-              <Bell className="w-7 h-7 opacity-30" />
-              <p className="text-xs font-bold">No new orders waiting</p>
+              <CheckCircle className="w-7 h-7 opacity-30 text-emerald-500" />
+              <p className="text-xs font-bold">No cancelled orders found</p>
+              <p className="text-[11px] text-muted-foreground/70">All orders are running or completed smoothly</p>
             </div>
           ) : (
-            newOrders.map(renderOrderCard)
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {cancelledOrders.map(renderOrderCard)}
+            </div>
           )}
         </div>
-
-        {/* Column 2: In Kitchen */}
-        <div className={`flex-col gap-3 ${stationTab === 'all' || stationTab === 'preparing' ? 'flex' : 'hidden lg:flex'}`}>
-          <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
-            <h2 className="font-black text-sm flex items-center gap-2 text-foreground">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-              <span>In Kitchen</span>
-            </h2>
-            <span className="bg-amber-500/15 text-amber-700 dark:text-amber-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-amber-500/20">
-              {preparingOrders.length}
-            </span>
-          </div>
-          {preparingOrders.length === 0 ? (
-            <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
-              <ChefHat className="w-7 h-7 opacity-30" />
-              <p className="text-xs font-bold">Kitchen queue clear</p>
-            </div>
-          ) : (
-            preparingOrders.map(renderOrderCard)
-          )}
-        </div>
-
-        {/* Column 3: Completed */}
-        <div className={`flex-col gap-3 ${stationTab === 'all' || stationTab === 'completed' ? 'flex' : 'hidden lg:flex'}`}>
-          <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
-            <div className="flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              <h2 className="font-black text-sm text-foreground">Completed</h2>
-              <span className="text-[10px] font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded-md border border-border/60">
-                Latest 10
+      ) : (
+        /* Regular 3-Column Kanban Board */
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+          {/* Column 1: New Orders */}
+          <div className={`flex-col gap-3 ${stationTab === 'all' || stationTab === 'new' ? 'flex' : 'hidden lg:flex'}`}>
+            <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
+              <h2 className="font-black text-sm flex items-center gap-2 text-foreground">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse" />
+                <span>New Orders</span>
+              </h2>
+              <span className="bg-blue-500/15 text-blue-700 dark:text-blue-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-blue-500/20">
+                {newOrders.length}
               </span>
             </div>
-            <div className="flex items-center gap-2">
-              <span
-                className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-emerald-500/20 shadow-2xs"
-                title={`${totalDoneTodayCount} total orders completed today`}
-              >
-                {totalDoneTodayCount} Done Today
+            {newOrders.length === 0 ? (
+              <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
+                <Bell className="w-7 h-7 opacity-30" />
+                <p className="text-xs font-bold">No new orders waiting</p>
+              </div>
+            ) : (
+              newOrders.map(renderOrderCard)
+            )}
+          </div>
+
+          {/* Column 2: In Kitchen */}
+          <div className={`flex-col gap-3 ${stationTab === 'all' || stationTab === 'preparing' ? 'flex' : 'hidden lg:flex'}`}>
+            <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
+              <h2 className="font-black text-sm flex items-center gap-2 text-foreground">
+                <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                <span>In Kitchen</span>
+              </h2>
+              <span className="bg-amber-500/15 text-amber-700 dark:text-amber-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-amber-500/20">
+                {preparingOrders.length}
               </span>
             </div>
+            {preparingOrders.length === 0 ? (
+              <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
+                <ChefHat className="w-7 h-7 opacity-30" />
+                <p className="text-xs font-bold">Kitchen queue clear</p>
+              </div>
+            ) : (
+              preparingOrders.map(renderOrderCard)
+            )}
           </div>
-          {allCompletedOrders.length === 0 ? (
-            <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
-              <CheckCircle className="w-7 h-7 opacity-30" />
-              <p className="text-xs font-bold">No completed orders yet</p>
-              <p className="text-[11px] text-muted-foreground/70">Completed orders will preview here</p>
-            </div>
-          ) : (
-            <div className="flex flex-col gap-3">
-              {latestCompletedPreviews.map(renderOrderCard)}
 
-              {allCompletedOrders.length > 10 && (
-                <button
-                  type="button"
-                  onClick={() => setShowAllCompleted(prev => !prev)}
-                  className="w-full py-2.5 px-3 text-xs font-bold rounded-xl border border-dashed border-emerald-500/40 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+          {/* Column 3: Completed */}
+          <div className={`flex-col gap-3 ${stationTab === 'all' || stationTab === 'completed' ? 'flex' : 'hidden lg:flex'}`}>
+            <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                <h2 className="font-black text-sm text-foreground">Completed</h2>
+                <span className="text-[10px] font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded-md border border-border/60">
+                  Latest 10
+                </span>
+              </div>
+              <div className="flex items-center gap-2">
+                <span
+                  className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-emerald-500/20 shadow-2xs"
+                  title={`${totalDoneTodayCount} total orders completed today`}
                 >
-                  {showAllCompleted
-                    ? 'Show Latest 10 Previews Only'
-                    : `View All ${allCompletedOrders.length} Completed Orders`}
-                </button>
-              )}
+                  {totalDoneTodayCount} Done Today
+                </span>
+              </div>
             </div>
-          )}
+            {allCompletedOrders.length === 0 ? (
+              <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
+                <CheckCircle className="w-7 h-7 opacity-30" />
+                <p className="text-xs font-bold">No completed orders yet</p>
+                <p className="text-[11px] text-muted-foreground/70">Completed orders will preview here</p>
+              </div>
+            ) : (
+              <div className="flex flex-col gap-3">
+                {latestCompletedPreviews.map(renderOrderCard)}
+
+                {allCompletedOrders.length > 10 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllCompleted(prev => !prev)}
+                    className="w-full py-2.5 px-3 text-xs font-bold rounded-xl border border-dashed border-emerald-500/40 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
+                  >
+                    {showAllCompleted
+                      ? 'Show Latest 10 Previews Only'
+                      : `View All ${allCompletedOrders.length} Completed Orders`}
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+
+      {/* Cancelled Orders Quick Access Footer Link (if any exist and not already in cancelled view) */}
+      {totalCancelledCount > 0 && orderFilter !== 'cancelled' && stationTab !== 'cancelled' && (
+        <div className="mt-2 p-3 rounded-xl bg-rose-500/5 border border-rose-500/20 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <span className="w-2 h-2 rounded-full bg-rose-500" />
+            <span className="text-xs font-bold text-muted-foreground">
+              {totalCancelledCount} {totalCancelledCount === 1 ? 'order was' : 'orders were'} cancelled
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setOrderFilter('cancelled');
+              setStationTab('cancelled');
+            }}
+            className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer"
+          >
+            <span>View Cancelled Orders</span>
+            <span>&rarr;</span>
+          </button>
+        </div>
+      )}
 
       {/* Floating Toast Notification Stack */}
       <div className="fixed bottom-5 right-5 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none">

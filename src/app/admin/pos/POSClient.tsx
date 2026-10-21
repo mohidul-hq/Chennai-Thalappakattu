@@ -1426,6 +1426,51 @@ export default function POSClient({
                               <Banknote className="w-3 h-3" />
                               <span>Settle</span>
                             </button>
+
+                            {/* Cancel client order */}
+                            <button
+                              type="button"
+                              onClick={async (e) => {
+                                e.stopPropagation();
+                                const reason = prompt(
+                                  `Cancel Order ${clientOrd.id} for ${clientLabel}?\nEnter cancellation reason (optional):`,
+                                  'Customer cancelled'
+                                );
+                                if (reason === null) return;
+                                const cleanReason = reason.trim() || 'Cancelled by cashier';
+                                try {
+                                  await updateOrderStatus(clientOrd.id, 'Cancelled', cleanReason);
+                                  try {
+                                    await PrinterService.printKOTCancellation({
+                                      id: clientOrd.id,
+                                      tableNumber,
+                                      items: clientOrd.items,
+                                    });
+                                  } catch (printErr) {
+                                    console.warn('Failed to print cancellation ticket:', printErr);
+                                  }
+                                  if (settlingOrderId === clientOrd.id) {
+                                    setSettlingOrderId(null);
+                                    clearCart();
+                                    setCustomerName('');
+                                  }
+                                  const fresh = await getOrders();
+                                  setLiveOrders(fresh);
+                                  setSuccessToast(`Order ${clientOrd.id} cancelled & seat freed`);
+                                  setTimeout(() => setSuccessToast(''), 3000);
+                                } catch (err: any) {
+                                  alert('Failed to cancel order: ' + err.message);
+                                }
+                              }}
+                              className={`p-1 rounded-md transition-colors cursor-pointer ${
+                                isLoaded
+                                  ? 'hover:bg-white/20 text-white/80 hover:text-white'
+                                  : 'hover:bg-rose-500/20 text-muted-foreground hover:text-rose-600'
+                              }`}
+                              title={`Cancel ${clientLabel}'s order (Sends VOID ticket to kitchen)`}
+                            >
+                              <X className="w-3 h-3 text-rose-500" />
+                            </button>
                           </div>
                         );
                       })}

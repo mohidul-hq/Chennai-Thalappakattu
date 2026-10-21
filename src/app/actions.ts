@@ -1520,9 +1520,10 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
   return placeOrderCore(orderData, idempotencyKey, isAdmin, deviceId);
 }
 
-export async function updateOrderStatus(orderId: string, status: string) {
+export async function updateOrderStatus(orderId: string, status: string, reason?: string) {
   await assertAdminSession();
   const cleanId = String(orderId || '').trim();
+  const cleanReason = String(reason || 'Cancelled by staff').trim();
   await ordersLock.runExclusive(async () => {
     const orders = await getOrders(true);
     const index = orders.findIndex((o: any) => {
@@ -1534,12 +1535,27 @@ export async function updateOrderStatus(orderId: string, status: string) {
     if (index !== -1) {
       orders[index].status = status;
       orders[index].updatedAt = Date.now();
+      if (status === 'Cancelled') {
+        orders[index].isSettled = true; // Vacates dining table and removes from active running tabs
+        orders[index].cancelledAt = Date.now();
+        orders[index].cancelReason = cleanReason;
+        orders[index].pendingKotBatch = null;
+        if (Array.isArray(orders[index].items)) {
+          orders[index].items.forEach((it: any) => {
+            it.isVoided = true;
+            if (!it.voidReason) it.voidReason = cleanReason;
+          });
+        }
+      }
       await saveOrders(orders);
     }
   });
   revalidatePath('/admin');
   revalidatePath('/admin/orders');
+  revalidatePath('/admin/pos');
   revalidatePath('/order-status');
+  revalidatePath('/menu');
+  revalidatePath('/');
   return { success: true };
 }
 
@@ -2489,6 +2505,18 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
         if (!update.timestamp || update.timestamp >= currentUpdated) {
           orders[index].status = update.status;
           orders[index].updatedAt = update.timestamp || Date.now();
+          if (update.status === 'Cancelled') {
+            orders[index].isSettled = true;
+            orders[index].cancelledAt = update.timestamp || Date.now();
+            orders[index].cancelReason = 'Cancelled while offline';
+            orders[index].pendingKotBatch = null;
+            if (Array.isArray(orders[index].items)) {
+              orders[index].items.forEach((it: any) => {
+                it.isVoided = true;
+                if (!it.voidReason) it.voidReason = 'Cancelled while offline';
+              });
+            }
+          }
           modified = true;
         }
         syncedIds.push(update.id);
@@ -2504,6 +2532,9 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
 
   revalidatePath('/admin');
   revalidatePath('/admin/orders');
+  revalidatePath('/admin/pos');
+  revalidatePath('/order-status');
+  revalidatePath('/menu');
   return { success: true, syncedIds };
 }
 
@@ -2604,6 +2635,9 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
         totalRounds: order.totalRounds || (Array.isArray(order.kotBatches) ? order.kotBatches.length : 1),
         hasAddons: order.hasAddons || false,
         deviceId: order.deviceId || undefined,
+        cancelReason: order.cancelReason || undefined,
+        cancelledAt: order.cancelledAt || undefined,
+        isSettled: Boolean(order.isSettled),
         isOwner,
       },
     };

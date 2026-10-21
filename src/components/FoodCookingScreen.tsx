@@ -11,6 +11,7 @@ import {
   Plus,
   Flame,
   CheckCircle2,
+  XCircle,
   Clock,
   Heart,
   Share2,
@@ -123,14 +124,18 @@ export default function FoodCookingScreen({
 
   const displayTable = formatTableDisplay(order.tableNumber);
 
+  const isCancelled = String(order.status || '').toLowerCase().trim() === 'cancelled';
+
   return (
     <div className={`w-full flex flex-col bg-card border border-border rounded-3xl shadow-2xl overflow-hidden ${isModal ? 'max-h-[90vh]' : 'min-h-[500px]'}`}>
       
       {/* Top Header */}
       <div className="px-5 py-3.5 border-b border-border bg-muted/20 flex items-center justify-between shrink-0">
         <div className="flex items-center gap-2">
-          <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center font-bold">
-            <ChefHat className="w-4 h-4" />
+          <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold ${
+            isCancelled ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
+          }`}>
+            {isCancelled ? <XCircle className="w-4 h-4" /> : <ChefHat className="w-4 h-4" />}
           </div>
           <div>
             <div className="text-xs font-bold text-foreground">{displayTable}</div>
@@ -148,10 +153,17 @@ export default function FoodCookingScreen({
         </div>
 
         <div className="flex items-center gap-2">
-          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 text-[11px] font-bold">
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Order Placed</span>
-          </span>
+          {isCancelled ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 text-[11px] font-bold">
+              <XCircle className="w-3.5 h-3.5" />
+              <span>Order Cancelled</span>
+            </span>
+          ) : (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 text-[11px] font-bold">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              <span>Order Placed</span>
+            </span>
+          )}
           {onClose && (
             <button
               onClick={onClose}
@@ -168,44 +180,69 @@ export default function FoodCookingScreen({
       <div className="p-5 overflow-y-auto space-y-6 text-center">
 
         {/* --- ANIMATED FOOD ORDER & PACKING TRACKING VISUAL --- */}
-        <div className="relative py-3 flex flex-col items-center justify-center">
-          {/* Ambient Glow Aura */}
-          <div className="absolute w-52 h-52 rounded-full bg-gradient-to-tr from-amber-500/25 via-orange-500/20 to-emerald-500/20 blur-3xl pointer-events-none" />
-
-          {/* Loadings.gif Animated Display */}
-          <div className="relative z-10 w-44 h-44 sm:w-48 sm:h-48 rounded-3xl overflow-hidden shadow-2xl border border-amber-500/30 bg-card/80 backdrop-blur-md flex items-center justify-center p-2.5">
-            <img
-              src="/Loadings.gif"
-              alt="Food preparation and packing in progress"
-              className="w-full h-full object-contain rounded-2xl drop-shadow-md select-none pointer-events-none"
-            />
+        {isCancelled ? (
+          <div className="relative py-4 flex flex-col items-center justify-center">
+            <div className="absolute w-52 h-52 rounded-full bg-rose-500/15 blur-3xl pointer-events-none" />
+            <div className="relative z-10 w-24 h-24 rounded-3xl bg-rose-500/10 border-2 border-rose-500/30 flex items-center justify-center text-rose-600 dark:text-rose-400 shadow-lg">
+              <XCircle className="w-12 h-12" />
+            </div>
+            <div className="mt-4 space-y-1">
+              <h2 className="text-xl font-black tracking-tight text-foreground flex items-center justify-center gap-1.5">
+                <span>Order Cancelled by Staff</span>
+              </h2>
+              <p className="text-xs text-muted-foreground max-w-xs mx-auto leading-relaxed">
+                {(order as any).cancelReason
+                  ? (order as any).cancelReason
+                  : 'This order was cancelled by restaurant staff. The kitchen is not preparing these items.'}
+              </p>
+            </div>
           </div>
+        ) : (
+          <div className="relative py-3 flex flex-col items-center justify-center">
+            {/* Ambient Glow Aura */}
+            <div className="absolute w-52 h-52 rounded-full bg-gradient-to-tr from-amber-500/25 via-orange-500/20 to-emerald-500/20 blur-3xl pointer-events-none" />
 
-          {/* Heading */}
-          <div className="mt-4 space-y-1">
-            <h2 className="text-xl font-black tracking-tight text-foreground flex items-center justify-center gap-1.5">
-              <span>Your Food is Being Prepared!</span>
-              <span className="inline-block animate-bounce">👨‍🍳</span>
-            </h2>
-            <p className="text-xs text-muted-foreground max-w-xs mx-auto leading-relaxed">
-              Our chefs are freshly cooking and packing your meal right now. Hot & delicious food will be served {displayTable.startsWith('Table') ? `at ${displayTable}` : 'to your table'} shortly!
-            </p>
+            {/* Loadings.gif Animated Display */}
+            <div className="relative z-10 w-44 h-44 sm:w-48 sm:h-48 rounded-3xl overflow-hidden shadow-2xl border border-amber-500/30 bg-card/80 backdrop-blur-md flex items-center justify-center p-2.5">
+              <img
+                src="/Loadings.gif"
+                alt="Food preparation and packing in progress"
+                className="w-full h-full object-contain rounded-2xl drop-shadow-md select-none pointer-events-none"
+              />
+            </div>
+
+            {/* Heading */}
+            <div className="mt-4 space-y-1">
+              <h2 className="text-xl font-black tracking-tight text-foreground flex items-center justify-center gap-1.5">
+                <span>Your Food is Being Prepared!</span>
+                <span className="inline-block animate-bounce">👨‍🍳</span>
+              </h2>
+              <p className="text-xs text-muted-foreground max-w-xs mx-auto leading-relaxed">
+                Our chefs are freshly cooking and packing your meal right now. Hot &amp; delicious food will be served {displayTable.startsWith('Table') ? `at ${displayTable}` : 'to your table'} shortly!
+              </p>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* --- ORDER SUMMARY CARD --- */}
-        <div className="p-4 rounded-2xl bg-muted/30 border border-border text-left space-y-3">
+        <div className={`p-4 rounded-2xl border text-left space-y-3 ${
+          isCancelled ? 'bg-rose-500/5 border-rose-500/20' : 'bg-muted/30 border-border'
+        }`}>
           <div className="flex items-center justify-between text-xs font-bold pb-2 border-b border-border/60">
             <span className="text-foreground flex items-center gap-1.5 flex-wrap">
-              <UtensilsCrossed className="w-3.5 h-3.5 text-amber-500" />
-              <span>Current Order ({totalItemsCount} items)</span>
-              {order.items.some(i => (i.batchNumber || 1) > 1) && (
+              {isCancelled ? (
+                <XCircle className="w-3.5 h-3.5 text-rose-500" />
+              ) : (
+                <UtensilsCrossed className="w-3.5 h-3.5 text-amber-500" />
+              )}
+              <span>{isCancelled ? 'Cancelled Items' : 'Current Order'} ({totalItemsCount} items)</span>
+              {order.items.some(i => (i.batchNumber || 1) > 1) && !isCancelled && (
                 <span className="text-[10px] font-bold text-purple-700 dark:text-purple-300 bg-purple-500/15 px-1.5 py-0.5 rounded border border-purple-500/20">
                   Round #{order.totalRounds || Math.max(...order.items.map(i => i.batchNumber || 1))}
                 </span>
               )}
             </span>
-            <span className="text-foreground font-mono text-sm">
+            <span className={`font-mono text-sm ${isCancelled ? 'line-through text-rose-600 dark:text-rose-400' : 'text-foreground'}`}>
               ₹{order.totalAmount.toFixed(2)}
             </span>
           </div>
@@ -385,9 +422,13 @@ export default function FoodCookingScreen({
 
         <button
           onClick={onExploreMore || onClose}
-          className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-md shadow-amber-500/20 cursor-pointer active:scale-95 shrink-0"
+          className={`px-4 py-2 rounded-xl text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer active:scale-95 shrink-0 ${
+            isCancelled
+              ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-600/20'
+              : 'bg-amber-500 hover:bg-amber-600 shadow-amber-500/20'
+          }`}
         >
-          <span>Explore More Dishes</span>
+          <span>{isCancelled ? 'Start a New Order' : 'Explore More Dishes'}</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </button>
       </div>

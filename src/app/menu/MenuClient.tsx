@@ -4,7 +4,7 @@ import { useState, useEffect, useId, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Image from 'next/image';
 import Link from 'next/link';
-import { Search, Sparkles, Phone, Gift, ShoppingCart, Plus, Minus, X, CheckCircle2, ReceiptText, Utensils, UtensilsCrossed, Lock, ChefHat, Clock, Flame, Bell, ArrowRight } from 'lucide-react';
+import { Search, Sparkles, Phone, Gift, ShoppingCart, Plus, Minus, X, XCircle, CheckCircle2, ReceiptText, Utensils, UtensilsCrossed, Lock, ChefHat, Clock, Flame, Bell, ArrowRight } from 'lucide-react';
 import { trackVisitor, placeOrder } from '@/app/actions';
 import FoodCookingScreen, { CookingOrderData, formatTableDisplay } from '@/components/FoodCookingScreen';
 
@@ -186,10 +186,10 @@ export default function MenuClient({ items, categories, settings }: { items: any
           const data = await res.json();
           if (data.success && data.order && isSubscribed) {
             const ord = data.order;
-            // Only auto-dismiss if completed or cancelled more than 3 hours ago
+            // Only auto-dismiss completed orders if completed more than 3 hours ago
             const completedTime = ord.updatedAt || new Date(ord.createdAt).getTime();
             const elapsed = Date.now() - completedTime;
-            if ((ord.status === 'Completed' || ord.status === 'Cancelled') && elapsed > 3 * 60 * 60 * 1000) {
+            if (ord.status === 'Completed' && elapsed > 3 * 60 * 60 * 1000) {
               handleClearOrderSession();
               return;
             }
@@ -271,11 +271,13 @@ export default function MenuClient({ items, categories, settings }: { items: any
     setIsSubmitting(true);
     const deviceId = getOrCreateCustomerDeviceId();
     const finalTable = (tableNumber.trim() || activeOrderData?.tableNumber || '').trim();
+    const isCancelled = activeOrderData?.status === 'Cancelled';
+    const effectiveOrderId = isCancelled ? undefined : (activeOrderId || undefined);
     const orderData = {
       tableNumber: finalTable,
       customerName: customerName.trim() || undefined,
-      existingOrderId: activeOrderId || undefined,
-      activeOrderId: activeOrderId || undefined,
+      existingOrderId: effectiveOrderId,
+      activeOrderId: effectiveOrderId,
       deviceId,
       items: cart,
       totalAmount: getCartTotal(),
@@ -452,12 +454,26 @@ export default function MenuClient({ items, categories, settings }: { items: any
             {activeOrderId ? (
               <button 
                 onClick={() => setIsTrackerOpen(true)}
-                className="flex items-center gap-1.5 bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 rounded-full text-[11px] font-bold px-3 py-1.5 hover:bg-amber-500/25 active:scale-95 transition-all shadow-2xs shrink-0 cursor-pointer animate-pulse"
+                className={`flex items-center gap-1.5 border rounded-full text-[11px] font-bold px-3 py-1.5 active:scale-95 transition-all shadow-2xs shrink-0 cursor-pointer ${
+                  activeOrderData?.status === 'Cancelled'
+                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-700 dark:text-rose-300'
+                    : 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300 animate-pulse'
+                }`}
                 title="View live order status"
               >
-                <ChefHat className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                {activeOrderData?.status === 'Cancelled' ? (
+                  <XCircle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
+                ) : (
+                  <ChefHat className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                )}
                 <span>
-                  {activeOrderData?.status === 'Preparing' ? 'Cooking' : activeOrderData?.status === 'Completed' ? 'Served' : 'Kitchen'}
+                  {activeOrderData?.status === 'Cancelled'
+                    ? 'Cancelled'
+                    : activeOrderData?.status === 'Preparing'
+                    ? 'Cooking'
+                    : activeOrderData?.status === 'Completed'
+                    ? 'Served'
+                    : 'Kitchen'}
                 </span>
               </button>
             ) : (
@@ -501,6 +517,31 @@ export default function MenuClient({ items, categories, settings }: { items: any
               className="text-[10px] font-bold text-amber-800 dark:text-amber-200 bg-amber-500/20 hover:bg-amber-500/30 px-2.5 py-1 rounded-lg shrink-0 cursor-pointer active:scale-95 transition-all"
             >
               Status
+            </button>
+          </div>
+        )}
+
+        {/* Order Cancelled Notification Banner */}
+        {activeOrderId && activeOrderData?.status === 'Cancelled' && (
+          <div className="mx-4 mt-3 p-3 bg-rose-500/10 border border-rose-500/30 rounded-2xl flex items-center justify-between gap-2.5 shadow-2xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="p-1.5 bg-rose-500/20 text-rose-700 dark:text-rose-300 rounded-xl shrink-0">
+                <XCircle className="w-4 h-4" />
+              </span>
+              <div className="text-[11px] leading-tight truncate">
+                <span className="font-bold text-rose-800 dark:text-rose-300">
+                  Order Cancelled by Staff
+                </span>
+                <span className="text-muted-foreground block text-[10px] truncate mt-0.5">
+                  {(activeOrderData as any).cancelReason || 'This order was cancelled. Start a fresh order anytime.'}
+                </span>
+              </div>
+            </div>
+            <button
+              onClick={handleClearOrderSession}
+              className="text-[10px] font-bold text-white bg-rose-600 hover:bg-rose-700 px-3 py-1.5 rounded-lg shrink-0 cursor-pointer active:scale-95 transition-all shadow-xs"
+            >
+              Start New
             </button>
           </div>
         )}
@@ -981,8 +1022,22 @@ export default function MenuClient({ items, categories, settings }: { items: any
                       <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse inline-block shrink-0" />
                     </div>
                     <p className="text-xs font-bold text-foreground truncate flex items-center gap-1">
-                      <span>Food Cooking in Kitchen</span>
-                      <span>👨‍🍳</span>
+                      {activeOrderData?.status === 'Cancelled' ? (
+                        <>
+                          <span className="text-rose-600 dark:text-rose-400">Order Cancelled</span>
+                          <span>❌</span>
+                        </>
+                      ) : activeOrderData?.status === 'Completed' ? (
+                        <>
+                          <span className="text-emerald-600 dark:text-emerald-400">Food Served</span>
+                          <span>🍽️</span>
+                        </>
+                      ) : (
+                        <>
+                          <span>Food Cooking in Kitchen</span>
+                          <span>👨‍🍳</span>
+                        </>
+                      )}
                     </p>
                   </div>
                 </div>
@@ -1017,14 +1072,30 @@ export default function MenuClient({ items, categories, settings }: { items: any
                 order={activeOrderData}
                 restaurantName={(settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}
                 restaurantPhone={settings?.phone || '+919933205840'}
-                onClose={() => setIsTrackerOpen(false)}
+                onClose={() => {
+                  if (activeOrderData?.status === 'Cancelled') {
+                    handleClearOrderSession();
+                  } else {
+                    setIsTrackerOpen(false);
+                  }
+                }}
                 onExploreMore={() => {
-                  setIsTrackerOpen(false);
+                  if (activeOrderData?.status === 'Cancelled') {
+                    handleClearOrderSession();
+                  } else {
+                    setIsTrackerOpen(false);
+                  }
                 }}
                 onAddToCart={(dish) => {
+                  if (activeOrderData?.status === 'Cancelled') {
+                    handleClearOrderSession();
+                  }
                   addToCart(dish);
                 }}
                 onOpenCart={() => {
+                  if (activeOrderData?.status === 'Cancelled') {
+                    handleClearOrderSession();
+                  }
                   setIsTrackerOpen(false);
                   setIsCheckoutOpen(true);
                 }}

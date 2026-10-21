@@ -100,8 +100,9 @@ export default function AdminDashboardClient({
     // Fallback: calculate from recent orders
     const itemMap = new Map<string, { name: string; quantity: number; amount: number }>();
     orders.forEach((o) => {
-      if (Array.isArray(o.items)) {
+      if (o && o.status !== 'Cancelled' && Array.isArray(o.items)) {
         o.items.forEach((it: any) => {
+          if (it.isVoided) return;
           const current = itemMap.get(it.name) || { name: it.name, quantity: 0, amount: 0 };
           current.quantity += Number(it.quantity || 1);
           current.amount += Number(it.price || 0) * Number(it.quantity || 1);
@@ -466,7 +467,9 @@ export default function AdminDashboardClient({
                           )}
                           <span
                             className={`text-[10px] font-black px-2 py-0.5 rounded-full border ${
-                              isCompleted
+                              order.status === 'Cancelled'
+                                ? 'bg-rose-500/15 text-rose-700 dark:text-rose-400 border-rose-500/30'
+                                : isCompleted
                                 ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20'
                                 : isNew
                                 ? 'bg-sky-500/10 text-sky-600 dark:text-sky-400 border-sky-500/30 animate-pulse'

@@ -28,8 +28,10 @@ import {
   transferTableOrder,
   updateOrderCustomerInfo,
   settleMultipleOrders,
+  updateOrderStatus,
 } from '@/app/actions';
 import { PaymentMethod } from '@/lib/printer/types';
+import { PrinterService } from '@/lib/printer/PrinterService';
 import MultiClientActionModal, { ActionModalType } from '@/components/admin/MultiClientActionModal';
 
 interface TableSeatingModalProps {
@@ -178,6 +180,35 @@ export default function TableSeatingModal({
     if (!res.success) throw new Error(res.error || 'Failed to rename client');
     showToast(res.message || `Client renamed to ${newName}!`);
     onRefreshOrders?.();
+  };
+
+  const handleCancelClient = async (ord: any, t: string) => {
+    const clientName = ord.customerName || `Order ${ord.id}`;
+    const reason = prompt(
+      `Cancel Order ${ord.id} for ${clientName} on Table ${t}?\nEnter cancellation reason (optional):`,
+      'Customer cancelled'
+    );
+    if (reason === null) return;
+    const cleanReason = reason.trim() || 'Cancelled by staff';
+    setActionLoading(`cancel-client-${ord.id}`);
+    try {
+      await updateOrderStatus(ord.id, 'Cancelled', cleanReason);
+      try {
+        await PrinterService.printKOTCancellation({
+          id: ord.id,
+          tableNumber: String(t),
+          items: ord.items,
+        });
+      } catch (printErr) {
+        console.warn('Failed to print cancellation slip:', printErr);
+      }
+      showToast(`Order ${ord.id} cancelled & seat freed`);
+      onRefreshOrders?.();
+    } catch (err: any) {
+      alert(err?.message || 'Failed to cancel order');
+    } finally {
+      setActionLoading(null);
+    }
   };
 
   // Handler: Merge bills on a table
@@ -487,10 +518,21 @@ export default function TableSeatingModal({
                                   type="button"
                                   disabled={isClientClearing}
                                   onClick={() => handleClearClient(ord, t)}
-                                  className="px-2 py-1 bg-muted hover:bg-rose-500/20 text-muted-foreground hover:text-rose-600 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                                  className="px-2 py-1 bg-muted hover:bg-emerald-500/20 text-muted-foreground hover:text-emerald-600 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50"
                                   title="Settle this client bill"
                                 >
                                   {isClientClearing ? '...' : 'Settle'}
+                                </button>
+
+                                {/* Cancel / Void this client */}
+                                <button
+                                  type="button"
+                                  disabled={actionLoading === `cancel-client-${ord.id}`}
+                                  onClick={() => handleCancelClient(ord, t)}
+                                  className="p-1 bg-muted hover:bg-rose-500/20 text-muted-foreground hover:text-rose-600 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50"
+                                  title="Cancel client order (Sends VOID ticket to kitchen)"
+                                >
+                                  <X className="w-3 h-3 text-rose-500" />
                                 </button>
                               </div>
                             </div>

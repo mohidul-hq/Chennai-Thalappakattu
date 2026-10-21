@@ -411,7 +411,9 @@ export default function OrderStatusTracker({
                 <div>
                   <h2 className="text-base font-bold text-foreground">Order Cancelled</h2>
                   <p className="text-xs text-muted-foreground mt-0.5 max-w-[280px]">
-                    This order was cancelled by staff. Please speak with your server if you have any questions.
+                    {(order as any).cancelReason
+                      ? (order as any).cancelReason
+                      : 'This order was cancelled by staff. Please speak with your server if you have any questions.'}
                   </p>
                 </div>
               </div>
@@ -690,8 +692,21 @@ export default function OrderStatusTracker({
 
             {/* 5. PRACTICAL DINING ACTIONS */}
             <div className="space-y-2 pt-1">
-              {/* Order More Dishes Button */}
-              {onOrderMore ? (
+              {/* Order Action Button */}
+              {currentStageIndex === -1 ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (onClearOrder) onClearOrder();
+                    else if (onOrderMore) onOrderMore();
+                    else if (typeof window !== 'undefined') window.location.href = `/menu${order.tableNumber ? `?table=${encodeURIComponent(order.tableNumber)}` : ''}`;
+                  }}
+                  className="w-full h-12 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-98 transition-all cursor-pointer"
+                >
+                  <Utensils className="w-4 h-4" />
+                  <span>Start Fresh Order</span>
+                </button>
+              ) : onOrderMore ? (
                 <button
                   type="button"
                   onClick={onOrderMore}

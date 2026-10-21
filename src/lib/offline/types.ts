@@ -26,6 +26,9 @@ export interface OfflineOrder {
   totalAmount: number;
   paymentMode: string;
   status: 'New' | 'Preparing' | 'Ready' | 'Completed' | 'Cancelled';
+  isSettled?: boolean;
+  cancelledAt?: number;
+  cancelReason?: string;
   createdAt: number;
   idempotencyKey: string;
   terminalId: string;
