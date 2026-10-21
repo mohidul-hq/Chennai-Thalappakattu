@@ -104,9 +104,6 @@ export default function LoginPage() {
           <div className="w-14 h-14 bg-gradient-to-tr from-primary via-primary to-blue-600 text-primary-foreground rounded-2xl flex items-center justify-center mb-3 shadow-lg shadow-primary/25">
             <Zap className="w-7 h-7 fill-current" />
           </div>
-          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-black uppercase tracking-widest mb-1.5 border border-primary/20">
-            Official Point of Sale
-          </div>
           <h1 className="text-3xl font-black tracking-tight text-foreground flex items-center justify-center gap-1">
             Flow<span className="text-primary">POS</span>
           </h1>
