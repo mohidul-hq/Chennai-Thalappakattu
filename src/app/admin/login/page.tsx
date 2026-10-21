@@ -65,15 +65,18 @@ export default function LoginPage() {
         } catch {
           // ignore
         }
-        router.push('/admin/pos');
-        router.refresh();
+        window.location.href = '/admin/pos';
       } else {
         setError(res.error || 'Login failed');
         setLoading(false);
       }
     } catch (err: any) {
       console.warn('Network call failed, attempting offline verification:', err);
-      await tryOfflineLogin(cleanUser, password);
+      try {
+        await tryOfflineLogin(cleanUser, password);
+      } finally {
+        setLoading(false);
+      }
     }
   };
 
@@ -127,7 +130,7 @@ export default function LoginPage() {
       // Set offline authentication session cookie using valid cached token
       document.cookie = `admin_session=${parsed.token}; path=/; max-age=28800; SameSite=Lax`;
       sessionStorage.setItem('hotel_pos_offline_active', 'true');
-      router.push('/admin/pos');
+      window.location.href = '/admin/pos';
       return;
     } catch {
       setError('Unable to authenticate offline.');

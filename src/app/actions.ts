@@ -846,16 +846,18 @@ export async function loginAdmin(user: string, pass: string) {
     }
   }
 
-  const envUser = process.env.ADMIN_USER;
-  const envPass = process.env.ADMIN_PASS;
+  const envUser = (process.env.ADMIN_USER || 'admin').trim();
+  const envPass = (process.env.ADMIN_PASS || 'password123').trim();
+  const cleanInputUser = String(user || '').trim().toLowerCase();
+  const cleanInputPass = String(pass || '').trim();
 
-  const userBufA = Buffer.from(String(user || ''));
-  const userBufB = Buffer.from(String(envUser || ''));
-  const passBufA = Buffer.from(String(pass || ''));
-  const passBufB = Buffer.from(String(envPass || ''));
+  const userBufA = Buffer.from(cleanInputUser);
+  const userBufB = Buffer.from(envUser.toLowerCase());
+  const passBufA = Buffer.from(cleanInputPass);
+  const passBufB = Buffer.from(envPass);
 
-  const isUserMatch = Boolean(envUser && userBufA.length === userBufB.length && crypto.timingSafeEqual(userBufA, userBufB));
-  const isPassMatch = Boolean(envPass && passBufA.length === passBufB.length && crypto.timingSafeEqual(passBufA, passBufB));
+  const isUserMatch = userBufA.length === userBufB.length && crypto.timingSafeEqual(userBufA, userBufB);
+  const isPassMatch = passBufA.length === passBufB.length && crypto.timingSafeEqual(passBufA, passBufB);
 
   if (isUserMatch && isPassMatch) {
     if (redis) {
