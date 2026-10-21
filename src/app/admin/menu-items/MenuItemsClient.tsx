@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { Plus, Search, Filter, Edit, Trash2, UtensilsCrossed } from 'lucide-react';
+import { Plus, Search, Filter, Edit, Trash2, UtensilsCrossed, Flame } from 'lucide-react';
 import Image from 'next/image';
 import { addItem, updateMenuItem, deleteItem, uploadImage } from '@/app/actions';
 
@@ -42,6 +42,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   const [image, setImage] = useState('');
   const [description, setDescription] = useState('');
   const [isSpecial, setIsSpecial] = useState(false);
+  const [isPopular, setIsPopular] = useState(false);
 
   const openAddModal = () => {
     setEditingItem(null);
@@ -53,6 +54,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     setImage('');
     setDescription('');
     setIsSpecial(false);
+    setIsPopular(false);
     setIsModalOpen(true);
   };
 
@@ -66,6 +68,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     setImage(item.image || '');
     setDescription(item.description || '');
     setIsSpecial(item.isSpecial || false);
+    setIsPopular(item.isPopular || false);
     setIsModalOpen(true);
   };
 
@@ -83,7 +86,8 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
         status,
         image,
         description,
-        isSpecial
+        isSpecial,
+        isPopular,
       };
 
       if (editingItem) {
@@ -117,6 +121,12 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     setItems(items.map(i => i.id === item.id ? { ...i, isSpecial: updatedStatus } : i));
   };
 
+  const togglePopular = async (item: any) => {
+    const updatedStatus = !item.isPopular;
+    await updateMenuItem(item.id, { isPopular: updatedStatus });
+    setItems(items.map(i => i.id === item.id ? { ...i, isPopular: updatedStatus } : i));
+  };
+
   const getCategoryName = (id: number) => {
     return categories.find(c => c.id === id)?.name || 'Unknown';
   };
@@ -139,7 +149,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
             Menu Items
           </h1>
           <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">
-            {items.length} dishes registered &bull; {items.filter(i => i.status === 'Available').length} active &bull; {items.filter(i => i.isSpecial).length} today's specials
+            {items.length} dishes registered &bull; {items.filter(i => i.status === 'Available').length} active &bull; {items.filter(i => i.isPopular).length} popular &bull; {items.filter(i => i.isSpecial).length} specials
           </p>
         </div>
 
@@ -197,8 +207,14 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                   </span>
                 </div>
               )}
-              {/* Dietary Pill Top Right */}
+              {/* Dietary & Popular Pill Top Right */}
               <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
+                {item.isPopular && (
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase shadow-xs flex items-center gap-1 backdrop-blur-md bg-orange-950/80 text-orange-300 border border-orange-500/40">
+                    <Flame className="w-3 h-3 text-orange-400 fill-orange-400" />
+                    Popular
+                  </span>
+                )}
                 <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase shadow-xs flex items-center gap-1 backdrop-blur-md ${
                   item.dietary === 'Veg' 
                     ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40' 
@@ -244,6 +260,17 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                   <span className="text-xs font-semibold text-muted-foreground">{item.status}</span>
                 </div>
                 <div className="flex items-center gap-1.5">
+                  <button 
+                    onClick={() => togglePopular(item)} 
+                    className={`p-2 transition-all rounded-xl cursor-pointer min-w-[38px] min-h-[38px] flex items-center justify-center ${
+                      item.isPopular 
+                        ? 'text-orange-500 bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/30' 
+                        : 'text-muted-foreground hover:text-orange-500 hover:bg-muted'
+                    }`} 
+                    title={item.isPopular ? "Remove from Popular Dishes" : "Mark as Popular Dish (Featured in Top 10)"}
+                  >
+                    <Flame className={`w-4 h-4 ${item.isPopular ? 'fill-current' : ''}`} />
+                  </button>
                   <button 
                     onClick={() => toggleSpecial(item)} 
                     className={`p-2 transition-all rounded-xl cursor-pointer min-w-[38px] min-h-[38px] flex items-center justify-center ${
@@ -359,9 +386,15 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                 <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-medium outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 resize-none placeholder:text-muted-foreground shadow-2xs" />
               </div>
 
-              <div className="flex items-center gap-2.5 py-1">
-                <input type="checkbox" id="isSpecial" checked={isSpecial} onChange={e => setIsSpecial(e.target.checked)} className="w-4 h-4 accent-amber-500 rounded" />
-                <label htmlFor="isSpecial" className="text-xs font-bold cursor-pointer text-foreground">Mark as "Today's Special"</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 py-1">
+                <div className="flex items-center gap-2.5">
+                  <input type="checkbox" id="isSpecial" checked={isSpecial} onChange={e => setIsSpecial(e.target.checked)} className="w-4 h-4 accent-amber-500 rounded" />
+                  <label htmlFor="isSpecial" className="text-xs font-bold cursor-pointer text-foreground">Mark as "Today's Special"</label>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <input type="checkbox" id="isPopular" checked={isPopular} onChange={e => setIsPopular(e.target.checked)} className="w-4 h-4 accent-orange-500 rounded" />
+                  <label htmlFor="isPopular" className="text-xs font-bold cursor-pointer text-foreground">Mark as "Popular Dish" (Top 10)</label>
+                </div>
               </div>
 
               <div className="pt-3 border-t border-border mt-auto flex justify-end gap-2.5 shrink-0">

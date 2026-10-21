@@ -377,6 +377,47 @@ export async function getItems() {
   return db.items;
 }
 
+export async function getPopularItems(limit = 10): Promise<any[]> {
+  const db = await getDb();
+  const items = Array.isArray(db?.items) ? db.items.filter((i: any) => i.status === 'Available') : [];
+
+  // Tally sales from recent orders (if available)
+  const counts: { [name: string]: number } = {};
+  try {
+    const orders = await getOrdersInternal();
+    if (Array.isArray(orders)) {
+      orders.forEach((o: any) => {
+        if (o && o.status !== 'Cancelled' && Array.isArray(o.items)) {
+          o.items.forEach((it: any) => {
+            const n = String(it.name || '').trim().toLowerCase();
+            counts[n] = (counts[n] || 0) + (Number(it.quantity) || 1);
+          });
+        }
+      });
+    }
+  } catch {
+    // Non-critical
+  }
+
+  // Score each item:
+  // 1. Explicitly pinned as popular (isPopular: true): +500
+  // 2. Sales volume: +10 per order quantity
+  // 3. Today's special: +50
+  // 4. Has image: +20
+  const scored = items.map((it: any) => {
+    const n = String(it.name || '').trim().toLowerCase();
+    const orderCount = counts[n] || 0;
+    let score = orderCount * 10;
+    if (it.isPopular) score += 500;
+    if (it.isSpecial) score += 50;
+    if (it.image) score += 20;
+    return { item: it, score, orderCount };
+  });
+
+  scored.sort((a: any, b: any) => b.score - a.score);
+  return scored.slice(0, Math.min(10, Math.max(1, limit))).map((s: any) => s.item);
+}
+
 export async function getSettings() {
   const db = await getDb();
   let settings = db.settings || {};

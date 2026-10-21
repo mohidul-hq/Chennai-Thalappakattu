@@ -2,8 +2,8 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, MapPin, Phone, ChefHat, Clock } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { ArrowRight, MapPin, Phone, ChefHat, Clock, Flame } from 'lucide-react';
+import { useEffect, useState, useMemo } from 'react';
 
 import { trackVisitor } from '@/app/actions';
 
@@ -28,7 +28,15 @@ const toBase64 = (str: string) =>
 
 const shimmerDataUrl = `data:image/svg+xml;base64,${toBase64(shimmer(100, 100))}`;
 
-export default function LandingClient({ items, settings }: { items: any[], settings: any }) {
+export default function LandingClient({
+  items,
+  settings,
+  popularItems,
+}: {
+  items: any[];
+  settings: any;
+  popularItems?: any[];
+}) {
   const [mounted, setMounted] = useState(false);
   const [stamps, setStamps] = useState(0);
   const [activeOrderId, setActiveOrderId] = useState('');
@@ -56,6 +64,17 @@ export default function LandingClient({ items, settings }: { items: any[], setti
       // ignore
     }
   }, []);
+
+  const popularDishes = useMemo(() => {
+    if (Array.isArray(popularItems) && popularItems.length > 0) {
+      return popularItems.slice(0, 10);
+    }
+    const available = items.filter((i: any) => i.status === 'Available');
+    const popular = available.filter((i: any) => i.isPopular);
+    const specials = available.filter((i: any) => !i.isPopular && i.isSpecial);
+    const others = available.filter((i: any) => !i.isPopular && !i.isSpecial);
+    return [...popular, ...specials, ...others].slice(0, 10);
+  }, [popularItems, items]);
 
   return (
     <div className="w-full bg-background text-foreground min-h-screen font-sans flex items-center justify-center">
@@ -155,6 +174,70 @@ export default function LandingClient({ items, settings }: { items: any[], setti
                 View
               </div>
             </Link>
+          )}
+
+          {/* Top 10 Popular Dishes Showcase */}
+          {popularDishes.length > 0 && mounted && (
+            <div className="w-full flex flex-col gap-3 text-left pt-2 border-t border-border/70">
+              <div className="flex items-center justify-between px-1">
+                <div className="flex items-center gap-1.5">
+                  <div className="p-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
+                    <Flame className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
+                  </div>
+                  <h3 className="font-black text-sm text-foreground">Top Popular Dishes</h3>
+                  <span className="text-[10px] font-black uppercase bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.2 rounded-md">
+                    Top 10
+                  </span>
+                </div>
+                <Link href="/menu" className="text-xs font-bold text-primary flex items-center gap-0.5 hover:underline">
+                  <span>See all</span>
+                  <ArrowRight className="w-3 h-3" />
+                </Link>
+              </div>
+
+              <div className="flex gap-2.5 overflow-x-auto pb-2 scrollbar-hide snap-x -mx-6 px-6">
+                {popularDishes.slice(0, 10).map((dish: any, idx: number) => (
+                  <Link
+                    key={dish.id}
+                    href="/menu"
+                    className="snap-start shrink-0 w-[140px] bg-card border border-border/80 hover:border-amber-500/50 rounded-2xl p-2 flex flex-col shadow-2xs hover:shadow-md transition-all group"
+                  >
+                    <div className="h-[95px] w-full rounded-xl overflow-hidden relative bg-muted/40 mb-2">
+                      {dish.image ? (
+                        <Image
+                          src={dish.image}
+                          alt={dish.name}
+                          fill
+                          sizes="140px"
+                          quality={75}
+                          placeholder="blur"
+                          blurDataURL={shimmerDataUrl}
+                          className="object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                      ) : (
+                        <div className="w-full h-full flex items-center justify-center text-[10px] text-muted-foreground p-1 text-center font-semibold">
+                          {dish.name}
+                        </div>
+                      )}
+                      <div className="absolute top-1 left-1">
+                        <span className="bg-black/60 text-white text-[9px] font-black px-1.5 py-0.5 rounded-md backdrop-blur-xs">
+                          {idx === 0 ? '🥇 #1' : idx === 1 ? '🥈 #2' : idx === 2 ? '🥉 #3' : `🔥 #${idx + 1}`}
+                        </span>
+                      </div>
+                      <div className="absolute bottom-1 right-1 bg-black/70 text-white font-black text-[11px] px-1.5 py-0.5 rounded-md backdrop-blur-xs">
+                        ₹{dish.price}
+                      </div>
+                    </div>
+                    <span className="font-bold text-[11px] leading-tight text-foreground line-clamp-1 group-hover:text-primary transition-colors">
+                      {dish.name}
+                    </span>
+                    <span className="text-[10px] text-muted-foreground mt-0.5 font-medium">
+                      {dish.dietary}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            </div>
           )}
 
           {/* Minimal Location Block */}

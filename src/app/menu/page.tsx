@@ -1,12 +1,15 @@
-import { getItems, getCategories, getSettings } from '@/app/actions';
+import { getItems, getCategories, getSettings, getPopularItems } from '@/app/actions';
 import MenuClient from './MenuClient';
 import { Wrench } from 'lucide-react';
 import { Suspense } from 'react';
 
 export default async function MenuPage() {
-  const items = await getItems();
-  const categories = await getCategories();
-  const settings = await getSettings();
+  const [items, categories, settings, popularItems] = await Promise.all([
+    getItems(),
+    getCategories(),
+    getSettings(),
+    getPopularItems(10),
+  ]);
 
   if (settings.isMaintenanceMode) {
     return (
@@ -22,7 +25,12 @@ export default async function MenuPage() {
 
   return (
     <Suspense fallback={null}>
-      <MenuClient items={items} categories={categories} settings={settings} />
+      <MenuClient
+        items={items}
+        categories={categories}
+        settings={settings}
+        initialPopularItems={popularItems}
+      />
     </Suspense>
   );
 }

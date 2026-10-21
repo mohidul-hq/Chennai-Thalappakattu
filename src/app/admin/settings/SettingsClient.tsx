@@ -241,6 +241,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
 
   const [showDietary, setShowDietary] = useState(settings.showDietary ?? true);
   const [showTodaySpecial, setShowTodaySpecial] = useState(settings.showTodaySpecial ?? false);
+  const [showPopularDishes, setShowPopularDishes] = useState(settings.showPopularDishes ?? true);
   const [acceptOrders, setAcceptOrders] = useState(settings.acceptOrders ?? false);
   const [theme, setTheme] = useState(settings.theme || 'default');
   const [frontPageImage, setFrontPageImage] = useState(settings.frontPageImage || '');
@@ -351,6 +352,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       fssai,
       showDietary,
       showTodaySpecial,
+      showPopularDishes,
       acceptOrders,
       theme,
       frontPageImage,
@@ -529,6 +531,16 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                   <span className="text-xs text-muted-foreground">Highlight special items at the top of the menu</span>
                 </div>
                 <input type="checkbox" checked={showTodaySpecial} onChange={e => setShowTodaySpecial(e.target.checked)} className="accent-primary w-5 h-5" />
+              </label>
+            </div>
+            
+            <div className="border-t border-border pt-5">
+              <label className="flex items-center justify-between cursor-pointer">
+                <div>
+                  <span className="text-sm font-medium block">Show 'Popular Dishes' Section</span>
+                  <span className="text-xs text-muted-foreground">Display Top 10 popular dishes carousel card on user menu</span>
+                </div>
+                <input type="checkbox" checked={showPopularDishes} onChange={e => setShowPopularDishes(e.target.checked)} className="accent-primary w-5 h-5" />
               </label>
             </div>
             
