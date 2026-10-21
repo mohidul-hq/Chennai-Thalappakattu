@@ -1031,7 +1031,10 @@ export async function getOrders(skipShiftCheck = false): Promise<any[]> {
 }
 
 export async function getOrderBadgeCount(): Promise<BadgeCounts> {
-  await assertAdminSession();
+  const isAdmin = await isCurrentUserAdmin();
+  if (!isAdmin) {
+    return { pendingCount: 0, newCount: 0, totalCount: 0, count: 0 };
+  }
   if (ordersMemoryCache?.badgeCounts) {
     return ordersMemoryCache.badgeCounts;
   }

@@ -211,6 +211,12 @@ export default function MenuClient({
             }
             setActiveOrderData(ord);
           }
+        } else if (res.status === 404 || res.status === 403) {
+          // If order does not exist or token is invalid, clear stale order session to stop endless 404 polling loops
+          if (isSubscribed) {
+            handleClearOrderSession();
+          }
+          return;
         }
       } catch {
         // Silent catch for polling resilience

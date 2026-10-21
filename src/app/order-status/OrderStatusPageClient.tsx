@@ -100,6 +100,7 @@ export default function OrderStatusPageClient({
     if (isTerminalStatus) return;
 
     let isMounted = true;
+    let interval: NodeJS.Timeout | null = null;
     const pollStatus = async () => {
       try {
         const tokenQuery = activeToken ? `&token=${encodeURIComponent(activeToken)}` : '';
@@ -112,13 +113,15 @@ export default function OrderStatusPageClient({
           if (data.success && data.order) {
             setOrderData(data.order as OrderStatusData);
           }
+        } else if ((res.status === 404 || res.status === 403) && isMounted) {
+          if (interval) clearInterval(interval);
         }
       } catch {
         // silent background polling retry
       }
     };
 
-    const interval = setInterval(pollStatus, 8000);
+    interval = setInterval(pollStatus, 8000);
     return () => {
       isMounted = false;
       clearInterval(interval);

@@ -27,6 +27,7 @@ import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
+  const isLoginPage = pathname === '/admin/login';
   const [restaurantName, setRestaurantName] = useState('Hotel POS');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
@@ -39,6 +40,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         setRestaurantName(settings.restaurantName);
       }
     });
+
+    if (isLoginPage) return;
 
     // Live clock update
     const updateTime = () => {
@@ -71,7 +74,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, []);
+  }, [isLoginPage]);
 
   // Close mobile menu when route changes
   useEffect(() => {
@@ -104,7 +107,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     }
   };
 
-  const isLoginPage = pathname === '/admin/login';
   const isPOSPage = Boolean(pathname && pathname.startsWith('/admin/pos'));
 
   if (isLoginPage) {
