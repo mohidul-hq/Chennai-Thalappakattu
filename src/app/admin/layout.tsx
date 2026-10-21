@@ -205,7 +205,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </h1>
             <div className="flex items-center gap-1.5 mt-0.5">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">POS v2.0</p>
+              <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">FlowPOS &bull; v2.0</p>
             </div>
           </div>
         </div>

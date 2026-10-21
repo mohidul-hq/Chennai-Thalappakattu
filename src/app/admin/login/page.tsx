@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { loginAdmin } from '@/app/actions';
-import { Lock, WifiOff } from 'lucide-react';
+import { Lock, WifiOff, Zap, ShieldCheck } from 'lucide-react';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
@@ -14,6 +14,9 @@ export default function LoginPage() {
   const router = useRouter();
 
   useEffect(() => {
+    if (typeof document !== 'undefined') {
+      document.title = 'FlowPOS - Admin Login';
+    }
     const updateOnlineStatus = () => {
       setIsOffline(typeof navigator !== 'undefined' ? !navigator.onLine : false);
     };
@@ -98,11 +101,18 @@ export default function LoginPage() {
       <div className="w-full max-w-[400px] bg-card border border-border rounded-2xl shadow-xl overflow-hidden">
         
         <div className="p-8 pb-6 flex flex-col items-center text-center border-b border-border bg-muted/20">
-          <div className="w-12 h-12 bg-primary text-primary-foreground rounded-full flex items-center justify-center mb-4 shadow-sm">
-            <Lock className="w-6 h-6" />
+          <div className="w-14 h-14 bg-gradient-to-tr from-primary via-primary to-blue-600 text-primary-foreground rounded-2xl flex items-center justify-center mb-3 shadow-lg shadow-primary/25">
+            <Zap className="w-7 h-7 fill-current" />
           </div>
-          <h1 className="text-2xl font-bold tracking-tight">Admin Login</h1>
-          <p className="text-sm text-muted-foreground mt-2">Sign in to manage your restaurant menu</p>
+          <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-black uppercase tracking-widest mb-1.5 border border-primary/20">
+            Official Point of Sale
+          </div>
+          <h1 className="text-3xl font-black tracking-tight text-foreground flex items-center justify-center gap-1">
+            Flow<span className="text-primary">POS</span>
+          </h1>
+          <p className="text-xs text-muted-foreground mt-1 font-medium">
+            Sign in to manage your restaurant console & orders
+          </p>
           {isOffline && (
             <div className="mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 text-xs font-semibold">
               <WifiOff className="w-3.5 h-3.5" /> Offline Mode &bull; Emergency Login Available
@@ -144,11 +154,18 @@ export default function LoginPage() {
           <button 
             type="submit" 
             disabled={loading}
-            className="w-full mt-2 bg-primary text-primary-foreground font-bold py-3 rounded-xl hover:opacity-90 transition-opacity disabled:opacity-50"
+            className="w-full mt-2 bg-primary text-primary-foreground font-bold py-3 rounded-xl hover:opacity-90 transition-opacity disabled:opacity-50 cursor-pointer shadow-sm active:scale-[0.99]"
           >
-            {loading ? 'Authenticating...' : 'Sign In'}
+            {loading ? 'Authenticating...' : 'Sign In to FlowPOS'}
           </button>
         </form>
+
+        <div className="px-6 py-3.5 bg-muted/40 border-t border-border/70 flex items-center justify-center gap-2 text-center">
+          <ShieldCheck className="w-4 h-4 text-emerald-500" />
+          <span className="text-[11px] font-semibold text-muted-foreground">
+            Secured by <span className="font-extrabold text-foreground">FlowPOS</span> v2.0
+          </span>
+        </div>
 
       </div>
     </div>
