@@ -37,6 +37,8 @@ export interface OfflineOrder {
   kotPrintCount?: number;
   billPrintCount?: number;
   syncAttempts?: number;
+  syncFailed?: boolean;
+  lastSyncError?: string;
 }
 
 export interface OfflineStatusUpdate {
@@ -46,6 +48,8 @@ export interface OfflineStatusUpdate {
   timestamp: number;
   synced?: boolean;
   syncAttempts?: number;
+  syncFailed?: boolean;
+  lastSyncError?: string;
 }
 
 export interface SyncResult {

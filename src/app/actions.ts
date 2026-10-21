@@ -3,12 +3,13 @@
 import fs from 'fs/promises';
 import path from 'path';
 import os from 'os';
-import { exec } from 'child_process';
+import { exec, execFile } from 'child_process';
 import util from 'util';
 import { revalidatePath } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import crypto from 'crypto';
 import Redis from 'ioredis';
+import sharp from 'sharp';
 import {
   type DailyReportSummary,
   type DailyReportsStore,
@@ -18,7 +19,7 @@ import {
 import type { PaymentMethod, KOTBatch } from '@/lib/printer/types';
 import { checkRateLimit } from '@/lib/rateLimit';
 
-import { isMongoConfigured, getDatabaseStorageMetrics } from '@/lib/db/mongodb';
+import { isMongoConfigured, getDatabaseStorageMetrics, getMongoDb } from '@/lib/db/mongodb';
 import { createSessionToken, verifySessionToken } from '@/lib/session';
 import {
   getMongoCategories,
@@ -39,6 +40,7 @@ import {
 export type { DailyReportSummary, DailyReportsStore };
 
 const execPromise = util.promisify(exec);
+const execFilePromise = util.promisify(execFile);
 
 const DB_PATH = path.join(process.cwd(), 'data.json');
 
@@ -780,21 +782,34 @@ export async function uploadImage(formData: FormData) {
   }
 
   const bytes = await file.arrayBuffer();
-  const buffer = Buffer.from(bytes);
+  let buffer = Buffer.from(bytes);
 
-  const ext = path.extname(file.name).toLowerCase();
-  const cleanExt = ['.jpg', '.jpeg', '.png', '.webp', '.avif'].includes(ext) ? ext : '.jpg';
-  const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}${cleanExt}`;
+  // Sanitize and optimize image via Sharp: strips EXIF/polyglot data, re-encodes to webp, caps dimensions
+  try {
+    buffer = await sharp(buffer)
+      .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
+      .webp({ quality: 85 })
+      .toBuffer();
+  } catch (sharpErr) {
+    console.warn('Sharp image optimization fallback:', sharpErr);
+  }
+
+  const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.webp`;
   const uploadDir = path.join(process.cwd(), 'public', 'uploads');
 
   try {
     await fs.mkdir(uploadDir, { recursive: true });
-  } catch (err) {}
-
-  const filepath = path.join(uploadDir, filename);
-  await atomicWriteFile(filepath, buffer);
-
-  return `/uploads/${filename}`;
+    const filepath = path.join(uploadDir, filename);
+    await atomicWriteFile(filepath, buffer);
+    return `/uploads/${filename}`;
+  } catch (diskErr: any) {
+    // Graceful fallback for serverless read-only filesystems (Vercel/AWS Lambda EROFS)
+    if (diskErr.code === 'EROFS' || diskErr.code === 'EACCES' || diskErr.code === 'EPERM') {
+      console.warn('Serverless read-only filesystem detected. Storing sanitized image as data URI.');
+      return `data:image/webp;base64,${buffer.toString('base64')}`;
+    }
+    throw diskErr;
+  }
 }
 
 const failedAttempts = new Map<string, { count: number, timestamp: number }>();
@@ -833,8 +848,15 @@ export async function loginAdmin(user: string, pass: string) {
   const envUser = process.env.ADMIN_USER;
   const envPass = process.env.ADMIN_PASS;
 
-  // Strict check: both user and pass must be non-empty and match configured credentials
-  if (envUser && envPass && user === envUser && pass === envPass) {
+  const userBufA = Buffer.from(String(user || ''));
+  const userBufB = Buffer.from(String(envUser || ''));
+  const passBufA = Buffer.from(String(pass || ''));
+  const passBufB = Buffer.from(String(envPass || ''));
+
+  const isUserMatch = Boolean(envUser && userBufA.length === userBufB.length && crypto.timingSafeEqual(userBufA, userBufB));
+  const isPassMatch = Boolean(envPass && passBufA.length === passBufB.length && crypto.timingSafeEqual(passBufA, passBufB));
+
+  if (isUserMatch && isPassMatch) {
     if (redis) {
       await redis.del(loginKey(rateLimitKey));
     } else {
@@ -1501,7 +1523,8 @@ export async function placeOrderCore(
       }
     }
 
-    const isCompletedSale = initialStatus === 'Completed' || Boolean(orderData.isSettled);
+    // Security: Only verified POS cashiers/admins can complete or settle an order upon creation
+    const isCompletedSale = isAdmin && (initialStatus === 'Completed' || Boolean(orderData.isSettled));
     let assignedInvoice: string | undefined = undefined;
     if (isCompletedSale) {
       if (orderData.invoiceNo && !orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(orderData.invoiceNo).toUpperCase())) {
@@ -1512,11 +1535,11 @@ export async function placeOrderCore(
     }
 
     const newOrder = {
-      ...orderData,
       id: orderId,
       invoiceNo: assignedInvoice,
       isSettled: isCompletedSale,
       settledAt: isCompletedSale ? timestamp : undefined,
+      paymentMode: isCompletedSale && orderData.paymentMode ? String(orderData.paymentMode).trim() : 'Pending',
       deviceId: cleanDeviceId || undefined,
       trackingToken,
       items: initialItemsWithBatch,
@@ -1527,6 +1550,8 @@ export async function placeOrderCore(
       totalAmount,
       tableNumber: cleanTable,
       customerName: resolvedCustomerName,
+      customerPhone: orderData.customerPhone ? String(orderData.customerPhone).slice(0, 20).trim() : undefined,
+      notes: orderData.notes ? String(orderData.notes).slice(0, 300).trim() : undefined,
       status: initialStatus,
       createdAt: timestamp,
       idempotencyKey: safeIdempotencyKey,
@@ -1585,7 +1610,8 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
   const cookieStore = await cookies();
   const isAdmin = await isCurrentUserAdmin();
   const cookieDeviceId = cookieStore.get('shifa_customer_device_id')?.value;
-  const deviceId = orderData?.deviceId || cookieDeviceId || '';
+  // Security: For customer orders, prioritize verified server cookie to prevent device ID impersonation
+  const deviceId = (!isAdmin && cookieDeviceId) ? cookieDeviceId : (orderData?.deviceId || cookieDeviceId || '');
   return placeOrderCore(orderData, idempotencyKey, isAdmin, deviceId);
 }
 
@@ -2801,55 +2827,82 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
   return { success: true };
 }
 
+const invoiceMutex = new AsyncMutex('invoice_sequence_lock');
+
 export async function getNextInvoiceNumber(): Promise<string> {
-  const orders = await getOrdersInternal();
-  let maxSeq = 0;
+  return await invoiceMutex.runExclusive(async () => {
+    const orders = await getOrdersInternal();
+    let maxSeq = 0;
 
-  const parseInvoiceNum = (inv: any): number => {
-    if (!inv) return 0;
-    const s = String(inv).trim();
-    // Strictly ignore temporary offline numbers
-    if (s.startsWith('INV-OFF-')) return 0;
-    const match = s.match(/^INV-(?:.*-)?(\d+)$/i);
-    if (match) {
-      const num = parseInt(match[1], 10);
-      if (!isNaN(num) && num > 0 && num < 10000000) return num;
-    }
-    return 0;
-  };
+    const parseInvoiceNum = (inv: any): number => {
+      if (!inv) return 0;
+      const s = String(inv).trim();
+      // Strictly ignore temporary offline numbers
+      if (s.startsWith('INV-OFF-')) return 0;
+      const match = s.match(/^INV-(?:.*-)?(\d+)$/i);
+      if (match) {
+        const num = parseInt(match[1], 10);
+        if (!isNaN(num) && num > 0 && num < 10000000) return num;
+      }
+      return 0;
+    };
 
-  for (const o of orders) {
-    const num = parseInvoiceNum(o?.invoiceNo);
-    if (num > maxSeq) maxSeq = num;
-  }
-
-  // Check archive as well to ensure continuous monotonically increasing invoice sequence
-  try {
-    const archived = await getArchivedOrdersInternal(2000);
-    for (const a of archived) {
-      const num = parseInvoiceNum(a?.invoiceNo);
+    for (const o of orders) {
+      const num = parseInvoiceNum(o?.invoiceNo);
       if (num > maxSeq) maxSeq = num;
     }
-  } catch {
-    // ignore
-  }
 
-  if (redis) {
+    // Check archive as well to ensure continuous monotonically increasing invoice sequence
     try {
-      const counterKey = `${getRedisPrefix()}:invoice_sequence`;
-      const current = await redis.get(counterKey);
-      if (!current || parseInt(current, 10) < maxSeq) {
-        await redis.set(counterKey, maxSeq.toString());
+      const archived = await getArchivedOrdersInternal(2000);
+      for (const a of archived) {
+        const num = parseInvoiceNum(a?.invoiceNo);
+        if (num > maxSeq) maxSeq = num;
       }
-      const nextSeq = await redis.incr(counterKey);
-      return `INV-${nextSeq.toString().padStart(3, '0')}`;
     } catch {
-      // fallback
+      // ignore
     }
-  }
 
-  const seq = (maxSeq + 1).toString().padStart(3, '0');
-  return `INV-${seq}`;
+    // 1. Distributed Redis atomic increment if configured
+    if (redis) {
+      try {
+        const counterKey = `${getRedisPrefix()}:invoice_sequence`;
+        const current = await redis.get(counterKey);
+        if (!current || parseInt(current, 10) < maxSeq) {
+          await redis.set(counterKey, maxSeq.toString());
+        }
+        const nextSeq = await redis.incr(counterKey);
+        return `INV-${nextSeq.toString().padStart(3, '0')}`;
+      } catch {
+        // fallback
+      }
+    }
+
+    // 2. Distributed MongoDB atomic increment if configured
+    if (isMongoConfigured()) {
+      try {
+        const db = await getMongoDb();
+        if (db) {
+          await db.collection('counters').updateOne(
+            { outletId: getActiveOutletId(), name: 'invoice_sequence', seq: { $lt: maxSeq } },
+            { $set: { seq: maxSeq } }
+          );
+          const counterDoc = await db.collection('counters').findOneAndUpdate(
+            { outletId: getActiveOutletId(), name: 'invoice_sequence' },
+            { $inc: { seq: 1 } },
+            { upsert: true, returnDocument: 'after' }
+          );
+          const finalSeq = counterDoc?.seq || (maxSeq + 1);
+          return `INV-${finalSeq.toString().padStart(3, '0')}`;
+        }
+      } catch (mErr) {
+        console.warn('[MongoDB] atomic invoice counter fallback:', mErr);
+      }
+    }
+
+    const seq = (maxSeq + 1).toString().padStart(3, '0');
+    return `INV-${seq}`;
+  });
 }
 
 // ==========================================
@@ -3160,10 +3213,22 @@ export async function printSilentViaWindows(
       const feedAndCut = '\r\n\x1B\x64\x03\x1D\x56\x01\r\n';
       await fs.writeFile(tempFile, textContent + feedAndCut, 'utf-8');
 
-      const printerArg = cleanPrinter ? `-Name "${cleanPrinter.replace(/"/g, '`"')}"` : '';
-      const cmd = `powershell -NoProfile -ExecutionPolicy Bypass -Command "Get-Content -LiteralPath '${tempFile.replace(/'/g, "''")}' -Raw | Out-Printer ${printerArg}"`;
+      const psScript = cleanPrinter
+        ? `Get-Content -LiteralPath $env:TEMP_PRINT_PATH -Raw | Out-Printer -Name $env:TEMP_PRINT_NAME`
+        : `Get-Content -LiteralPath $env:TEMP_PRINT_PATH -Raw | Out-Printer`;
 
-      await execPromise(cmd, { timeout: 8000 });
+      await execFilePromise(
+        'powershell.exe',
+        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+        {
+          timeout: 8000,
+          env: {
+            ...process.env,
+            TEMP_PRINT_PATH: tempFile,
+            TEMP_PRINT_NAME: cleanPrinter,
+          },
+        }
+      );
 
       return { success: true };
     } catch (err: any) {

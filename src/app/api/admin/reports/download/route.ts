@@ -5,7 +5,11 @@ import { getBusinessDateKey } from '@/lib/reports';
 import { verifySessionToken } from '@/lib/session';
 
 function escapeCsv(val: any): string {
-  const str = String(val ?? '');
+  let str = String(val ?? '');
+  // Mitigate CSV Formula Injection (CWE-1236): Prepend single quote if cell starts with formula triggers
+  if (/^[=+\-@\t\r]/.test(str)) {
+    str = `'${str}`;
+  }
   if (str.includes(',') || str.includes('"') || str.includes('\n')) {
     return `"${str.replace(/"/g, '""')}"`;
   }

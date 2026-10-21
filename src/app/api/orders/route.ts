@@ -40,7 +40,11 @@ export async function POST(req: NextRequest) {
     const isAdmin = await verifySessionToken(req.cookies.get('admin_session')?.value);
     const headerDeviceId = req.headers.get('x-device-id');
     const cookieDeviceId = req.cookies.get('shifa_customer_device_id')?.value;
-    const deviceId = String(orderData.deviceId || headerDeviceId || cookieDeviceId || '').trim();
+    // Security: Prioritize server-verified cookie for non-admins to prevent device ID tampering
+    const rawDeviceId = (!isAdmin && cookieDeviceId)
+      ? cookieDeviceId
+      : (orderData.deviceId || headerDeviceId || cookieDeviceId || '');
+    const deviceId = String(rawDeviceId).trim();
 
     // 2. Rate limiting for non-admin customer orders:
     // Max 10 order submissions per 60 seconds per IP/device (blocks bot attacks & accidental multi-clicks)

@@ -3,11 +3,24 @@
  * Universal Web Crypto API: fully compatible with Edge runtime (middleware) and Node.js.
  */
 
-// Secure key: Use SESSION_SECRET, or fallback to SHA-256 derived key from ADMIN_PASS with restaurant salt
+// Secure key: Use SESSION_SECRET, or generate an instance-unique random key in production
 const DEFAULT_SALT = 'shifa_pos_hmac_salt_v2_';
+let runtimeEphemeralSecret: string | null = null;
+
 function getDerivedSecret(): string {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
     return process.env.SESSION_SECRET;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    if (!runtimeEphemeralSecret) {
+      console.warn(
+        '⚠️ [SECURITY WARNING] SESSION_SECRET is not configured. Generating an instance-unique cryptographic secret to prevent token forgery.'
+      );
+      const bytes = new Uint8Array(32);
+      crypto.getRandomValues(bytes);
+      runtimeEphemeralSecret = Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    return runtimeEphemeralSecret;
   }
   const base = process.env.SESSION_SECRET || process.env.ADMIN_PASS || 'shifa_hotel_hardened_shift_key_2026';
   return `${DEFAULT_SALT}${base}`;
