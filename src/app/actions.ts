@@ -90,6 +90,7 @@ class AsyncMutex {
           const lockVal = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}`;
           const acquireStart = Date.now();
           const lockTtlMs = Math.max(5000, timeoutMs);
+          let acquiredLock = false;
           
           while (Date.now() - acquireStart < timeoutMs) {
             try {
@@ -97,13 +98,19 @@ class AsyncMutex {
               const acquired = await redis.set(redisLockKey, lockVal, 'PX', lockTtlMs, 'NX');
               if (acquired === 'OK') {
                 redisLockId = lockVal;
+                acquiredLock = true;
                 break;
               }
             } catch (err) {
               console.warn('[RedisLock] Redis locking attempt failed, falling back to local lock:', err);
+              acquiredLock = true;
               break;
             }
             await new Promise((r) => setTimeout(r, 50));
+          }
+
+          if (!acquiredLock) {
+            throw new Error(`[AsyncMutex] Failed to acquire distributed lock for ${this.name} within ${timeoutMs}ms`);
           }
         }
 
@@ -145,8 +152,14 @@ const ordersLock = new AsyncMutex('orders');
 /**
  * Atomically writes data to disk using temporary file + rename.
  * Guaranteed resilience on Windows NTFS against transient antivirus / file indexer locks.
+ * Safe in serverless and read-only container filesystems (e.g. Vercel, AWS Lambda).
  */
 async function atomicWriteFile(filePath: string, data: string | Buffer): Promise<void> {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    // Disk write safely skipped in read-only cloud lambda containers
+    return;
+  }
+
   const dir = path.dirname(filePath);
   const tempFile = path.join(dir, `.${path.basename(filePath)}.tmp-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`);
   try {
@@ -174,7 +187,11 @@ async function atomicWriteFile(filePath: string, data: string | Buffer): Promise
       // Fallback direct write if rename consistently blocked on Windows
       await fs.writeFile(filePath, data, 'utf-8');
     }
-  } catch (err) {
+  } catch (err: any) {
+    if (err.code === 'EROFS' || err.code === 'EACCES' || err.code === 'EPERM') {
+      console.warn(`[atomicWriteFile] Filesystem write skipped (${err.code}):`, filePath);
+      return;
+    }
     throw err;
   } finally {
     try {
@@ -244,7 +261,7 @@ interface DbCache {
 }
 let dbMemoryCache: DbCache | null = null;
 
-export async function getDb(): Promise<any> {
+async function getDb(): Promise<any> {
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
     try {
@@ -316,7 +333,7 @@ export async function getDb(): Promise<any> {
   }
 }
 
-export async function saveDb(data: any): Promise<void> {
+async function saveDb(data: any): Promise<void> {
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
     try {
@@ -333,11 +350,14 @@ export async function saveDb(data: any): Promise<void> {
   if (!redis) {
     await dbLock.runExclusive(async () => {
       const jsonStr = JSON.stringify(data, null, 2);
-      await atomicWriteFile(DB_PATH, jsonStr);
       try {
+        await atomicWriteFile(DB_PATH, jsonStr);
         const stats = await fs.stat(DB_PATH);
         dbMemoryCache = { data, mtimeMs: stats.mtimeMs };
-      } catch {
+      } catch (err: any) {
+        if (err.code !== 'EROFS' && err.code !== 'EACCES') {
+          console.warn('saveDb disk write warning:', err?.message || err);
+        }
         dbMemoryCache = { data, mtimeMs: Date.now() };
       }
       catalogVersion = Date.now();
@@ -1030,7 +1050,13 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
       const merged = [...newItems, ...existingHistory];
       // Keep up to 10,000 historical orders permanently accessible on disk
       const bounded = merged.slice(0, 10000);
-      await atomicWriteFile(ORDERS_HISTORY_PATH, JSON.stringify(bounded));
+      try {
+        await atomicWriteFile(ORDERS_HISTORY_PATH, JSON.stringify(bounded));
+      } catch (err: any) {
+        if (err.code !== 'EROFS' && err.code !== 'EACCES') {
+          console.warn('appendToOrdersHistory disk write warning:', err?.message || err);
+        }
+      }
     }
   } catch (err) {
     console.error('Failed to append to orders history:', err);
@@ -1109,13 +1135,15 @@ async function saveOrders(orders: any[]): Promise<void> {
 
   // Always keep disk and memory cache synchronized
   const jsonStr = JSON.stringify(boundedOrders);
-  await atomicWriteFile(ORDERS_DB_PATH, jsonStr);
   let mtimeMs = timestamp;
   try {
+    await atomicWriteFile(ORDERS_DB_PATH, jsonStr);
     const stats = await fs.stat(ORDERS_DB_PATH);
     mtimeMs = stats.mtimeMs;
-  } catch {
-    // ignore
+  } catch (err: any) {
+    if (err.code !== 'EROFS' && err.code !== 'EACCES') {
+      console.warn('saveOrders disk write warning:', err?.message || err);
+    }
   }
 
   const ordersById = new Map<string, any>();
@@ -1914,11 +1942,21 @@ export async function settleOrderPayment(
       if (Array.isArray(updatedData.items) && updatedData.items.length > 0) {
         order.items = updatedData.items;
       }
-      if (typeof updatedData.subtotal === 'number') order.subtotal = updatedData.subtotal;
-      if (typeof updatedData.discountAmount === 'number') order.discountAmount = updatedData.discountAmount;
-      if (typeof updatedData.taxAmount === 'number') order.taxAmount = updatedData.taxAmount;
-      if (typeof updatedData.roundOff === 'number') order.roundOff = updatedData.roundOff;
-      if (typeof updatedData.totalAmount === 'number') order.totalAmount = updatedData.totalAmount;
+      if (typeof updatedData.subtotal === 'number' && Number.isFinite(updatedData.subtotal)) {
+        order.subtotal = Math.max(0, updatedData.subtotal);
+      }
+      if (typeof updatedData.discountAmount === 'number' && Number.isFinite(updatedData.discountAmount)) {
+        order.discountAmount = Math.max(0, Math.min(order.subtotal || 0, updatedData.discountAmount));
+      }
+      if (typeof updatedData.taxAmount === 'number' && Number.isFinite(updatedData.taxAmount)) {
+        order.taxAmount = Math.max(0, updatedData.taxAmount);
+      }
+      if (typeof updatedData.roundOff === 'number' && Number.isFinite(updatedData.roundOff)) {
+        order.roundOff = updatedData.roundOff;
+      }
+      if (typeof updatedData.totalAmount === 'number' && Number.isFinite(updatedData.totalAmount)) {
+        order.totalAmount = Math.max(0, Math.round(updatedData.totalAmount));
+      }
     }
 
     if (paymentMode === 'Split') {
@@ -2695,7 +2733,13 @@ export async function searchOrdersAcrossHistory(query: string, limit = 50): Prom
   await assertAdminSession();
   const cleanQ = String(query || '').trim().toLowerCase();
   const activeOrders = await getOrdersInternal(true);
-  const archivedOrders = await getArchivedOrdersInternal(5000);
+
+  if (!cleanQ) {
+    return activeOrders.slice(0, limit);
+  }
+
+  const archiveFetchLimit = Math.min(500, Math.max(100, limit * 5));
+  const archivedOrders = await getArchivedOrdersInternal(archiveFetchLimit);
 
   const all = [...activeOrders, ...archivedOrders];
   const seenIds = new Set<string>();
@@ -2705,16 +2749,12 @@ export async function searchOrdersAcrossHistory(query: string, limit = 50): Prom
     if (!o?.id || seenIds.has(o.id)) continue;
     seenIds.add(o.id);
 
-    if (!cleanQ) {
+    const matchId = String(o.id).toLowerCase().includes(cleanQ);
+    const matchInv = o.invoiceNo && String(o.invoiceNo).toLowerCase().includes(cleanQ);
+    const matchTable = o.tableNumber && String(o.tableNumber).toLowerCase().includes(cleanQ);
+    const matchCustomer = o.customerName && String(o.customerName).toLowerCase().includes(cleanQ);
+    if (matchId || matchInv || matchTable || matchCustomer) {
       results.push(o);
-    } else {
-      const matchId = String(o.id).toLowerCase().includes(cleanQ);
-      const matchInv = o.invoiceNo && String(o.invoiceNo).toLowerCase().includes(cleanQ);
-      const matchTable = o.tableNumber && String(o.tableNumber).toLowerCase().includes(cleanQ);
-      const matchCustomer = o.customerName && String(o.customerName).toLowerCase().includes(cleanQ);
-      if (matchId || matchInv || matchTable || matchCustomer) {
-        results.push(o);
-      }
     }
     if (results.length >= limit) break;
   }
@@ -2765,31 +2805,47 @@ export async function getNextInvoiceNumber(): Promise<string> {
   const orders = await getOrdersInternal();
   let maxSeq = 0;
 
-  for (const o of orders) {
-    if (o && o.invoiceNo) {
-      // Matches INV-001, INV-010, INV-20261020-001, etc.
-      const match = String(o.invoiceNo).match(/INV-(?:.*-)?(\d+)/i);
-      if (match) {
-        const num = parseInt(match[1], 10);
-        if (!isNaN(num) && num > maxSeq) maxSeq = num;
-      }
+  const parseInvoiceNum = (inv: any): number => {
+    if (!inv) return 0;
+    const s = String(inv).trim();
+    // Strictly ignore temporary offline numbers
+    if (s.startsWith('INV-OFF-')) return 0;
+    const match = s.match(/^INV-(?:.*-)?(\d+)$/i);
+    if (match) {
+      const num = parseInt(match[1], 10);
+      if (!isNaN(num) && num > 0 && num < 10000000) return num;
     }
+    return 0;
+  };
+
+  for (const o of orders) {
+    const num = parseInvoiceNum(o?.invoiceNo);
+    if (num > maxSeq) maxSeq = num;
   }
 
   // Check archive as well to ensure continuous monotonically increasing invoice sequence
   try {
     const archived = await getArchivedOrdersInternal(2000);
     for (const a of archived) {
-      if (a && a.invoiceNo) {
-        const match = String(a.invoiceNo).match(/INV-(?:.*-)?(\d+)/i);
-        if (match) {
-          const num = parseInt(match[1], 10);
-          if (!isNaN(num) && num > maxSeq) maxSeq = num;
-        }
-      }
+      const num = parseInvoiceNum(a?.invoiceNo);
+      if (num > maxSeq) maxSeq = num;
     }
   } catch {
     // ignore
+  }
+
+  if (redis) {
+    try {
+      const counterKey = `${getRedisPrefix()}:invoice_sequence`;
+      const current = await redis.get(counterKey);
+      if (!current || parseInt(current, 10) < maxSeq) {
+        await redis.set(counterKey, maxSeq.toString());
+      }
+      const nextSeq = await redis.incr(counterKey);
+      return `INV-${nextSeq.toString().padStart(3, '0')}`;
+    } catch {
+      // fallback
+    }
   }
 
   const seq = (maxSeq + 1).toString().padStart(3, '0');
@@ -2851,7 +2907,13 @@ async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
   if (redis) {
     await redis.set(dailyReportsKey(), JSON.stringify(store));
   } else {
-    await atomicWriteFile(DAILY_REPORTS_PATH, JSON.stringify(store, null, 2));
+    try {
+      await atomicWriteFile(DAILY_REPORTS_PATH, JSON.stringify(store, null, 2));
+    } catch (err: any) {
+      if (err.code !== 'EROFS' && err.code !== 'EACCES') {
+        console.warn('saveDailyReportsStore disk write warning:', err?.message || err);
+      }
+    }
   }
 }
 
@@ -2866,7 +2928,7 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
 
   if (store.lastResetBusinessDate !== currentBusinessDate) {
     const previousDateKey = store.lastResetBusinessDate;
-    const orders = await getOrders(true);
+    const orders = await getOrdersInternal(true);
     const previousZReport = computeZReportFromOrders(orders, previousDateKey, true);
 
     store.reports = store.reports.filter(r => r.dateKey !== previousDateKey);

@@ -21,6 +21,23 @@ export async function middleware(request: NextRequest) {
     }
   }
 
+  // Protect /api/admin routes (except maintenance password endpoints)
+  if (
+    pathname.startsWith('/api/admin') &&
+    !pathname.startsWith('/api/admin/download-pos-bat') &&
+    !pathname.startsWith('/api/admin/download-pos-app')
+  ) {
+    const authCookie = request.cookies.get('admin_session');
+    const isValid = await verifySessionToken(authCookie?.value);
+
+    if (!isValid) {
+      return NextResponse.json(
+        { error: 'Unauthorized: Admin authentication required' },
+        { status: 401 }
+      );
+    }
+  }
+
   const response = NextResponse.next();
 
   // Add security headers

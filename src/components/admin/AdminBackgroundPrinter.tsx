@@ -154,8 +154,9 @@ export default function AdminBackgroundPrinter() {
         // 2. First boot poll
         // 3. User just turned Auto-Print ON or changed timing (must check for pending unprinted orders)
         // 4. Forced sweep from visibility change or broadcast event
-        // 5. Periodic fallback check every 4 seconds (every 2 ticks) when auto-print is ON, guaranteeing no order ever stays unprinted
-        const isPeriodicSweep = isAnyAuto && pollCountRef.current % 2 === 0;
+        // 5. Periodic fallback check every 20 seconds (every 10 ticks) when auto-print is ON, guaranteeing no delayed bill or timer stays unprinted,
+        // while allowing new orders (timestamp changes) and broadcast/visibility events to trigger immediately (<2s).
+        const isPeriodicSweep = isAnyAuto && pollCountRef.current % 10 === 0;
 
         if (isFirstPoll || hasNewOrderOnServer || autoPrintJustEnabled || forceSweep || isPeriodicSweep) {
           const freshOrders = await getOrders();

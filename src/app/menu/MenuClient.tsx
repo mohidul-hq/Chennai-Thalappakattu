@@ -302,6 +302,7 @@ export default function MenuClient({
     try {
       // 1. Direct high-speed REST API call (~15-30ms, bypasses heavy Next.js RSC re-renders)
       let res: any = null;
+      let apiFailedWithClientError = false;
       try {
         const response = await fetch('/api/orders', {
           method: 'POST',
@@ -312,15 +313,23 @@ export default function MenuClient({
           body: JSON.stringify({ orderData, idempotencyKey }),
           cache: 'no-store',
         });
-        if (response.ok) {
+        try {
           res = await response.json();
+        } catch {
+          // non-JSON response
+        }
+        if (!response.ok) {
+          // If 4xx client-side or rate-limit error, do NOT fallback to Server Action
+          if (response.status >= 400 && response.status < 500) {
+            apiFailedWithClientError = true;
+          }
         }
       } catch (fetchErr) {
-        console.warn('Direct order API failed, falling back to server action:', fetchErr);
+        console.warn('Direct order API network error, falling back to server action:', fetchErr);
       }
 
-      // 2. Safe fallback to placeOrder server action if API was unreachable
-      if (!res || !res.success) {
+      // 2. Safe fallback to placeOrder server action ONLY if API was unreachable or 5xx server error
+      if (!apiFailedWithClientError && (!res || !res.success)) {
         res = await placeOrder(orderData, idempotencyKey);
       }
 

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
-import { get7DayZReports, getDailySalesSummary, getSettings, getOrders } from '@/app/actions';
+import { get7DayZReports, getDailySalesSummary, getSettings, getOrders, getArchivedOrders } from '@/app/actions';
 import { getBusinessDateKey } from '@/lib/reports';
 import { verifySessionToken } from '@/lib/session';
 
@@ -140,8 +140,17 @@ export async function GET(req: NextRequest) {
     // Single Day Report
     const targetDate = dateParam;
     const summary = await getDailySalesSummary(targetDate);
-    const orders = await getOrders();
-    const matchingOrders = orders.filter((o: any) => o.createdAt && getBusinessDateKey(o.createdAt) === targetDate);
+    const [activeOrders, archivedOrders] = await Promise.all([
+      getOrders(),
+      getArchivedOrders(2000),
+    ]);
+    const allOrdersMap = new Map<string, any>();
+    activeOrders.forEach((o: any) => { if (o?.id) allOrdersMap.set(o.id, o); });
+    archivedOrders.forEach((o: any) => { if (o?.id && !allOrdersMap.has(o.id)) allOrdersMap.set(o.id, o); });
+
+    const matchingOrders = Array.from(allOrdersMap.values()).filter(
+      (o: any) => o.createdAt && getBusinessDateKey(o.createdAt) === targetDate
+    );
 
     const csvRows: string[] = [];
     csvRows.push(`${escapeCsv(restaurantName)} - DAILY Z-REPORT`);

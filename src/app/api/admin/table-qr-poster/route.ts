@@ -4,9 +4,10 @@ import fs from 'fs';
 import sharp from 'sharp';
 import QRCode from 'qrcode';
 import { getSettings } from '@/app/actions';
+import { verifySessionToken } from '@/lib/session';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 // Geometric bold vector glyphs for digits 0-9 and T, -
-// 100% independent of system fonts, fontconfig, or freetype
 const DIGIT_PATHS: Record<string, string> = {
   '0': 'M 14,0 L 46,0 A 14,14 0 0,1 60,14 L 60,66 A 14,14 0 0,1 46,80 L 14,80 A 14,14 0 0,1 0,66 L 0,14 A 14,14 0 0,1 14,0 Z M 18,17 A 4,4 0 0,0 14,21 L 14,59 A 4,4 0 0,0 18,63 L 42,63 A 4,4 0 0,0 46,59 L 46,21 A 4,4 0 0,0 42,17 Z',
   '1': 'M 22,0 L 40,0 L 40,80 L 22,80 L 22,18 L 8,28 L 0,16 L 22,0 Z',
@@ -84,6 +85,24 @@ async function renderTableNumber(text: string): Promise<{ buffer: Buffer; width:
 
 export async function GET(req: NextRequest) {
   try {
+    const clientIp = getClientIp(req);
+    const rl = checkRateLimit(`qr_poster:${clientIp}`, 30, 60);
+    if (!rl.success) {
+      return NextResponse.json(
+        { error: `Too many poster requests. Please wait ${rl.resetSeconds} seconds.` },
+        { status: 429 }
+      );
+    }
+
+    const authCookie = req.cookies.get('admin_session');
+    const isValid = await verifySessionToken(authCookie?.value);
+    if (!isValid) {
+      return NextResponse.json(
+        { error: 'Unauthorized: Admin authentication required to generate posters' },
+        { status: 401 }
+      );
+    }
+
     const { searchParams } = new URL(req.url);
     const tableParam = searchParams.get('table') || '1';
     const tableNum = Math.max(1, parseInt(tableParam, 10) || 1);

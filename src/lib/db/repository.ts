@@ -42,21 +42,36 @@ export async function getMongoCategories(outletId: string): Promise<any[] | null
 }
 
 export async function saveMongoCategories(outletId: string, categories: any[]): Promise<boolean> {
+  if (!Array.isArray(categories) || categories.length === 0) {
+    console.warn('[Repository] saveMongoCategories rejected: empty or non-array categories supplied (safety block)');
+    return false;
+  }
+
   const db = await ensureReady(outletId);
   if (!db) return false;
 
   try {
-    await db.collection('categories').deleteMany({ outletId });
-    if (categories.length > 0) {
-      const docs = categories.map((c, index) => ({
-        outletId,
-        id: c.id,
-        name: c.name,
-        status: c.status || 'Active',
-        sortOrder: index + 1,
-      }));
-      await db.collection('categories').insertMany(docs);
-    }
+    const validCatIds = new Set(categories.map((c) => c.id).filter((id) => id != null));
+    const ops = categories.map((c, index) => ({
+      updateOne: {
+        filter: { outletId, id: c.id },
+        update: {
+          $set: {
+            outletId,
+            id: c.id,
+            name: c.name,
+            status: c.status || 'Active',
+            sortOrder: index + 1,
+          },
+        },
+        upsert: true,
+      },
+    }));
+    await db.collection('categories').bulkWrite(ops, { ordered: false });
+    await db.collection('categories').deleteMany({
+      outletId,
+      id: { $nin: Array.from(validCatIds) },
+    });
     return true;
   } catch (err) {
     console.error('[Repository] saveMongoCategories error:', err);
@@ -88,27 +103,42 @@ export async function getMongoItems(outletId: string): Promise<any[] | null> {
 }
 
 export async function saveMongoItems(outletId: string, items: any[]): Promise<boolean> {
+  if (!Array.isArray(items) || items.length === 0) {
+    console.warn('[Repository] saveMongoItems rejected: empty or non-array items supplied (safety block)');
+    return false;
+  }
+
   const db = await ensureReady(outletId);
   if (!db) return false;
 
   try {
-    await db.collection('menu_items').deleteMany({ outletId });
-    if (items.length > 0) {
-      const docs = items.map((i, index) => ({
-        outletId,
-        id: i.id,
-        name: i.name,
-        categoryId: i.categoryId,
-        price: i.price,
-        dietary: i.dietary || 'Non-Veg',
-        status: i.status || 'Available',
-        image: i.image || '',
-        description: i.description || '',
-        isSpecial: Boolean(i.isSpecial),
-        sortOrder: index + 1,
-      }));
-      await db.collection('menu_items').insertMany(docs);
-    }
+    const validItemIds = new Set(items.map((i) => i.id).filter((id) => id != null));
+    const ops = items.map((i, index) => ({
+      updateOne: {
+        filter: { outletId, id: i.id },
+        update: {
+          $set: {
+            outletId,
+            id: i.id,
+            name: i.name,
+            categoryId: i.categoryId,
+            price: i.price,
+            dietary: i.dietary || 'Non-Veg',
+            status: i.status || 'Available',
+            image: i.image || '',
+            description: i.description || '',
+            isSpecial: Boolean(i.isSpecial),
+            sortOrder: index + 1,
+          },
+        },
+        upsert: true,
+      },
+    }));
+    await db.collection('menu_items').bulkWrite(ops, { ordered: false });
+    await db.collection('menu_items').deleteMany({
+      outletId,
+      id: { $nin: Array.from(validItemIds) },
+    });
     return true;
   } catch (err) {
     console.error('[Repository] saveMongoItems error:', err);
@@ -173,20 +203,39 @@ export async function getMongoActiveOrders(outletId: string): Promise<any[] | nu
 }
 
 export async function saveMongoActiveOrders(outletId: string, orders: any[]): Promise<boolean> {
+  if (!Array.isArray(orders)) {
+    console.warn('[Repository] saveMongoActiveOrders rejected: non-array orders supplied');
+    return false;
+  }
+
   const db = await ensureReady(outletId);
   if (!db) return false;
 
   try {
-    // Replace all active orders atomically for this outlet
-    await db.collection('orders_active').deleteMany({ outletId });
+    const activeIds = new Set(orders.map((o) => o?.id).filter(Boolean));
     if (orders.length > 0) {
-      const docs = orders.map(o => ({
-        ...o,
-        outletId,
-        businessDateKey: o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now()),
-      }));
-      await db.collection('orders_active').insertMany(docs);
+      const ops = orders
+        .filter((o) => o?.id)
+        .map((o) => ({
+          replaceOne: {
+            filter: { outletId, id: o.id },
+            replacement: {
+              ...o,
+              outletId,
+              businessDateKey: o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now()),
+            },
+            upsert: true,
+          },
+        }));
+      if (ops.length > 0) {
+        await db.collection('orders_active').bulkWrite(ops, { ordered: false });
+      }
     }
+    // Delete only orders that have been removed from the active list
+    await db.collection('orders_active').deleteMany({
+      outletId,
+      id: { $nin: Array.from(activeIds) },
+    });
     return true;
   } catch (err) {
     console.error('[Repository] saveMongoActiveOrders error:', err);

@@ -235,15 +235,15 @@ class OfflineSyncEngine {
               await OfflineStorage.removeOfflineOrder(order.id);
               syncedOrdersCount++;
             } else {
-              // Track failed attempts so invalid orders don't deadlock the queue indefinitely
+              // Track failed attempts and preserve order in storage (never delete paid customer orders)
               const attempts = (order.syncAttempts || 0) + 1;
+              order.syncAttempts = attempts;
               if (attempts >= 5) {
-                console.warn(`Order ${order.id} failed to sync 5 times. Removing from queue:`, order);
-                await OfflineStorage.removeOfflineOrder(order.id);
-              } else {
-                order.syncAttempts = attempts;
-                await OfflineStorage.saveOfflineOrder(order);
+                console.warn(`Order ${order.id} failed to sync 5 times. Preserved for manual reconciliation:`, order);
+                order.syncFailed = true;
+                order.lastSyncError = syncResponse.errors?.join(', ') || 'Sync failed on server';
               }
+              await OfflineStorage.saveOfflineOrder(order);
             }
           }
 
@@ -268,13 +268,12 @@ class OfflineSyncEngine {
               syncedStatusCount++;
             } else {
               const attempts = (update.syncAttempts || 0) + 1;
-              if (attempts >= 5) {
-                console.warn(`Status update ${update.id} failed 5 times. Removing from queue:`, update);
-                await OfflineStorage.removeOfflineStatusUpdate(update.id);
-              } else {
-                update.syncAttempts = attempts;
-                await OfflineStorage.saveOfflineStatusUpdate(update);
+              update.syncAttempts = attempts;
+              if (attempts >= 10) {
+                console.warn(`Status update ${update.id} failed 10 times. Storing in failure state:`, update);
+                update.syncFailed = true;
               }
+              await OfflineStorage.saveOfflineStatusUpdate(update);
             }
           }
         }

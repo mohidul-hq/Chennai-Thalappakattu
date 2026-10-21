@@ -38,17 +38,27 @@ export default function LoginPage() {
 
     // Check if device is offline or server unreachable
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      tryOfflineLogin(cleanUser);
+      tryOfflineLogin(cleanUser, password);
       return;
     }
 
     try {
       const res = await loginAdmin(cleanUser, password);
       if (res.success) {
-        // Cache offline authorization footprint
+        // Cache offline authorization footprint with password hash
         try {
+          const enc = new TextEncoder();
+          const hashBuffer = await crypto.subtle.digest(
+            'SHA-256',
+            enc.encode(`offline_auth_salt:${cleanUser}:${password}`)
+          );
+          const passHash = Array.from(new Uint8Array(hashBuffer))
+            .map((b) => b.toString(16).padStart(2, '0'))
+            .join('');
+
           localStorage.setItem('hotel_pos_offline_auth', JSON.stringify({
             user: cleanUser,
+            passHash,
             token: res.token,
             timestamp: Date.now()
           }));
@@ -63,33 +73,62 @@ export default function LoginPage() {
       }
     } catch (err: any) {
       console.warn('Network call failed, attempting offline verification:', err);
-      tryOfflineLogin(cleanUser);
+      await tryOfflineLogin(cleanUser, password);
     }
   };
 
-  const tryOfflineLogin = (cleanUser: string) => {
+  const tryOfflineLogin = async (cleanUser: string, rawPass: string) => {
     try {
-      let isAllowed = false;
-      let cachedToken = '';
-      const cached = localStorage.getItem('hotel_pos_offline_auth');
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (parsed?.user === cleanUser && parsed?.token) {
-          isAllowed = true;
-          cachedToken = parsed.token;
-        }
+      if (!rawPass) {
+        setError('Password is required for offline login.');
+        setLoading(false);
+        return;
       }
 
-      if (isAllowed && cachedToken) {
-        // Set offline authentication session cookie using valid cached token
-        document.cookie = `admin_session=${cachedToken}; path=/; max-age=28800; SameSite=Lax`;
-        sessionStorage.setItem('hotel_pos_offline_active', 'true');
-        router.push('/admin/pos');
-        return;
-      } else {
+      const cached = localStorage.getItem('hotel_pos_offline_auth');
+      if (!cached) {
         setError('No verified offline session found for this device. Please connect to the network for first-time login.');
         setLoading(false);
+        return;
       }
+
+      const parsed = JSON.parse(cached);
+      if (parsed?.user !== cleanUser || !parsed?.token || !parsed?.passHash) {
+        setError('Invalid offline credentials for this device.');
+        setLoading(false);
+        return;
+      }
+
+      // Verify password hash
+      const enc = new TextEncoder();
+      const hashBuffer = await crypto.subtle.digest(
+        'SHA-256',
+        enc.encode(`offline_auth_salt:${cleanUser}:${rawPass}`)
+      );
+      const computedHash = Array.from(new Uint8Array(hashBuffer))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+
+      if (computedHash !== parsed.passHash) {
+        setError('Invalid offline password.');
+        setLoading(false);
+        return;
+      }
+
+      // Check session freshness (max 8 hours)
+      const now = Date.now();
+      const age = now - (Number(parsed.timestamp) || 0);
+      if (age > 8 * 60 * 60 * 1000) {
+        setError('Offline shift has expired (> 8 hours). Please connect to the network to refresh your session.');
+        setLoading(false);
+        return;
+      }
+
+      // Set offline authentication session cookie using valid cached token
+      document.cookie = `admin_session=${parsed.token}; path=/; max-age=28800; SameSite=Lax`;
+      sessionStorage.setItem('hotel_pos_offline_active', 'true');
+      router.push('/admin/pos');
+      return;
     } catch {
       setError('Unable to authenticate offline.');
       setLoading(false);

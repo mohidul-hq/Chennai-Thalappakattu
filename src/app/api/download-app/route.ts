@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { Readable } from 'stream';
 import { getSettings } from '@/app/actions';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 // GitHub Release Assets for Hotel POS Desktop executables
 const GITHUB_REPO = process.env.GITHUB_REPO || 'mohidul-hq/MenuCodeBase';
@@ -101,6 +102,18 @@ async function getRemoteSignedUrl(isInstaller: boolean): Promise<string | null> 
 }
 
 async function handleDownload(request: NextRequest, isHead = false) {
+  const clientIp = getClientIp(request);
+  const rl = checkRateLimit(`download_binary:${clientIp}`, 15, 60);
+  if (!rl.success) {
+    return new NextResponse('Too many download requests. Please try again later.', {
+      status: 429,
+      headers: {
+        'Retry-After': String(rl.resetSeconds),
+        'Content-Type': 'text/plain; charset=utf-8',
+      },
+    });
+  }
+
   const { searchParams } = new URL(request.url);
   const type = searchParams.get('type');
   const isInstaller = type === 'installer' || type === 'setup';

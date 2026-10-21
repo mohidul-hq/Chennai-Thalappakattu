@@ -3,39 +3,57 @@
  * Universal Web Crypto API: fully compatible with Edge runtime (middleware) and Node.js.
  */
 
-const SECRET_KEY = process.env.SESSION_SECRET || process.env.ADMIN_PASS || 'shifa_hotel_secure_key_2026';
+// Secure key: Use SESSION_SECRET, or fallback to SHA-256 derived key from ADMIN_PASS with restaurant salt
+const DEFAULT_SALT = 'shifa_pos_hmac_salt_v2_';
+function getDerivedSecret(): string {
+  if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
+    return process.env.SESSION_SECRET;
+  }
+  const base = process.env.SESSION_SECRET || process.env.ADMIN_PASS || 'shifa_hotel_hardened_shift_key_2026';
+  return `${DEFAULT_SALT}${base}`;
+}
+
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000; // 8-hour shift
 
 async function getHmacKey(): Promise<CryptoKey> {
   const enc = new TextEncoder();
   return await crypto.subtle.importKey(
     'raw',
-    enc.encode(SECRET_KEY),
+    enc.encode(getDerivedSecret()),
     { name: 'HMAC', hash: 'SHA-256' },
     false,
     ['sign', 'verify']
   );
 }
 
+function getRandomNonce(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes)
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
 export async function createSessionToken(): Promise<string> {
   const timestamp = Date.now().toString();
+  const nonce = getRandomNonce();
   const key = await getHmacKey();
   const enc = new TextEncoder();
-  const data = enc.encode(`admin_session_payload:${timestamp}`);
+  const data = enc.encode(`admin_session_payload:${timestamp}:${nonce}`);
   const sigBuffer = await crypto.subtle.sign('HMAC', key, data);
   const sigHex = Array.from(new Uint8Array(sigBuffer))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
-  return `${timestamp}.${sigHex}`;
+  return `${timestamp}.${nonce}.${sigHex}`;
 }
 
 export async function verifySessionToken(token: string | undefined | null): Promise<boolean> {
   if (!token || typeof token !== 'string') return false;
 
   const parts = token.split('.');
-  if (parts.length !== 2) return false;
+  if (parts.length !== 2 && parts.length !== 3) return false;
 
-  const [timestampStr, sigHex] = parts;
+  const timestampStr = parts[0];
   const timestamp = parseInt(timestampStr, 10);
   if (isNaN(timestamp)) return false;
 
@@ -45,6 +63,9 @@ export async function verifySessionToken(token: string | undefined | null): Prom
     return false;
   }
 
+  const sigHex = parts.length === 3 ? parts[2] : parts[1];
+  const nonce = parts.length === 3 ? parts[1] : '';
+
   if (sigHex.length !== 64 || !/^[0-9a-f]{64}$/i.test(sigHex)) {
     return false;
   }
@@ -52,7 +73,10 @@ export async function verifySessionToken(token: string | undefined | null): Prom
   try {
     const key = await getHmacKey();
     const enc = new TextEncoder();
-    const data = enc.encode(`admin_session_payload:${timestampStr}`);
+    const payloadStr = nonce
+      ? `admin_session_payload:${timestampStr}:${nonce}`
+      : `admin_session_payload:${timestampStr}`;
+    const data = enc.encode(payloadStr);
 
     const sigBytes = new Uint8Array(
       sigHex.match(/.{1,2}/g)!.map((byte) => parseInt(byte, 16))

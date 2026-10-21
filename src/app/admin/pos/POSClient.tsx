@@ -42,6 +42,7 @@ import {
   getNextInvoiceNumber,
   recordOrderPrint,
   getOrders,
+  getLatestOrderTimestamp,
   updateOrderStatus,
   getCatalogVersion,
   getCategories,
@@ -204,22 +205,60 @@ export default function POSClient({
   const [liveOrders, setLiveOrders] = useState<any[]>([]);
   const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
 
-  // Poll live active orders every 4 seconds to detect occupied dining tables
+  // Poll live active orders with timestamp check to avoid heavy unneeded queries
+  const lastLiveTimestampRef = useRef<string>('0');
   useEffect(() => {
     let isMounted = true;
-    const fetchLive = async () => {
+    const fetchLive = async (force = false) => {
       try {
-        const orders = await getOrders();
-        if (isMounted) setLiveOrders(orders);
+        const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+        if (!isOnline) return;
+
+        const currentTimestamp = await getLatestOrderTimestamp();
+        const prevTimestamp = lastLiveTimestampRef.current;
+        const isFirst = prevTimestamp === '0';
+
+        if (force || isFirst || currentTimestamp !== prevTimestamp) {
+          const orders = await getOrders();
+          if (isMounted) {
+            setLiveOrders(orders);
+            lastLiveTimestampRef.current = currentTimestamp;
+          }
+        }
       } catch {
         // ignore
       }
     };
-    fetchLive();
-    const interval = setInterval(fetchLive, 4000);
+
+    fetchLive(true);
+    const interval = setInterval(() => fetchLive(false), 4000);
+
+    let bc: BroadcastChannel | null = null;
+    try {
+      if ('BroadcastChannel' in window) {
+        bc = new BroadcastChannel('hotel_pos_auto_print');
+        bc.onmessage = (event) => {
+          if (event.data?.type === 'ORDER_CREATED') {
+            fetchLive(true);
+          }
+        };
+      }
+    } catch {
+      // BroadcastChannel unsupported
+    }
+
+    const handleVisibility = () => {
+      if (!document.hidden) {
+        fetchLive(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
     return () => {
       isMounted = false;
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (bc) bc.close();
     };
   }, []);
 

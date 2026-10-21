@@ -4,7 +4,16 @@ export interface WindowsBatOptions {
 }
 
 export function generateWindowsPOSBat(options: WindowsBatOptions): string {
-  const rawUrl = (options.webAppUrl || 'http://localhost:3000').trim().replace(/\/+$/, '');
+  let cleanUrl = 'http://localhost:3000';
+  try {
+    const parsed = new URL(options.webAppUrl || 'http://localhost:3000');
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      cleanUrl = parsed.origin + (parsed.pathname !== '/' ? parsed.pathname.replace(/\/+$/, '') : '');
+    }
+  } catch {
+    cleanUrl = 'http://localhost:3000';
+  }
+  const safeUrl = cleanUrl.replace(/[^a-zA-Z0-9.:/_\-]/g, '');
   const hotelName = (options.hotelName || 'Hotel POS').trim();
   const safeHotelVar = hotelName.replace(/[^a-zA-Z0-9_\- ]/g, '').trim() || 'Hotel POS';
   const filePrefix = safeHotelVar.replace(/\s+/g, '-');
@@ -20,7 +29,7 @@ title ${safeHotelVar} - POS & Admin Terminal
 set "APP_DIR=%LOCALAPPDATA%\\HotelPOS"
 set "CONFIG_FILE=%APP_DIR%\\pos_config.ini"
 set "PERMANENT_BAT=%APP_DIR%\\${filePrefix}-POS.bat"
-set "EMBEDDED_URL=${rawUrl}"
+set "EMBEDDED_URL=${safeUrl}"
 set "HOTEL_NAME=${safeHotelVar}"
 
 :: Check if user explicitly asked for setup reset

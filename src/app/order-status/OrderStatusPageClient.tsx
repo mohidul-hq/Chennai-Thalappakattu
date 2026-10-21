@@ -93,6 +93,38 @@ export default function OrderStatusPageClient({
     setIsReady(true);
   }, [initialOrderId, initialToken, initialOrder]);
 
+  // Dynamic live status poller: Polls every 8s while order is active (New/Preparing/Ready)
+  useEffect(() => {
+    if (!activeOrderId) return;
+    const isTerminalStatus = orderData?.status === 'Completed' || orderData?.status === 'Cancelled';
+    if (isTerminalStatus) return;
+
+    let isMounted = true;
+    const pollStatus = async () => {
+      try {
+        const tokenQuery = activeToken ? `&token=${encodeURIComponent(activeToken)}` : '';
+        const res = await fetch(`/api/orders/${encodeURIComponent(activeOrderId)}?t=${Date.now()}${tokenQuery}`, {
+          cache: 'no-store',
+          headers: activeToken ? { 'x-order-token': activeToken } : {},
+        });
+        if (res.ok && isMounted) {
+          const data = await res.json();
+          if (data.success && data.order) {
+            setOrderData(data.order as OrderStatusData);
+          }
+        }
+      } catch {
+        // silent background polling retry
+      }
+    };
+
+    const interval = setInterval(pollStatus, 8000);
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+    };
+  }, [activeOrderId, activeToken, orderData?.status]);
+
   // Lookup an order by ID or Invoice Number
   const handleLookup = async (lookupId?: string) => {
     const targetId = (lookupId || searchInput).trim();
