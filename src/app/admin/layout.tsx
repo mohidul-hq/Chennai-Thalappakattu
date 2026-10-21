@@ -334,6 +334,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <LogOut className="w-4 h-4 shrink-0" />
             <span>Sign Out Session</span>
           </button>
+
+          {/* Developer Attribution */}
+          <div className="pt-2 pb-0.5 text-center border-t border-slate-800/60">
+            <p className="text-[10px] text-slate-500">
+              Designed &amp; Developed by{' '}
+              <a
+                href="https://mohidul-hq.me/"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-medium text-slate-400 hover:text-primary transition-colors underline underline-offset-2"
+              >
+                Mohidul
+              </a>
+            </p>
+          </div>
         </div>
       </aside>
 
@@ -400,18 +415,34 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         )}
 
         {/* Page Content Area */}
-        <main className={`flex-1 transition-all box-border ${
+        <main className={`flex-1 transition-all box-border flex flex-col ${
           isPOSPage
-            ? 'h-[calc(100dvh-4rem)] lg:h-full mt-16 lg:mt-0 p-1.5 sm:p-2 lg:p-2.5 flex flex-col overflow-hidden min-h-0'
-            : 'p-3 sm:p-5 md:p-6 lg:p-8 pt-20 lg:pt-6'
+            ? 'h-[calc(100dvh-4rem)] lg:h-full mt-16 lg:mt-0 p-1.5 sm:p-2 lg:p-2.5 overflow-hidden min-h-0'
+            : 'p-3 sm:p-5 md:p-6 lg:p-8 pt-20 lg:pt-6 justify-between'
         }`}>
           <div className={`w-full ${
             isPOSPage
               ? 'max-w-[1920px] mx-auto flex-1 flex flex-col h-full min-h-0 overflow-hidden'
-              : 'max-w-[1550px] mx-auto overflow-x-hidden'
+              : 'max-w-[1550px] mx-auto overflow-x-hidden flex-1'
           }`}>
             {children}
           </div>
+
+          {!isPOSPage && (
+            <footer className="mt-8 pt-4 pb-2 border-t border-border/40 text-center">
+              <p className="text-[11px] text-muted-foreground">
+                Designed &amp; Developed by{' '}
+                <a
+                  href="https://mohidul-hq.me/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-foreground hover:text-primary transition-colors underline underline-offset-2"
+                >
+                  Mohidul
+                </a>
+              </p>
+            </footer>
+          )}
         </main>
       </div>
     </div>

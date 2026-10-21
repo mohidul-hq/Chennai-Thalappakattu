@@ -154,11 +154,24 @@ export default function LoginPage() {
           </button>
         </form>
 
-        <div className="px-6 py-3.5 bg-muted/40 border-t border-border/70 flex items-center justify-center gap-2 text-center">
-          <ShieldCheck className="w-4 h-4 text-emerald-500" />
-          <span className="text-[11px] font-semibold text-muted-foreground">
-            Secured by <span className="font-extrabold text-foreground">FlowPOS</span> v2.0
-          </span>
+        <div className="px-6 py-3 bg-muted/40 border-t border-border/70 flex flex-col items-center justify-center gap-1.5 text-center">
+          <div className="flex items-center justify-center gap-2">
+            <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+            <span className="text-[11px] font-semibold text-muted-foreground">
+              Secured by <span className="font-extrabold text-foreground">FlowPOS</span> v2.0
+            </span>
+          </div>
+          <p className="text-[10px] text-muted-foreground">
+            Designed &amp; Developed by{' '}
+            <a
+              href="https://mohidul-hq.me/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-foreground hover:text-primary transition-colors underline underline-offset-2"
+            >
+              Mohidul
+            </a>
+          </p>
         </div>
 
       </div>

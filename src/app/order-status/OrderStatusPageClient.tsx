@@ -313,6 +313,17 @@ export default function OrderStatusPageClient({
               <p className="text-[10px] text-center text-muted-foreground pt-1">
                 {restaurantDisplayName} &bull; Live Dining Status
               </p>
+              <p className="text-[10px] text-center text-muted-foreground">
+                Designed &amp; Developed by{' '}
+                <a
+                  href="https://mohidul-hq.me/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-foreground hover:text-primary transition-colors underline underline-offset-2"
+                >
+                  Mohidul
+                </a>
+              </p>
             </div>
           </div>
         )}

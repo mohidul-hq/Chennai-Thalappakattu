@@ -281,6 +281,20 @@ export default function LandingClient({
                 Directions
               </a>
             </div>
+
+            <div className="pt-2 text-center">
+              <p className="text-[11px] text-muted-foreground">
+                Designed &amp; Developed by{' '}
+                <a
+                  href="https://mohidul-hq.me/"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="font-semibold text-foreground hover:text-primary transition-colors underline underline-offset-2"
+                >
+                  Mohidul
+                </a>
+              </p>
+            </div>
           </div>
         </section>
         
