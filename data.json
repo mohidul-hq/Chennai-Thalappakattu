@@ -93,7 +93,8 @@
       "status": "Available",
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRNk9F-946FuWo_RgwYfnxIljH39mc_ZknKuAAOcfEVXw&s=10",
       "description": "Succulent chicken cooked with fragrant ginger and savoury seasoning for a warm, aromatic finish.",
-      "isSpecial": false
+      "isSpecial": false,
+      "isPopular": true
     },
     {
       "id": 4,
