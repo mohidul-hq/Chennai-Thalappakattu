@@ -321,7 +321,7 @@ export default function TableSeatingModal({
               onClick={() => setFilter('available')}
               className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 filter === 'available'
-                  ? 'bg-emerald-600 text-white shadow-xs'
+                  ? 'bg-blue-600 text-white shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -388,16 +388,14 @@ export default function TableSeatingModal({
                           <div className="flex items-center gap-1.5">
                             <span className="font-black text-sm text-foreground">Table {t}</span>
                             <span
-                              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                              className={`text-[11px] font-bold px-2 py-0.5 rounded-lg border shadow-2xs ${
                                 isOccupied
-                                  ? hasMultipleClients
-                                    ? 'bg-orange-500/15 text-orange-800 dark:text-orange-200 border-orange-500/30'
-                                    : 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/30'
-                                  : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/30'
+                                  ? 'bg-[#fff7ed] dark:bg-amber-950/40 border-amber-400 dark:border-amber-600/70 text-[#c2410c] dark:text-amber-300'
+                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-[#2563eb] dark:text-blue-400'
                               }`}
                             >
                               {isOccupied
-                                ? `${orders.length} Client${orders.length > 1 ? 's' : ''}`
+                                ? `Occupied ₹${tableTotal}`
                                 : 'Available'}
                             </span>
                           </div>

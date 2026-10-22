@@ -851,15 +851,22 @@ export default function POSClient({
     setTableNumber(t);
     setIsNewClientMode(false);
 
-    if (ordersOnT.length === 1) {
+    if (ordersOnT.length >= 1) {
       handleLoadClientOrder(ordersOnT[0]);
-    } else if (ordersOnT.length > 1) {
-      handleLoadClientOrder(ordersOnT[0]);
-      setSuccessToast(`Table ${t} has ${ordersOnT.length} seated clients. Loaded ${ordersOnT[0].customerName || 'Client 1'}.`);
-      setTimeout(() => setSuccessToast(''), 3000);
+      if (ordersOnT.length > 1) {
+        setSuccessToast(`Table ${t} has ${ordersOnT.length} seated clients. Loaded ${ordersOnT[0].customerName || 'Client 1'}.`);
+        setTimeout(() => setSuccessToast(''), 3000);
+      }
     } else {
-      clearCart();
-      setCustomerName('');
+      // Switching to an Available table:
+      // If cashier was viewing a loaded settled/existing order, reset it
+      if (settlingOrderId) {
+        clearCart();
+        setCustomerName('');
+      } else {
+        // If cashier was already selecting new dishes, preserve the draft items and just assign the table
+        setCustomerName('');
+      }
     }
     playAudioFeedback('add');
   };
@@ -1630,7 +1637,7 @@ export default function POSClient({
                 <ChevronLeft className="w-3.5 h-3.5" />
               </button>
 
-              <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 scrollbar-thin flex-1 min-w-0">
+              <div className="flex items-center gap-1.5 overflow-x-auto py-1 scrollbar-thin flex-1 min-w-0">
                 {tableList.map(t => {
                   const isSelected = tableNumber === t;
                   const cleanT = t.toLowerCase();
@@ -1642,24 +1649,30 @@ export default function POSClient({
                     <button
                       key={t}
                       id={`table-btn-${t}`}
+                      type="button"
                       onClick={() => handleSelectTable(t)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 flex items-center gap-1.5 border cursor-pointer ${
-                        isSelected
-                          ? 'border-primary bg-primary/10 text-primary font-bold shadow-2xs'
-                          : isOccupied
-                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/15'
-                          : 'border-border bg-card hover:bg-muted text-foreground'
+                      className={`px-2.5 py-1.5 rounded-xl text-xs transition-all shrink-0 flex items-center gap-1.5 border cursor-pointer select-none ${
+                        isOccupied
+                          ? isSelected
+                            ? 'bg-[#fff7ed] dark:bg-amber-950/40 border-amber-400 dark:border-amber-500 ring-2 ring-blue-600 ring-offset-1 dark:ring-offset-slate-900 shadow-xs'
+                            : 'bg-[#fff7ed] hover:bg-[#ffedd5] dark:bg-amber-950/30 dark:hover:bg-amber-950/50 border-amber-400/80 dark:border-amber-600/60 shadow-2xs'
+                          : isSelected
+                          ? 'bg-white dark:bg-slate-900 border-blue-400 dark:border-blue-500 ring-2 ring-blue-600 ring-offset-1 dark:ring-offset-slate-900 shadow-xs'
+                          : 'bg-white hover:bg-slate-50 dark:bg-card dark:hover:bg-muted/70 border-slate-200 dark:border-slate-700 shadow-2xs'
                       }`}
+                      title={`Table ${t} (${isOccupied ? `Occupied: ₹${tableTotal}` : 'Available'})`}
                     >
-                      <span>T{t}</span>
-                      <span className={`text-[11px] ${
-                        isSelected
-                          ? 'text-primary'
-                          : isOccupied
-                          ? 'text-amber-700 dark:text-amber-300 font-semibold'
-                          : 'text-muted-foreground'
-                      }`}>
-                        {isOccupied ? `Occupied ₹${tableTotal}` : 'Available'}
+                      <span className="font-bold text-slate-900 dark:text-slate-100">
+                        T{t}
+                      </span>
+                      <span
+                        className={`text-xs font-semibold ${
+                          isOccupied
+                            ? 'text-[#c2410c] dark:text-amber-300'
+                            : 'text-[#2563eb] dark:text-blue-400'
+                        }`}
+                      >
+                        {isOccupied ? `Occ ₹${tableTotal}` : 'Ava'}
                       </span>
                     </button>
                   );
@@ -2198,33 +2211,99 @@ export default function POSClient({
         {/* RIGHT COLUMN: Order Card (40% width on desktop) */}
         <div className={`w-full lg:w-[380px] xl:w-[410px] 2xl:w-[440px] shrink-0 flex-col h-full min-h-0 bg-card border border-border rounded-xl overflow-hidden shadow-2xs ${mobileTab === 'cart' ? 'flex' : 'hidden'} lg:flex`}>
           {/* Card Header matching Screen 3: "Table 1 · Dine-in" */}
-          <div className="p-3 border-b border-border bg-card flex items-center justify-between shrink-0">
-            <div>
-              <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
-                {orderType === 'Dine-In' ? (
-                  <>
-                    <UtensilsCrossed className="w-3.5 h-3.5 text-primary" />
-                    <span>Table {tableNumber} · Dine-in</span>
-                  </>
-                ) : (
-                  <>
-                    <ShoppingBag className="w-3.5 h-3.5 text-amber-600" />
-                    <span>Takeaway · Parcel {customerName ? `(${customerName})` : ''}</span>
-                  </>
+          <div className="p-3 border-b border-border bg-card flex items-center justify-between gap-2 shrink-0">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5 shrink-0">
+                  {orderType === 'Dine-In' ? (
+                    <>
+                      <UtensilsCrossed className="w-3.5 h-3.5 text-primary shrink-0" />
+                      <span>Table {tableNumber}</span>
+                    </>
+                  ) : (
+                    <>
+                      <ShoppingBag className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                      <span>Takeaway</span>
+                    </>
+                  )}
+                </h2>
+
+                {/* Dine-In Available / Occupied status pill matching the exact table design */}
+                {orderType === 'Dine-In' && (() => {
+                  const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+                  const ordersOnT = activeOrdersByTable.get(cleanT) || [];
+                  const isOcc = ordersOnT.length > 0;
+                  const tableTotal = ordersOnT.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
+
+                  return (
+                    <span
+                      className={`px-2.5 py-0.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border shadow-2xs shrink-0 select-none ${
+                        isOcc
+                          ? 'bg-[#fff7ed] dark:bg-amber-950/40 border-amber-400/80 dark:border-amber-600/70 text-[#c2410c] dark:text-amber-300'
+                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-[#2563eb] dark:text-blue-400'
+                      }`}
+                    >
+                      <span className={`w-1.5 h-1.5 rounded-full ${isOcc ? 'bg-[#c2410c] dark:bg-amber-400 animate-pulse' : 'bg-[#2563eb] dark:bg-blue-400'}`} />
+                      <span>{isOcc ? `Occ ₹${tableTotal}` : 'Ava'}</span>
+                    </span>
+                  );
+                })()}
+
+                {isNewClientMode && (
+                  <span className="px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                    New Bill
+                  </span>
                 )}
-              </h2>
-              {settlingOrderId && (
-                <span className="text-[11px] text-muted-foreground font-medium block mt-0.5">
-                  Order ID: {settlingOrderId} {customerName ? `• ${customerName}` : ''}
-                </span>
-              )}
+              </div>
+
+              {settlingOrderId ? (
+                <div className="flex items-center gap-2 mt-1 flex-wrap">
+                  <span className="text-[11px] text-muted-foreground font-medium">
+                    Order: <strong className="font-mono text-foreground">{settlingOrderId}</strong>
+                    {customerName ? ` • ${customerName}` : ''}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleStartNewClientOnTable(tableNumber)}
+                    className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+                    title="Punch a new separate bill for this table"
+                  >
+                    + New Order on T{tableNumber}
+                  </button>
+                </div>
+              ) : orderType === 'Dine-In' && (() => {
+                const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+                const ordersOnT = activeOrdersByTable.get(cleanT) || [];
+                if (ordersOnT.length > 0) {
+                  return (
+                    <div className="flex items-center gap-2 mt-1 flex-wrap">
+                      <span className="text-[11px] text-amber-700 dark:text-amber-300 font-medium">
+                        Punching new order on Occupied Table {tableNumber}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadClientOrder(ordersOnT[0])}
+                        className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+                      >
+                        Switch to Active Bill (₹{ordersOnT[0].totalAmount})
+                      </button>
+                    </div>
+                  );
+                }
+                return (
+                  <span className="text-[11px] text-muted-foreground font-medium block mt-0.5">
+                    Ready for new order · Select dishes below
+                  </span>
+                );
+              })()}
             </div>
 
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1.5 shrink-0">
               {cart.length > 0 && (
                 <button
+                  type="button"
                   onClick={clearCart}
-                  className="text-xs text-muted-foreground hover:text-foreground font-medium px-2 py-1 rounded-md hover:bg-muted transition-colors cursor-pointer"
+                  className="text-xs text-muted-foreground hover:text-foreground font-semibold px-2 py-1 rounded-md hover:bg-muted transition-colors cursor-pointer"
                   title="Clear order"
                 >
                   Reset
@@ -2585,10 +2664,10 @@ export default function POSClient({
               onClick={() => handleSubmitOrder('Completed', 'bill')}
               disabled={isSubmitting || cart.length === 0}
               className="w-full h-11 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-sm flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-[0.99] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-              title="Settle bill and print customer invoice (F4)"
+              title={settlingOrderId ? "Settle bill and print customer invoice (F4)" : "Place order and print customer invoice (F4)"}
             >
               <Receipt className="w-4 h-4" />
-              <span>Settle bill</span>
+              <span>{settlingOrderId ? 'Settle bill (F4)' : 'Place & Settle (F4)'}</span>
             </button>
 
             {/* Secondary Action Row: Fire KOT & Quick Cash */}
@@ -2597,10 +2676,10 @@ export default function POSClient({
                 onClick={() => handleSubmitOrder('New', 'kot')}
                 disabled={isSubmitting || cart.length === 0}
                 className="py-2 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
-                title="Save order and print kitchen KOT (F8)"
+                title={settlingOrderId ? "Send newly added items to kitchen KOT (F8)" : "Save order and print kitchen KOT (F8)"}
               >
                 <ChefHat className="w-3.5 h-3.5 text-amber-600" />
-                <span>Fire KOT (F8)</span>
+                <span>{settlingOrderId ? 'Fire Add-on KOT (F8)' : 'Fire KOT (F8)'}</span>
               </button>
 
               <button

@@ -164,9 +164,10 @@
   - Horizontal scrollable pills: `T1`, `T2`, `T3` ... up to configured table count.
   - Fast keyboard table switching via <kbd>←</kbd> and <kbd>→</kbd> arrow keys.
 - **Table Status Color Coding**:
-  - **Green**: Available / Vacant.
-  - **Amber / Orange**: Occupied with an active running order.
-  - **Blue**: Currently selected table.
+  - **Blue**: Available / Vacant (`T# Available` with clean white background, subtle border, and vibrant blue status text).
+  - **Amber / Orange**: Occupied with active running bill (`T# Occupied ₹Amount` with warm amber background, amber border, and bold rust text).
+  - **Active Focus Ring**: The currently selected table displays a prominent active ring while preserving its Occupied or Available identity.
+  - **Order Form Header Status Pill**: The right-side Order Card header prominently displays the real-time `Available` or `Occupied ₹Amount` badge and provides seamless quick-actions to add items, fire add-on KOTs, or seat new clients.
 - **Seating Monitor**:
   - Badge shows real-time occupancy: `Seating (X Occ / Y Clients)`.
 - **Table Seating Modal (`TableSeatingModal.tsx`)**:
