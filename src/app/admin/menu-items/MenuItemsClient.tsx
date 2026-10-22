@@ -138,17 +138,12 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   return (
     <div className="flex flex-col gap-6 w-full max-w-[1440px] pb-12">
       {/* Top Header Console */}
-      <header className="relative overflow-hidden rounded-2xl border border-border/80 bg-gradient-to-r from-card via-card/90 to-card p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <header className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-black uppercase tracking-wider text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-full border border-blue-500/20">
-              Food Catalog & Inventory
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground mt-1.5">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
             Menu Items
           </h1>
-          <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">
+          <p className="text-muted-foreground mt-1 text-xs sm:text-sm">
             {items.length} dishes registered &bull; {items.filter(i => i.status === 'Available').length} active &bull; {items.filter(i => i.isPopular).length} popular &bull; {items.filter(i => i.isSpecial).length} specials
           </p>
         </div>
@@ -158,15 +153,15 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
             <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
             <input 
               type="text" 
-              placeholder="Search dishes or categories..." 
+              placeholder="Search dishes..." 
               value={searchQuery}
               onChange={e => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-2 bg-background text-foreground border border-border rounded-xl text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs placeholder:text-muted-foreground"
+              className="w-full pl-8 pr-3 py-2 bg-background text-foreground border border-border rounded-lg text-xs font-medium outline-hidden focus:border-primary focus:ring-1 focus:ring-primary shadow-2xs placeholder:text-muted-foreground"
             />
           </div>
           <button 
             onClick={openAddModal} 
-            className="flex items-center gap-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white px-4 py-2 rounded-xl text-xs font-black shadow-md shadow-blue-500/20 hover:shadow-lg transition-all active:scale-95 shrink-0 cursor-pointer"
+            className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-lg text-xs font-semibold shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Add New Dish</span>

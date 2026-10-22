@@ -1,6 +1,60 @@
 {
-  "lastResetBusinessDate": "2026-10-21",
+  "lastResetBusinessDate": "2026-10-22",
   "reports": [
+    {
+      "dateKey": "2026-10-21",
+      "formattedDate": "21 Oct 2026",
+      "closedAt": 1792653215167,
+      "isAutoClosed": true,
+      "totalOrders": 8,
+      "dineInOrders": 3,
+      "takeawayOrders": 0,
+      "completedOrders": 3,
+      "cancelledOrders": 5,
+      "totalRevenue": 4074,
+      "cashRevenue": 2528,
+      "upiRevenue": 1546,
+      "cardRevenue": 0,
+      "totalDiscount": 0,
+      "totalTax": 194,
+      "itemsSold": [
+        {
+          "name": "Baby Corn 65",
+          "quantity": 4,
+          "totalAmount": 920
+        },
+        {
+          "name": "Chilli Chicken",
+          "quantity": 2,
+          "totalAmount": 480
+        },
+        {
+          "name": "Lemon Chicken",
+          "quantity": 2,
+          "totalAmount": 560
+        },
+        {
+          "name": "Chicken Drumstick Lollipop",
+          "quantity": 2,
+          "totalAmount": 500
+        },
+        {
+          "name": "Salt & Pepper Chicken",
+          "quantity": 2,
+          "totalAmount": 560
+        },
+        {
+          "name": "Chicken 65",
+          "quantity": 2,
+          "totalAmount": 460
+        },
+        {
+          "name": "Gobi Manchurian",
+          "quantity": 2,
+          "totalAmount": 400
+        }
+      ]
+    },
     {
       "dateKey": "2026-10-20",
       "formattedDate": "20 Oct 2026",

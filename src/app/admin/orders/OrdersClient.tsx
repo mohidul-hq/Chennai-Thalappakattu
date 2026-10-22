@@ -1324,21 +1324,12 @@ export default function OrdersClient({
   return (
     <div className="flex flex-col gap-6 w-full max-w-[1440px] pb-12">
       {/* Top Operations Header */}
-      <div className="relative overflow-hidden rounded-2xl border border-border/80 bg-gradient-to-r from-card via-card/90 to-card p-5 sm:p-6 shadow-sm flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
+      <div className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-2xs flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75" />
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-amber-500" />
-            </span>
-            <span className="text-[11px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20">
-              Kitchen Command Center
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground mt-1.5">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
             Live Orders & Kitchen Queue
           </h1>
-          <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">
+          <p className="text-muted-foreground mt-1 text-xs sm:text-sm">
             Automated cooking pipeline with direct thermal receipt & KOT spooler
           </p>
         </div>

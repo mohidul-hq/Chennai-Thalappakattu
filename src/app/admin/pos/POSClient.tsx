@@ -1495,487 +1495,377 @@ export default function POSClient({
   };
 
   return (
-    <div className="flex flex-col h-full flex-1 min-h-0 gap-2 sm:gap-2.5 overflow-hidden select-none relative">
-      {/* Top Bar: Dynamic Hotel Title, Order Type & Dynamic Table Selection */}
-      <div className="bg-gradient-to-r from-card via-card/95 to-card border border-border/80 rounded-2xl p-2 sm:p-2.5 shadow-xs flex flex-wrap items-center justify-between gap-2 shrink-0">
-        <div className="flex flex-wrap items-center gap-3">
-          {/* Dynamic Hotel Name Title */}
-          <div className="flex items-center gap-2.5 pr-3 border-r border-border/80">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-600 text-white flex items-center justify-center font-black text-xs shadow-xs">
-              {(settings?.restaurantName || 'H').slice(0, 2).toUpperCase()}
-            </div>
-            <div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                <h1 className="text-xs font-black tracking-wider uppercase text-foreground leading-none">
-                  {settings?.restaurantName || 'Hotel'}
-                </h1>
-              </div>
-              <span className="text-[10px] text-muted-foreground font-bold">POS Billing Terminal</span>
-            </div>
+    <div className="flex flex-col h-full flex-1 min-h-0 gap-3 overflow-hidden select-none relative">
+      {/* Page Header: Clean POS Billing & Status with Utility Controls */}
+      <div className="flex flex-wrap items-center justify-between gap-3 shrink-0 pb-1">
+        <div>
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+            POS billing
+          </h1>
+          <div className="flex items-center gap-2 mt-0.5 text-xs text-muted-foreground font-medium">
+            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span>Counter 1 · Online</span>
+            <span className="text-border">•</span>
+            <span>{settings?.restaurantName || 'FlowPOS'}</span>
           </div>
-
-          {/* Dine-In vs Takeaway Selector */}
-          <div className="flex bg-muted/80 p-0.5 rounded-xl border border-border">
-            <button
-              onClick={() => handleOrderTypeChange('Dine-In')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${orderType === 'Dine-In'
-                ? 'bg-blue-600 text-white shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-                }`}
-            >
-              <UtensilsCrossed className="w-3.5 h-3.5" />
-              <span>Dine-In</span>
-            </button>
-            <button
-              onClick={() => handleOrderTypeChange('Takeaway')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${orderType === 'Takeaway'
-                ? 'bg-amber-600 text-white shadow-xs'
-                : 'text-muted-foreground hover:text-foreground'
-                }`}
-            >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span>Takeaway</span>
-            </button>
-          </div>
-
-          {/* Dynamic Table Buttons or Parcel Token Input */}
-          {orderType === 'Dine-In' ? (
-            <div className="flex items-center gap-1.5">
-              <div className="flex items-center gap-1 bg-muted/40 p-0.5 rounded-xl border border-border/80">
-                <button
-                  type="button"
-                  onClick={() => changeTableByDelta(-1)}
-                  className="w-6 h-6 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors shrink-0 shadow-2xs"
-                  title="Previous Table (← Left Arrow)"
-                >
-                  <ChevronLeft className="w-3.5 h-3.5" />
-                </button>
-                <div className="flex items-center gap-1 overflow-x-auto max-w-[240px] sm:max-w-md lg:max-w-lg py-0.5 scrollbar-thin">
-                  {tableList.map(t => {
-                    const isSelected = tableNumber === t;
-                    const cleanT = t.toLowerCase();
-                    const ordersOnT = activeOrdersByTable.get(cleanT) || [];
-                    const isOccupied = ordersOnT.length > 0;
-                    const hasMulti = ordersOnT.length > 1;
-                    const tableTotal = ordersOnT.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
-
-                    return (
-                      <button
-                        key={t}
-                        id={`table-btn-${t}`}
-                        onClick={() => handleSelectTable(t)}
-                        title={`Table ${t}${isOccupied ? ` • Occupied: ${ordersOnT.length} bill(s) (₹${tableTotal})` : ' • Available'}`}
-                        className={`relative px-2.5 py-1 rounded-lg text-xs font-black transition-all shrink-0 flex items-center gap-1.5 cursor-pointer ${
-                          isSelected
-                            ? 'bg-amber-500 text-white shadow-xs scale-105 ring-2 ring-amber-300 dark:ring-amber-700'
-                            : isOccupied
-                              ? hasMulti
-                                ? 'bg-orange-500/20 border-2 border-orange-500/60 text-orange-800 dark:text-orange-200 hover:bg-orange-500/30'
-                                : 'bg-amber-500/15 border border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
-                              : 'bg-card hover:bg-muted text-foreground'
-                        }`}
-                      >
-                        {isOccupied && (
-                          <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${hasMulti ? 'bg-orange-500 animate-ping' : 'bg-amber-500 animate-pulse'}`} />
-                        )}
-                        <span>T{t}</span>
-                        {isOccupied && (
-                          <span className="text-[10px] opacity-80">
-                            {hasMulti ? `${ordersOnT.length}B ₹${tableTotal}` : `₹${tableTotal}`}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => changeTableByDelta(1)}
-                  className="w-6 h-6 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors shrink-0 shadow-2xs"
-                  title="Next Table (→ Right Arrow)"
-                >
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-
-              {/* Custom Table Input */}
-              <div className="flex items-center gap-1 text-xs">
-                <input
-                  type="text"
-                  value={tableNumber}
-                  onChange={e => setTableNumber(e.target.value)}
-                  placeholder="T#"
-                  className="w-14 bg-background border border-border rounded-xl px-2 py-1 text-xs font-black text-center text-foreground focus:outline-hidden focus:ring-1 focus:ring-blue-500 shadow-2xs placeholder:text-muted-foreground"
-                  title="Custom Table Number"
-                />
-              </div>
-
-              {/* Seating & Multi-Client Manager Button */}
-              <button
-                type="button"
-                onClick={() => setIsTableSeatingModalOpen(true)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-amber-500/30 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200 text-xs font-black transition-all cursor-pointer shadow-2xs active:scale-95 shrink-0"
-                title="Open Table Seating & Multi-Client Manager"
-              >
-                <Users className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Seating ({totalOccupiedTablesCount} Occ / {totalSeatedClientsCount} Clients)</span>
-              </button>
-
-              {/* Dynamic Seating & Multi-Client Controls for Selected Table */}
-              {(() => {
-                const cleanSelectedTable = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
-                const ordersOnTable = activeOrdersByTable.get(cleanSelectedTable) || [];
-                const combinedTotal = ordersOnTable.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
-
-                if (ordersOnTable.length === 0) {
-                  return (
-                    <div className="flex items-center gap-2">
-                      <div className="flex items-center gap-1.5 px-2.5 py-1 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 rounded-xl text-xs font-bold shadow-2xs">
-                        <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                        <span>Table {tableNumber}: Available</span>
-                      </div>
-                      <input
-                        type="text"
-                        value={customerName}
-                        onChange={e => setCustomerName(e.target.value)}
-                        placeholder="Client / Guest Name (Optional)"
-                        className="w-44 bg-background border border-border rounded-xl px-2.5 py-1 text-xs font-bold text-foreground focus:outline-hidden focus:ring-1 focus:ring-blue-500 shadow-2xs placeholder:text-muted-foreground"
-                        title="Customer or Seat Name"
-                      />
-                    </div>
-                  );
-                }
-
-                return (
-                  <div className="flex items-center gap-2 flex-wrap">
-                    {/* Seated Clients List */}
-                    <div className="flex items-center gap-1.5 overflow-x-auto max-w-[340px] sm:max-w-md py-0.5 scrollbar-thin">
-                      {ordersOnTable.map((clientOrd, idx) => {
-                        const isLoaded = settlingOrderId === clientOrd.id;
-                        const clientLabel = clientOrd.customerName || `Client ${idx + 1}`;
-
-                        return (
-                          <div
-                            key={clientOrd.id}
-                            className={`flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-xs font-bold transition-all shadow-2xs shrink-0 ${
-                              isLoaded
-                                ? 'bg-blue-600 text-white border-blue-600 ring-2 ring-blue-300 dark:ring-blue-800'
-                                : 'bg-card hover:bg-muted text-foreground border-border'
-                            }`}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => handleLoadClientOrder(clientOrd)}
-                              className="flex items-center gap-1.5 cursor-pointer text-left"
-                              title={`Click to load ${clientLabel}'s bill`}
-                            >
-                              <Users className="w-3 h-3 opacity-80" />
-                              <span className="truncate max-w-[90px]">{clientLabel}</span>
-                              <span className={`text-[10px] font-mono px-1.5 py-0.2 rounded ${
-                                isLoaded ? 'bg-white/20 text-white' : 'bg-muted text-foreground font-black'
-                              }`}>
-                                ₹{clientOrd.totalAmount}
-                              </span>
-                              {isLoaded && (
-                                <span className="text-[9px] bg-emerald-500 text-white px-1 rounded font-black">
-                                  ✓
-                                </span>
-                              )}
-                            </button>
-
-                            {/* Rename client */}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setActionModalConfig({
-                                  type: 'rename',
-                                  tableNumber,
-                                  orders: [clientOrd],
-                                  title: `Rename Client (${clientLabel})`,
-                                });
-                              }}
-                              className={`p-0.5 rounded-md transition-colors cursor-pointer ${
-                                isLoaded
-                                  ? 'hover:bg-white/20 text-white/80 hover:text-white'
-                                  : 'hover:bg-purple-500/20 text-muted-foreground hover:text-purple-600'
-                              }`}
-                              title={`Rename ${clientLabel}`}
-                            >
-                              <Edit3 className="w-3 h-3" />
-                            </button>
-
-                            {/* Transfer client */}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                setActionModalConfig({
-                                  type: 'transfer',
-                                  tableNumber,
-                                  orders: [clientOrd],
-                                  title: `Transfer ${clientLabel} to Another Table`,
-                                });
-                              }}
-                              className={`p-0.5 rounded-md transition-colors cursor-pointer ${
-                                isLoaded
-                                  ? 'hover:bg-white/20 text-white/80 hover:text-white'
-                                  : 'hover:bg-blue-500/20 text-muted-foreground hover:text-blue-600'
-                              }`}
-                              title={`Transfer ${clientLabel} to another table`}
-                            >
-                              <ArrowRightLeft className="w-3 h-3" />
-                            </button>
-
-                            {/* Settle this client bill separately */}
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleClearClientInPOS(clientOrd);
-                              }}
-                              className={`px-1.5 py-0.5 rounded-lg transition-all cursor-pointer ml-0.5 text-[10px] font-black flex items-center gap-1 ${
-                                isLoaded
-                                  ? 'bg-emerald-500 text-white hover:bg-emerald-600 shadow-2xs'
-                                  : 'bg-emerald-500/15 hover:bg-emerald-600 text-emerald-700 dark:text-emerald-300 hover:text-white border border-emerald-500/30'
-                              }`}
-                              title={`Settle ${clientLabel}'s bill separately with Cash / UPI / Card / Split`}
-                            >
-                              <Banknote className="w-3 h-3" />
-                              <span>Settle</span>
-                            </button>
-
-                            {/* Cancel client order */}
-                            <button
-                              type="button"
-                              onClick={async (e) => {
-                                e.stopPropagation();
-                                const reason = prompt(
-                                  `Cancel Order ${clientOrd.id} for ${clientLabel}?\nEnter cancellation reason (optional):`,
-                                  'Customer cancelled'
-                                );
-                                if (reason === null) return;
-                                const cleanReason = reason.trim() || 'Cancelled by cashier';
-                                try {
-                                  await updateOrderStatus(clientOrd.id, 'Cancelled', cleanReason);
-                                  try {
-                                    await PrinterService.printKOTCancellation({
-                                      id: clientOrd.id,
-                                      tableNumber,
-                                      items: clientOrd.items,
-                                    });
-                                  } catch (printErr) {
-                                    console.warn('Failed to print cancellation ticket:', printErr);
-                                  }
-                                  if (settlingOrderId === clientOrd.id) {
-                                    setSettlingOrderId(null);
-                                    clearCart();
-                                    setCustomerName('');
-                                  }
-                                  const fresh = await getOrders();
-                                  setLiveOrders(fresh);
-                                  setSuccessToast(`Order ${clientOrd.id} cancelled & seat freed`);
-                                  setTimeout(() => setSuccessToast(''), 3000);
-                                } catch (err: any) {
-                                  alert('Failed to cancel order: ' + err.message);
-                                }
-                              }}
-                              className={`p-1 rounded-md transition-colors cursor-pointer ${
-                                isLoaded
-                                  ? 'hover:bg-white/20 text-white/80 hover:text-white'
-                                  : 'hover:bg-rose-500/20 text-muted-foreground hover:text-rose-600'
-                              }`}
-                              title={`Cancel ${clientLabel}'s order (Sends VOID ticket to kitchen)`}
-                            >
-                              <X className="w-3 h-3 text-rose-500" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    {/* Settle Entire Table Together */}
-                    {ordersOnTable.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActionModalConfig({
-                            type: 'settle',
-                            tableNumber,
-                            orders: ordersOnTable,
-                            title: `Settle All ${ordersOnTable.length} Clients on Table ${tableNumber} Together`,
-                          });
-                        }}
-                        className="px-2.5 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1 shadow-2xs shrink-0 active:scale-95"
-                        title={`Settle all ${ordersOnTable.length} clients together with Cash/UPI/Card/Split`}
-                      >
-                        <Banknote className="w-3 h-3" />
-                        <span>Settle Together (₹{ordersOnTable.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0)})</span>
-                      </button>
-                    )}
-
-                    {/* + Add Client to Table Button */}
-                    <button
-                      type="button"
-                      onClick={() => handleStartNewClientOnTable(tableNumber)}
-                      className={`px-2.5 py-1 rounded-xl text-xs font-black border transition-all cursor-pointer flex items-center gap-1 shadow-2xs shrink-0 active:scale-95 ${
-                        isNewClientMode
-                          ? 'bg-emerald-600 text-white border-emerald-600 animate-pulse'
-                          : 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200 border-amber-500/30'
-                      }`}
-                      title={`Seat another client at Table ${tableNumber}`}
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      <span>{isNewClientMode ? `Adding ${customerName || 'Client'}...` : `+ Add Client ${ordersOnTable.length + 1}`}</span>
-                    </button>
-
-                    {/* Clear Entire Table Button */}
-                    <button
-                      type="button"
-                      onClick={() => handleClearTableInPOS(tableNumber)}
-                      className="px-2.5 py-1 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/30 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center gap-1 shadow-2xs shrink-0 active:scale-95"
-                      title={`Clear all ${ordersOnTable.length} clients on Table ${tableNumber}`}
-                    >
-                      <Trash2 className="w-3 h-3" />
-                      <span className="hidden sm:inline">Clear Table</span>
-                    </button>
-
-                    {/* 1-Click Merge (if multiple clients want to combine) */}
-                    {ordersOnTable.length > 1 && (
-                      <button
-                        type="button"
-                        disabled={isMergingTable}
-                        onClick={() => handleMergeCurrentTable(cleanSelectedTable)}
-                        className="px-2 py-1 bg-purple-500/10 hover:bg-purple-500/20 text-purple-700 dark:text-purple-300 border border-purple-500/30 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1 shadow-2xs shrink-0 active:scale-95"
-                        title="Merge all client bills on this table"
-                      >
-                        <Zap className="w-3 h-3" />
-                        <span>{isMergingTable ? '...' : 'Merge'}</span>
-                      </button>
-                    )}
-                  </div>
-                );
-              })()}
-            </div>
-          ) : (
-            <div className="flex items-center gap-2">
-              <div className="bg-amber-500/10 text-amber-600 dark:text-amber-400 px-3 py-1 rounded-xl text-xs font-bold border border-amber-500/30 shadow-2xs flex items-center gap-1.5">
-                <ShoppingBag className="w-3.5 h-3.5" />
-                <span>Parcel Order</span>
-              </div>
-              <input
-                type="text"
-                value={customerName}
-                onChange={e => setCustomerName(e.target.value)}
-                placeholder="Customer Name / Token # (Optional)"
-                className="w-48 sm:w-56 bg-background border border-border rounded-xl px-2.5 py-1 text-xs font-bold text-foreground focus:outline-hidden focus:ring-1 focus:ring-amber-500 shadow-2xs placeholder:text-muted-foreground"
-              />
-            </div>
-          )}
         </div>
 
-        {/* Invoice info & Action Shortcuts */}
-        <div className="flex items-center gap-2 text-xs">
+        {/* Header Right Actions & Badges */}
+        <div className="flex items-center gap-2 text-xs flex-wrap">
           {/* Offline / Online Network Indicator Pill */}
           {syncState.status === 'syncing' ? (
-            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 text-xs font-bold shadow-2xs">
+            <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20 text-xs font-medium">
               <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin" />
               <span>Syncing...</span>
             </div>
           ) : syncState.status === 'offline' ? (
             <button
               onClick={handleManualSync}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-xs font-bold transition-all shadow-2xs cursor-pointer active:scale-95"
-              title="Working Offline. Click to test connection and sync pending orders now."
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-xs font-semibold transition-all cursor-pointer active:scale-95"
+              title="Working Offline. Click to test connection and sync pending orders."
             >
               <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>
-                Offline {syncState.pendingCount > 0 ? `(${syncState.pendingCount} Queued)` : ''}
-              </span>
+              <span>Offline {syncState.pendingCount > 0 ? `(${syncState.pendingCount})` : ''}</span>
               <span className="text-[10px] underline ml-0.5 opacity-80">Sync</span>
             </button>
           ) : syncState.pendingCount > 0 ? (
             <button
               onClick={handleManualSync}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 text-blue-800 dark:text-blue-200 border border-blue-500/30 text-xs font-bold transition-all shadow-2xs cursor-pointer active:scale-95"
-              title="Online. Pending orders queued for sync. Click to sync immediately."
+              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-800 dark:text-blue-200 border border-blue-500/30 text-xs font-semibold transition-all cursor-pointer active:scale-95"
+              title="Pending orders queued for sync. Click to sync now."
             >
               <RefreshCw className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>
-                Online • {syncState.pendingCount} to Sync
-              </span>
+              <span>{syncState.pendingCount} to Sync</span>
             </button>
           ) : (
             <div
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-xs font-bold shadow-2xs"
+              className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-xs font-medium"
               title="Connected to server. Offline-first protection active."
             >
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               <Wifi className="w-3 h-3 text-emerald-600" />
-              <span className="hidden sm:inline">Online</span>
+              <span>Online</span>
             </div>
           )}
 
-          {settlingOrderId && (
-            <div className="flex items-center gap-1.5 bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/25 px-2.5 py-1 rounded-xl shadow-2xs" title={`Active Table Order: ${settlingOrderId}`}>
-              <Tag className="w-3.5 h-3.5 text-indigo-500" />
-              <span className="text-[11px] font-bold">Order:</span>
-              <span className="font-mono font-bold">
-                {settlingOrderId}
-              </span>
-            </div>
-          )}
-
-          <div className="flex items-center gap-1.5 bg-muted/60 px-2.5 py-1 rounded-xl border border-border/60 shadow-2xs" title={`Next Tax Invoice to be generated upon settlement: #${invoiceNo}`}>
-            <Receipt className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-            <span className="text-muted-foreground font-medium">Inv:</span>
-            <span className="font-mono font-bold text-foreground">
-              #{invoiceNo}
-            </span>
-          </div>
-
-          {/* Quick Swiggy Switcher Button */}
-          <div className="hidden sm:flex items-center gap-1.5 border-l border-r border-border/80 px-2">
-            <button
-              type="button"
-              onClick={() => {
-                if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
-                  (window as any).electronAPI.switchTab('swiggy');
-                } else {
-                  router.push('/admin/swiggy');
-                }
-              }}
-              className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-orange-500/10 hover:bg-orange-500/20 text-orange-600 dark:text-orange-400 border border-orange-500/30 text-xs font-bold transition-all cursor-pointer shadow-2xs active:scale-95"
-              title="Switch to Swiggy Partner (Ctrl+2)"
-            >
-              <span className="w-2 h-2 rounded-full bg-orange-500 animate-pulse" />
-              <span>Swiggy</span>
-            </button>
-          </div>
+          {/* Quick Swiggy Partner Switcher */}
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
+                (window as any).electronAPI.switchTab('swiggy');
+              } else {
+                router.push('/admin/swiggy');
+              }
+            }}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 hover:bg-orange-500/20 text-orange-600 dark:text-orange-400 text-xs font-semibold transition-all cursor-pointer active:scale-95"
+            title="Switch to Swiggy Partner (Ctrl+2)"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
+            <span>Swiggy</span>
+          </button>
 
           {/* Active Device Printer Selector Button */}
           <button
             onClick={() => setShowPrinterSelectorModal(true)}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl border border-blue-500/20 bg-blue-500/5 hover:bg-blue-500/15 text-blue-700 dark:text-blue-300 font-bold transition-all cursor-pointer shadow-2xs"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-medium transition-all cursor-pointer"
             title="Select & configure thermal printer for this device"
           >
-            <Printer className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <Printer className="w-3.5 h-3.5 text-primary" />
             <span className="max-w-[110px] truncate text-[11px]">
-              {currentDevicePrinter || 'Select Printer'}
+              {currentDevicePrinter || 'Printer'}
             </span>
           </button>
 
+          {/* Shortcuts Button */}
           <button
             onClick={() => setShowShortcutsModal(true)}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground font-medium transition-colors cursor-pointer"
-            title="Keyboard Shortcuts (F1, F2, F4, F8)"
+            className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-medium transition-colors cursor-pointer"
+            title="Keyboard Shortcuts (F1, F2, F4, F8, Alt+Q)"
           >
             <Keyboard className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Shortcuts</span>
+            <span>Shortcuts</span>
           </button>
         </div>
       </div>
+
+      {/* Slim Table Selector Row: Segmented Dine-in / Takeaway + Clean Table Buttons */}
+      <div className="bg-card border border-border rounded-xl p-2.5 shadow-2xs flex flex-wrap items-center justify-between gap-2 shrink-0">
+        <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
+          {/* Order Type Toggle (Dine-In vs Takeaway) */}
+          <div className="flex bg-muted p-1 rounded-lg border border-border/60 shrink-0">
+            <button
+              onClick={() => handleOrderTypeChange('Dine-In')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                orderType === 'Dine-In'
+                  ? 'bg-card text-foreground shadow-xs font-bold'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <UtensilsCrossed className="w-3.5 h-3.5 text-primary" />
+              <span>Dine-In</span>
+            </button>
+            <button
+              onClick={() => handleOrderTypeChange('Takeaway')}
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                orderType === 'Takeaway'
+                  ? 'bg-card text-foreground shadow-xs font-bold'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5 text-amber-600" />
+              <span>Takeaway</span>
+            </button>
+          </div>
+
+          {/* Horizontal Slim Table Selector Row (Matches Screen 3: T1 Available, T2 Available, T3 Occupied ₹1,270...) */}
+          {orderType === 'Dine-In' ? (
+            <div className="flex items-center gap-1.5 flex-1 min-w-0 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => changeTableByDelta(-1)}
+                className="w-7 h-7 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border flex items-center justify-center transition-colors shrink-0"
+                title="Previous Table (←)"
+              >
+                <ChevronLeft className="w-3.5 h-3.5" />
+              </button>
+
+              <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 scrollbar-thin flex-1 min-w-0">
+                {tableList.map(t => {
+                  const isSelected = tableNumber === t;
+                  const cleanT = t.toLowerCase();
+                  const ordersOnT = activeOrdersByTable.get(cleanT) || [];
+                  const isOccupied = ordersOnT.length > 0;
+                  const tableTotal = ordersOnT.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
+
+                  return (
+                    <button
+                      key={t}
+                      id={`table-btn-${t}`}
+                      onClick={() => handleSelectTable(t)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 flex items-center gap-1.5 border cursor-pointer ${
+                        isSelected
+                          ? 'border-primary bg-primary/10 text-primary font-bold shadow-2xs'
+                          : isOccupied
+                          ? 'border-amber-500/40 bg-amber-500/10 text-amber-900 dark:text-amber-200 hover:bg-amber-500/15'
+                          : 'border-border bg-card hover:bg-muted text-foreground'
+                      }`}
+                    >
+                      <span>T{t}</span>
+                      <span className={`text-[11px] ${
+                        isSelected
+                          ? 'text-primary'
+                          : isOccupied
+                          ? 'text-amber-700 dark:text-amber-300 font-semibold'
+                          : 'text-muted-foreground'
+                      }`}>
+                        {isOccupied ? `Occupied ₹${tableTotal}` : 'Available'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => changeTableByDelta(1)}
+                className="w-7 h-7 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border flex items-center justify-center transition-colors shrink-0"
+                title="Next Table (→)"
+              >
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+
+              {/* Custom T# Input */}
+              <input
+                type="text"
+                value={tableNumber}
+                onChange={e => setTableNumber(e.target.value)}
+                placeholder="T#"
+                className="w-14 bg-background border border-border rounded-lg px-2 py-1 text-xs font-bold text-center text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground shrink-0"
+                title="Custom Table Number"
+              />
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 flex-1">
+              <input
+                type="text"
+                value={customerName}
+                onChange={e => setCustomerName(e.target.value)}
+                placeholder="Customer Name / Token # (Optional)"
+                className="w-60 bg-background border border-border rounded-lg px-3 py-1.5 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground font-medium"
+              />
+            </div>
+          )}
+        </div>
+
+        {/* Right Side: Seating Manager Trigger */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsTableSeatingModalOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-medium transition-all cursor-pointer shadow-2xs"
+            title="Open Table Seating & Multi-Client Manager"
+          >
+            <Users className="w-3.5 h-3.5 text-primary" />
+            <span>Seating ({totalOccupiedTablesCount} Occ)</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Seated Clients on Selected Table (When table has active clients) */}
+      {orderType === 'Dine-In' && (() => {
+        const cleanSelectedTable = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+        const ordersOnTable = activeOrdersByTable.get(cleanSelectedTable) || [];
+        if (ordersOnTable.length === 0) return null;
+
+        return (
+          <div className="flex items-center gap-2 flex-wrap bg-card border border-border rounded-xl p-2 shrink-0">
+            <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5 shrink-0">
+              <Users className="w-3.5 h-3.5 text-primary" />
+              <span>Table {tableNumber} Clients:</span>
+            </span>
+
+            <div className="flex items-center gap-1.5 overflow-x-auto py-0.5 scrollbar-thin flex-1 min-w-0">
+              {ordersOnTable.map((clientOrd, idx) => {
+                const isLoaded = settlingOrderId === clientOrd.id;
+                const clientLabel = clientOrd.customerName || `Client ${idx + 1}`;
+
+                return (
+                  <div
+                    key={clientOrd.id}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-all shrink-0 ${
+                      isLoaded
+                        ? 'bg-primary text-primary-foreground border-primary font-bold shadow-2xs'
+                        : 'bg-muted hover:bg-muted/80 text-foreground border-border'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => handleLoadClientOrder(clientOrd)}
+                      className="flex items-center gap-1.5 cursor-pointer text-left"
+                      title={`Load ${clientLabel}'s order`}
+                    >
+                      <span>{clientLabel}</span>
+                      <span className={`text-[11px] font-mono px-1 py-0.2 rounded ${
+                        isLoaded ? 'bg-primary-foreground/20 text-primary-foreground font-bold' : 'text-muted-foreground font-semibold'
+                      }`}>
+                        ₹{clientOrd.totalAmount}
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionModalConfig({
+                          type: 'rename',
+                          tableNumber,
+                          orders: [clientOrd],
+                          title: `Rename Client (${clientLabel})`,
+                        });
+                      }}
+                      className={`p-0.5 rounded transition-colors cursor-pointer ${
+                        isLoaded ? 'text-primary-foreground/80 hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                      title="Rename client"
+                    >
+                      <Edit3 className="w-3 h-3" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActionModalConfig({
+                          type: 'transfer',
+                          tableNumber,
+                          orders: [clientOrd],
+                          title: `Transfer ${clientLabel} to Another Table`,
+                        });
+                      }}
+                      className={`p-0.5 rounded transition-colors cursor-pointer ${
+                        isLoaded ? 'text-primary-foreground/80 hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                      title="Transfer bill"
+                    >
+                      <ArrowRightLeft className="w-3 h-3" />
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        const reason = prompt(
+                          `Cancel Order ${clientOrd.id} for ${clientLabel}?\nEnter cancellation reason:`,
+                          'Customer cancelled'
+                        );
+                        if (reason === null) return;
+                        const cleanReason = reason.trim() || 'Cancelled by cashier';
+                        try {
+                          await updateOrderStatus(clientOrd.id, 'Cancelled', cleanReason);
+                          try {
+                            await PrinterService.printKOTCancellation({
+                              id: clientOrd.id,
+                              tableNumber,
+                              items: clientOrd.items,
+                            });
+                          } catch (printErr) {
+                            console.warn('Failed to print cancellation ticket:', printErr);
+                          }
+                          if (settlingOrderId === clientOrd.id) {
+                            setSettlingOrderId(null);
+                            clearCart();
+                            setCustomerName('');
+                          }
+                          const fresh = await getOrders();
+                          setLiveOrders(fresh);
+                          setSuccessToast(`Order ${clientOrd.id} cancelled & seat freed`);
+                          setTimeout(() => setSuccessToast(''), 3000);
+                        } catch (err: any) {
+                          alert('Failed to cancel order: ' + err.message);
+                        }
+                      }}
+                      className={`p-0.5 rounded transition-colors cursor-pointer ${
+                        isLoaded ? 'text-primary-foreground/80 hover:text-rose-200' : 'text-muted-foreground hover:text-rose-500'
+                      }`}
+                      title="Cancel order"
+                    >
+                      <X className="w-3 h-3 text-rose-500" />
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleStartNewClientOnTable(tableNumber)}
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-dashed border-border hover:border-primary text-foreground transition-all flex items-center gap-1 cursor-pointer"
+                title={`Seat another customer at Table ${tableNumber}`}
+              >
+                <Plus className="w-3.5 h-3.5 text-primary" />
+                <span>Add Client</span>
+              </button>
+              {ordersOnTable.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActionModalConfig({
+                      type: 'settle',
+                      tableNumber,
+                      orders: ordersOnTable,
+                      title: `Settle All ${ordersOnTable.length} Bills on Table ${tableNumber} Together`,
+                    });
+                  }}
+                  className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-all flex items-center gap-1 cursor-pointer"
+                >
+                  <Banknote className="w-3.5 h-3.5" />
+                  <span>Settle All (₹{ordersOnTable.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0)})</span>
+                </button>
+              )}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Separate Bills Management Panel: Prominently displayed whenever 2+ separate bills exist on this table */}
       {orderType === 'Dine-In' && (() => {
@@ -2237,28 +2127,28 @@ export default function POSClient({
         </button>
       </div>
 
-      {/* Main Container: Left Catalog, Right Cart & Settlement */}
-      <div className="flex flex-col lg:flex-row gap-2 sm:gap-2.5 flex-1 min-h-0 overflow-hidden">
-        {/* LEFT COLUMN: Catalog */}
-        <div className={`flex-1 min-w-0 flex-col h-full min-h-0 bg-card border border-border rounded-2xl overflow-hidden shadow-xs ${mobileTab === 'catalog' ? 'flex' : 'hidden'} lg:flex`}>
+      {/* Main Container: Left Catalog (60%), Right Order & Settlement (40%) */}
+      <div className="flex flex-col lg:flex-row gap-3 flex-1 min-h-0 overflow-hidden">
+        {/* LEFT COLUMN: Catalog (60% width on desktop) */}
+        <div className={`flex-[3] min-w-0 flex-col h-full min-h-0 bg-card border border-border rounded-xl overflow-hidden shadow-2xs ${mobileTab === 'catalog' ? 'flex' : 'hidden'} lg:flex`}>
           {/* Search & Category Filter */}
-          <div className="p-3 border-b border-border space-y-2 bg-muted/20 shrink-0">
-            {/* Search Input */}
+          <div className="p-3 border-b border-border space-y-2.5 bg-muted/20 shrink-0">
+            {/* Search Input matching Screen 3 */}
             <div className="relative">
               <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
-                placeholder="Search food, initials (cm, cc), or #ID... (/ to focus, ↑↓ nav, ↵ add)"
+                placeholder="Search menu items"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
-                className="w-full bg-background border border-border rounded-xl pl-10 pr-24 py-2 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-blue-500 placeholder:text-muted-foreground shadow-2xs font-medium"
+                className="w-full bg-background border border-border rounded-lg pl-10 pr-20 h-10 text-sm text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground shadow-2xs font-medium"
               />
               <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
                 {searchQuery ? (
                   <>
-                    <span className="hidden sm:inline-flex items-center text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-800">
+                    <span className="hidden sm:inline-flex items-center text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
                       ↵ Add
                     </span>
                     <button
@@ -2269,13 +2159,13 @@ export default function POSClient({
                         searchInputRef.current?.focus();
                       }}
                       className="p-1 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
-                      title="Clear search (Esc)"
+                      title="Clear search"
                     >
                       <X className="w-3.5 h-3.5" />
                     </button>
                   </>
                 ) : (
-                  <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-semibold text-muted-foreground bg-muted rounded border border-border">
+                  <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-medium text-muted-foreground bg-muted rounded border border-border">
                     /
                   </kbd>
                 )}
@@ -2284,7 +2174,7 @@ export default function POSClient({
 
             {/* Typo Correction Banner */}
             {typoCorrection && (
-              <div className="flex items-center justify-between px-3 py-1.5 bg-amber-500/10 border border-amber-500/25 rounded-xl text-xs text-amber-800 dark:text-amber-300 animate-in fade-in">
+              <div className="flex items-center justify-between px-3 py-1 bg-amber-500/10 border border-amber-500/25 rounded-lg text-xs text-amber-800 dark:text-amber-300">
                 <span className="flex items-center gap-1.5">
                   <Zap className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
                   <span>
@@ -2301,59 +2191,16 @@ export default function POSClient({
               </div>
             )}
 
-            {/* Quick 1-tap keyword chips */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-thin text-xs">
-              <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground/70 shrink-0 flex items-center gap-1">
-                <Zap className="w-3 h-3 text-amber-500" />
-                Quick:
-              </span>
-              {POS_QUICK_KEYWORDS.map(chip => {
-                const isActive = searchQuery.toLowerCase() === chip.toLowerCase();
-                return (
-                  <button
-                    key={chip}
-                    type="button"
-                    onClick={() => {
-                      if (isActive) {
-                        setSearchQuery('');
-                      } else {
-                        setSearchQuery(chip);
-                        searchInputRef.current?.focus();
-                      }
-                    }}
-                    className={`px-2.5 py-1 rounded-lg font-bold text-xs shrink-0 transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-blue-600 text-white shadow-xs'
-                        : 'bg-background hover:bg-muted text-foreground/80 border border-border hover:border-blue-400'
-                    }`}
-                  >
-                    {chip}
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* Search active status notice */}
-            {searchQuery && (
-              <div className="flex items-center justify-between text-[11px] text-muted-foreground px-1">
-                <span>
-                  Found <strong className="text-foreground font-bold">{filteredItems.length}</strong> matching dish{filteredItems.length === 1 ? '' : 'es'} (all categories)
-                </span>
-                <span className="hidden sm:inline text-muted-foreground/80">
-                  <kbd className="px-1 py-0.2 bg-muted rounded font-mono font-bold">↑</kbd> <kbd className="px-1 py-0.2 bg-muted rounded font-mono font-bold">↓</kbd> navigate • <kbd className="px-1 py-0.2 bg-muted rounded font-mono font-bold">↵</kbd> add
-                </span>
-              </div>
-            )}
-
-            {/* Category horizontal scroll & Dietary Filter */}
-            <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 scrollbar-thin">
+            {/* Category horizontal tabs matching Screen 3 (All, Starters, Mains, Rice, Drinks...) & Dietary Filter */}
+            <div className="flex items-center justify-between gap-2 overflow-x-auto pb-0.5 scrollbar-thin">
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   onClick={() => setSelectedCategory('all')}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${selectedCategory === 'all'
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-                    }`}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer ${
+                    selectedCategory === 'all'
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                  }`}
                 >
                   All ({menuItems.length})
                 </button>
@@ -2361,23 +2208,24 @@ export default function POSClient({
                   <button
                     key={cat.id}
                     onClick={() => setSelectedCategory(cat.id)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all shrink-0 ${selectedCategory === cat.id
-                      ? 'bg-blue-600 text-white shadow-xs'
-                      : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-                      }`}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer ${
+                      selectedCategory === cat.id
+                        ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                    }`}
                   >
                     {cat.name}
                   </button>
                 ))}
               </div>
 
-              {/* Fast Veg / Non-Veg Segmented Toggle */}
-              <div className="flex items-center bg-muted/80 p-0.5 rounded-xl border border-border shrink-0 text-xs">
+              {/* Veg / Non-Veg Quick Filter */}
+              <div className="flex items-center bg-muted p-0.5 rounded-lg border border-border/60 shrink-0 text-xs">
                 <button
                   onClick={() => setDietaryFilter('all')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-black transition-all ${
+                  className={`px-2 py-1 rounded-md text-xs font-medium transition-all cursor-pointer ${
                     dietaryFilter === 'all'
-                      ? 'bg-card text-foreground shadow-2xs'
+                      ? 'bg-card text-foreground font-semibold shadow-2xs'
                       : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
@@ -2385,38 +2233,30 @@ export default function POSClient({
                 </button>
                 <button
                   onClick={() => setDietaryFilter('Veg')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+                  className={`px-2 py-1 rounded-md text-xs font-medium flex items-center gap-1 transition-all cursor-pointer ${
                     dietaryFilter === 'Veg'
-                      ? 'bg-emerald-600 text-white shadow-2xs'
-                      : 'text-emerald-600 dark:text-emerald-400 hover:text-emerald-700'
+                      ? 'bg-emerald-600 text-white font-semibold shadow-2xs'
+                      : 'text-emerald-600 hover:text-emerald-700'
                   }`}
-                  title="Show Veg items only"
                 >
-                  <span className={`w-3 h-3 rounded-xs border flex items-center justify-center p-0.5 ${dietaryFilter === 'Veg' ? 'border-white' : 'border-emerald-600'}`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${dietaryFilter === 'Veg' ? 'bg-white' : 'bg-emerald-600'}`} />
-                  </span>
-                  <span>Veg</span>
+                  <span>● Veg</span>
                 </button>
                 <button
                   onClick={() => setDietaryFilter('Non-Veg')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all ${
+                  className={`px-2 py-1 rounded-md text-xs font-medium flex items-center gap-1 transition-all cursor-pointer ${
                     dietaryFilter === 'Non-Veg'
-                      ? 'bg-red-600 text-white shadow-2xs'
-                      : 'text-red-600 dark:text-red-400 hover:text-red-700'
+                      ? 'bg-destructive text-destructive-foreground font-semibold shadow-2xs'
+                      : 'text-destructive hover:opacity-80'
                   }`}
-                  title="Show Non-Veg items only"
                 >
-                  <span className={`w-3 h-3 rounded-xs border flex items-center justify-center p-0.5 ${dietaryFilter === 'Non-Veg' ? 'border-white' : 'border-red-600'}`}>
-                    <span className={`w-1.5 h-1.5 rounded-full ${dietaryFilter === 'Non-Veg' ? 'bg-white' : 'bg-red-600'}`} />
-                  </span>
-                  <span>Non-Veg</span>
+                  <span>● Non-Veg</span>
                 </button>
               </div>
             </div>
           </div>
 
-          {/* Menu Items Grid */}
-          <div className="p-2 sm:p-2.5 flex-1 min-h-0 overflow-y-auto">
+          {/* Menu Items Grid: 3-column grid matching Screen 3 reference */}
+          <div className="p-3 flex-1 min-h-0 overflow-y-auto">
             {filteredItems.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-16">
                 <UtensilsCrossed className="w-10 h-10 opacity-30 mb-2" />
@@ -2424,98 +2264,88 @@ export default function POSClient({
                 {searchQuery && (
                   <button
                     onClick={() => setSearchQuery('')}
-                    className="text-xs text-blue-600 font-bold mt-2 hover:underline"
+                    className="text-xs text-primary font-semibold mt-2 hover:underline cursor-pointer"
                   >
                     Clear search filter
                   </button>
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                 {filteredItems.map((item, idx) => {
                   const cartItem = cart.find(c => c.id === item.id);
                   const isVeg = item.dietary === 'Veg';
                   const isHighlighted = idx === highlightedIndex && searchQuery.trim().length > 0;
+
                   return (
                     <div
                       key={item.id}
                       id={`pos-catalog-item-${idx}`}
                       onClick={() => addToCart(item)}
-                      className={`group relative bg-background border rounded-2xl p-3 flex flex-col justify-between cursor-pointer select-none transition-all active:scale-[0.98] shadow-xs hover:border-blue-500 hover:shadow-md ${isHighlighted
-                        ? 'border-blue-600 ring-2 ring-blue-600 bg-blue-50/50 dark:bg-blue-950/40 shadow-md scale-[1.01]'
-                        : cartItem
-                        ? 'border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/20 dark:bg-blue-950/20'
-                        : 'border-border'
-                        }`}
+                      className={`group border rounded-xl p-3 bg-card flex flex-col justify-between cursor-pointer select-none transition-all shadow-2xs hover:border-primary hover:shadow-xs ${
+                        isHighlighted
+                          ? 'border-primary ring-2 ring-primary/20 bg-primary/5'
+                          : cartItem
+                          ? 'border-primary/60 ring-1 ring-primary/20 bg-primary/[0.03]'
+                          : 'border-border'
+                      }`}
                     >
                       <div>
-                        <div className="flex items-center justify-between mb-1.5 gap-1">
-                          <span
-                            className="inline-flex items-center gap-1.5 text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-muted/60"
-                            title={item.dietary || 'Non-Veg'}
-                          >
-                            <span className={`w-3 h-3 rounded-xs border flex items-center justify-center p-0.5 shrink-0 ${isVeg ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/30' : 'border-red-600 bg-red-50 dark:bg-red-950/30'}`}>
-                              <span className={`w-1.5 h-1.5 rounded-full ${isVeg ? 'bg-emerald-600' : 'bg-red-600'}`} />
-                            </span>
-                            <span className={isVeg ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'}>
-                              {isVeg ? 'Veg' : 'Non-Veg'}
-                            </span>
-                          </span>
-
-                          <div className="flex items-center gap-1">
-                            {isHighlighted && (
-                              <span className="bg-blue-600 text-white text-[10px] font-mono font-bold px-1.5 py-0.5 rounded shadow-2xs">
-                                ↵ Enter
-                              </span>
-                            )}
-                            <span className="text-[10px] font-mono text-muted-foreground/60" title={`Item ID: #${item.id}`}>
-                              #{item.id}
-                            </span>
-                            {cartItem && (
-                              <span className="bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 text-[11px] font-mono font-black px-2 py-0.5 rounded-md shadow-xs border border-slate-700 dark:border-slate-300">
-                                [ {cartItem.quantity}× ]
-                              </span>
-                            )}
-                          </div>
+                        {/* Veg / Non-Veg Indicator Dot matching Screen 3 */}
+                        <div className={`text-xs font-semibold flex items-center gap-1.5 ${
+                          isVeg ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'
+                        }`}>
+                          <span>●</span>
+                          <span>{isVeg ? 'Veg' : 'Non-Veg'}</span>
                         </div>
-                        <h4 className="font-bold text-sm leading-snug line-clamp-2 text-foreground group-hover:text-blue-600 transition-colors">
+
+                        {/* Dish Name */}
+                        <h4 className="text-sm font-semibold text-foreground mt-2 line-clamp-2 leading-snug group-hover:text-primary transition-colors">
                           {item.name}
                         </h4>
                       </div>
 
+                      {/* Price and Blue Plus Button matching Screen 3 */}
                       <div className="flex items-center justify-between mt-3 pt-2 border-t border-border/50">
-                        <span className="font-extrabold text-sm text-foreground">
+                        <span className="text-sm font-semibold text-foreground">
                           ₹{item.price}
                         </span>
 
-                        {/* If already in cart, show quick stepper right on the card */}
                         {cartItem ? (
                           <div
                             onClick={e => e.stopPropagation()}
-                            className="flex items-center gap-1 bg-muted/80 rounded-xl p-0.5 border border-border/60 shadow-2xs"
+                            className="flex items-center gap-1 bg-muted rounded-lg p-0.5 border border-border shadow-2xs"
                           >
                             <button
                               onClick={() => updateQuantity(item.id, -1)}
-                              className="w-7 h-7 sm:w-6 sm:h-6 rounded-lg bg-background hover:bg-muted-foreground/15 active:scale-95 flex items-center justify-center text-foreground font-bold transition-all shadow-2xs cursor-pointer"
-                              title="Decrease quantity"
+                              className="w-6 h-6 rounded bg-card hover:bg-muted-foreground/15 text-foreground flex items-center justify-center transition-all cursor-pointer"
+                              title="Decrease"
                             >
-                              <Minus className="w-3.5 h-3.5" />
+                              <Minus className="w-3 h-3" />
                             </button>
-                            <span className="w-6 text-center text-xs font-mono font-black text-foreground">
+                            <span className="w-5 text-center text-xs font-bold text-foreground">
                               {cartItem.quantity}
                             </span>
                             <button
                               onClick={() => updateQuantity(item.id, 1)}
-                              className="w-7 h-7 sm:w-6 sm:h-6 rounded-lg bg-blue-600 hover:bg-blue-700 active:scale-95 flex items-center justify-center text-white font-bold transition-all shadow-2xs cursor-pointer"
-                              title="Increase quantity"
+                              className="w-6 h-6 rounded bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center font-bold transition-all cursor-pointer"
+                              title="Increase"
                             >
-                              <Plus className="w-3.5 h-3.5" />
+                              <Plus className="w-3 h-3" />
                             </button>
                           </div>
                         ) : (
-                          <div className="w-8 h-8 sm:w-7 sm:h-7 rounded-xl bg-muted/80 group-hover:bg-blue-600 group-hover:text-white flex items-center justify-center transition-all shadow-2xs active:scale-95">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              addToCart(item);
+                            }}
+                            className="w-8 h-8 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center transition-all shadow-2xs cursor-pointer active:scale-95"
+                            title={`Add ${item.name}`}
+                          >
                             <Plus className="w-4 h-4" />
-                          </div>
+                          </button>
                         )}
                       </div>
                     </div>
@@ -2526,110 +2356,54 @@ export default function POSClient({
           </div>
         </div>
 
-        {/* RIGHT COLUMN: Real-Time Cart & Settle Panel */}
-        <div className={`w-full lg:w-[380px] xl:w-[410px] 2xl:w-[450px] shrink-0 flex-col h-full min-h-0 bg-card border border-border rounded-2xl overflow-hidden shadow-xs ${mobileTab === 'cart' ? 'flex' : 'hidden'} lg:flex`}>
-          {/* Cart Header */}
-          <div className="p-3 border-b border-border bg-muted/30 flex items-center justify-between shrink-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <span className={`px-2.5 py-1 rounded-xl text-xs font-bold border shadow-2xs flex items-center gap-1.5 ${
-                orderType === 'Dine-In'
-                  ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/30'
-                  : 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
-              }`}>
+        {/* RIGHT COLUMN: Order Card (40% width on desktop) */}
+        <div className={`w-full lg:w-[380px] xl:w-[410px] 2xl:w-[440px] shrink-0 flex-col h-full min-h-0 bg-card border border-border rounded-xl overflow-hidden shadow-2xs ${mobileTab === 'cart' ? 'flex' : 'hidden'} lg:flex`}>
+          {/* Card Header matching Screen 3: "Table 1 · Dine-in" */}
+          <div className="p-3 border-b border-border bg-card flex items-center justify-between shrink-0">
+            <div>
+              <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5">
                 {orderType === 'Dine-In' ? (
                   <>
-                    <UtensilsCrossed className="w-3.5 h-3.5" />
-                    <span>Table #{tableNumber}</span>
+                    <UtensilsCrossed className="w-3.5 h-3.5 text-primary" />
+                    <span>Table {tableNumber} · Dine-in</span>
                   </>
                 ) : (
                   <>
-                    <ShoppingBag className="w-3.5 h-3.5" />
-                    <span>Parcel {customerName ? `(${customerName})` : ''}</span>
+                    <ShoppingBag className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Takeaway · Parcel {customerName ? `(${customerName})` : ''}</span>
                   </>
                 )}
-              </span>
-
-              {orderType === 'Dine-In' && (
-                settlingOrderId ? (
-                  <span className="text-[10px] font-black text-emerald-700 dark:text-emerald-300 bg-emerald-500/15 border border-emerald-500/30 px-2 py-0.5 rounded-lg flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    <span>{customerName || 'Client'} (Loaded ✓)</span>
-                  </span>
-                ) : isNewClientMode ? (
-                  <span className="text-[10px] font-black text-amber-800 dark:text-amber-200 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-lg flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500 animate-pulse" />
-                    <span>{customerName || 'New Client'}</span>
-                  </span>
-                ) : null
+              </h2>
+              {settlingOrderId && (
+                <span className="text-[11px] text-muted-foreground font-medium block mt-0.5">
+                  Order ID: {settlingOrderId} {customerName ? `• ${customerName}` : ''}
+                </span>
               )}
-
-              <span className="text-xs font-bold text-muted-foreground">
-                ({cart.reduce((a, b) => a + b.quantity, 0)} {cart.reduce((a, b) => a + b.quantity, 0) === 1 ? 'item' : 'items'})
-              </span>
             </div>
 
-            <div className="flex items-center gap-1.5 flex-wrap">
-              {/* Quick switch between separate bills on this table */}
-              {orderType === 'Dine-In' && (() => {
-                const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
-                const otherOrdersOnTable = (activeOrdersByTable.get(cleanT) || []).filter(o => o.id !== settlingOrderId);
-                if (otherOrdersOnTable.length === 0) return null;
-
-                return (
-                  <div className="flex items-center gap-1">
-                    <span className="text-[10px] text-muted-foreground font-bold hidden sm:inline">Switch:</span>
-                    {otherOrdersOnTable.map((otherOrd, idx) => (
-                      <button
-                        key={otherOrd.id}
-                        type="button"
-                        onClick={() => handleLoadClientOrder(otherOrd)}
-                        className="px-2 py-0.5 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/30 rounded-md text-[10px] font-bold cursor-pointer transition-all active:scale-95"
-                        title={`Switch to ${otherOrd.customerName || `Client ${idx + 1}`} (${otherOrd.id})`}
-                      >
-                        {otherOrd.customerName && otherOrd.customerName !== 'Guest' ? otherOrd.customerName : otherOrd.id} (₹{otherOrd.totalAmount})
-                      </button>
-                    ))}
-                  </div>
-                );
-              })()}
-
-              {settlingOrderId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    const ord = liveOrders.find(o => o.id === settlingOrderId);
-                    if (ord) handleClearClientInPOS(ord);
-                  }}
-                  className="text-xs text-emerald-700 dark:text-emerald-300 hover:text-emerald-800 font-bold flex items-center gap-1 transition-colors px-2.5 py-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 shadow-2xs cursor-pointer"
-                  title="Settle this loaded bill separately with payment modal"
-                >
-                  <Banknote className="w-3.5 h-3.5" />
-                  <span>Settle Bill</span>
-                </button>
-              )}
-
+            <div className="flex items-center gap-1.5">
               {cart.length > 0 && (
                 <button
                   onClick={clearCart}
-                  className="text-xs text-muted-foreground hover:text-foreground font-bold flex items-center gap-1 transition-colors px-2 py-1 rounded-lg hover:bg-muted border border-border shadow-2xs cursor-pointer"
-                  title="Empty Cart"
+                  className="text-xs text-muted-foreground hover:text-foreground font-medium px-2 py-1 rounded-md hover:bg-muted transition-colors cursor-pointer"
+                  title="Clear order"
                 >
-                  <span>Reset Cart</span>
+                  Reset
                 </button>
               )}
             </div>
           </div>
 
-          {/* Cart Items List with High Contrast & Clear Legibility */}
-          <div className="p-2 sm:p-2.5 flex-1 min-h-0 overflow-y-auto space-y-2 bg-muted/15">
+          {/* Cart Items List or Compact Empty State */}
+          <div className="p-3 flex-1 min-h-0 overflow-y-auto space-y-2">
             {cart.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-12">
-                <div className="w-14 h-14 rounded-2xl bg-muted/60 flex items-center justify-center mb-3 text-muted-foreground/60">
-                  <ShoppingBag className="w-7 h-7" />
+                <div className="w-12 h-12 rounded-xl bg-muted/60 flex items-center justify-center mb-2.5 text-muted-foreground/60">
+                  <ShoppingBag className="w-6 h-6" />
                 </div>
-                <p className="text-sm font-bold text-foreground">No Items in Order</p>
-                <p className="text-xs text-muted-foreground mt-1 text-center max-w-[220px]">
-                  Click or tap food items from the menu catalog on the left to add
+                <p className="text-sm font-medium text-foreground">No items added</p>
+                <p className="text-xs text-muted-foreground mt-1 text-center">
+                  Select menu items from the catalog to add to order
                 </p>
               </div>
             ) : (
@@ -2717,168 +2491,158 @@ export default function POSClient({
             )}
           </div>
 
-          {/* Compact & Organized Pricing Summary, GST & Discount */}
-          <div className="px-3 py-1.5 border-t border-border bg-muted/15 space-y-1 text-xs shrink-0">
-            {/* Row 1: Subtotal and Inline Discount */}
-            <div className="flex items-center justify-between text-[11px]">
-              <div className="flex items-center gap-1 text-muted-foreground">
-                <span>Subtotal:</span>
-                <span className="font-bold text-foreground">₹{subtotal.toFixed(2)}</span>
-              </div>
-
-              {/* Compact Inline Discount */}
-              <div className="flex items-center gap-1">
-                <span className="text-muted-foreground">Discount:</span>
-                <div className="inline-flex rounded-md border border-border bg-background p-0.5 text-[10px]">
-                  <button
-                    type="button"
-                    onClick={() => setDiscountType('flat')}
-                    className={`px-1.5 py-0.2 rounded font-bold transition-colors ${
-                      discountType === 'flat' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    ₹
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDiscountType('percent')}
-                    className={`px-1.5 py-0.2 rounded font-bold transition-colors ${
-                      discountType === 'percent' ? 'bg-blue-600 text-white' : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    %
-                  </button>
+          {/* Pricing Breakdown: Subtotal, GST 5%, Round Off, Total matching Screen 3 */}
+          <div className="px-4 py-3 border-t border-border bg-card space-y-1.5 text-xs shrink-0">
+            {/* Subtotal and Inline Discount */}
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-muted-foreground">Subtotal</span>
+              <div className="flex items-center gap-2">
+                {/* Inline Discount Control */}
+                <div className="flex items-center gap-1 text-[11px]">
+                  <div className="inline-flex rounded border border-border bg-background p-0.5 text-[10px]">
+                    <button
+                      type="button"
+                      onClick={() => setDiscountType('flat')}
+                      className={`px-1 rounded font-bold transition-colors cursor-pointer ${
+                        discountType === 'flat' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      ₹
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDiscountType('percent')}
+                      className={`px-1 rounded font-bold transition-colors cursor-pointer ${
+                        discountType === 'percent' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      %
+                    </button>
+                  </div>
+                  <input
+                    type="number"
+                    min="0"
+                    value={discountValue || ''}
+                    onChange={e => setDiscountValue(Number(e.target.value) || 0)}
+                    placeholder="Discount"
+                    className="w-14 bg-background border border-border rounded px-1.5 py-0.5 text-right font-medium text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
+                  />
                 </div>
-                <input
-                  type="number"
-                  min="0"
-                  value={discountValue || ''}
-                  onChange={e => setDiscountValue(Number(e.target.value) || 0)}
-                  placeholder="0"
-                  className="w-14 bg-background border border-border rounded-md px-1.5 py-0.5 text-[11px] text-right font-bold text-foreground focus:outline-hidden focus:ring-1 focus:ring-blue-500 placeholder:text-muted-foreground"
-                />
+                <span className="font-semibold text-foreground">₹{subtotal.toFixed(2)}</span>
               </div>
             </div>
 
-            {/* Row 2: Dynamic GST (5%) with CGST & SGST Breakdown */}
+            {/* GST (5%) with CGST & SGST Breakdown */}
             <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-[11px]">
+              <div className="flex items-center justify-between text-xs">
                 <label className="flex items-center gap-1.5 cursor-pointer text-muted-foreground select-none">
                   <input
                     type="checkbox"
                     checked={taxEnabled}
                     onChange={e => setTaxEnabled(e.target.checked)}
-                    className="rounded border-border text-blue-600 h-3.5 w-3.5"
+                    className="rounded border-border text-primary h-3.5 w-3.5"
                   />
-                  <span className="font-semibold text-foreground">
-                    GST ({taxRatePercent}%)
-                  </span>
+                  <span>GST ({taxRatePercent}%)</span>
                 </label>
-                {taxEnabled && (
-                  <span className="font-bold text-foreground">₹{taxAmount.toFixed(2)}</span>
-                )}
+                <span className="font-semibold text-foreground">
+                  ₹{taxEnabled ? taxAmount.toFixed(2) : '0.00'}
+                </span>
               </div>
               {taxEnabled && taxAmount > 0 && (
-                <div className="flex items-center justify-between text-[10px] text-muted-foreground pl-5 font-medium">
+                <div className="flex items-center justify-between text-[10px] text-muted-foreground pl-5">
                   <span>CGST (2.5%) + SGST (2.5%)</span>
                   <span>₹{(taxAmount / 2).toFixed(2)} + ₹{(taxAmount / 2).toFixed(2)}</span>
                 </div>
               )}
             </div>
 
-            {/* Row 3: Round Off (Next step before Grand Total) */}
-            <div className="flex items-center justify-between text-[11px] pt-0.5 border-t border-border/50">
-              <span className="text-muted-foreground font-semibold">
-                {roundOff < 0 ? 'Less: Round Off:' : roundOff > 0 ? 'Add: Round Off:' : 'Round Off:'}
-              </span>
-              <span className={`font-mono font-bold ${
-                roundOff < 0
-                  ? 'text-emerald-600 dark:text-emerald-400'
-                  : roundOff > 0
-                  ? 'text-amber-600 dark:text-amber-400'
-                  : 'text-muted-foreground'
-              }`}>
-                {roundOff < 0 ? `-₹${Math.abs(roundOff).toFixed(2)}` : roundOff > 0 ? `+₹${roundOff.toFixed(2)}` : '₹0.00'}
-              </span>
-            </div>
-
-            {/* Row 4: Grand Total */}
-            <div className="flex justify-between items-center pt-1.5 border-t border-border/80">
-              <div>
-                <span className="font-extrabold text-xs uppercase tracking-wide text-foreground block">Net Payable:</span>
-                <span className="text-[10px] text-muted-foreground font-medium">(Rounded Grand Total)</span>
+            {/* Round Off */}
+            {roundOff !== 0 && (
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
+                <span>Round off</span>
+                <span className="font-mono">
+                  {roundOff < 0 ? `-₹${Math.abs(roundOff).toFixed(2)}` : `+₹${roundOff.toFixed(2)}`}
+                </span>
               </div>
-              <span className="font-black text-xl text-blue-600 dark:text-blue-400">
+            )}
+
+            {/* Total / Net Payable matching Screen 3 */}
+            <div className="flex justify-between items-center pt-2 border-t border-border">
+              <span className="font-bold text-sm text-foreground">Total</span>
+              <span className="font-bold text-xl text-primary font-mono">
                 ₹{grandTotal.toFixed(2)}
               </span>
             </div>
-            <p className="text-[9.5px] text-muted-foreground/80 text-right font-medium">
-              5% GST will be added to the total order value.
-            </p>
           </div>
 
-          {/* Compact Payment Mode Selector */}
-          <div className="px-3 py-1.5 border-t border-border bg-muted/20 flex gap-1.5 shrink-0">
-            <button
-              onClick={() => setPaymentMode('Cash')}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                paymentMode === 'Cash'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <Banknote className="w-3.5 h-3.5" />
-              <span>Cash</span>
-            </button>
-            <button
-              onClick={() => setPaymentMode('UPI')}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                paymentMode === 'UPI'
-                  ? 'bg-blue-600 text-white shadow-xs'
-                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>UPI QR</span>
-            </button>
-            <button
-              onClick={() => {
-                setPaymentMode('Split');
-                if (splitCashAmount === '' && splitUpiAmount === '') {
-                  const half = Math.floor(grandTotal / 2);
-                  setSplitCashAmount(half);
-                  setSplitUpiAmount(grandTotal - half);
-                }
-              }}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                paymentMode === 'Split'
-                  ? 'bg-amber-600 text-white shadow-xs'
-                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <Percent className="w-3.5 h-3.5" />
-              <span>Split</span>
-            </button>
-            <button
-              onClick={() => setPaymentMode('Card')}
-              className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
-                paymentMode === 'Card'
-                  ? 'bg-purple-600 text-white shadow-xs'
-                  : 'bg-background border border-border text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>Card</span>
-            </button>
+          {/* Payment Segmented Control matching Screen 3 (Cash / UPI / Card / Split) */}
+          <div className="px-4 py-2 border-t border-border bg-muted/30 shrink-0">
+            <div className="flex bg-muted p-1 rounded-lg border border-border/60 gap-1">
+              <button
+                type="button"
+                onClick={() => setPaymentMode('Cash')}
+                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  paymentMode === 'Cash'
+                    ? 'bg-card text-foreground shadow-2xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <Banknote className="w-3.5 h-3.5" />
+                <span>Cash</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMode('UPI')}
+                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  paymentMode === 'UPI'
+                    ? 'bg-card text-foreground shadow-2xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                <span>UPI</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaymentMode('Card')}
+                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  paymentMode === 'Card'
+                    ? 'bg-card text-foreground shadow-2xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>Card</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPaymentMode('Split');
+                  if (splitCashAmount === '' && splitUpiAmount === '') {
+                    const half = Math.floor(grandTotal / 2);
+                    setSplitCashAmount(half);
+                    setSplitUpiAmount(grandTotal - half);
+                  }
+                }}
+                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                  paymentMode === 'Split'
+                    ? 'bg-card text-foreground shadow-2xs font-bold'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <Percent className="w-3.5 h-3.5" />
+                <span>Split</span>
+              </button>
+            </div>
           </div>
 
           {/* Split Payment Tender Calculator */}
           {paymentMode === 'Split' && grandTotal > 0 && (
-            <div className="px-3 py-2 border-t border-border bg-amber-500/5 space-y-2 shrink-0">
+            <div className="px-4 py-2 border-t border-border bg-amber-500/5 space-y-2 shrink-0">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-foreground flex items-center gap-1.5">
+                <span className="font-semibold text-foreground flex items-center gap-1.5">
                   <Percent className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Split Tender (Cash + UPI):</span>
+                  <span>Split Tender:</span>
                 </span>
                 <button
                   type="button"
@@ -2887,17 +2651,15 @@ export default function POSClient({
                     setSplitCashAmount(half);
                     setSplitUpiAmount(grandTotal - half);
                   }}
-                  className="text-[10px] text-amber-700 dark:text-amber-400 font-bold underline cursor-pointer"
+                  className="text-[10px] text-primary font-semibold underline cursor-pointer"
                 >
-                  Auto 50/50
+                  50/50 Split
                 </button>
               </div>
 
               <div className="grid grid-cols-2 gap-2">
                 <div className="space-y-0.5">
-                  <label className="text-[10px] font-semibold text-muted-foreground flex items-center gap-1">
-                    <Banknote className="w-3 h-3 text-emerald-600" /> Cash (₹)
-                  </label>
+                  <label className="text-[10px] font-medium text-muted-foreground">Cash (₹)</label>
                   <input
                     type="number"
                     min="0"
@@ -2910,20 +2672,11 @@ export default function POSClient({
                         setSplitUpiAmount(Math.max(0, grandTotal - val));
                       }
                     }}
-                    className="w-full bg-background border border-border rounded-lg px-2 py-1 text-xs font-bold text-foreground focus:ring-1 focus:ring-amber-500"
+                    className="w-full bg-background border border-border rounded-lg px-2.5 py-1 text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary"
                   />
                 </div>
                 <div className="space-y-0.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-[10px] font-semibold text-muted-foreground flex items-center gap-1">
-                      <QrCode className="w-3 h-3 text-blue-600" /> UPI QR (₹)
-                    </label>
-                    {Number(splitUpiAmount) > 0 && (
-                      <span className="text-[9px] font-bold text-blue-600 dark:text-blue-400 bg-blue-500/10 px-1.5 py-0.2 rounded border border-blue-500/20">
-                        QR: ₹{Number(splitUpiAmount).toFixed(0)} only
-                      </span>
-                    )}
-                  </div>
+                  <label className="text-[10px] font-medium text-muted-foreground">UPI QR (₹)</label>
                   <input
                     type="number"
                     min="0"
@@ -2936,61 +2689,18 @@ export default function POSClient({
                         setSplitCashAmount(Math.max(0, grandTotal - val));
                       }
                     }}
-                    className="w-full bg-background border border-border rounded-lg px-2 py-1 text-xs font-bold text-foreground focus:ring-1 focus:ring-amber-500"
+                    className="w-full bg-background border border-border rounded-lg px-2.5 py-1 text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary"
                   />
                 </div>
               </div>
-
-              {(() => {
-                const totalSplit = (Number(splitCashAmount) || 0) + (Number(splitUpiAmount) || 0);
-                const diff = grandTotal - totalSplit;
-                const isExact = Math.abs(diff) <= 0.01;
-
-                return (
-                  <div
-                    className={`text-[11px] font-black px-2 py-1 rounded-md flex justify-between items-center ${
-                      isExact
-                        ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                        : 'bg-rose-100 dark:bg-rose-950/60 text-rose-800 dark:text-rose-300'
-                    }`}
-                  >
-                    <span>{isExact ? 'Exact Match:' : 'Unallocated Balance:'}</span>
-                    <span className="text-xs font-mono font-black">
-                      {isExact ? `₹${grandTotal.toFixed(2)} (Cash ₹${Number(splitCashAmount || 0)} + UPI ₹${Number(splitUpiAmount || 0)})` : `₹${diff.toFixed(2)}`}
-                    </span>
-                  </div>
-                );
-              })()}
-
-              {/* Split UPI QR note */}
-              {Number(splitUpiAmount) > 0 && (
-                <div className="flex items-center justify-between text-[10px] text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-1 rounded-md border border-blue-500/20 font-semibold">
-                  <span className="flex items-center gap-1">
-                    <QrCode className="w-3 h-3" /> UPI QR Bill Share
-                  </span>
-                  <span className="text-[10px] font-mono font-bold">Only ₹{Number(splitUpiAmount).toFixed(2)} added to QR code</span>
-                </div>
-              )}
             </div>
           )}
 
-          {/* Minimal 1-line note when UPI selected: QR prints directly on receipt */}
-          {paymentMode === 'UPI' && grandTotal > 0 && (
-            <div className="px-3 py-1 border-t border-border bg-blue-500/10 flex items-center justify-between text-[11px] text-blue-600 dark:text-blue-400 font-semibold shrink-0">
-              <span className="flex items-center gap-1">
-                <QrCode className="w-3 h-3" /> UPI Active
-              </span>
-              <span className="text-[10px] text-muted-foreground">
-                QR code will print on receipt
-              </span>
-            </div>
-          )}
-
-          {/* Cash Tendered & Change Calculator (Compact when Cash is chosen) */}
+          {/* Cash Tendered & Change Calculator */}
           {paymentMode === 'Cash' && grandTotal > 0 && (
-            <div className="px-3 py-1.5 border-t border-border bg-emerald-500/5 space-y-1 shrink-0">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-muted-foreground flex items-center gap-1">
+            <div className="px-4 py-2 border-t border-border bg-muted/10 space-y-1.5 shrink-0">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-muted-foreground flex items-center gap-1">
                   <Coins className="w-3.5 h-3.5 text-emerald-600" /> Tendered:
                 </span>
                 <div className="flex items-center gap-1">
@@ -2998,7 +2708,7 @@ export default function POSClient({
                     <button
                       key={note}
                       onClick={() => setCashTendered(note)}
-                      className="px-1.5 py-0.5 rounded bg-background border border-border hover:border-emerald-500 text-[10px] font-bold text-foreground transition-colors"
+                      className="px-1.5 py-0.5 rounded bg-background border border-border hover:border-primary text-[10px] font-semibold text-foreground transition-colors cursor-pointer"
                     >
                       ₹{note}
                     </button>
@@ -3009,99 +2719,59 @@ export default function POSClient({
                     placeholder="₹..."
                     value={cashTendered || ''}
                     onChange={e => setCashTendered(e.target.value ? Number(e.target.value) : '')}
-                    className="w-16 bg-background border border-border rounded px-1.5 py-0.5 text-right font-bold text-xs text-foreground placeholder:text-muted-foreground"
+                    className="w-16 bg-background border border-border rounded px-1.5 py-0.5 text-right font-semibold text-xs text-foreground placeholder:text-muted-foreground"
                   />
                 </div>
               </div>
 
               {changeDue !== null && (
                 <div
-                  className={`text-[11px] font-black px-2 py-0.5 rounded-md flex justify-between items-center ${
+                  className={`text-xs px-2 py-0.5 rounded flex justify-between items-center ${
                     changeDue >= 0
-                      ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300'
-                      : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold'
+                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 font-semibold'
                   }`}
                 >
                   <span>{changeDue >= 0 ? 'Change to Return:' : 'Remaining Due:'}</span>
-                  <span className="text-xs font-mono font-black">₹{Math.abs(changeDue).toFixed(2)}</span>
+                  <span className="font-mono font-bold">₹{Math.abs(changeDue).toFixed(2)}</span>
                 </div>
               )}
             </div>
           )}
 
-          {/* Multi-bill settlement indicator */}
-          {orderType === 'Dine-In' && settlingOrderId && (() => {
-            const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
-            const ordersOnT = activeOrdersByTable.get(cleanT) || [];
-            if (ordersOnT.length <= 1) return null;
-            const tableTotal = ordersOnT.reduce((a, b) => a + (Number(b.totalAmount) || 0), 0);
-
-            return (
-              <div className="px-3 py-1.5 border-t border-border bg-amber-500/10 flex items-center justify-between text-xs text-amber-900 dark:text-amber-200 shrink-0">
-                <span className="font-bold flex items-center gap-1">
-                  <Banknote className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Settling Order {settlingOrderId} ({customerName || 'Client'})</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActionModalConfig({
-                      type: 'settle',
-                      tableNumber,
-                      orders: ordersOnT,
-                      title: `Settle All ${ordersOnT.length} Bills on Table ${tableNumber} Together`,
-                    });
-                  }}
-                  className="font-black underline text-emerald-700 dark:text-emerald-400 cursor-pointer hover:opacity-85 text-[11px]"
-                >
-                  Or Settle All {ordersOnT.length} Together (₹{tableTotal})
-                </button>
-              </div>
-            );
-          })()}
-
-          {/* Primary Action Buttons Bar */}
-          <div className="p-2.5 sm:p-3 border-t border-border bg-background flex flex-col gap-1.5 shrink-0">
-            {/* 1-Click Instant Cash & Settle - Prints Both KOT and Bill Separately */}
+          {/* Primary Action Button Bar matching Screen 3: "Settle bill" */}
+          <div className="p-3 border-t border-border bg-card space-y-2 shrink-0">
+            {/* Full-width Blue Primary "Settle bill" Button matching Screen 3 */}
             <button
-              onClick={handleQuickCashSettle}
+              onClick={() => handleSubmitOrder('Completed', 'bill')}
               disabled={isSubmitting || cart.length === 0}
-              className="w-full py-2 sm:py-2.5 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs flex items-center justify-center gap-2 shadow-sm active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed group cursor-pointer"
-              title="Settle order in Cash and print both KOT and Bill separately at one click (Alt+Q)"
+              className="w-full h-11 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-sm flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-[0.99] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+              title="Settle bill and print customer invoice (F4)"
             >
-              <Zap className="w-4 h-4 fill-current text-emerald-200 group-hover:scale-110 transition-transform" />
-              <span>Quick Cash Settle (Print KOT + Bill)</span>
-              <kbd className="hidden sm:inline-block px-1.5 py-0.2 bg-emerald-800 text-white text-[10px] font-mono rounded font-bold">
-                Alt+Q
-              </kbd>
+              <Receipt className="w-4 h-4" />
+              <span>Settle bill</span>
             </button>
 
-            {/* Split row: Fire KOT & Settle with selected mode */}
+            {/* Secondary Action Row: Fire KOT & Quick Cash */}
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={() => handleSubmitOrder('New', 'kot')}
                 disabled={isSubmitting || cart.length === 0}
-                className="py-2 sm:py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                title="Save order and fire KOT to kitchen printer (F8)"
+                className="py-2 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+                title="Save order and print kitchen KOT (F8)"
               >
-                <ChefHat className="w-3.5 h-3.5" />
-                <span>Fire KOT</span>
-                <kbd className="px-1 py-0.2 bg-amber-700 text-white text-[9px] font-mono rounded font-bold">
-                  F8
-                </kbd>
+                <ChefHat className="w-3.5 h-3.5 text-amber-600" />
+                <span>Fire KOT (F8)</span>
               </button>
 
               <button
-                onClick={() => handleSubmitOrder('Completed', 'bill')}
+                onClick={handleQuickCashSettle}
                 disabled={isSubmitting || cart.length === 0}
-                className="py-2 sm:py-2.5 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-black text-xs flex items-center justify-center gap-1.5 shadow-xs active:scale-95 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
-                title="Settle with active payment mode and print bill (F4)"
+                className="py-2 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+                title="Settle in Cash and print KOT + Bill (Alt+Q)"
               >
-                <Receipt className="w-3.5 h-3.5" />
-                <span>Settle & Bill</span>
-                <kbd className="px-1 py-0.2 bg-blue-800 text-white text-[9px] font-mono rounded font-bold">
-                  F4
-                </kbd>
+                <Zap className="w-3.5 h-3.5 text-emerald-600" />
+                <span>Quick Cash (Alt+Q)</span>
               </button>
             </div>
           </div>

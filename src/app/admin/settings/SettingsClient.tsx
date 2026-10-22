@@ -413,23 +413,18 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   return (
     <div className="flex flex-col gap-6 w-full max-w-[900px] pb-12 mx-auto">
       {/* Top Header Console */}
-      <header className="relative overflow-hidden rounded-2xl border border-border/80 bg-gradient-to-r from-card via-card/90 to-card p-5 sm:p-6 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <header className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] font-black uppercase tracking-wider text-blue-600 dark:text-blue-400 bg-blue-500/10 px-2 py-0.5 rounded-full border border-blue-500/20">
-              System Configuration
-            </span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-foreground mt-1.5">
+          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
             Settings & Hardware
           </h1>
-          <p className="text-muted-foreground mt-0.5 text-xs sm:text-sm">
+          <p className="text-muted-foreground mt-1 text-xs sm:text-sm">
             Restaurant profile, thermal receipt printers, and POS counter preferences
           </p>
         </div>
         <button
           onClick={handleSave}
-          className="flex items-center gap-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white px-4 py-2.5 rounded-xl text-xs font-black shadow-md shadow-blue-500/20 hover:shadow-lg transition-all active:scale-95 shrink-0 cursor-pointer"
+          className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2.5 rounded-lg text-xs font-semibold shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
         >
           <Save className="w-4 h-4" />
           <span>Save Settings</span>
@@ -453,10 +448,10 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               <button
                 key={tab.id}
                 onClick={() => setActiveSettingsTab(tab.id as any)}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer shrink-0 ${
                   isActive
-                    ? 'bg-blue-600 text-white shadow-xs'
-                    : 'bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border/70'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
+                    : 'bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
