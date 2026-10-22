@@ -43,12 +43,7 @@ export default function OrderStatusPageClient({
   const [searchError, setSearchError] = useState('');
   const [recentOrderId, setRecentOrderId] = useState('');
 
-  const restaurantDisplayName =
-    settings?.restaurantName &&
-    settings.restaurantName !== 'Shifa Hotel' &&
-    settings.restaurantName !== 'SHIFA HOTEL'
-      ? settings.restaurantName
-      : 'Hotel POS';
+  const restaurantDisplayName = settings?.restaurantName?.trim() || 'M Town';
 
   useEffect(() => {
     if (typeof window !== 'undefined') {

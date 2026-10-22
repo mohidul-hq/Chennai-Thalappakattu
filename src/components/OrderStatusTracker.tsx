@@ -254,7 +254,7 @@ export default function OrderStatusTracker({
         title: `${restaurantName} - Order #${orderId}`,
         text: `Live tracking for ${tableLabel} at ${restaurantName}`,
         url: shareUrl,
-      }).catch(() => {});
+      }).catch(() => { });
     } else if (navigator.clipboard) {
       navigator.clipboard.writeText(shareUrl).then(() => {
         setCopiedLink(true);
@@ -286,7 +286,7 @@ export default function OrderStatusTracker({
 
   return (
     <div className={`w-full max-w-[420px] mx-auto bg-background text-foreground flex flex-col font-sans ${isModal ? 'h-full max-h-[92vh] rounded-[28px] overflow-hidden shadow-2xl border border-border/80' : 'min-h-screen'}`}>
-      
+
       {/* Sleek App Header */}
       <header className="px-4 py-3.5 border-b border-border/60 bg-card/90 backdrop-blur-md sticky top-0 z-20 flex items-center justify-between">
         <div className="flex items-center gap-2.5 min-w-0">
@@ -374,7 +374,7 @@ export default function OrderStatusTracker({
 
       {/* Main Content Scrollable Body */}
       <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
-        
+
         {/* Loading Initial State */}
         {isLoading && (
           <div className="py-20 flex flex-col items-center justify-center gap-3 text-center">
@@ -420,13 +420,12 @@ export default function OrderStatusTracker({
             ) : (
               <div className="rounded-2xl border border-border/80 bg-card p-4.5 shadow-xs relative overflow-hidden">
                 {/* Dynamic accent line based on currentStageIndex */}
-                <div className={`absolute top-0 left-0 right-0 h-1 transition-colors duration-300 ${
-                  currentStageIndex === 1
-                    ? 'bg-amber-500'
-                    : currentStageIndex === 2
+                <div className={`absolute top-0 left-0 right-0 h-1 transition-colors duration-300 ${currentStageIndex === 1
+                  ? 'bg-amber-500'
+                  : currentStageIndex === 2
                     ? 'bg-emerald-500'
                     : 'bg-primary'
-                }`} />
+                  }`} />
 
                 <div className="flex items-start justify-between gap-3 pt-1">
                   <div>
@@ -446,13 +445,12 @@ export default function OrderStatusTracker({
                   </div>
 
                   {/* Status Visual Chip */}
-                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border transition-all duration-300 ${
-                    currentStageIndex === 1
-                      ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
-                      : currentStageIndex === 2
+                  <div className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 border transition-all duration-300 ${currentStageIndex === 1
+                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400'
+                    : currentStageIndex === 2
                       ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
                       : 'bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400'
-                  }`}>
+                    }`}>
                     {currentStageIndex === 1 && <ChefHat className="w-6 h-6 animate-pulse" />}
                     {currentStageIndex === 2 && <CheckCircle2 className="w-6 h-6" />}
                     {currentStageIndex === 0 && <Clock className="w-6 h-6" />}
@@ -502,18 +500,15 @@ export default function OrderStatusTracker({
 
                   {/* Step 2: Preparing */}
                   <div className="space-y-1.5">
-                    <div className={`h-1.5 rounded-full transition-all duration-300 ${
-                      currentStageIndex >= 1
-                        ? 'bg-amber-500'
-                        : 'bg-muted'
-                    }`} />
-                    <div className="flex items-center gap-1">
-                      <span className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                        currentStageIndex >= 1 ? 'bg-amber-500 animate-pulse' : 'bg-muted-foreground/40'
+                    <div className={`h-1.5 rounded-full transition-all duration-300 ${currentStageIndex >= 1
+                      ? 'bg-amber-500'
+                      : 'bg-muted'
                       }`} />
-                      <span className={`text-[11px] font-bold truncate transition-colors ${
-                        currentStageIndex >= 1 ? 'text-foreground font-extrabold' : 'text-muted-foreground'
-                      }`}>
+                    <div className="flex items-center gap-1">
+                      <span className={`w-1.5 h-1.5 rounded-full transition-colors ${currentStageIndex >= 1 ? 'bg-amber-500 animate-pulse' : 'bg-muted-foreground/40'
+                        }`} />
+                      <span className={`text-[11px] font-bold truncate transition-colors ${currentStageIndex >= 1 ? 'text-foreground font-extrabold' : 'text-muted-foreground'
+                        }`}>
                         Cooking
                       </span>
                     </div>
@@ -521,18 +516,15 @@ export default function OrderStatusTracker({
 
                   {/* Step 3: Served */}
                   <div className="space-y-1.5">
-                    <div className={`h-1.5 rounded-full transition-all duration-300 ${
-                      currentStageIndex >= 2
-                        ? 'bg-emerald-500'
-                        : 'bg-muted'
-                    }`} />
-                    <div className="flex items-center gap-1">
-                      <span className={`w-1.5 h-1.5 rounded-full transition-colors ${
-                        currentStageIndex >= 2 ? 'bg-emerald-500' : 'bg-muted-foreground/40'
+                    <div className={`h-1.5 rounded-full transition-all duration-300 ${currentStageIndex >= 2
+                      ? 'bg-emerald-500'
+                      : 'bg-muted'
                       }`} />
-                      <span className={`text-[11px] font-bold truncate transition-colors ${
-                        currentStageIndex >= 2 ? 'text-foreground font-extrabold' : 'text-muted-foreground'
-                      }`}>
+                    <div className="flex items-center gap-1">
+                      <span className={`w-1.5 h-1.5 rounded-full transition-colors ${currentStageIndex >= 2 ? 'bg-emerald-500' : 'bg-muted-foreground/40'
+                        }`} />
+                      <span className={`text-[11px] font-bold truncate transition-colors ${currentStageIndex >= 2 ? 'text-foreground font-extrabold' : 'text-muted-foreground'
+                        }`}>
                         Served
                       </span>
                     </div>
@@ -648,6 +640,11 @@ export default function OrderStatusTracker({
                       <span className="font-bold text-foreground">Total Bill</span>
                       <span className="text-sm font-extrabold text-primary">₹{order.totalAmount}</span>
                     </div>
+
+                    {/* 5% GSTIN Disclaimer in very small size text */}
+                    <p className="text-[10px] text-muted-foreground/80 pt-1 text-right font-medium">
+                      * 5% GST will be added to the total order value.
+                    </p>
 
                     {/* Order Reference Pill */}
                     <div className="pt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">

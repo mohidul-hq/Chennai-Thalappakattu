@@ -1996,6 +1996,11 @@ export default function MenuClient({
                       </span>
                     </div>
                   )}
+
+                  {/* 5% GSTIN Note in very small text */}
+                  <p className="text-[10px] text-muted-foreground/80 pt-2 mt-2 border-t border-dashed border-border/70 text-right font-medium">
+                    * 5% GSTIN will ADD ON the total order value
+                  </p>
                 </div>
               </div>
 
@@ -2024,6 +2029,9 @@ export default function MenuClient({
                     </>
                   )}
                 </button>
+                <p className="text-[10px] text-center text-muted-foreground/80 mt-2 font-medium">
+                  5% GSTIN will ADD ON the total order value
+                </p>
               </div>
             </div>
           </div>
