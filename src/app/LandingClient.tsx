@@ -76,15 +76,19 @@ export default function LandingClient({
     return [...popular, ...specials, ...others].slice(0, 10);
   }, [popularItems, items]);
 
+  const brandName = (settings.restaurantName && !['Shifa Hotel', 'SHIFA HOTEL', 'Hotel Name', 'Hotel POS'].includes(settings.restaurantName))
+    ? settings.restaurantName
+    : 'M Town';
+
   return (
-    <div className="w-full bg-background text-foreground min-h-screen font-sans flex items-center justify-center">
-      <main className="flex flex-col w-full max-w-[480px] min-h-screen relative shadow-2xl bg-card">
+    <div className="w-full bg-[#f9fafb] dark:bg-[#09090b] text-foreground min-h-screen font-sans flex items-center justify-center">
+      <main className="flex flex-col w-full max-w-[480px] min-h-screen relative shadow-2xl bg-white dark:bg-[#141416]">
         
         {/* Elegant Hero Section */}
         <section className={`relative h-[420px] w-full overflow-hidden transition-all duration-1000 ${mounted ? 'opacity-100 translate-y-0' : 'opacity-0'}`}>
           <Image 
             src={settings.frontPageImage || "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a?crop=entropy&cs=tinysrgb&fit=max&fm=jpg&ixid=M3w3ODc2NDd8MHwxfHNlYXJjaHwxfHxwcmVtaXVtJTIwSW5kaWFuJTIwY2hpY2tlbiUyMGJpcnlhbmklMjBicmFzcyUyMGJvd2wlMjByZXN0YXVyYW50fGVufDF8MHx8fDE3OTA2OTU4Mzl8MA&ixlib=rb-4.1.0&q=80&w=400"}
-            alt={`${(settings.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'} food`}
+            alt={`${brandName} food`}
             fill
             sizes="(max-width: 480px) 100vw, 480px"
             quality={90}
@@ -96,11 +100,11 @@ export default function LandingClient({
           <div className="absolute inset-0 bg-gradient-to-t from-card via-card/60 to-transparent"></div>
           
           <div className="absolute inset-0 flex flex-col items-center justify-end pb-10 text-center z-10 px-6">
-            <p className="text-[11px] tracking-[0.3em] text-primary uppercase font-bold mb-3 px-3 py-1 bg-card/80 backdrop-blur-sm rounded-full">
-              Digital Menu
+            <p className="text-[11px] tracking-[0.3em] text-[#FF5722] uppercase font-bold mb-3 px-3 py-1 bg-white/90 dark:bg-black/80 backdrop-blur-sm rounded-full shadow-xs">
+              Digital Menu &amp; Web App
             </p>
-            <h1 className="text-[36px] font-extrabold tracking-tight text-card-foreground drop-shadow-sm leading-none mb-2">
-              {(settings.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}
+            <h1 className="text-[36px] font-black tracking-tight text-card-foreground drop-shadow-sm leading-none mb-2">
+              {brandName}
             </h1>
           </div>
         </section>
@@ -109,21 +113,21 @@ export default function LandingClient({
         <section className={`flex flex-col flex-1 px-6 pb-8 gap-8 items-center text-center transition-all duration-1000 delay-300 ${mounted ? 'opacity-100 translate-y-0' : 'opacity-0 translate-y-6'}`}>
           
           <div className="flex flex-col gap-2 max-w-[320px] mt-2">
-            <h2 className="text-xl font-medium text-foreground">Welcome to our restaurant</h2>
+            <h2 className="text-xl font-bold text-foreground">Welcome to {brandName}</h2>
             <p className="text-sm text-muted-foreground leading-relaxed">
-              Discover our carefully curated menu featuring the finest ingredients and authentic recipes.
+              Discover our carefully curated menu featuring delicious flavors, fresh ingredients, and authentic recipes.
             </p>
           </div>
 
           <div className="relative w-full max-w-[320px]">
-            {/* Glowing animated background to highlight the button */}
-            <div className="absolute inset-0 bg-primary/40 rounded-xl blur-lg animate-pulse"></div>
+            {/* Appetite-stimulating glowing background */}
+            <div className="absolute inset-0 bg-gradient-to-r from-[#FF5722] to-[#E63946] rounded-2xl blur-lg opacity-40 animate-pulse"></div>
             
             <Link 
               href="/menu" 
-              className="group relative w-full h-14 rounded-xl bg-primary flex items-center justify-center gap-3 text-primary-foreground font-semibold text-base shadow-[0_8px_30px_rgb(0,0,0,0.15)] hover:shadow-[0_8px_30px_rgb(0,0,0,0.3)] hover:-translate-y-1 transition-all duration-300"
+              className="group relative w-full h-14 rounded-2xl bg-gradient-to-r from-[#FF5722] to-[#E63946] hover:from-[#f4511e] hover:to-[#d63031] flex items-center justify-center gap-3 text-white font-black text-base shadow-[0_8px_25px_rgba(255,87,34,0.35)] hover:shadow-[0_12px_32px_rgba(255,87,34,0.45)] hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-200 tap-target-44"
             >
-              Explore Menu
+              <span>Explore Menu</span>
               <ArrowRight className="w-5 h-5 group-hover:translate-x-1.5 transition-transform" />
             </Link>
           </div>
@@ -131,27 +135,27 @@ export default function LandingClient({
           {activeOrderId && mounted ? (
             <Link 
               href={`/order-status?id=${activeOrderId}${activeOrderToken ? `&token=${encodeURIComponent(activeOrderToken)}` : ''}`}
-              className="relative w-full max-w-[320px] flex items-center justify-between bg-card border-2 border-primary/50 text-foreground p-4 rounded-xl shadow-md hover:bg-muted/50 transition-all -mt-4 group animate-pulse"
+              className="relative w-full max-w-[320px] flex items-center justify-between bg-card border-2 border-orange-500/50 text-foreground p-4 rounded-2xl shadow-md hover:bg-muted/50 transition-all -mt-4 group animate-pulse tap-target-44"
             >
               <div className="flex items-center gap-3 relative z-10">
-                <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center shrink-0 text-primary">
+                <div className="w-10 h-10 bg-orange-500/10 rounded-full flex items-center justify-center shrink-0 text-[#FF5722]">
                   <ChefHat className="w-5 h-5" />
                 </div>
                 <div className="flex flex-col text-left">
-                  <span className="font-bold text-sm leading-tight text-primary">Food Cooking in Kitchen 👨‍🍳</span>
+                  <span className="font-bold text-sm leading-tight text-[#FF5722]">Food Cooking in Kitchen 👨‍🍳</span>
                   <span className="text-muted-foreground text-xs font-mono">#{activeOrderId}</span>
                 </div>
               </div>
-              <div className="relative z-10 bg-primary text-primary-foreground px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-sm">
+              <div className="relative z-10 bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-sm">
                 View
               </div>
             </Link>
           ) : mounted ? (
             <Link
               href="/order-status"
-              className="w-full max-w-[320px] h-12 rounded-xl bg-card border border-border hover:border-primary/50 text-foreground flex items-center justify-center gap-2 text-xs font-semibold shadow-xs hover:bg-muted/40 transition-all -mt-4"
+              className="w-full max-w-[320px] h-12 rounded-xl bg-card border border-border hover:border-orange-500/50 text-foreground flex items-center justify-center gap-2 text-xs font-semibold shadow-xs hover:bg-muted/40 transition-all -mt-4 tap-target-44"
             >
-              <ChefHat className="w-4 h-4 text-primary" />
+              <ChefHat className="w-4 h-4 text-[#FF5722]" />
               <span>Check Order Status</span>
             </Link>
           ) : null}

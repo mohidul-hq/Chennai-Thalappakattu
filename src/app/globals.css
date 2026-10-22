@@ -3,62 +3,62 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
 
 :root {
-  --background: #ffffff;
-  --foreground: #0a0a0a;
+  --background: #f9fafb;
+  --foreground: #0f172a;
   
   --card: #ffffff;
-  --card-foreground: #0a0a0a;
+  --card-foreground: #0f172a;
 
   --popover: #ffffff;
-  --popover-foreground: #0a0a0a;
+  --popover-foreground: #0f172a;
 
-  --primary: #171717;
-  --primary-foreground: #fafafa;
+  --primary: #ff5722;
+  --primary-foreground: #ffffff;
 
-  --secondary: #f5f5f5;
-  --secondary-foreground: #171717;
+  --secondary: #f1f5f9;
+  --secondary-foreground: #0f172a;
 
-  --muted: #f5f5f5;
-  --muted-foreground: #666666;
+  --muted: #f1f5f9;
+  --muted-foreground: #64748b;
 
-  --accent: #f5f5f5;
-  --accent-foreground: #171717;
+  --accent: #fff7ed;
+  --accent-foreground: #c2410c;
 
   --destructive: #ef4444;
   --destructive-foreground: #fafafa;
 
-  --border: #e5e5e5;
-  --input: #e5e5e5;
-  --ring: #0a0a0a;
+  --border: #e2e8f0;
+  --input: #e2e8f0;
+  --ring: #ff5722;
 
   --sidebar: #fafafa;
   --sidebar-foreground: #0a0a0a;
   --sidebar-accent: #f5f5f5;
   --sidebar-accent-foreground: #171717;
-  --sidebar-primary: #171717;
-  --sidebar-primary-foreground: #fafafa;
+  --sidebar-primary: #ff5722;
+  --sidebar-primary-foreground: #ffffff;
 
-  --radius: 0.5rem;
+  --radius: 0.75rem;
 }
 
 :root[data-theme="dark"] {
-  --background: #0a0a0a;
-  --foreground: #ffffff;
-  --card: #171717;
-  --card-foreground: #ffffff;
-  --popover: #171717;
-  --popover-foreground: #ffffff;
-  --primary: #fafafa;
-  --primary-foreground: #171717;
-  --secondary: #262626;
-  --secondary-foreground: #ffffff;
-  --muted: #262626;
-  --muted-foreground: #b3b3b3;
-  --accent: #262626;
-  --accent-foreground: #ffffff;
-  --border: #262626;
-  --input: #262626;
-  --ring: #ffffff;
+  --background: #09090b;
+  --foreground: #f8fafc;
+  --card: #141416;
+  --card-foreground: #f8fafc;
+  --popover: #141416;
+  --popover-foreground: #f8fafc;
+  --primary: #ff5722;
+  --primary-foreground: #ffffff;
+  --secondary: #27272a;
+  --secondary-foreground: #f8fafc;
+  --muted: #27272a;
+  --muted-foreground: #94a3b8;
+  --accent: #27272a;
+  --accent-foreground: #ff5722;
+  --border: #27272a;
+  --input: #27272a;
+  --ring: #ff5722;
 }
 
 :root[data-theme="warm"] {
@@ -155,3 +155,59 @@ option {
   background-color: var(--card);
   color: var(--card-foreground);
 }
+
+/* Psychological UX & Human Philosophy Utilities */
+.dish-card-shadow {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.dish-card-shadow-hover {
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.10);
+}
+
+.tap-target-44 {
+  min-height: 44px;
+  min-width: 44px;
+}
+
+/* Hide scrollbars while preserving touch swipe navigation */
+.scrollbar-hide {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes badgeBounce {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.22); }
+  65% { transform: scale(0.92); }
+  100% { transform: scale(1); }
+}
+
+@keyframes cartPop {
+  0% { transform: scale(0.95); opacity: 0.8; }
+  50% { transform: scale(1.03); }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes slideUp {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+.animate-badge-bounce {
+  animation: badgeBounce 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+}
+
+.animate-cart-pop {
+  animation: cartPop 0.25s ease-out;
+}
+

@@ -67,7 +67,7 @@ interface FoodCookingScreenProps {
 
 export default function FoodCookingScreen({
   order,
-  restaurantName = 'Hotel POS',
+  restaurantName = 'M Town',
   restaurantPhone,
   onClose,
   onExploreMore,
@@ -406,10 +406,10 @@ export default function FoodCookingScreen({
               if (onOpenCart) onOpenCart();
               else if (onExploreMore) onExploreMore();
             }}
-            className="px-3.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-xs transition-all flex items-center gap-1 cursor-pointer active:scale-95 shrink-0"
+            className="px-4 py-2 bg-gradient-to-r from-[#FF5722] to-[#E63946] hover:from-[#f4511e] hover:to-[#d63031] text-white rounded-xl text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 shrink-0 tap-target-44"
           >
-            <span>Review & Order</span>
-            <ArrowRight className="w-3 h-3" />
+            <span>Review &amp; Order</span>
+            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       )}
@@ -422,10 +422,10 @@ export default function FoodCookingScreen({
 
         <button
           onClick={onExploreMore || onClose}
-          className={`px-4 py-2 rounded-xl text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer active:scale-95 shrink-0 ${
+          className={`px-4 py-2.5 rounded-xl text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer active:scale-95 shrink-0 tap-target-44 ${
             isCancelled
               ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-600/20'
-              : 'bg-amber-500 hover:bg-amber-600 shadow-amber-500/20'
+              : 'bg-gradient-to-r from-[#FF5722] to-[#E63946] hover:from-[#f4511e] hover:to-[#d63031] shadow-orange-500/25'
           }`}
         >
           <span>{isCancelled ? 'Start a New Order' : 'Explore More Dishes'}</span>
