@@ -641,9 +641,9 @@ export default function OrderStatusTracker({
                       <span className="text-sm font-extrabold text-primary">₹{order.totalAmount}</span>
                     </div>
 
-                    {/* 5% GSTIN Disclaimer in very small size text */}
+                    {/* 5% GST Disclaimer in very small size text */}
                     <p className="text-[10px] text-muted-foreground/80 pt-1 text-right font-medium">
-                      * 5% GST will be added to the total order value.
+                      5% GST will be added to the total order value.
                     </p>
 
                     {/* Order Reference Pill */}

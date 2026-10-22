@@ -297,10 +297,10 @@ export default function FoodCookingScreen({
             })()}
           </div>
 
-          {/* 5% GSTIN Disclaimer in very small size text */}
+          {/* 5% GST Disclaimer in very small size text */}
           <div className="pt-2 border-t border-dashed border-border/60 flex items-center justify-between text-[10px] text-muted-foreground/80">
             <span>Taxes &amp; Fees</span>
-            <span className="font-medium">* 5% GSTIN will ADD ON the total order value</span>
+            <span className="font-medium">5% GST will be added to the total order value.</span>
           </div>
         </div>
 
