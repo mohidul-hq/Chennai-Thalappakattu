@@ -119,37 +119,190 @@ function PriceTag({ price, size = 'md' }: { price: number; size?: 'sm' | 'md' | 
   );
 }
 
-// Psychological social proof badging (Chef's Choice, Bestseller, Most Ordered, Limited Quantity)
+// Clean, sleek, light psychological social proof badging (WITHOUT emojis)
 function getSocialBadge(item: any) {
   if (item.isSpecial) {
     return {
       text: "Chef's Choice",
-      icon: '⭐',
-      badgeClass: 'bg-amber-500 text-white',
+      badgeClass: 'bg-amber-500/95 text-white',
     };
   }
   if (item.isPopular) {
     return {
       text: 'Bestseller',
-      icon: '🔥',
       badgeClass: 'bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white',
     };
   }
   if (item.id % 6 === 0) {
     return {
       text: 'Most Ordered',
-      icon: '👑',
-      badgeClass: 'bg-indigo-600 text-white',
+      badgeClass: 'bg-emerald-600/95 text-white',
     };
   }
   if (item.id % 8 === 0) {
     return {
       text: 'Limited Qty',
-      icon: '⏳',
-      badgeClass: 'bg-rose-600 text-white',
+      badgeClass: 'bg-rose-600/95 text-white',
     };
   }
   return null;
+}
+
+// Common Food Typo Dictionary for smart restaurant search correction
+const FOOD_TYPO_MAP: Record<string, string[]> = {
+  chicken: ['chikn', 'chiken', 'chikin', 'chickn', 'chk', 'chkn', 'chik', 'chick', 'chken', 'chickin'],
+  biryani: ['biriyani', 'briyani', 'birani', 'birynai', 'byriani', 'biryany', 'biry', 'biryan'],
+  paneer: ['paner', 'panir', 'pneer', 'panneer', 'panner', 'pner'],
+  tandoor: ['tandori', 'tanduri', 'tandoori', 'tandur', 'tandoor', 'tandor'],
+  manchurian: ['manchurin', 'manchuryan', 'manchuria', 'manchuriya', 'manchur', 'manchuri'],
+  kebab: ['kabab', 'kebab', 'kebap', 'kabbab', 'kebabs', 'kababs', 'kabob'],
+  noodles: ['nodles', 'noddles', 'noodels', 'nudles', 'noodle', 'nodle', 'nudle'],
+  paratha: ['parotha', 'porotta', 'parotta', 'pratha', 'paratha', 'protta', 'parata'],
+  roti: ['rotti', 'roty', 'chapati', 'chapatti', 'phulka', 'rotes'],
+  chilli: ['chilly', 'chili', 'chill', 'chile', 'chily'],
+  masala: ['masla', 'masalla', 'massala', 'msala'],
+  mutton: ['muton', 'muttan', 'gosht', 'lamb'],
+  fish: ['fsh', 'machli', 'meen', 'fishes'],
+  egg: ['anda', 'eggs', 'eg', 'omlet', 'omelette', 'omelet', 'omlette'],
+  rice: ['chawal', 'pulao', 'pulav', 'friedrice', 'fried-rice'],
+  starter: ['starters', 'strater', 'strtrs', 'snack', 'snacks', 'appetizer', 'staters'],
+  gravy: ['gravey', 'curry', 'currie', 'salan', 'sauce', 'gravi'],
+  garlic: ['garlik', 'garlick', 'lahsun', 'grlic'],
+  butter: ['buttr', 'makhan', 'buter'],
+  special: ['spl', 'spcl', 'spcll', 'specail'],
+  crispy: ['krispy', 'crisp', 'crunchy', 'crispi'],
+  roll: ['rolls', 'rol', 'rols', 'wrap', 'wraps'],
+};
+
+// Damerau-Levenshtein edit distance for typo tolerance
+function levenshteinDistance(s1: string, s2: string): number {
+  const m = s1.length;
+  const n = s2.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+
+  let prevRow = new Array(n + 1).fill(0).map((_, i) => i);
+  let currRow = new Array(n + 1).fill(0);
+
+  for (let i = 1; i <= m; i++) {
+    currRow[0] = i;
+    const c1 = s1.charCodeAt(i - 1);
+    for (let j = 1; j <= n; j++) {
+      const c2 = s2.charCodeAt(j - 1);
+      const cost = c1 === c2 ? 0 : 1;
+      currRow[j] = Math.min(
+        currRow[j - 1] + 1,
+        prevRow[j] + 1,
+        prevRow[j - 1] + cost
+      );
+    }
+    const temp = prevRow;
+    prevRow = currRow;
+    currRow = temp;
+  }
+  return prevRow[n];
+}
+
+function tokenize(text: string): string[] {
+  return text
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+}
+
+function normalizeFoodWord(word: string): string {
+  const clean = word.toLowerCase().trim();
+  for (const [canonical, variants] of Object.entries(FOOD_TYPO_MAP)) {
+    if (canonical === clean || variants.includes(clean)) {
+      return canonical;
+    }
+  }
+  return clean;
+}
+
+// Typo-tolerant dish matching score (0 to 100)
+function scoreDishMatch(item: any, query: string, categoryName: string): { score: number; typoCorrection?: string } {
+  const qClean = query.toLowerCase().trim();
+  if (!qClean) return { score: 100 };
+
+  const name = (item.name || '').toLowerCase();
+  const desc = (item.description || '').toLowerCase();
+  const cat = (categoryName || '').toLowerCase();
+  const dietary = (item.dietary || '').toLowerCase();
+
+  // 1. Direct substring match (top priority)
+  if (name.includes(qClean)) return { score: 100 };
+  if (cat.includes(qClean)) return { score: 85 };
+  if (desc.includes(qClean)) return { score: 70 };
+  if (dietary.includes(qClean)) return { score: 65 };
+
+  // 2. Tokenize query & item words
+  const qTokens = tokenize(qClean);
+  const nameTokens = tokenize(name);
+  const descTokens = tokenize(desc);
+  const catTokens = tokenize(cat);
+  const allItemTokens = [...nameTokens, ...catTokens, ...descTokens];
+
+  let totalScore = 0;
+  let matchesCount = 0;
+  let detectedCorrection: string | undefined;
+
+  for (const qTok of qTokens) {
+    const normalizedQ = normalizeFoodWord(qTok);
+    let bestTokenScore = 0;
+
+    // Check known typo normalization
+    if (normalizedQ !== qTok) {
+      for (const itemTok of allItemTokens) {
+        if (itemTok.includes(normalizedQ) || normalizedQ.includes(itemTok)) {
+          bestTokenScore = Math.max(bestTokenScore, nameTokens.includes(itemTok) ? 92 : 75);
+          detectedCorrection = normalizedQ;
+        }
+      }
+    }
+
+    // Direct token prefix / inclusion
+    for (const itemTok of allItemTokens) {
+      if (itemTok === qTok || itemTok === normalizedQ) {
+        bestTokenScore = Math.max(bestTokenScore, nameTokens.includes(itemTok) ? 95 : 80);
+      } else if (itemTok.startsWith(qTok) || qTok.startsWith(itemTok)) {
+        bestTokenScore = Math.max(bestTokenScore, 75);
+      } else if (itemTok.includes(qTok)) {
+        bestTokenScore = Math.max(bestTokenScore, 65);
+      }
+    }
+
+    // 3. Fuzzy Levenshtein match for slight typos (e.g., 1-2 character mistakes)
+    if (bestTokenScore < 60 && qTok.length >= 3) {
+      const maxDistance = qTok.length <= 4 ? 1 : qTok.length <= 7 ? 2 : 3;
+
+      for (const itemTok of allItemTokens) {
+        if (Math.abs(itemTok.length - qTok.length) > maxDistance) continue;
+        const dist = levenshteinDistance(qTok, itemTok);
+        if (dist <= maxDistance) {
+          const score = Math.max(45, 80 - dist * 15);
+          if (score > bestTokenScore) {
+            bestTokenScore = score;
+            if (nameTokens.includes(itemTok)) {
+              detectedCorrection = itemTok;
+            }
+          }
+        }
+      }
+    }
+
+    if (bestTokenScore > 0) {
+      totalScore += bestTokenScore;
+      matchesCount++;
+    }
+  }
+
+  if (matchesCount > 0 && matchesCount >= Math.ceil(qTokens.length * 0.5)) {
+    return { score: totalScore / qTokens.length, typoCorrection: detectedCorrection };
+  }
+
+  return { score: 0 };
 }
 
 export default function MenuClient({
@@ -596,25 +749,61 @@ export default function MenuClient({
     return [...popular, ...specials, ...others].slice(0, 10);
   }, [initialPopularItems, items]);
 
-  const filteredItems = useMemo(() => {
-    return items.filter(item => {
-      if (item.status !== 'Available') return false;
-      if (activeCategory === 'Popular') {
-        if (settings.showPopularDishes === false) return true;
-        return popularDishes.some(p => p.id === item.id);
-      }
-      if (activeCategory !== 'All' && getCategoryName(item.categoryId) !== activeCategory) return false;
-      if (activeDietary !== 'All' && item.dietary !== activeDietary) return false;
-      if (query.trim()) {
-        const q = query.toLowerCase().trim();
-        const matchName = item.name?.toLowerCase().includes(q);
-        const matchDesc = item.description?.toLowerCase().includes(q);
-        const matchCategory = getCategoryName(item.categoryId).toLowerCase().includes(q);
-        if (!matchName && !matchDesc && !matchCategory) return false;
-      }
-      return true;
-    });
-  }, [items, activeCategory, activeDietary, query, settings.showPopularDishes, popularDishes]);
+  // Smart Typo-Tolerant & Fuzzy Search Engine
+  const { filteredItems, detectedTypoCorrection, isTypoResult } = useMemo(() => {
+    const available = items.filter((item) => item.status === 'Available');
+    const q = query.trim();
+
+    // 1. If no query, normal category & dietary filtering
+    if (!q) {
+      const res = available.filter((item) => {
+        if (activeCategory === 'Popular') {
+          if (settings.showPopularDishes === false) return true;
+          return popularDishes.some((p) => p.id === item.id);
+        }
+        if (activeCategory !== 'All' && getCategoryName(item.categoryId) !== activeCategory) return false;
+        if (activeDietary !== 'All' && item.dietary !== activeDietary) return false;
+        return true;
+      });
+      return { filteredItems: res, detectedTypoCorrection: null, isTypoResult: false };
+    }
+
+    // 2. Score items with smart typo and fuzzy matching
+    let hasExactMatches = false;
+    let detectedCorrection: string | null = null;
+
+    const scored = available
+      .map((item) => {
+        // If specific category is selected, prioritize or restrict to it unless "All"
+        const catName = getCategoryName(item.categoryId);
+        if (activeCategory !== 'All' && activeCategory !== 'Popular' && catName !== activeCategory) {
+          return { item, score: 0 };
+        }
+        if (activeDietary !== 'All' && item.dietary !== activeDietary) {
+          return { item, score: 0 };
+        }
+
+        const { score, typoCorrection } = scoreDishMatch(item, q, catName);
+        if (score >= 90) {
+          hasExactMatches = true;
+        }
+        if (typoCorrection && !detectedCorrection) {
+          detectedCorrection = typoCorrection;
+        }
+        return { item, score };
+      })
+      .filter((s) => s.score > 35)
+      .sort((a, b) => b.score - a.score)
+      .map((s) => s.item);
+
+    const isTypo = !hasExactMatches && scored.length > 0 && !!detectedCorrection;
+
+    return {
+      filteredItems: scored,
+      detectedTypoCorrection: isTypo ? detectedCorrection : null,
+      isTypoResult: isTypo,
+    };
+  }, [items, activeCategory, activeDietary, query, settings.showPopularDishes, popularDishes, categories]);
 
   const specialItems = useMemo(() => {
     return items.filter(item => item.status === 'Available' && item.isSpecial);
@@ -626,15 +815,17 @@ export default function MenuClient({
     activeOrderData.status !== 'Cancelled'
   );
 
-  const brandName = (settings.restaurantName && !['Shifa Hotel', 'SHIFA HOTEL', 'Hotel Name', 'Hotel POS'].includes(settings.restaurantName))
-    ? settings.restaurantName
-    : 'M Town';
+  // Directly take hotel / restaurant name from the admin setting
+  const brandName = settings?.restaurantName?.trim() || 'M Town';
 
   const handleCategorySelect = (catName: string, e: React.MouseEvent<HTMLButtonElement>) => {
     triggerHaptic(10);
     setActiveCategory(catName);
     e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
   };
+
+  // Quick search recommendation keywords
+  const popularKeywords = ['Biryani', 'Chicken', 'Paneer', 'Tandoor', 'Noodles', 'Paratha', 'Rolls'];
 
   return (
     <div className="w-full bg-[#f9fafb] dark:bg-[#09090b] text-foreground min-h-screen selection:bg-orange-500/20">
@@ -765,30 +956,30 @@ export default function MenuClient({
         {/* Sticky Search & Category Navigation Bar */}
         <div className="sticky top-[58px] z-30 bg-[#f9fafb]/95 dark:bg-[#09090b]/95 backdrop-blur-md border-b border-border/80 px-4 pt-3 pb-2.5 shadow-xs transition-all">
 
-          {/* Persistent Search Bar with Instant Clear */}
-          <div className="flex items-center gap-2 mb-2.5">
-            <div className="relative flex-1 min-w-0">
-              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#FF5722]" />
-              <input
-                type="text"
-                placeholder="Search food, biryani, starters..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                className="w-full pl-9 pr-8 py-2.5 bg-white dark:bg-[#141416] border border-border/90 rounded-full text-[13px] text-foreground outline-none focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/20 transition-all placeholder:text-muted-foreground"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground cursor-pointer"
-                  aria-label="Clear search"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
-            </div>
+          {/* Persistent Search Bar with Instant Clear & Typo Tolerance */}
+          <div className="relative w-full mb-2">
+            <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-[#FF5722]" />
+            <input
+              type="text"
+              placeholder="Search dishes (e.g. biryani, chicken, paneer)..."
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              className="w-full pl-9.5 pr-8 py-2 bg-white dark:bg-[#141416] border border-border/90 rounded-full text-[13px] text-foreground outline-none focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/20 transition-all placeholder:text-muted-foreground shadow-2xs"
+            />
+            {query && (
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-muted-foreground hover:text-foreground cursor-pointer rounded-full"
+                aria-label="Clear search"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            )}
+          </div>
 
-            {/* Quick Dietary Filters (Veg / Non-Veg) */}
+          {/* Quick Dietary Filters (Veg / Non-Veg) & 1-Tap Keywords */}
+          <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-hide -mx-4 px-4 text-[11px]">
             <div className="flex items-center gap-1.5 shrink-0">
               {dietaries.map((diet) => {
                 const isSelected = activeDietary === diet;
@@ -800,7 +991,7 @@ export default function MenuClient({
                       triggerHaptic(10);
                       setActiveDietary(isSelected ? 'All' : diet);
                     }}
-                    className={`rounded-full px-3 py-2 text-[11px] font-bold transition-all border tap-target-44 flex items-center gap-1 cursor-pointer select-none ${
+                    className={`rounded-full px-3 py-1.5 text-[11px] font-bold transition-all border tap-target-44 flex items-center gap-1 cursor-pointer select-none shrink-0 ${
                       isSelected
                         ? diet === 'Veg'
                           ? 'bg-emerald-600 text-white border-emerald-600 shadow-xs'
@@ -820,7 +1011,49 @@ export default function MenuClient({
                 );
               })}
             </div>
+
+            <div className="w-px h-4 bg-border/80 shrink-0 mx-0.5" />
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <span className="text-muted-foreground py-0.5 text-[10.5px] font-medium shrink-0">Try:</span>
+              {popularKeywords.map((kw) => (
+                <button
+                  key={kw}
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(10);
+                    setQuery(kw);
+                  }}
+                  className={`shrink-0 px-2.5 py-1 rounded-full text-[10.5px] font-medium transition-colors border cursor-pointer ${
+                    query.toLowerCase() === kw.toLowerCase()
+                      ? 'bg-orange-500/15 border-orange-500/50 text-[#FF5722]'
+                      : 'bg-white dark:bg-[#141416] border-border/70 text-muted-foreground hover:text-[#FF5722] hover:border-[#FF5722]/50'
+                  }`}
+                >
+                  {kw}
+                </button>
+              ))}
+            </div>
           </div>
+
+          {/* Typo Correction Feedback Banner */}
+          {detectedTypoCorrection && query && (
+            <div className="mb-2 px-3 py-1.5 bg-orange-500/10 border border-orange-500/25 rounded-xl flex items-center justify-between gap-2 text-[11px] text-orange-950 dark:text-orange-200">
+              <div className="flex items-center gap-1.5 truncate">
+                <Sparkles className="w-3.5 h-3.5 text-[#FF5722] shrink-0" />
+                <span className="truncate">
+                  Showing results for <strong>&ldquo;{detectedTypoCorrection}&rdquo;</strong> (matched from <em>&ldquo;{query}&rdquo;</em>)
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQuery('')}
+                className="text-[10px] font-bold text-[#FF5722] hover:underline shrink-0 cursor-pointer"
+              >
+                Clear
+              </button>
+            </div>
+          )}
 
           {/* Sticky Horizontal Category Scroll Navigation */}
           <div
@@ -931,7 +1164,7 @@ export default function MenuClient({
                       key={`popular-${item.id}`}
                       className="snap-center shrink-0 w-[156px] bg-white dark:bg-[#141416] rounded-2xl border border-black/[0.06] dark:border-white/[0.08] dish-card-shadow p-2.5 flex flex-col justify-between group"
                     >
-                      {/* Image & Badges */}
+                      {/* Image & Sleek Badges (No Emojis) */}
                       <div
                         onClick={() => setSelectedItem(item)}
                         className="h-[105px] w-full rounded-xl overflow-hidden relative shadow-2xs bg-muted/40 cursor-pointer group-hover:scale-[1.02] transition-transform"
@@ -964,11 +1197,11 @@ export default function MenuClient({
                           </div>
                         )}
 
-                        {/* Social Proof Tag */}
+                        {/* Social Proof Tag (Clean without Emoji) */}
                         {badge && (
                           <div className="absolute top-1.5 left-1.5">
-                            <span className={`px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider shadow-xs ${badge.badgeClass}`}>
-                              {badge.icon} {badge.text}
+                            <span className={`px-2 py-0.5 rounded-full text-[8.5px] font-black uppercase tracking-wider shadow-2xs backdrop-blur-xs ${badge.badgeClass}`}>
+                              {badge.text}
                             </span>
                           </div>
                         )}
@@ -1072,9 +1305,10 @@ export default function MenuClient({
                           </p>
                         </div>
 
+                        {/* Clean Badge without Emoji */}
                         <div className="absolute top-1.5 left-1.5">
-                          <span className="px-1.5 py-0.5 rounded text-[8px] font-black uppercase tracking-wider bg-amber-500 text-white shadow-xs">
-                            ⭐ Chef&apos;s Pick
+                          <span className="px-2 py-0.5 rounded-full text-[8.5px] font-black uppercase tracking-wider bg-amber-500/95 text-white shadow-2xs backdrop-blur-xs">
+                            Chef&apos;s Choice
                           </span>
                         </div>
                       </div>
@@ -1157,11 +1391,15 @@ export default function MenuClient({
 
             <div className="flex flex-col">
               {filteredItems.length === 0 ? (
-                <div className="py-12 px-4 text-center bg-white dark:bg-[#141416] rounded-2xl border border-border shadow-xs my-2">
-                  <UtensilsCrossed className="w-10 h-10 text-muted-foreground/50 mx-auto mb-2" />
-                  <p className="font-bold text-foreground text-sm">No dishes found</p>
+                <div className="py-8 px-4 text-center bg-white dark:bg-[#141416] rounded-2xl border border-border shadow-xs my-2">
+                  <UtensilsCrossed className="w-9 h-9 text-muted-foreground/50 mx-auto mb-2" />
+                  <p className="font-bold text-foreground text-sm">
+                    {query ? `No dishes found for "${query}"` : 'No dishes found'}
+                  </p>
                   <p className="text-xs text-muted-foreground mt-1 max-w-xs mx-auto">
-                    Try adjusting your search query or selecting a different category.
+                    {query
+                      ? "Check your spelling or explore our popular chef recommendations below:"
+                      : "Try selecting a different category or clearing your dietary filter."}
                   </p>
                   <button
                     type="button"
@@ -1170,7 +1408,7 @@ export default function MenuClient({
                       setActiveCategory('All');
                       setActiveDietary('All');
                     }}
-                    className="mt-4 px-4 py-2 rounded-xl bg-muted text-foreground text-xs font-bold hover:bg-muted/80 transition-colors cursor-pointer tap-target-44"
+                    className="mt-3 px-4 py-2 rounded-xl bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white text-xs font-bold shadow-xs hover:opacity-95 transition-all cursor-pointer tap-target-44 inline-flex items-center gap-1.5"
                   >
                     View All Dishes
                   </button>
@@ -1243,7 +1481,7 @@ export default function MenuClient({
 
                       {/* Right: Fixed Aspect Ratio Image & Direct "Add" CTA */}
                       <div className="flex flex-col items-center justify-between shrink-0 w-[110px]">
-                        {/* Image Container with Social Badge Overlay */}
+                        {/* Image Container with Sleek Social Badge Overlay (NO Emojis) */}
                         <div
                           onClick={() => setSelectedItem(item)}
                           className="w-[110px] h-[92px] relative rounded-xl overflow-hidden bg-slate-100 dark:bg-zinc-800 shadow-2xs cursor-pointer group-hover:scale-[1.02] transition-transform"
@@ -1254,10 +1492,9 @@ export default function MenuClient({
                           {badge && (
                             <div className="absolute top-1 left-1 right-1 flex justify-start pointer-events-none">
                               <span
-                                className={`px-1.5 py-0.5 rounded-md text-[8.5px] font-black uppercase tracking-wider shadow-xs backdrop-blur-xs flex items-center gap-0.5 truncate ${badge.badgeClass}`}
+                                className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider shadow-2xs backdrop-blur-xs truncate ${badge.badgeClass}`}
                               >
-                                <span>{badge.icon}</span>
-                                <span className="truncate">{badge.text}</span>
+                                {badge.text}
                               </span>
                             </div>
                           )}
@@ -1403,11 +1640,11 @@ export default function MenuClient({
                 {getSocialBadge(selectedItem) && (
                   <div className="absolute top-3 left-3">
                     <span
-                      className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider shadow-md ${
+                      className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shadow-md ${
                         getSocialBadge(selectedItem)?.badgeClass
                       }`}
                     >
-                      {getSocialBadge(selectedItem)?.icon} {getSocialBadge(selectedItem)?.text}
+                      {getSocialBadge(selectedItem)?.text}
                     </span>
                   </div>
                 )}

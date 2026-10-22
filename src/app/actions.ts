@@ -443,8 +443,8 @@ export async function getPopularItems(limit = 10): Promise<any[]> {
 export async function getSettings() {
   const db = await getDb();
   let settings = db.settings || {};
-  if (settings.restaurantName === 'Shifa Hotel' || settings.restaurantName === 'SHIFA HOTEL') {
-    settings = { ...settings, restaurantName: 'Hotel Name' };
+  if (!settings.restaurantName) {
+    settings = { ...settings, restaurantName: 'M Town' };
   }
   if (redis) {
     try {

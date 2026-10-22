@@ -328,13 +328,13 @@
     },
     {
       "id": 25,
-      "name": "Shifa Hotel Special Gravy",
+      "name": "M Town Special Gravy",
       "categoryId": 2,
       "price": 450,
       "dietary": "Non-Veg",
       "status": "Available",
       "image": "/uploads/1790733341193-1b44525f_c385_488d_ad2c_440256f6ce2f_930803.avif",
-      "description": "The house special chicken gravy, prepared with a rich blend of aromatic spices for a distinctive Shifa Hotel flavour.",
+      "description": "The house special chicken gravy, prepared with a rich blend of aromatic spices for a distinctive M Town flavour.",
       "isSpecial": true
     },
     {
@@ -1239,7 +1239,7 @@
     }
   ],
   "settings": {
-    "restaurantName": "Hotel Name",
+    "restaurantName": "M Town",
     "address": "Bathu Basti, Garacharma, Sri Vijaya Puram, South Andaman",
     "phone": "+91 9933205840",
     "showDietary": true,
@@ -1248,7 +1248,7 @@
     "theme": "default",
     "frontPageImage": "/uploads/1790744935544-1b44525f_c385_488d_ad2c_440256f6ce2f_930803.avif",
     "mapUrl": "",
-    "visitors": 19,
+    "visitors": 21,
     "isMaintenanceMode": false,
     "loyalty": {
       "enabled": false,
