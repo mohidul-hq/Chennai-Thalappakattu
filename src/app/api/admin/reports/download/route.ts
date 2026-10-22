@@ -27,7 +27,7 @@ export async function GET(req: NextRequest) {
     const { searchParams } = new URL(req.url);
     const dateParam = searchParams.get('date') || '7days';
     const settings = await getSettings();
-    const restaurantName = (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS';
+    const restaurantName = settings?.restaurantName?.trim() || 'M Town';
 
     if (dateParam === '7days') {
       const reports = await get7DayZReports();

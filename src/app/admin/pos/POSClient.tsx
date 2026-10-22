@@ -411,7 +411,7 @@ export default function POSClient({
 
   // Restore draft cart from localStorage on mount and set dynamic page title
   useEffect(() => {
-    const hotelName = (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS';
+    const hotelName = settings?.restaurantName?.trim() || 'M Town';
     if (typeof document !== 'undefined') {
       document.title = `${hotelName} - POS Billing`;
     }
@@ -790,7 +790,7 @@ export default function POSClient({
     }
 
     const upiUrl = `upi://pay?pa=${encodeURIComponent(configuredUpiId)}&pn=${encodeURIComponent(
-      (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'
+      settings?.restaurantName?.trim() || 'M Town'
     )}&am=${effectiveUpi.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill-${invoiceNo || 'POS'}${isSplit ? '-SplitUPI' : ''}`)}`;
 
     QRCode.toDataURL(upiUrl, {
@@ -2447,6 +2447,9 @@ export default function POSClient({
                 ₹{grandTotal.toFixed(2)}
               </span>
             </div>
+            <p className="text-[9.5px] text-muted-foreground/80 text-right font-medium">
+              5% GST will be added to the total order value.
+            </p>
           </div>
 
           {/* Compact Payment Mode Selector */}
@@ -2852,7 +2855,7 @@ export default function POSClient({
           isOpen={isTableQrModalOpen}
           onClose={() => setIsTableQrModalOpen(false)}
           tableCount={configuredTableCount}
-          restaurantName={(settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}
+          restaurantName={settings?.restaurantName?.trim() || 'M Town'}
         />
       )}
 
@@ -2879,7 +2882,7 @@ export default function POSClient({
           <PrinterSelectionModal
             isOpen={showPrinterSelectorModal}
             onClose={() => setShowPrinterSelectorModal(false)}
-            restaurantName={(settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') ? settings.restaurantName : 'Hotel POS'}
+            restaurantName={settings?.restaurantName?.trim() || 'M Town'}
             onPrinterSaved={(updated) => {
               setCurrentDevicePrinter(updated.frontDeskPrinterName || updated.windowsPrinterName || '');
             }}

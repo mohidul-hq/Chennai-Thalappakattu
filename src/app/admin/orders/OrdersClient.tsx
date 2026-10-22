@@ -135,7 +135,7 @@ export default function OrdersClient({
 
   // Direct printing state
   const [restaurantDetails, setRestaurantDetails] = useState({
-    name: (initialSettings?.restaurantName && initialSettings.restaurantName !== 'Shifa Hotel' && initialSettings.restaurantName !== 'SHIFA HOTEL') ? initialSettings.restaurantName : 'Hotel POS',
+    name: initialSettings?.restaurantName?.trim() || 'M Town',
     address: initialSettings?.address || '',
     phone: initialSettings?.phone || '',
     gstin: initialSettings?.gstin || initialSettings?.printer?.gstin || '',
@@ -192,7 +192,7 @@ export default function OrdersClient({
         setPrinterConfig(synced);
 
         setRestaurantDetails({
-          name: (s.restaurantName && s.restaurantName !== 'Shifa Hotel' && s.restaurantName !== 'SHIFA HOTEL') ? s.restaurantName : 'Hotel POS',
+          name: s?.restaurantName?.trim() || 'M Town',
           address: s.address || '',
           phone: s.phone || '',
           gstin: s.gstin || s.printer?.gstin || '',

@@ -28,7 +28,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const pathname = usePathname();
   const router = useRouter();
   const isLoginPage = pathname === '/admin/login';
-  const [restaurantName, setRestaurantName] = useState('Hotel POS');
+  const [restaurantName, setRestaurantName] = useState('M Town');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
   const [timeString, setTimeString] = useState<string>('');
@@ -36,9 +36,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     getSettings().then((settings) => {
-      if (settings?.restaurantName && settings.restaurantName !== 'Shifa Hotel' && settings.restaurantName !== 'SHIFA HOTEL') {
-        setRestaurantName(settings.restaurantName);
-      }
+      setRestaurantName(settings?.restaurantName?.trim() || 'M Town');
     });
 
     if (isLoginPage) return;

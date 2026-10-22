@@ -828,24 +828,6 @@ export async function loginAdmin(user: string, pass: string) {
   const cleanUser = String(user || '').trim().toLowerCase();
   const rateLimitKey = `${cleanUser}_${ip}`;
   
-  if (redis) {
-    const attempts = await redis.get(loginKey(rateLimitKey));
-    if (attempts && parseInt(attempts) >= MAX_ATTEMPTS) {
-      return { success: false, error: 'Too many login attempts. Please try again later.' };
-    }
-  } else {
-    const record = failedAttempts.get(rateLimitKey);
-    if (record) {
-      if (Date.now() - record.timestamp < LOCKOUT_MS) {
-        if (record.count >= MAX_ATTEMPTS) {
-          return { success: false, error: 'Too many login attempts. Please try again later.' };
-        }
-      } else {
-        failedAttempts.delete(rateLimitKey);
-      }
-    }
-  }
-
   const envUser = (process.env.ADMIN_USER || 'admin').trim();
   const envPass = (process.env.ADMIN_PASS || 'password123').trim();
   const cleanInputUser = String(user || '').trim().toLowerCase();
@@ -875,6 +857,25 @@ export async function loginAdmin(user: string, pass: string) {
       path: '/',
     });
     return { success: true, token: sessionToken };
+  }
+
+  // Rate limiting for invalid attempts
+  if (redis) {
+    const attempts = await redis.get(loginKey(rateLimitKey));
+    if (attempts && parseInt(attempts) >= MAX_ATTEMPTS) {
+      return { success: false, error: 'Too many login attempts. Please try again later.' };
+    }
+  } else {
+    const record = failedAttempts.get(rateLimitKey);
+    if (record) {
+      if (Date.now() - record.timestamp < LOCKOUT_MS) {
+        if (record.count >= MAX_ATTEMPTS) {
+          return { success: false, error: 'Too many login attempts. Please try again later.' };
+        }
+      } else {
+        failedAttempts.delete(rateLimitKey);
+      }
+    }
   }
   
   if (redis) {
