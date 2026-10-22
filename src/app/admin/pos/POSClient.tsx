@@ -133,6 +133,111 @@ const consolidateOrderItems = (rawItems: any[]): POSOrderItem[] => {
   return Array.from(map.values());
 };
 
+const POS_FOOD_TYPO_MAP: Record<string, string> = {
+  chikn: 'chicken',
+  chiken: 'chicken',
+  chkn: 'chicken',
+  chickn: 'chicken',
+  chikken: 'chicken',
+  chikan: 'chicken',
+  biryani: 'biryani',
+  biriyani: 'biryani',
+  briyani: 'biryani',
+  biryany: 'biryani',
+  beriyani: 'biryani',
+  paner: 'paneer',
+  panir: 'paneer',
+  paneer: 'paneer',
+  tandori: 'tandoor',
+  tandor: 'tandoor',
+  tandoori: 'tandoor',
+  tika: 'tikka',
+  tikka: 'tikka',
+  fride: 'fried',
+  fried: 'fried',
+  fraid: 'fried',
+  roti: 'roti',
+  paratha: 'paratha',
+  pratha: 'paratha',
+  porotta: 'paratha',
+  parota: 'paratha',
+  kabab: 'kebab',
+  kebab: 'kebab',
+  kebob: 'kebab',
+  kabob: 'kebab',
+  rolles: 'roll',
+  roll: 'roll',
+  rolls: 'roll',
+  nodles: 'noodles',
+  noodles: 'noodles',
+  noddles: 'noodles',
+  noodls: 'noodles',
+  gravi: 'gravy',
+  gravey: 'gravy',
+  gravy: 'gravy',
+  masla: 'masala',
+  masala: 'masala',
+  masalah: 'masala',
+  lolipop: 'lollipop',
+  lolypop: 'lollipop',
+  lollipop: 'lollipop',
+  loly: 'lollipop',
+  manchurian: 'manchurian',
+  manchuri: 'manchurian',
+  manchorian: 'manchurian',
+  chilli: 'chilli',
+  chili: 'chilli',
+  chilly: 'chilli',
+  korma: 'korma',
+  kurma: 'korma',
+  bhuna: 'bhuna',
+  keema: 'keema',
+  kima: 'keema',
+  ghee: 'ghee',
+  butter: 'butter',
+  buttr: 'butter',
+  dal: 'dal',
+  daal: 'dal',
+};
+
+function posLevenshteinDistance(s1: string, s2: string): number {
+  const m = s1.length;
+  const n = s2.length;
+  if (m === 0) return n;
+  if (n === 0) return m;
+
+  let prevRow = new Array(n + 1).fill(0).map((_, i) => i);
+  let currRow = new Array(n + 1).fill(0);
+
+  for (let i = 1; i <= m; i++) {
+    currRow[0] = i;
+    const c1 = s1.charCodeAt(i - 1);
+    for (let j = 1; j <= n; j++) {
+      const c2 = s2.charCodeAt(j - 1);
+      const cost = c1 === c2 ? 0 : 1;
+      currRow[j] = Math.min(
+        currRow[j - 1] + 1,
+        prevRow[j] + 1,
+        prevRow[j - 1] + cost
+      );
+    }
+    const temp = prevRow;
+    prevRow = currRow;
+    currRow = temp;
+  }
+  return prevRow[n];
+}
+
+function posGetInitialsMatch(name: string, query: string): boolean {
+  const cleanQ = query.toLowerCase().trim();
+  if (!cleanQ) return false;
+  const words = name.toLowerCase().split(/\s+/).filter(Boolean);
+  const initials = words.map(w => w[0]).join('');
+  return initials.startsWith(cleanQ);
+}
+
+const POS_QUICK_KEYWORDS = ['Biryani', 'Chicken', 'Paneer', 'Tandoor', 'Noodles', 'Rice', 'Paratha', 'Rolls'];
+
 export default function POSClient({
   categories,
   initialItems,
@@ -163,6 +268,7 @@ export default function POSClient({
   // Catalog state
   const [selectedCategory, setSelectedCategory] = useState<number | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [highlightedIndex, setHighlightedIndex] = useState<number>(0);
   const [dietaryFilter, setDietaryFilter] = useState<'all' | 'Veg' | 'Non-Veg'>('all');
   // Responsive view state for mobile/tablet screens (< lg)
   const [mobileTab, setMobileTab] = useState<'catalog' | 'cart'>('catalog');
@@ -450,21 +556,183 @@ export default function POSClient({
     }
   };
 
-  // Filtered menu items (resilient to offline cached catalog)
-  const filteredItems = useMemo(() => {
-    return menuItems.filter(item => {
-      if (item.status === 'Unavailable') return false;
-      const matchesCategory =
-        selectedCategory === 'all' || item.categoryId === selectedCategory;
-      const matchesSearch =
-        !searchQuery ||
-        item.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        item.description?.toLowerCase().includes(searchQuery.toLowerCase());
-      const matchesDietary =
-        dietaryFilter === 'all' || item.dietary === dietaryFilter;
-      return matchesCategory && matchesSearch && matchesDietary;
+  // Reset highlighted item when search query, category, or dietary filter changes
+  useEffect(() => {
+    setHighlightedIndex(0);
+  }, [searchQuery, selectedCategory, dietaryFilter]);
+
+  // Filtered menu items with typo tolerance, acronym search, ID match, and ranking
+  const { filteredItems, typoCorrection } = useMemo(() => {
+    const rawQ = searchQuery.trim();
+    // Strip accidental leading slash if cashier pressed / while focusing, or # for item ID
+    const effectiveQ = rawQ.replace(/^[/]+/, '').trim();
+    if (!effectiveQ) {
+      const items = menuItems.filter(item => {
+        if (item.status === 'Unavailable') return false;
+        const matchesCategory =
+          selectedCategory === 'all' || item.categoryId === selectedCategory;
+        const matchesDietary =
+          dietaryFilter === 'all' || item.dietary === dietaryFilter;
+        return matchesCategory && matchesDietary;
+      });
+      return { filteredItems: items, typoCorrection: null };
+    }
+
+    const lowerQ = effectiveQ.toLowerCase();
+    const cleanQ = lowerQ.replace(/^[#/]+/, '');
+
+    // Check typo dictionary for words in the query
+    let correctedWord: string | null = null;
+    const words = lowerQ.split(/\s+/).filter(Boolean);
+    const correctedWords = words.map(w => {
+      const stripped = w.replace(/^[/#!]+/, '');
+      if (POS_FOOD_TYPO_MAP[stripped]) {
+        correctedWord = POS_FOOD_TYPO_MAP[stripped];
+        return POS_FOOD_TYPO_MAP[stripped];
+      }
+      return w;
     });
+    const correctedQ = correctedWords.join(' ');
+    const typoInfo =
+      correctedWord && correctedQ !== lowerQ
+        ? { original: effectiveQ, corrected: correctedQ }
+        : null;
+
+    // Filter available items (searches globally across all categories when search query is entered)
+    const scoredItems: { item: (typeof menuItems)[0]; score: number }[] = [];
+
+    for (const item of menuItems) {
+      if (item.status === 'Unavailable') continue;
+      if (dietaryFilter !== 'all' && item.dietary !== dietaryFilter) continue;
+
+      const itemName = item.name.toLowerCase();
+      const itemDesc = (item.description || '').toLowerCase();
+      const itemIdStr = String(item.id);
+
+      // 1. Exact numeric ID match (#12 or 12)
+      if (cleanQ === itemIdStr || `#${cleanQ}` === `#${itemIdStr}`) {
+        scoredItems.push({ item, score: 1000 });
+        continue;
+      }
+
+      // 2. Name starts with query
+      if (itemName.startsWith(lowerQ)) {
+        scoredItems.push({ item, score: 900 - itemName.length });
+        continue;
+      }
+
+      // 3. Name contains query phrase
+      if (itemName.includes(lowerQ)) {
+        scoredItems.push({ item, score: 800 - itemName.indexOf(lowerQ) });
+        continue;
+      }
+
+      // 4. Initials / Acronym match (e.g. "cm" -> Chicken Manchurian)
+      if (posGetInitialsMatch(item.name, lowerQ)) {
+        scoredItems.push({ item, score: 750 });
+        continue;
+      }
+
+      // 5. Corrected typo query match
+      if (typoInfo) {
+        if (itemName.startsWith(correctedQ)) {
+          scoredItems.push({ item, score: 650 });
+          continue;
+        }
+        if (itemName.includes(correctedQ)) {
+          scoredItems.push({ item, score: 600 });
+          continue;
+        }
+        if (posGetInitialsMatch(item.name, correctedQ)) {
+          scoredItems.push({ item, score: 580 });
+          continue;
+        }
+      }
+
+      // 6. All query words present in dish name
+      const allWordsInName = words.length > 1 && words.every(w => itemName.includes(w));
+      if (allWordsInName) {
+        scoredItems.push({ item, score: 500 });
+        continue;
+      }
+
+      // 7. Found in description
+      if (itemDesc.includes(lowerQ) || (typoInfo && itemDesc.includes(correctedQ))) {
+        scoredItems.push({ item, score: 400 });
+        continue;
+      }
+
+      // 8. Fuzzy Levenshtein match for words >= 4 characters
+      let fuzzyMatched = false;
+      const itemWords = itemName.split(/\s+/).filter(Boolean);
+      for (const qWord of words) {
+        if (qWord.length >= 4) {
+          for (const iWord of itemWords) {
+            if (iWord.length >= 4) {
+              const maxDist = qWord.length <= 5 ? 1 : 2;
+              if (posLevenshteinDistance(qWord, iWord) <= maxDist) {
+                fuzzyMatched = true;
+                break;
+              }
+            }
+          }
+        }
+        if (fuzzyMatched) break;
+      }
+
+      if (fuzzyMatched) {
+        scoredItems.push({ item, score: 300 });
+        continue;
+      }
+    }
+
+    scoredItems.sort((a, b) => b.score - a.score);
+    return {
+      filteredItems: scoredItems.map(s => s.item),
+      typoCorrection: typoInfo,
+    };
   }, [menuItems, selectedCategory, searchQuery, dietaryFilter]);
+
+  // Keep highlighted item in view during keyboard navigation
+  useEffect(() => {
+    if (searchQuery.trim() && filteredItems.length > 0) {
+      const el = document.getElementById(`pos-catalog-item-${highlightedIndex}`);
+      if (el) {
+        el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    }
+  }, [highlightedIndex, searchQuery, filteredItems.length]);
+
+  // Fast keyboard navigation inside POS food search
+  const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      if (filteredItems.length > 0) {
+        setHighlightedIndex(prev => (prev + 1) % filteredItems.length);
+      }
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      if (filteredItems.length > 0) {
+        setHighlightedIndex(prev => (prev - 1 + filteredItems.length) % filteredItems.length);
+      }
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      if (filteredItems.length > 0) {
+        const itemToAdd = filteredItems[highlightedIndex] || filteredItems[0];
+        if (itemToAdd) {
+          addToCart(itemToAdd);
+          // Highlight search text so cashier can either press Enter again for another quantity
+          // or immediately start typing the next dish name
+          searchInputRef.current?.select();
+        }
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      setSearchQuery('');
+      setHighlightedIndex(0);
+      searchInputRef.current?.blur();
+    }
+  };
 
   // Cart mutations with audio feedback
   const addToCart = (item: any) => {
@@ -1186,6 +1454,7 @@ export default function POSClient({
       } else if (e.key === 'F3' || (!isTyping && e.key === '/')) {
         e.preventDefault();
         searchInputRef.current?.focus();
+        searchInputRef.current?.select();
       } else if (e.key === 'F4') {
         e.preventDefault();
         if (cart.length > 0 && !isSubmitting) {
@@ -1973,27 +2242,108 @@ export default function POSClient({
         {/* LEFT COLUMN: Catalog */}
         <div className={`flex-1 min-w-0 flex-col h-full min-h-0 bg-card border border-border rounded-2xl overflow-hidden shadow-xs ${mobileTab === 'catalog' ? 'flex' : 'hidden'} lg:flex`}>
           {/* Search & Category Filter */}
-          <div className="p-3 border-b border-border space-y-2.5 bg-muted/20 shrink-0">
+          <div className="p-3 border-b border-border space-y-2 bg-muted/20 shrink-0">
             {/* Search Input */}
             <div className="relative">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
-                placeholder="Search menu items by name or description... (Press / to focus)"
+                placeholder="Search food, initials (cm, cc), or #ID... (/ to focus, ↑↓ nav, ↵ add)"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
-                className="w-full bg-background border border-border rounded-xl pl-10 pr-9 py-2 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-blue-500 placeholder:text-muted-foreground"
+                onKeyDown={handleSearchKeyDown}
+                className="w-full bg-background border border-border rounded-xl pl-10 pr-24 py-2 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-blue-500 placeholder:text-muted-foreground shadow-2xs font-medium"
               />
-              {searchQuery && (
-                <button
-                  onClick={() => setSearchQuery('')}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )}
+              <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                {searchQuery ? (
+                  <>
+                    <span className="hidden sm:inline-flex items-center text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 border border-blue-300 dark:border-blue-800">
+                      ↵ Add
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSearchQuery('');
+                        setHighlightedIndex(0);
+                        searchInputRef.current?.focus();
+                      }}
+                      className="p-1 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                      title="Clear search (Esc)"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                ) : (
+                  <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-semibold text-muted-foreground bg-muted rounded border border-border">
+                    /
+                  </kbd>
+                )}
+              </div>
             </div>
+
+            {/* Typo Correction Banner */}
+            {typoCorrection && (
+              <div className="flex items-center justify-between px-3 py-1.5 bg-amber-500/10 border border-amber-500/25 rounded-xl text-xs text-amber-800 dark:text-amber-300 animate-in fade-in">
+                <span className="flex items-center gap-1.5">
+                  <Zap className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span>
+                    Matched <strong>&ldquo;{typoCorrection.corrected}&rdquo;</strong> for typo &ldquo;{typoCorrection.original}&rdquo;
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery(typoCorrection.original)}
+                  className="text-[11px] font-bold underline hover:opacity-80 ml-2 cursor-pointer"
+                >
+                  Keep exact
+                </button>
+              </div>
+            )}
+
+            {/* Quick 1-tap keyword chips */}
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5 scrollbar-thin text-xs">
+              <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground/70 shrink-0 flex items-center gap-1">
+                <Zap className="w-3 h-3 text-amber-500" />
+                Quick:
+              </span>
+              {POS_QUICK_KEYWORDS.map(chip => {
+                const isActive = searchQuery.toLowerCase() === chip.toLowerCase();
+                return (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => {
+                      if (isActive) {
+                        setSearchQuery('');
+                      } else {
+                        setSearchQuery(chip);
+                        searchInputRef.current?.focus();
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-lg font-bold text-xs shrink-0 transition-all cursor-pointer ${
+                      isActive
+                        ? 'bg-blue-600 text-white shadow-xs'
+                        : 'bg-background hover:bg-muted text-foreground/80 border border-border hover:border-blue-400'
+                    }`}
+                  >
+                    {chip}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Search active status notice */}
+            {searchQuery && (
+              <div className="flex items-center justify-between text-[11px] text-muted-foreground px-1">
+                <span>
+                  Found <strong className="text-foreground font-bold">{filteredItems.length}</strong> matching dish{filteredItems.length === 1 ? '' : 'es'} (all categories)
+                </span>
+                <span className="hidden sm:inline text-muted-foreground/80">
+                  <kbd className="px-1 py-0.2 bg-muted rounded font-mono font-bold">↑</kbd> <kbd className="px-1 py-0.2 bg-muted rounded font-mono font-bold">↓</kbd> navigate • <kbd className="px-1 py-0.2 bg-muted rounded font-mono font-bold">↵</kbd> add
+                </span>
+              </div>
+            )}
 
             {/* Category horizontal scroll & Dietary Filter */}
             <div className="flex items-center justify-between gap-2 overflow-x-auto pb-1 scrollbar-thin">
@@ -2082,14 +2432,18 @@ export default function POSClient({
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5">
-                {filteredItems.map(item => {
+                {filteredItems.map((item, idx) => {
                   const cartItem = cart.find(c => c.id === item.id);
                   const isVeg = item.dietary === 'Veg';
+                  const isHighlighted = idx === highlightedIndex && searchQuery.trim().length > 0;
                   return (
                     <div
                       key={item.id}
+                      id={`pos-catalog-item-${idx}`}
                       onClick={() => addToCart(item)}
-                      className={`group relative bg-background border rounded-2xl p-3 flex flex-col justify-between cursor-pointer select-none transition-all active:scale-[0.98] shadow-xs hover:border-blue-500 hover:shadow-md ${cartItem
+                      className={`group relative bg-background border rounded-2xl p-3 flex flex-col justify-between cursor-pointer select-none transition-all active:scale-[0.98] shadow-xs hover:border-blue-500 hover:shadow-md ${isHighlighted
+                        ? 'border-blue-600 ring-2 ring-blue-600 bg-blue-50/50 dark:bg-blue-950/40 shadow-md scale-[1.01]'
+                        : cartItem
                         ? 'border-blue-500 ring-2 ring-blue-500/20 bg-blue-50/20 dark:bg-blue-950/20'
                         : 'border-border'
                         }`}
@@ -2107,11 +2461,22 @@ export default function POSClient({
                               {isVeg ? 'Veg' : 'Non-Veg'}
                             </span>
                           </span>
-                          {cartItem && (
-                            <span className="bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 text-[11px] font-mono font-black px-2 py-0.5 rounded-md shadow-xs border border-slate-700 dark:border-slate-300">
-                              [ {cartItem.quantity}× ]
+
+                          <div className="flex items-center gap-1">
+                            {isHighlighted && (
+                              <span className="bg-blue-600 text-white text-[10px] font-mono font-bold px-1.5 py-0.5 rounded shadow-2xs">
+                                ↵ Enter
+                              </span>
+                            )}
+                            <span className="text-[10px] font-mono text-muted-foreground/60" title={`Item ID: #${item.id}`}>
+                              #{item.id}
                             </span>
-                          )}
+                            {cartItem && (
+                              <span className="bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 text-[11px] font-mono font-black px-2 py-0.5 rounded-md shadow-xs border border-slate-700 dark:border-slate-300">
+                                [ {cartItem.quantity}× ]
+                              </span>
+                            )}
+                          </div>
                         </div>
                         <h4 className="font-bold text-sm leading-snug line-clamp-2 text-foreground group-hover:text-blue-600 transition-colors">
                           {item.name}
@@ -2809,7 +3174,23 @@ export default function POSClient({
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-muted-foreground">Focus Food Search</span>
-                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">/</kbd>
+                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">/ or F3</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">Navigate Search Results</span>
+                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">↑ / ↓</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">Add Highlighted Dish</span>
+                <kbd className="px-2 py-0.5 bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 rounded font-mono font-bold text-[11px]">↵ Enter</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">Initials / Acronym Search</span>
+                <span className="text-[11px] font-mono font-bold text-blue-600 dark:text-blue-400">e.g. &ldquo;cm&rdquo;, &ldquo;cc&rdquo;</span>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">Search by Numeric ID</span>
+                <span className="text-[11px] font-mono font-bold text-amber-600 dark:text-amber-400">e.g. #12 or 12</span>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-muted-foreground">Select Cash Mode</span>
