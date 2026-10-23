@@ -20,6 +20,7 @@ import { useRouter } from 'next/navigation';
 import TableQrModal from '@/components/admin/TableQrModal';
 import ZReportModal from '@/components/admin/ZReportModal';
 import TableSeatingModal from '@/components/admin/TableSeatingModal';
+import { OfflineStorage } from '@/lib/offline/offlineStorage';
 
 interface AdminDashboardClientProps {
   items: any[];
@@ -39,8 +40,33 @@ export default function AdminDashboardClient({
   salesSummary,
 }: AdminDashboardClientProps) {
   const router = useRouter();
-  const [items, setItems] = useState(initialItems || []);
-  const [orders, setOrders] = useState(initialOrders || []);
+  const [items, setItems] = useState<any[]>(() => {
+    if (Array.isArray(initialItems) && initialItems.length > 0) return initialItems;
+    return OfflineStorage.getCachedMenuCatalog()?.items || [];
+  });
+  const [orders, setOrders] = useState<any[]>(() => {
+    if (Array.isArray(initialOrders) && initialOrders.length > 0) return initialOrders;
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = localStorage.getItem('hotel_pos_cached_active_orders');
+        if (cached) return JSON.parse(cached);
+      } catch {}
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    if (Array.isArray(initialItems) && initialItems.length > 0) {
+      setItems(initialItems);
+      OfflineStorage.cacheMenuCatalog(categories || [], initialItems);
+    }
+  }, [initialItems, categories]);
+
+  useEffect(() => {
+    if (Array.isArray(initialOrders) && initialOrders.length > 0) {
+      setOrders(initialOrders);
+    }
+  }, [initialOrders]);
   const [isTableQrOpen, setIsTableQrOpen] = useState(false);
   const [isZReportOpen, setIsZReportOpen] = useState(false);
   const [isTableSeatingOpen, setIsTableSeatingOpen] = useState(false);

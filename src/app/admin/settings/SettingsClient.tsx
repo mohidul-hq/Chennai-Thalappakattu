@@ -7,9 +7,26 @@ import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import TableQrModal from '@/components/admin/TableQrModal';
+import { OfflineStorage } from '@/lib/offline/offlineStorage';
 
 export default function SettingsClient({ initialSettings }: { initialSettings: any }) {
-  const [settings, setSettings] = useState(initialSettings || {});
+  const [settings, setSettings] = useState(() => {
+    if (initialSettings && Object.keys(initialSettings).length > 0) return initialSettings;
+    const cached = OfflineStorage.getCachedSettings();
+    return cached && Object.keys(cached).length > 0 ? cached : (initialSettings || {});
+  });
+
+  useEffect(() => {
+    if (initialSettings && Object.keys(initialSettings).length > 0) {
+      setSettings(initialSettings);
+      OfflineStorage.cacheSettings(initialSettings);
+    } else {
+      const cached = OfflineStorage.getCachedSettings();
+      if (cached && Object.keys(cached).length > 0) {
+        setSettings(cached);
+      }
+    }
+  }, [initialSettings]);
   const [isTableQrModalOpen, setIsTableQrModalOpen] = useState(false);
   const [activeSettingsTab, setActiveSettingsTab] = useState<'all' | 'profile' | 'pos' | 'printers' | 'desktop' | 'danger'>('all');
 

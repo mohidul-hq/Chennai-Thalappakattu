@@ -19,10 +19,14 @@ import {
   ChevronRight,
   ShieldCheck,
   Calculator,
+  Wifi,
+  WifiOff,
+  RefreshCw,
 } from 'lucide-react';
 import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
 import { useEffect, useState } from 'react';
 import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
+import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -33,8 +37,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
   const [timeString, setTimeString] = useState<string>('');
   const [dateString, setDateString] = useState<string>('');
+  const [syncState, setSyncState] = useState<OfflineSyncState>(() => offlineSyncEngine.getState());
+  const [isSyncingManual, setIsSyncingManual] = useState(false);
 
   useEffect(() => {
+    const unsub = offlineSyncEngine.subscribe((st) => {
+      setSyncState(st);
+    });
+
     getSettings().then((settings) => {
       setRestaurantName(settings?.restaurantName?.trim() || 'FlowPOS');
     }).catch(() => {});
@@ -68,11 +78,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     document.addEventListener('visibilitychange', handleVisibility);
 
     return () => {
+      unsub();
       clearInterval(timeInterval);
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [isLoginPage]);
+
+  const handleManualSync = async () => {
+    setIsSyncingManual(true);
+    try {
+      await offlineSyncEngine.triggerSync();
+    } finally {
+      setIsSyncingManual(false);
+    }
+  };
 
   // Close mobile menu when route changes
   useEffect(() => {
@@ -146,6 +166,31 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         {/* Quick Mobile Shortcuts */}
         <div className="flex items-center gap-1.5">
+          {/* Mobile Network Pill */}
+          <button
+            onClick={handleManualSync}
+            className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold border transition-all cursor-pointer ${
+              syncState.status === 'offline'
+                ? 'bg-amber-500/15 border-amber-500/30 text-amber-600 dark:text-amber-400'
+                : syncState.pendingCount > 0
+                ? 'bg-blue-500/15 border-blue-500/30 text-blue-600 dark:text-blue-400'
+                : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+            }`}
+            title={syncState.status === 'offline' ? 'Offline Mode active. Tap to sync.' : 'Online'}
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                syncState.status === 'offline'
+                  ? 'bg-amber-500 animate-pulse'
+                  : syncState.pendingCount > 0
+                  ? 'bg-blue-500 animate-pulse'
+                  : 'bg-emerald-500'
+              }`}
+            />
+            <span>{syncState.status === 'offline' ? 'Offline' : 'Online'}</span>
+            {syncState.pendingCount > 0 && <span>({syncState.pendingCount})</span>}
+          </button>
+
           {!isPOSPage && (
             <Link
               href="/admin/pos"
@@ -313,6 +358,31 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </span>
           </div>
 
+          {/* Storage & Sync Status Indicator */}
+          <div className="px-3 py-2 rounded-lg bg-slate-100/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
+            <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
+              {syncState.status === 'offline' ? (
+                <WifiOff className="w-3.5 h-3.5 text-amber-500" />
+              ) : (
+                <Wifi className="w-3.5 h-3.5 text-emerald-500" />
+              )}
+              <span>{syncState.status === 'offline' ? 'Offline Store' : 'Cloud Sync'}</span>
+            </span>
+            {syncState.pendingCount > 0 ? (
+              <button
+                onClick={handleManualSync}
+                className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 px-1.5 py-0.5 rounded cursor-pointer transition-all"
+                title="Pending offline queue. Click to sync."
+              >
+                {syncState.pendingCount} queued
+              </button>
+            ) : (
+              <span className="font-semibold text-emerald-600 dark:text-emerald-400 text-[11px]">
+                Ready
+              </span>
+            )}
+          </div>
+
           {/* Sign Out Session Button */}
           <button
             onClick={async () => {
@@ -381,6 +451,46 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 <span>Swiggy</span>
               </button>
 
+              {/* Real-time Network & Offline Status Indicator */}
+              <button
+                onClick={handleManualSync}
+                className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium border transition-all cursor-pointer ${
+                  syncState.status === 'offline'
+                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20'
+                    : syncState.pendingCount > 0
+                    ? 'bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20'
+                    : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
+                }`}
+                title={
+                  syncState.status === 'offline'
+                    ? 'Operating Offline. Click to test connection and sync pending queue.'
+                    : syncState.pendingCount > 0
+                    ? 'Syncing offline orders to server...'
+                    : 'Connected to server • Cloud synchronization active'
+                }
+              >
+                {isSyncingManual ? (
+                  <RefreshCw className="w-3 h-3 animate-spin text-blue-500" />
+                ) : (
+                  <span
+                    className={`w-2 h-2 rounded-full ${
+                      syncState.status === 'offline'
+                        ? 'bg-amber-500 animate-pulse'
+                        : syncState.pendingCount > 0
+                        ? 'bg-blue-500 animate-pulse'
+                        : 'bg-emerald-500'
+                    }`}
+                  />
+                )}
+                <span className="font-medium text-[11px]">
+                  {syncState.status === 'offline'
+                    ? `Offline${syncState.pendingCount > 0 ? ` (${syncState.pendingCount} queued)` : ''}`
+                    : syncState.pendingCount > 0
+                    ? `Syncing (${syncState.pendingCount})`
+                    : 'Online'}
+                </span>
+              </button>
+
               {/* Live Clock Badge */}
               {timeString && (
                 <div className="flex items-center gap-1.5 px-3 py-1 rounded-md border border-slate-200 dark:border-slate-800 text-xs font-normal text-muted-foreground">
@@ -401,6 +511,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               </Link>
             </div>
           </header>
+        )}
+
+        {/* Offline Alert Strip */}
+        {syncState.status === 'offline' && !isPOSPage && (
+          <div className="bg-amber-500/10 border-b border-amber-500/20 text-amber-800 dark:text-amber-200 px-4 py-2 text-xs flex items-center justify-between z-20">
+            <div className="flex items-center gap-2">
+              <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+              <span>
+                <strong>Offline Mode Active:</strong> FlowPOS is storing all orders and actions safely in local memory. Everything will auto-sync once connection returns.
+              </span>
+            </div>
+            <button
+              onClick={handleManualSync}
+              className="px-2.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 font-semibold cursor-pointer text-[11px] shrink-0 transition-colors"
+            >
+              Test Connection
+            </button>
+          </div>
         )}
 
         {/* Page Content Area */}

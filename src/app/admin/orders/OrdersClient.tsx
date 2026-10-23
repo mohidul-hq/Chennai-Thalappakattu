@@ -448,8 +448,29 @@ export default function OrdersClient({
   }, []);
 
   useEffect(() => {
-    mergeWithOfflineOrders(initialOrders).then(setOrders);
+    let baseOrders = Array.isArray(initialOrders) && initialOrders.length > 0 ? initialOrders : [];
+    if (baseOrders.length === 0 && typeof window !== 'undefined') {
+      try {
+        const cached = localStorage.getItem('hotel_pos_cached_active_orders');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            baseOrders = parsed;
+          }
+        }
+      } catch {}
+    }
+    mergeWithOfflineOrders(baseOrders).then(setOrders);
   }, [initialOrders]);
+
+  // Cache latest active orders locally for instant offline hydration on refresh
+  useEffect(() => {
+    if (typeof window !== 'undefined' && Array.isArray(orders) && orders.length > 0) {
+      try {
+        localStorage.setItem('hotel_pos_cached_active_orders', JSON.stringify(orders));
+      } catch {}
+    }
+  }, [orders]);
 
   const handleUpdateStatus = async (id: string, newStatus: string, reason?: string) => {
     const now = Date.now();

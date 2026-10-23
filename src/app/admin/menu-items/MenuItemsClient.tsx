@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
-import { Plus, Search, Filter, Edit, Trash2, UtensilsCrossed, Flame } from 'lucide-react';
+import { useState, useEffect } from 'react';
+import { Plus, Search, Filter, Edit, Trash2, UtensilsCrossed, Flame, WifiOff } from 'lucide-react';
 import Image from 'next/image';
 import { addItem, updateMenuItem, deleteItem, uploadImage } from '@/app/actions';
+import { OfflineStorage } from '@/lib/offline/offlineStorage';
 
 const shimmer = (w: number, h: number) => `
 <svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
@@ -27,7 +28,23 @@ const toBase64 = (str: string) =>
 const shimmerDataUrl = `data:image/svg+xml;base64,${toBase64(shimmer(400, 300))}`;
 
 export default function MenuItemsClient({ initialItems, categories }: { initialItems: any[], categories: any[] }) {
-  const [items, setItems] = useState(initialItems);
+  const [items, setItems] = useState<any[]>(() => {
+    if (Array.isArray(initialItems) && initialItems.length > 0) return initialItems;
+    const cached = OfflineStorage.getCachedMenuCatalog();
+    return cached?.items || [];
+  });
+
+  useEffect(() => {
+    if (Array.isArray(initialItems) && initialItems.length > 0) {
+      setItems(initialItems);
+      OfflineStorage.cacheMenuCatalog(categories || [], initialItems);
+    } else {
+      const cached = OfflineStorage.getCachedMenuCatalog();
+      if (cached?.items && cached.items.length > 0) {
+        setItems(cached.items);
+      }
+    }
+  }, [initialItems, categories]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<any>(null);
   const [isUploading, setIsUploading] = useState(false);

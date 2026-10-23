@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { Plus, GripVertical, Edit, Trash2 } from 'lucide-react';
 import { addCategory, updateCategory, deleteCategory, reorderCategories } from '@/app/actions';
+import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { 
   DndContext, 
   closestCenter, 
@@ -132,7 +133,24 @@ function SortableCategoryRow({ cat, onEdit, onDelete }: { cat: any, onEdit: (c: 
 }
 
 export default function CategoriesClient({ initialCategories }: { initialCategories: any[] }) {
-  const [categories, setCategories] = useState(initialCategories);
+  const [categories, setCategories] = useState<any[]>(() => {
+    if (Array.isArray(initialCategories) && initialCategories.length > 0) return initialCategories;
+    const cached = OfflineStorage.getCachedMenuCatalog();
+    return cached?.categories || [];
+  });
+
+  useEffect(() => {
+    if (Array.isArray(initialCategories) && initialCategories.length > 0) {
+      setCategories(initialCategories);
+      const cached = OfflineStorage.getCachedMenuCatalog();
+      OfflineStorage.cacheMenuCatalog(initialCategories, cached?.items || []);
+    } else {
+      const cached = OfflineStorage.getCachedMenuCatalog();
+      if (cached?.categories && cached.categories.length > 0) {
+        setCategories(cached.categories);
+      }
+    }
+  }, [initialCategories]);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCat, setEditingCat] = useState<any>(null);
   const [isReordering, setIsReordering] = useState(false);

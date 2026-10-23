@@ -53,6 +53,7 @@ export async function generateMetadata(): Promise<Metadata> {
       shortcut: "/favicon.ico",
       apple: "/icon.png",
     },
+    manifest: "/manifest.json",
   };
 }
 
