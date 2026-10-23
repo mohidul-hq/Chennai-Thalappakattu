@@ -1225,8 +1225,9 @@ export async function placeOrderCore(
 
   const sanitizedItems: any[] = [];
   for (const rawItem of orderData.items.slice(0, 50)) {
-    const rawId = rawItem.id != null ? Number(rawItem.id) : null;
-    const catalogItem = rawId != null ? catalogMap.get(rawId) : undefined;
+    const isNumericId = rawItem.id != null && !Number.isNaN(Number(rawItem.id)) && typeof rawItem.id !== 'boolean';
+    const numericId = isNumericId ? Number(rawItem.id) : null;
+    const catalogItem = numericId != null ? catalogMap.get(numericId) : undefined;
 
     let price = 0;
     let name = String(rawItem.name || 'Item').slice(0, 100);
@@ -1251,8 +1252,15 @@ export async function placeOrderCore(
     }
 
     const quantity = Math.max(1, Math.min(99, Math.floor(Number(rawItem.quantity) || 1)));
+    const finalId =
+      numericId !== null
+        ? numericId
+        : rawItem.id != null && !Number.isNaN(rawItem.id)
+        ? String(rawItem.id)
+        : `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
     sanitizedItems.push({
-      id: rawId ?? undefined,
+      id: finalId,
       name,
       price,
       quantity,

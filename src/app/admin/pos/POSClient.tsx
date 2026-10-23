@@ -35,6 +35,8 @@ import {
   Eye,
   AlertTriangle,
   Tag,
+  PlusCircle,
+  Sparkles,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import {
@@ -47,6 +49,7 @@ import {
   getCatalogVersion,
   getCategories,
   getItems,
+  addItem,
   mergeTableOrders,
   settleOrderPayment,
   clearTableOrders,
@@ -306,6 +309,18 @@ export default function POSClient({
     orders: any[];
     title?: string;
   } | null>(null);
+
+  // Custom Item Input State
+  const [isCustomItemModalOpen, setIsCustomItemModalOpen] = useState<boolean>(false);
+  const [customItemName, setCustomItemName] = useState<string>('');
+  const [customItemPrice, setCustomItemPrice] = useState<number | ''>('');
+  const [customItemQuantity, setCustomItemQuantity] = useState<number>(1);
+  const [customItemDietary, setCustomItemDietary] = useState<'Veg' | 'Non-Veg'>('Veg');
+  const [customItemNotes, setCustomItemNotes] = useState<string>('');
+  const [customItemSaveToMenu, setCustomItemSaveToMenu] = useState<boolean>(false);
+  const [customItemCategoryId, setCustomItemCategoryId] = useState<number | string>('');
+  const [customItemError, setCustomItemError] = useState<string>('');
+  const [isSavingCustomItem, setIsSavingCustomItem] = useState<boolean>(false);
 
   // Live occupied tables & order tracking
   const [liveOrders, setLiveOrders] = useState<any[]>([]);
@@ -799,6 +814,100 @@ export default function POSClient({
     setIsNewClientMode(false);
     localStorage.removeItem('hotel_pos_draft_cart');
     localStorage.removeItem('shifa_pos_draft_cart');
+  };
+
+  // Custom Item Handlers
+  const handleOpenCustomItemModal = (prefillName?: string) => {
+    const rawSearch = typeof prefillName === 'string' ? prefillName : searchQuery;
+    const initialName = (rawSearch || '').trim();
+    setCustomItemName(initialName);
+    setCustomItemPrice('');
+    setCustomItemQuantity(1);
+    setCustomItemDietary(dietaryFilter === 'Non-Veg' ? 'Non-Veg' : 'Veg');
+    setCustomItemNotes('');
+    setCustomItemSaveToMenu(false);
+    setCustomItemCategoryId(menuCategories[0]?.id || 1);
+    setCustomItemError('');
+    setIsCustomItemModalOpen(true);
+  };
+
+  const handleSaveCustomItem = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const name = customItemName.trim();
+    const priceNum = Number(customItemPrice);
+    const qty = Math.max(1, Number(customItemQuantity) || 1);
+
+    if (!name) {
+      setCustomItemError('Please enter an item name');
+      return;
+    }
+    if (customItemPrice === '' || isNaN(priceNum) || priceNum < 0) {
+      setCustomItemError('Please enter a valid price/amount (₹0 or greater)');
+      return;
+    }
+
+    let createdItemId: number | string = `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    if (customItemSaveToMenu) {
+      setIsSavingCustomItem(true);
+      try {
+        const catId = Number(customItemCategoryId) || (menuCategories[0]?.id || 1);
+        await addItem({
+          name,
+          price: priceNum,
+          categoryId: catId,
+          dietary: customItemDietary,
+          status: 'Available',
+          description: customItemNotes.trim() || 'Custom item',
+        });
+        const freshItems = await getItems();
+        if (freshItems && Array.isArray(freshItems)) {
+          setMenuItems(freshItems);
+          OfflineStorage.cacheMenuCatalog(menuCategories, freshItems);
+          const matched = freshItems.find(
+            (i: any) => i.name.toLowerCase().trim() === name.toLowerCase() && Number(i.price) === priceNum
+          );
+          if (matched?.id) {
+            createdItemId = matched.id;
+          }
+        }
+      } catch (err: any) {
+        console.warn('Failed to save custom item to catalog:', err);
+      } finally {
+        setIsSavingCustomItem(false);
+      }
+    }
+
+    const newCustomItem: POSOrderItem = {
+      id: createdItemId,
+      name,
+      price: priceNum,
+      quantity: qty,
+      dietary: customItemDietary,
+      notes: customItemNotes.trim(),
+    };
+
+    playAudioFeedback('add');
+    setCart(prev => {
+      const existing = prev.find(
+        i => (i.id === newCustomItem.id) ||
+             (i.name.toLowerCase().trim() === name.toLowerCase() && Number(i.price) === priceNum)
+      );
+      if (existing) {
+        return prev.map(i =>
+          i === existing ? { ...i, quantity: i.quantity + qty } : i
+        );
+      }
+      return [...prev, newCustomItem];
+    });
+
+    setSuccessToast(`Added custom item "${name}" (₹${priceNum})`);
+    setTimeout(() => setSuccessToast(''), 3500);
+    setIsCustomItemModalOpen(false);
+    setCustomItemName('');
+    setCustomItemPrice('');
+    setCustomItemNotes('');
+    setSearchQuery('');
   };
 
   // Multi-Client Seating & Table Management Handlers
@@ -1477,15 +1586,22 @@ export default function POSClient({
         if (cart.length > 0 && !isSubmitting) {
           handleQuickCashSettle();
         }
+      } else if (e.key === 'F7' || (e.altKey && (e.key === 'c' || e.key === 'C'))) {
+        e.preventDefault();
+        handleOpenCustomItemModal(searchQuery);
       } else if (e.key === 'Escape') {
-        if (searchQuery) setSearchQuery('');
+        if (isCustomItemModalOpen) {
+          setIsCustomItemModalOpen(false);
+        } else if (searchQuery) {
+          setSearchQuery('');
+        }
         if (showShortcutsModal) setShowShortcutsModal(false);
       }
     };
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [cart, isSubmitting, searchQuery, showShortcutsModal, tableNumber, orderType, tableList]);
+  }, [cart, isSubmitting, searchQuery, showShortcutsModal, tableNumber, orderType, tableList, isCustomItemModalOpen]);
 
   // Manual Sync trigger
   const handleManualSync = async () => {
@@ -2032,62 +2148,59 @@ export default function POSClient({
               </div>
             )}
 
-            {/* Category & Dietary Filters: Dietary (All / Veg / Non-Veg) in starting, matching reference */}
+            {/* Category & Dietary Filters: Dietary (Veg / Non-Veg toggle) + Single 'All' Category Tab */}
             <div className="flex items-center gap-2 overflow-x-auto pb-0.5 scrollbar-thin">
-              {/* Dietary Filter (All / Veg / Non-Veg) at the starting */}
-              <div className="flex items-center bg-slate-100 dark:bg-slate-800/90 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700/80 shrink-0 text-xs shadow-2xs">
+              {/* Veg / Non-Veg Quick Toggles (Click to filter, click active to reset) */}
+              <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/90 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700/80 shrink-0 text-xs shadow-2xs">
                 <button
                   type="button"
-                  onClick={() => setDietaryFilter('all')}
-                  className={`px-3 py-1 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                    dietaryFilter === 'all'
-                      ? 'bg-card text-foreground font-bold shadow-xs'
-                      : 'text-muted-foreground hover:text-foreground'
-                  }`}
-                >
-                  All
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDietaryFilter('Veg')}
+                  onClick={() => setDietaryFilter(dietaryFilter === 'Veg' ? 'all' : 'Veg')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                     dietaryFilter === 'Veg'
                       ? 'bg-emerald-600 text-white font-bold shadow-xs'
                       : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10'
                   }`}
+                  title={dietaryFilter === 'Veg' ? 'Veg filter active (click to reset)' : 'Filter Veg only'}
                 >
                   <span className={`w-2 h-2 rounded-full ${dietaryFilter === 'Veg' ? 'bg-white' : 'bg-emerald-600'}`} />
                   <span>Veg</span>
+                  {dietaryFilter === 'Veg' && <span className="text-[10px] ml-0.5 opacity-80 font-bold">✕</span>}
                 </button>
                 <button
                   type="button"
-                  onClick={() => setDietaryFilter('Non-Veg')}
+                  onClick={() => setDietaryFilter(dietaryFilter === 'Non-Veg' ? 'all' : 'Non-Veg')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
                     dietaryFilter === 'Non-Veg'
                       ? 'bg-red-600 text-white font-bold shadow-xs'
                       : 'text-red-700 dark:text-red-400 hover:bg-red-500/10'
                   }`}
+                  title={dietaryFilter === 'Non-Veg' ? 'Non-Veg filter active (click to reset)' : 'Filter Non-Veg only'}
                 >
                   <span className={`w-2 h-2 rounded-full ${dietaryFilter === 'Non-Veg' ? 'bg-white' : 'bg-red-600'}`} />
                   <span>Non-Veg</span>
+                  {dietaryFilter === 'Non-Veg' && <span className="text-[10px] ml-0.5 opacity-80 font-bold">✕</span>}
                 </button>
               </div>
 
               {/* Subtle separator */}
               <div className="w-px h-5 bg-border shrink-0" />
 
-              {/* Category horizontal tabs */}
+              {/* Category horizontal tabs - Single 'All' button */}
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setSelectedCategory('all')}
+                  onClick={() => {
+                    setSelectedCategory('all');
+                    setDietaryFilter('all');
+                  }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer ${
-                    selectedCategory === 'all'
+                    selectedCategory === 'all' && dietaryFilter === 'all'
                       ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
                       : 'text-muted-foreground hover:text-foreground hover:bg-muted'
                   }`}
+                  title="Show all items across all categories"
                 >
-                  All Categories ({menuItems.length})
+                  All ({menuItems.length})
                 </button>
                 {menuCategories.map(cat => (
                   <button
@@ -2104,19 +2217,48 @@ export default function POSClient({
                   </button>
                 ))}
               </div>
+
+              {/* + Custom Item Action in Toolbar */}
+              <div className="w-px h-5 bg-border shrink-0 ml-auto" />
+              <button
+                type="button"
+                onClick={() => handleOpenCustomItemModal(searchQuery)}
+                className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all shrink-0 cursor-pointer bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/30 flex items-center gap-1.5 shadow-2xs active:scale-95"
+                title="Input custom / off-menu item with name & amount (F7 / Alt+C)"
+              >
+                <PlusCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>+ Custom Item</span>
+              </button>
             </div>
           </div>
 
           {/* Menu Items Grid: 3-column grid matching Screen 3 reference */}
           <div className="p-3 flex-1 min-h-0 overflow-y-auto">
             {filteredItems.length === 0 ? (
-              <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-16">
-                <UtensilsCrossed className="w-10 h-10 opacity-30 mb-2" />
-                <p className="text-sm font-medium">No menu items match your search</p>
+              <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-12 px-4 text-center max-w-sm mx-auto">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-3 shadow-xs">
+                  <Sparkles className="w-6 h-6" />
+                </div>
+                <p className="text-sm font-bold text-foreground">
+                  {searchQuery ? `"${searchQuery}" not found in menu` : 'No menu items match filter'}
+                </p>
+                <p className="text-xs text-muted-foreground mt-1 mb-4 leading-relaxed">
+                  {searchQuery
+                    ? `Item not in list? You can input "${searchQuery}" as a custom item with its price directly into this bill.`
+                    : 'Add a customized off-menu item with custom name and amount to this order.'}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => handleOpenCustomItemModal(searchQuery)}
+                  className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs flex items-center gap-2 shadow-sm transition-all cursor-pointer active:scale-95"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>Input {searchQuery ? `"${searchQuery}"` : 'Item'} as Custom</span>
+                </button>
                 {searchQuery && (
                   <button
                     onClick={() => setSearchQuery('')}
-                    className="text-xs text-primary font-semibold mt-2 hover:underline cursor-pointer"
+                    className="text-xs text-muted-foreground hover:text-foreground font-semibold mt-3 underline cursor-pointer"
                   >
                     Clear search filter
                   </button>
@@ -2299,6 +2441,15 @@ export default function POSClient({
             </div>
 
             <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleOpenCustomItemModal()}
+                className="text-xs text-primary font-bold px-2 py-1 rounded-md bg-primary/10 hover:bg-primary/20 transition-colors flex items-center gap-1 cursor-pointer"
+                title="Input custom off-menu item into bill (F7 / Alt+C)"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>+ Custom</span>
+              </button>
               {cart.length > 0 && (
                 <button
                   type="button"
@@ -2321,7 +2472,7 @@ export default function POSClient({
                 </div>
                 <p className="text-sm font-medium text-foreground">No items added</p>
                 <p className="text-xs text-muted-foreground mt-1 text-center">
-                  Select menu items from the catalog to add to order
+                  Select menu items from the catalog or add a custom item
                 </p>
               </div>
             ) : (
@@ -2349,6 +2500,11 @@ export default function POSClient({
                           <span className="font-extrabold text-sm text-foreground leading-snug break-words">
                             {item.name}
                           </span>
+                          {String(item.id).startsWith('custom-') && (
+                            <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25">
+                              Custom
+                            </span>
+                          )}
                         </div>
                         <span className="text-xs font-semibold text-muted-foreground mt-0.5 block">
                           ₹{item.price} each
@@ -2789,6 +2945,10 @@ export default function POSClient({
                 <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">F2</kbd>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">Add Custom / Off-Menu Item</span>
+                <kbd className="px-2 py-0.5 bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 rounded font-mono font-bold text-[11px]">F7 or Alt + C</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-muted-foreground">Quick Settle (KOT + Bill)</span>
                 <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">Alt + Q</kbd>
               </div>
@@ -2817,6 +2977,240 @@ export default function POSClient({
       )}
 
 
+
+      {/* Custom Item Input Modal */}
+      {isCustomItemModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-150">
+          <div
+            className="bg-card border border-border rounded-2xl w-full max-w-md shadow-2xl overflow-hidden flex flex-col animate-in zoom-in-95 duration-150"
+            onClick={e => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="p-4 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
+                  <Sparkles className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-bold text-base text-foreground leading-tight">
+                    Add Custom Item
+                  </h3>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Input off-menu dish name & amount directly into bill
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsCustomItemModalOpen(false)}
+                className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Form */}
+            <form onSubmit={handleSaveCustomItem} className="p-4 space-y-4">
+              {customItemError && (
+                <div className="px-3 py-2 rounded-lg bg-destructive/10 border border-destructive/20 text-xs font-semibold text-destructive flex items-center gap-2">
+                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span>{customItemError}</span>
+                </div>
+              )}
+
+              {/* Item Name */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-foreground flex items-center justify-between">
+                  <span>Item Name *</span>
+                  <span className="text-[10px] font-normal text-muted-foreground">Required</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  autoFocus
+                  placeholder="e.g. Special Parotta, Mutton Soup, Extra Gravy"
+                  value={customItemName}
+                  onChange={e => {
+                    setCustomItemName(e.target.value);
+                    if (customItemError) setCustomItemError('');
+                  }}
+                  className="w-full bg-background border border-border rounded-xl px-3 py-2 text-sm text-foreground focus:outline-hidden focus:ring-2 focus:ring-primary font-medium"
+                />
+              </div>
+
+              {/* Price / Amount */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-foreground flex items-center justify-between">
+                  <span>Amount / Price (₹) *</span>
+                  <span className="text-[10px] font-normal text-muted-foreground">Per unit price</span>
+                </label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 font-bold text-muted-foreground text-sm">
+                    ₹
+                  </span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    required
+                    placeholder="0.00"
+                    value={customItemPrice}
+                    onChange={e => {
+                      const val = e.target.value;
+                      setCustomItemPrice(val === '' ? '' : Math.max(0, Number(val)));
+                      if (customItemError) setCustomItemError('');
+                    }}
+                    className="w-full bg-background border border-border rounded-xl pl-8 pr-3 py-2 text-base text-foreground font-bold focus:outline-hidden focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+
+                {/* Quick Price Suggestion Chips */}
+                <div className="flex items-center gap-1.5 flex-wrap pt-1">
+                  <span className="text-[11px] text-muted-foreground font-medium mr-0.5">Quick:</span>
+                  {[20, 30, 40, 50, 70, 100, 120, 150, 200].map(amt => (
+                    <button
+                      key={amt}
+                      type="button"
+                      onClick={() => {
+                        setCustomItemPrice(amt);
+                        if (customItemError) setCustomItemError('');
+                      }}
+                      className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold transition-all cursor-pointer border ${
+                        customItemPrice === amt
+                          ? 'bg-primary text-primary-foreground border-primary'
+                          : 'bg-muted/60 hover:bg-muted text-foreground border-border'
+                      }`}
+                    >
+                      ₹{amt}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Quantity and Dietary Type Row */}
+              <div className="grid grid-cols-2 gap-3">
+                {/* Quantity */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-foreground">Quantity</label>
+                  <div className="flex items-center bg-muted/80 rounded-xl p-1 border border-border">
+                    <button
+                      type="button"
+                      onClick={() => setCustomItemQuantity(Math.max(1, customItemQuantity - 1))}
+                      className="w-8 h-8 rounded-lg bg-card hover:bg-muted-foreground/15 text-foreground flex items-center justify-center font-bold transition-all cursor-pointer shadow-xs"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <span className="flex-1 text-center font-black text-sm text-foreground">
+                      {customItemQuantity}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCustomItemQuantity(customItemQuantity + 1)}
+                      className="w-8 h-8 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 flex items-center justify-center font-bold transition-all cursor-pointer shadow-xs"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Dietary Type */}
+                <div className="space-y-1.5">
+                  <label className="text-xs font-bold text-foreground">Food Type</label>
+                  <div className="flex items-center gap-1.5 p-1 bg-muted/80 rounded-xl border border-border">
+                    <button
+                      type="button"
+                      onClick={() => setCustomItemDietary('Veg')}
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        customItemDietary === 'Veg'
+                          ? 'bg-emerald-600 text-white shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${customItemDietary === 'Veg' ? 'bg-white' : 'bg-emerald-600'}`} />
+                      <span>Veg</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCustomItemDietary('Non-Veg')}
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
+                        customItemDietary === 'Non-Veg'
+                          ? 'bg-red-600 text-white shadow-xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <span className={`w-2 h-2 rounded-full ${customItemDietary === 'Non-Veg' ? 'bg-white' : 'bg-red-600'}`} />
+                      <span>Non-Veg</span>
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Cooking Notes */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-foreground">Kitchen / Cooking Note (Optional)</label>
+                <input
+                  type="text"
+                  placeholder="e.g. Less spicy, without onion, parcel..."
+                  value={customItemNotes}
+                  onChange={e => setCustomItemNotes(e.target.value)}
+                  className="w-full bg-background border border-border rounded-xl px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
+                />
+              </div>
+
+              {/* Option to Save to Menu Items */}
+              <div className="pt-2 border-t border-border/60 space-y-2">
+                <label className="flex items-center gap-2 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={customItemSaveToMenu}
+                    onChange={e => setCustomItemSaveToMenu(e.target.checked)}
+                    className="w-4 h-4 rounded border-border text-primary focus:ring-primary"
+                  />
+                  <span className="text-xs font-semibold text-foreground">
+                    Also save to menu items list (for future orders)
+                  </span>
+                </label>
+
+                {customItemSaveToMenu && (
+                  <div className="pl-6 pt-1 space-y-1">
+                    <label className="text-[11px] font-medium text-muted-foreground">Select Category</label>
+                    <select
+                      value={customItemCategoryId}
+                      onChange={e => setCustomItemCategoryId(e.target.value)}
+                      className="w-full bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
+                    >
+                      {menuCategories.map(cat => (
+                        <option key={cat.id} value={cat.id}>
+                          {cat.name}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+              </div>
+
+              {/* Footer Buttons */}
+              <div className="flex items-center gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setIsCustomItemModalOpen(false)}
+                  className="flex-1 py-2.5 rounded-xl border border-border bg-card hover:bg-muted text-foreground font-semibold text-xs transition-colors cursor-pointer"
+                >
+                  Cancel (Esc)
+                </button>
+                <button
+                  type="submit"
+                  disabled={isSavingCustomItem || !customItemName.trim() || customItemPrice === ''}
+                  className="flex-[2] py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>{isSavingCustomItem ? 'Saving & Adding...' : 'Add to Order (↵ Enter)'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {/* Table QR Codes Generator Modal */}
       {isTableQrModalOpen && (
