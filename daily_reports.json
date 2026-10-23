@@ -1,6 +1,45 @@
 {
-  "lastResetBusinessDate": "2026-10-22",
+  "lastResetBusinessDate": "2026-10-23",
   "reports": [
+    {
+      "dateKey": "2026-10-22",
+      "formattedDate": "22 Oct 2026",
+      "closedAt": 1792724101287,
+      "isAutoClosed": true,
+      "totalOrders": 7,
+      "dineInOrders": 6,
+      "takeawayOrders": 0,
+      "completedOrders": 6,
+      "cancelledOrders": 1,
+      "totalRevenue": 6405,
+      "cashRevenue": 6405,
+      "upiRevenue": 0,
+      "cardRevenue": 0,
+      "totalDiscount": 0,
+      "totalTax": 305,
+      "itemsSold": [
+        {
+          "name": "Chilli Chicken",
+          "quantity": 17,
+          "totalAmount": 4080
+        },
+        {
+          "name": "Ginger Chicken",
+          "quantity": 4,
+          "totalAmount": 1120
+        },
+        {
+          "name": "Chicken Manchurian",
+          "quantity": 3,
+          "totalAmount": 600
+        },
+        {
+          "name": "Malai Kofta",
+          "quantity": 1,
+          "totalAmount": 300
+        }
+      ]
+    },
     {
       "dateKey": "2026-10-21",
       "formattedDate": "21 Oct 2026",

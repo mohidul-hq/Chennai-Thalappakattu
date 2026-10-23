@@ -83,7 +83,15 @@ export default function OrdersClient({
   const [dailySummary, setDailySummary] = useState<any>(initialDailySummary || null);
   const [showAllCompleted, setShowAllCompleted] = useState(false);
   const [lastTimestamp, setLastTimestamp] = useState('0');
-  const [soundEnabled, setSoundEnabled] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('hotel_pos_order_sound_enabled');
+        if (stored !== null) return stored === 'true';
+      } catch {}
+    }
+    return true; // Default ON
+  });
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [autoPrintKitchenEnabled, setAutoPrintKitchenEnabled] = useState(false);
   const [autoPrintFrontDeskEnabled, setAutoPrintFrontDeskEnabled] = useState(false);
@@ -239,14 +247,50 @@ export default function OrdersClient({
   }, [printerConfig]);
 
   const initAudio = () => {
-    if (!audioCtxRef.current) {
-      audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+    try {
+      if (!audioCtxRef.current && typeof window !== 'undefined') {
+        const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+        if (AudioCtx) {
+          audioCtxRef.current = new AudioCtx();
+        }
+      }
+      if (audioCtxRef.current?.state === 'suspended') {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+    } catch {
+      // AudioContext policy
     }
   };
 
+  // Unlock AudioContext on first user interaction so alerts can play reliably
+  useEffect(() => {
+    const unlockAudio = () => {
+      initAudio();
+      window.removeEventListener('click', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+      window.removeEventListener('touchstart', unlockAudio);
+    };
+
+    window.addEventListener('click', unlockAudio, { once: true });
+    window.addEventListener('keydown', unlockAudio, { once: true });
+    window.addEventListener('touchstart', unlockAudio, { once: true });
+
+    return () => {
+      window.removeEventListener('click', unlockAudio);
+      window.removeEventListener('keydown', unlockAudio);
+      window.removeEventListener('touchstart', unlockAudio);
+    };
+  }, []);
+
   const playSound = () => {
-    if (soundEnabledRef.current && audioCtxRef.current) {
+    if (!soundEnabledRef.current) return;
+    try {
+      initAudio();
       const ctx = audioCtxRef.current;
+      if (!ctx) return;
+      if (ctx.state === 'suspended') {
+        ctx.resume().catch(() => {});
+      }
       [880, 1100, 1320].forEach((freq, i) => {
         const osc = ctx.createOscillator();
         const gain = ctx.createGain();
@@ -260,6 +304,8 @@ export default function OrdersClient({
         osc.start(ctx.currentTime + i * 0.15);
         osc.stop(ctx.currentTime + i * 0.15 + 0.4);
       });
+    } catch (e) {
+      console.warn('Audio alert error:', e);
     }
   };
 
@@ -561,12 +607,20 @@ export default function OrdersClient({
     }
   };
 
-  const enableSound = () => {
-    initAudio();
-    if (audioCtxRef.current?.state === 'suspended') audioCtxRef.current.resume();
-    setSoundEnabled(true);
-    setTimeout(playSound, 100);
-    addToast('success', 'Audio alerts enabled for new orders');
+  const toggleSoundAlerts = () => {
+    const nextVal = !soundEnabled;
+    setSoundEnabled(nextVal);
+    try {
+      localStorage.setItem('hotel_pos_order_sound_enabled', String(nextVal));
+    } catch {}
+
+    if (nextVal) {
+      initAudio();
+      setTimeout(playSound, 80);
+      addToast('success', 'Audio alerts enabled for new orders');
+    } else {
+      addToast('info', 'Audio alerts muted');
+    }
   };
 
   // Direct 1-Click Print KOT (1 Copy)
@@ -1542,12 +1596,13 @@ export default function OrdersClient({
           </button>
 
           <button
-            onClick={() => (soundEnabled ? setSoundEnabled(false) : enableSound())}
+            onClick={toggleSoundAlerts}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all shadow-xs text-xs font-bold cursor-pointer ${
               soundEnabled
                 ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
-                : 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 animate-pulse'
+                : 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
             }`}
+            title={soundEnabled ? 'Order sound alerts are ON (click to mute)' : 'Order sound alerts are MUTED (click to enable)'}
           >
             {soundEnabled ? (
               <>
