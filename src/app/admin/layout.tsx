@@ -27,6 +27,7 @@ import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
 import { useEffect, useState } from 'react';
 import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
+import DownloadAppModal from '@/components/admin/DownloadAppModal';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -39,6 +40,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [dateString, setDateString] = useState<string>('');
   const [syncState, setSyncState] = useState<OfflineSyncState>(() => offlineSyncEngine.getState());
   const [isSyncingManual, setIsSyncingManual] = useState(false);
+  const [isDownloadModalOpen, setIsDownloadModalOpen] = useState(false);
 
   useEffect(() => {
     const unsub = offlineSyncEngine.subscribe((st) => {
@@ -331,21 +333,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         {/* Bottom Status & Utilities */}
         <div className="mt-auto pt-4 flex flex-col gap-2.5 border-t border-slate-200 dark:border-slate-800">
-          {/* Desktop App Download Button */}
-          <a
-            href="/api/download-app"
-            download="Hotel-POS.exe"
-            className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-900 text-foreground border border-slate-200 dark:border-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-800/70 transition-all cursor-pointer"
-            title="Download Windows Desktop App"
+          {/* Desktop App Download Button (Protected by Maintenance Password) */}
+          <button
+            type="button"
+            onClick={() => setIsDownloadModalOpen(true)}
+            className="flex items-center justify-between px-3 py-2 rounded-lg text-xs font-medium bg-slate-100 dark:bg-slate-900 text-foreground border border-slate-200 dark:border-slate-800 hover:bg-slate-200/70 dark:hover:bg-slate-800/70 transition-all cursor-pointer w-full text-left group"
+            title="Download FlowPOS Windows Desktop App (.exe)"
           >
             <div className="flex items-center gap-2 truncate">
-              <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span className="truncate text-xs">Desktop App (.exe)</span>
+              <Download className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 group-hover:scale-110 transition-transform" />
+              <span className="truncate text-xs font-semibold">FlowPOS App (.exe)</span>
             </div>
             <span className="text-[9px] bg-blue-600 text-white px-1.5 py-0.5 rounded font-mono font-bold shrink-0">
               DESKTOP
             </span>
-          </a>
+          </button>
 
           {/* Print Spooler Status */}
           <div className="px-3 py-2 rounded-lg bg-slate-100/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-muted-foreground">
@@ -554,6 +556,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           )}
         </main>
       </div>
+
+      <DownloadAppModal
+        isOpen={isDownloadModalOpen}
+        onClose={() => setIsDownloadModalOpen(false)}
+        restaurantName={restaurantName}
+      />
     </div>
   );
 }

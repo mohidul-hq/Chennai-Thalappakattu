@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('shellAPI', {
   popoutAggregator: (agg) => ipcRenderer.send('shell:popout', agg),
   selectPrinter: () => ipcRenderer.send('shell:select-printer'),
   openPosSettings: () => ipcRenderer.send('shell:open-settings'),
+  openServerConfig: () => ipcRenderer.send('shell:open-server-config'),
   toggleFullscreen: () => ipcRenderer.send('shell:toggle-fullscreen'),
   onServerStatus: (callback) => {
     const handler = (event, data) => callback(data);

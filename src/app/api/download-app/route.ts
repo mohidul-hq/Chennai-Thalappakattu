@@ -1,67 +1,45 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
+import crypto from 'crypto';
 import { Readable } from 'stream';
-import { getSettings } from '@/app/actions';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
-// GitHub Release Assets for Hotel POS Desktop executables
+// GitHub Release Assets for FlowPOS Desktop executables fallback
 const GITHUB_REPO = process.env.GITHUB_REPO || 'mohidul-hq/MenuCodeBase';
 const ASSET_IDS = {
-  standalone: '634329011', // Hotel-POS.exe (111 MB)
-  installer: '634333229',  // Hotel-POS-Setup.exe (111 MB)
+  installer: '634333229',
 };
 
-function findLocalExecutable(isInstaller: boolean): string | null {
-  const specificCandidates = isInstaller
-    ? [
-        path.join(process.cwd(), 'public', 'downloads', 'Hotel-POS-Setup.exe'),
-        path.join(process.cwd(), 'Hotel-POS-Setup.exe'),
-        path.join(process.cwd(), 'website-desktop-app', 'dist', 'Hotel POS Setup 1.0.0.exe'),
-        path.join(process.cwd(), 'public', 'downloads', 'Shifa-Hotel-POS-Setup.exe'),
-      ]
-    : [
-        path.join(process.cwd(), 'public', 'downloads', 'Hotel-POS.exe'),
-        path.join(process.cwd(), 'Hotel-POS.exe'),
-        path.join(process.cwd(), 'website-desktop-app', 'dist', 'Hotel POS 1.0.0.exe'),
-        path.join(process.cwd(), 'public', 'downloads', 'Shifa-Hotel-POS.exe'),
-      ];
+function safeCompare(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
 
-  for (const c of specificCandidates) {
-    if (fs.existsSync(c)) {
+function findLocalExecutable(): string | null {
+  const candidates = [
+    path.join(process.cwd(), 'FlowPOS.exe'),
+    path.join(process.cwd(), 'public', 'downloads', 'FlowPOS.exe'),
+    path.join(process.cwd(), 'website-desktop-app', 'dist', 'FlowPOS Setup 1.0.0.exe'),
+    path.join(process.cwd(), 'website-desktop-app', 'dist', 'win-unpacked', 'FlowPOS.exe'),
+  ];
+
+  for (const c of candidates) {
+    if (fs.existsSync(/*turbopackIgnore: true*/ c)) {
       return c;
     }
   }
 
-  // Check public/downloads for any matching .exe
+  // Check public/downloads for any FlowPOS executable
   const dlDir = path.join(process.cwd(), 'public', 'downloads');
   if (fs.existsSync(dlDir)) {
     try {
       const files = fs.readdirSync(dlDir);
-      const match = files.find((f) => {
-        const lower = f.toLowerCase();
-        if (!lower.endsWith('.exe') || lower === 'pos-client.exe') return false;
-        const isInst = lower.includes('setup') || lower.includes('installer');
-        return isInstaller ? isInst : !isInst;
-      });
+      const match = files.find((f) => f.toLowerCase().endsWith('.exe') && f.toLowerCase().includes('flowpos'));
       if (match) return path.join(dlDir, match);
-    } catch {
-      // ignore
-    }
-  }
-
-  // Check website-desktop-app/dist
-  const distDir = path.join(process.cwd(), 'website-desktop-app', 'dist');
-  if (fs.existsSync(distDir)) {
-    try {
-      const files = fs.readdirSync(distDir);
-      const match = files.find((f) => {
-        const lower = f.toLowerCase();
-        if (!lower.endsWith('.exe')) return false;
-        const isInst = lower.includes('setup') || lower.includes('installer');
-        return isInstaller ? isInst : !isInst;
-      });
-      if (match) return path.join(distDir, match);
     } catch {
       // ignore
     }
@@ -70,21 +48,17 @@ function findLocalExecutable(isInstaller: boolean): string | null {
   return null;
 }
 
-async function getRemoteSignedUrl(isInstaller: boolean): Promise<string | null> {
-  const assetId = isInstaller ? ASSET_IDS.installer : ASSET_IDS.standalone;
+async function getRemoteSignedUrl(): Promise<string | null> {
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
-
-  if (!token) {
-    return null;
-  }
+  if (!token) return null;
 
   try {
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/assets/${assetId}`, {
+    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/assets/${ASSET_IDS.installer}`, {
       method: 'GET',
       headers: {
         Authorization: `token ${token}`,
         Accept: 'application/octet-stream',
-        'User-Agent': 'NextJS-POS-Download',
+        'User-Agent': 'FlowPOS-Download',
       },
       redirect: 'manual',
       cache: 'no-store',
@@ -103,7 +77,7 @@ async function getRemoteSignedUrl(isInstaller: boolean): Promise<string | null> 
 
 async function handleDownload(request: NextRequest, isHead = false) {
   const clientIp = getClientIp(request);
-  const rl = checkRateLimit(`download_binary:${clientIp}`, 15, 60);
+  const rl = checkRateLimit(`download_flowpos:${clientIp}`, 15, 60);
   if (!rl.success) {
     return new NextResponse('Too many download requests. Please try again later.', {
       status: 429,
@@ -115,27 +89,30 @@ async function handleDownload(request: NextRequest, isHead = false) {
   }
 
   const { searchParams } = new URL(request.url);
-  const type = searchParams.get('type');
-  const isInstaller = type === 'installer' || type === 'setup';
-  const forceLightweight = type === 'light' || type === 'launcher';
+  const token =
+    searchParams.get('token') ||
+    searchParams.get('password') ||
+    request.headers.get('x-maintenance-password');
+  const envPass = process.env.MAINTENANCE_PASSWORD;
 
-  const downloadFileName = isInstaller ? 'Hotel-POS-Setup.exe' : 'Hotel-POS.exe';
-
-  // 1. If lightweight launcher explicitly requested or fallback needed
-  const lightweightPath = path.join(process.cwd(), 'public', 'downloads', 'pos-client.exe');
-
-  if (forceLightweight && fs.existsSync(lightweightPath)) {
-    return serveLocalFile(lightweightPath, downloadFileName, isHead);
+  // Strict maintenance password verification required prior to download
+  if (!envPass || !token || !safeCompare(token.trim(), envPass.trim())) {
+    return new NextResponse('Unauthorized: Maintenance password is required to download FlowPOS.exe', {
+      status: 401,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
   }
 
-  // 2. Check for local heavy binary (e.g. running locally or on self-hosted VPS)
-  const localFilePath = findLocalExecutable(isInstaller);
+  const downloadFileName = 'FlowPOS.exe';
+
+  // 1. Check for single local heavy binary in source root or downloads
+  const localFilePath = findLocalExecutable();
   if (localFilePath && fs.existsSync(/*turbopackIgnore: true*/ localFilePath)) {
     return serveLocalFile(localFilePath, downloadFileName, isHead);
   }
 
-  // 3. Running on Vercel / Cloud: Fetch pre-signed high-speed CDN URL from GitHub Releases
-  const remoteSignedUrl = await getRemoteSignedUrl(isInstaller);
+  // 2. Running on Vercel / Cloud: Fetch pre-signed high-speed CDN URL from GitHub Releases
+  const remoteSignedUrl = await getRemoteSignedUrl();
   if (remoteSignedUrl) {
     if (isHead) {
       return new NextResponse(null, {
@@ -155,12 +132,7 @@ async function handleDownload(request: NextRequest, isHead = false) {
     });
   }
 
-  // 4. Fallback to bundled native pos-client.exe if remote CDN is unreachable
-  if (fs.existsSync(lightweightPath)) {
-    return serveLocalFile(lightweightPath, downloadFileName, isHead);
-  }
-
-  return new NextResponse('Desktop executable not found. Please contact administrator.', {
+  return new NextResponse('FlowPOS.exe desktop executable not found. Please contact administrator.', {
     status: 404,
     headers: { 'Content-Type': 'text/plain; charset=utf-8' },
   });
@@ -190,7 +162,7 @@ function serveLocalFile(filePath: string, downloadFileName: string, isHead: bool
     });
   } catch (error: any) {
     console.error('[download-app] Error serving local file:', error);
-    return new NextResponse('Internal server error while streaming desktop app', {
+    return new NextResponse('Internal server error while streaming FlowPOS desktop app', {
       status: 500,
       headers: { 'Content-Type': 'text/plain; charset=utf-8' },
     });

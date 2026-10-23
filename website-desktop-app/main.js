@@ -327,6 +327,13 @@ ipcMain.on('shell:open-settings', () => {
   }
 });
 
+ipcMain.on('shell:open-server-config', () => {
+  setActiveTab('pos');
+  if (posView && !posView.webContents.isDestroyed()) {
+    posView.webContents.loadFile(path.join(__dirname, 'loading.html'));
+  }
+});
+
 ipcMain.on('shell:toggle-fullscreen', () => {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.setFullScreen(!mainWindow.isFullScreen());
@@ -835,7 +842,7 @@ function createWindow() {
     height: 900,
     minWidth: 1024,
     minHeight: 700,
-    title: 'Hotel POS - Desktop Client',
+    title: 'FlowPOS - Desktop Client',
     backgroundColor: '#090d16',
     show: true,
     webPreferences: {
@@ -925,7 +932,7 @@ async function buildMenu() {
       label: 'Navigation',
       submenu: [
         {
-          label: 'POS Billing Counter',
+          label: 'FlowPOS Billing Terminal',
           accelerator: 'CmdOrCtrl+1',
           click: () => setActiveTab('pos'),
         },
@@ -981,7 +988,7 @@ async function buildMenu() {
         },
         { type: 'separator' },
         {
-          label: 'Server Connection Screen...',
+          label: 'Server Connection & Configuration...',
           accelerator: 'CmdOrCtrl+U',
           click: () => {
             setActiveTab('pos');
@@ -990,7 +997,7 @@ async function buildMenu() {
         },
         { type: 'separator' },
         {
-          label: 'Exit POS',
+          label: 'Exit FlowPOS',
           accelerator: 'CmdOrCtrl+Q',
           click: () => app.quit(),
         },

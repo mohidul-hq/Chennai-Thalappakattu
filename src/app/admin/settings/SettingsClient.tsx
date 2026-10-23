@@ -256,6 +256,28 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
     }
   };
 
+  const handleDownloadExe = async () => {
+    setIsDownloading(true);
+    setDownloadError('');
+    setDownloadSuccess('');
+
+    try {
+      const downloadUrl = `/api/download-app?token=${encodeURIComponent(downloadPassword.trim())}&v=${Date.now()}`;
+      const a = document.createElement('a');
+      a.href = downloadUrl;
+      a.download = 'FlowPOS.exe';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setDownloadSuccess('FlowPOS.exe download started! Ready for Windows 10 & 11.');
+      setTimeout(() => setDownloadSuccess(''), 7000);
+    } catch (err: any) {
+      setDownloadError(err.message || 'Download error');
+    } finally {
+      setIsDownloading(false);
+    }
+  };
+
   const [showDietary, setShowDietary] = useState(settings.showDietary ?? true);
   const [showTodaySpecial, setShowTodaySpecial] = useState(settings.showTodaySpecial ?? false);
   const [showPopularDishes, setShowPopularDishes] = useState(settings.showPopularDishes ?? true);
@@ -1272,12 +1294,21 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                 <div className="pt-2 flex flex-col gap-3">
                   <div className="flex flex-wrap items-center gap-3">
                     <button
+                      onClick={handleDownloadExe}
+                      disabled={isDownloading}
+                      className="flex items-center gap-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 py-3 rounded-lg font-bold text-sm transition-all shadow-md cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0"
+                    >
+                      <Download className={`w-4 h-4 ${isDownloading ? 'animate-spin' : ''}`} />
+                      <span>{isDownloading ? 'Downloading...' : 'Download FlowPOS.exe'}</span>
+                    </button>
+
+                    <button
                       onClick={handleDownloadBat}
                       disabled={isDownloading}
-                      className="flex items-center gap-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-5 py-3 rounded-lg font-bold text-sm transition-all shadow-md cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0"
+                      className="flex items-center gap-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-3 rounded-lg font-semibold text-xs transition-all shadow-sm cursor-pointer"
                     >
-                      <Terminal className={`w-4 h-4 ${isDownloading ? 'animate-spin' : ''}`} />
-                      <span>{isDownloading ? 'Preparing Windows Script...' : `Download ${(restaurantName || 'Hotel-POS').replace(/[^a-zA-Z0-9_-]/g, '_')}-POS.bat`}</span>
+                      <Terminal className="w-4 h-4" />
+                      <span>{isDownloading ? 'Preparing...' : `Download ${(restaurantName || 'Hotel-POS').replace(/[^a-zA-Z0-9_-]/g, '_')}-POS.bat`}</span>
                     </button>
 
                     <button

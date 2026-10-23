@@ -1,31 +1,32 @@
 {
-  "name": "hotel-pos-desktop",
+  "name": "flowpos-desktop",
   "version": "1.0.0",
-  "description": "Hotel POS Desktop Client with Silent Printing Support",
+  "description": "FlowPOS Desktop Client with Silent Thermal Printing Support",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "dist": "electron-builder --win",
     "build:portable": "electron-builder --win portable",
     "build:installer": "electron-builder --win nsis",
-    "build": "electron-builder --win"
+    "build": "electron-builder --win nsis"
   },
   "keywords": [
     "pos",
     "desktop",
     "electron",
-    "thermal-printer"
+    "thermal-printer",
+    "flowpos"
   ],
-  "author": "Hotel POS",
+  "author": "FlowPOS",
   "license": "MIT",
   "devDependencies": {
     "electron": "^44.7.0",
     "electron-builder": "^26.15.3"
   },
   "build": {
-    "appId": "com.hotel.posdesktop",
-    "productName": "Hotel POS",
-    "copyright": "Copyright © 2026 Hotel POS",
+    "appId": "com.flowpos.posdesktop",
+    "productName": "FlowPOS",
+    "copyright": "Copyright © 2026 FlowPOS",
     "directories": {
       "output": "dist"
     },
@@ -44,21 +45,22 @@
           "arch": [
             "x64"
           ]
-        },
-        {
-          "target": "portable",
-          "arch": [
-            "x64"
-          ]
         }
-      ]
+      ],
+      "signtoolOptions": {
+        "publisherName": [
+          "FlowPOS"
+        ]
+      },
+      "requestedExecutionLevel": "asInvoker"
     },
     "nsis": {
       "oneClick": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "Hotel POS"
+      "shortcutName": "FlowPOS",
+      "uninstallDisplayName": "FlowPOS"
     }
   }
 }

@@ -243,12 +243,12 @@
 
   <!-- Left: Brand & Connection Status -->
   <div class="brand-section">
-    <div class="brand-logo">
-      <div class="brand-icon">S</div>
-      <span>Hotel POS</span>
+    <div class="brand-logo" onclick="openServerConfig()" style="cursor: pointer;" title="FlowPOS Desktop Client - Click to configure server">
+      <div class="brand-icon">FP</div>
+      <span>FlowPOS</span>
     </div>
 
-    <div class="status-badge" id="serverBadge" title="Server Status">
+    <div class="status-badge" id="serverBadge" onclick="openServerConfig()" style="cursor: pointer;" title="Server Status: Click to configure server IP / URL">
       <span class="status-dot" id="serverDot"></span>
       <span id="serverText">Connecting...</span>
     </div>
@@ -363,6 +363,12 @@
 
     function openSettings() {
       if (window.shellAPI) window.shellAPI.openPosSettings();
+    }
+
+    function openServerConfig() {
+      if (window.shellAPI && typeof window.shellAPI.openServerConfig === 'function') {
+        window.shellAPI.openServerConfig();
+      }
     }
 
     function toggleFullscreen() {
