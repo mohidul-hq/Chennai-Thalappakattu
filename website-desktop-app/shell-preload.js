@@ -29,5 +29,10 @@ contextBridge.exposeInMainWorld('shellAPI', {
     ipcRenderer.on('tab-changed', handler);
     return () => ipcRenderer.removeListener('tab-changed', handler);
   },
+  onFullscreenChange: (callback) => {
+    const handler = (event, isFull) => callback(isFull);
+    ipcRenderer.on('fullscreen-changed', handler);
+    return () => ipcRenderer.removeListener('fullscreen-changed', handler);
+  },
   getInitialState: () => ipcRenderer.invoke('shell:get-initial-state'),
 });

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>POS Navigation Bar</title>
+  <title>FlowPOS Navigation Bar</title>
   <style>
     * {
       box-sizing: border-box;
@@ -24,7 +24,7 @@
       display: flex;
       align-items: center;
       justify-content: space-between;
-      padding: 0 12px;
+      padding: 0 14px;
       border-bottom: 1px solid #1e293b;
     }
 
@@ -32,52 +32,66 @@
     .brand-section {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 12px;
       flex-shrink: 0;
     }
 
     .brand-logo {
       display: flex;
       align-items: center;
-      gap: 6px;
-      font-weight: 700;
-      font-size: 13px;
+      gap: 8px;
+      font-weight: 800;
+      font-size: 14px;
       letter-spacing: 0.5px;
-      color: #f8fafc;
+      color: #ffffff;
       text-transform: uppercase;
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+
+    .brand-logo:hover {
+      opacity: 0.9;
     }
 
     .brand-icon {
-      width: 22px;
-      height: 22px;
-      background: linear-gradient(135deg, #3b82f6, #1d4ed8);
-      border-radius: 6px;
+      width: 24px;
+      height: 24px;
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      border-radius: 7px;
       display: flex;
       align-items: center;
       justify-content: center;
-      font-size: 12px;
+      font-size: 11px;
       font-weight: 800;
       color: #fff;
-      box-shadow: 0 2px 6px rgba(59, 130, 246, 0.35);
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.4);
     }
 
     .status-badge {
       display: flex;
       align-items: center;
-      gap: 5px;
+      gap: 6px;
       background: #111827;
       border: 1px solid #1f2937;
-      padding: 4px 8px;
+      padding: 5px 9px;
       border-radius: 12px;
       font-size: 11px;
       color: #94a3b8;
+      cursor: pointer;
+      transition: all 0.15s ease;
+    }
+
+    .status-badge:hover {
+      background: #1e293b;
+      border-color: #374151;
+      color: #f1f5f9;
     }
 
     .status-dot {
       width: 7px;
       height: 7px;
       border-radius: 50%;
-      background-color: #eab308; /* yellow by default */
+      background-color: #eab308;
       transition: background-color 0.3s;
     }
 
@@ -91,92 +105,20 @@
       box-shadow: 0 0 8px rgba(239, 68, 68, 0.6);
     }
 
-    /* Center Tabs */
-    .tabs-container {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      background: #111827;
-      padding: 3px 4px;
-      border-radius: 8px;
-      border: 1px solid #1e293b;
-    }
-
-    .tab-btn {
-      display: flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 11px;
-      border-radius: 6px;
-      background: transparent;
-      border: 1px solid transparent;
-      color: #94a3b8;
-      font-size: 12px;
-      font-weight: 600;
-      cursor: pointer;
-      transition: all 0.15s ease-in-out;
-      position: relative;
-    }
-
-    .tab-btn:hover {
-      background: #1e293b;
-      color: #f1f5f9;
-    }
-
-    .tab-btn.active {
-      background: #1e293b;
-      color: #ffffff;
-      border-color: #334155;
-      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
-    }
-
-    .tab-btn.active.pos-tab {
-      border-color: #3b82f6;
-      background: linear-gradient(180deg, #1e293b 0%, #172554 100%);
-      color: #93c5fd;
-    }
-
-
-    .tab-btn.active.swiggy-tab {
-      border-color: #f97316;
-      background: linear-gradient(180deg, #1e293b 0%, #431407 100%);
-      color: #fdba74;
-    }
-
-    .tab-btn.active.split-tab {
-      border-color: #8b5cf6;
-      background: linear-gradient(180deg, #1e293b 0%, #2e1065 100%);
-      color: #c4b5fd;
-    }
-
-    .tab-badge {
-      font-size: 9px;
-      padding: 1px 4px;
-      border-radius: 4px;
-      background: rgba(255, 255, 255, 0.08);
-      color: #94a3b8;
-      font-family: monospace;
-      letter-spacing: -0.5px;
-    }
-
-    .active .tab-badge {
-      background: rgba(255, 255, 255, 0.18);
-      color: #ffffff;
-    }
-
-    /* Pulsing Alert Badge for incoming orders */
+    /* Incoming Order Alert Badge */
     .order-alert-badge {
       display: none;
       align-items: center;
-      gap: 3px;
+      gap: 4px;
       font-size: 10px;
       font-weight: 700;
-      padding: 1px 6px;
-      border-radius: 10px;
+      padding: 3px 8px;
+      border-radius: 12px;
       background: #ef4444;
       color: #ffffff;
       animation: alertPulse 1.2s infinite;
-      box-shadow: 0 0 8px rgba(239, 68, 68, 0.8);
+      box-shadow: 0 0 10px rgba(239, 68, 68, 0.8);
+      cursor: pointer;
     }
 
     .order-alert-badge.show {
@@ -185,16 +127,15 @@
 
     @keyframes alertPulse {
       0% { transform: scale(1); opacity: 1; }
-      50% { transform: scale(1.08); opacity: 0.85; }
+      50% { transform: scale(1.06); opacity: 0.85; }
       100% { transform: scale(1); opacity: 1; }
     }
-
 
     /* Right Action Bar */
     .actions-section {
       display: flex;
       align-items: center;
-      gap: 6px;
+      gap: 8px;
       flex-shrink: 0;
     }
 
@@ -202,14 +143,15 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      gap: 5px;
-      height: 28px;
-      padding: 0 9px;
-      border-radius: 6px;
+      gap: 6px;
+      height: 30px;
+      padding: 0 10px;
+      border-radius: 7px;
       background: #111827;
       border: 1px solid #1e293b;
       color: #cbd5e1;
       font-size: 12px;
+      font-weight: 600;
       cursor: pointer;
       transition: all 0.15s ease;
     }
@@ -221,21 +163,41 @@
     }
 
     .action-btn.icon-only {
-      width: 28px;
+      width: 30px;
       padding: 0;
+    }
+
+    /* Fullscreen Mode Button (Prominent) */
+    .fullscreen-btn {
+      background: linear-gradient(135deg, #2563eb, #1d4ed8);
+      border: 1px solid #3b82f6;
+      color: #ffffff;
+      font-weight: 700;
+      padding: 0 12px;
+      box-shadow: 0 2px 6px rgba(37, 99, 235, 0.35);
+    }
+
+    .fullscreen-btn:hover {
+      background: linear-gradient(135deg, #1d4ed8, #1e40af);
+      border-color: #60a5fa;
+      color: #ffffff;
+      box-shadow: 0 3px 9px rgba(37, 99, 235, 0.5);
+    }
+
+    .fullscreen-btn.active {
+      background: #1e293b;
+      border-color: #475569;
+      color: #cbd5e1;
+      box-shadow: none;
     }
 
     .printer-btn {
       font-size: 11px;
       color: #a5b4fc;
-      max-width: 150px;
+      max-width: 170px;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
-    }
-
-    .tooltip {
-      position: relative;
     }
   </style>
 </head>
@@ -243,54 +205,50 @@
 
   <!-- Left: Brand & Connection Status -->
   <div class="brand-section">
-    <div class="brand-logo" onclick="openServerConfig()" style="cursor: pointer;" title="FlowPOS Desktop Client - Click to configure server">
+    <div class="brand-logo" onclick="openServerConfig()" title="FlowPOS Desktop Client &bull; Click to configure server">
       <div class="brand-icon">FP</div>
       <span>FlowPOS</span>
     </div>
 
-    <div class="status-badge" id="serverBadge" onclick="openServerConfig()" style="cursor: pointer;" title="Server Status: Click to configure server IP / URL">
+    <div class="status-badge" id="serverBadge" onclick="openServerConfig()" title="Server Status &bull; Click to change server address">
       <span class="status-dot" id="serverDot"></span>
       <span id="serverText">Connecting...</span>
     </div>
+
+    <!-- Alert for incoming Swiggy orders (audible & visible) -->
+    <div class="order-alert-badge" id="swiggyAlert" onclick="popoutActiveAggregator()" title="Incoming online order &bull; Click to view in secondary window">
+      🔔 NEW ORDER
+    </div>
   </div>
 
-  <!-- Center: Integrated Tabs -->
-  <div class="tabs-container">
-    <!-- POS Billing Tab -->
-    <button class="tab-btn pos-tab active" id="tabPos" onclick="switchTab('pos')" title="In-House POS Billing Counter">
-      <span>🛒 POS Counter</span>
-      <span class="tab-badge">Ctrl+1</span>
-    </button>
-
-    <!-- Swiggy Partner Tab -->
-    <button class="tab-btn swiggy-tab" id="tabSwiggy" onclick="switchTab('swiggy')" title="Swiggy Restaurant Partner Dashboard">
-      <span style="color: #f97316;">●</span>
-      <span>Swiggy</span>
-      <span class="order-alert-badge" id="swiggyAlert">🔔 NEW ORDER</span>
-      <span class="tab-badge">Ctrl+2</span>
-    </button>
-
-    <!-- Split Screen View Tab -->
-    <button class="tab-btn split-tab" id="tabSplit" onclick="switchTab('split')" title="Dual View: POS on Left + Swiggy on Right">
-      <span>◫ Split View (POS + Swiggy)</span>
-      <span class="tab-badge">Ctrl+3</span>
-    </button>
-  </div>
-
-  <!-- Right: Fast Actions -->
+  <!-- Right: Fast Actions & Fullscreen View Mode -->
   <div class="actions-section">
-    <!-- Pop Out Window (for Dual Monitor setup) -->
-    <button class="action-btn" id="popoutBtn" onclick="popoutActiveAggregator()" title="Pop out active aggregator into dedicated secondary window (Dual Monitors)">
+    <!-- Prominent Full Screen Mode Button -->
+    <button class="action-btn fullscreen-btn" id="fullscreenBtn" onclick="toggleFullscreen()" title="Toggle Full Screen Kiosk Mode (F11)">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" id="fsIcon">
+        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
+      </svg>
+      <span id="fullscreenText">Full Screen</span>
+      <span style="font-size: 10px; opacity: 0.8; font-family: monospace;">F11</span>
+    </button>
+
+    <!-- Thermal Printer Status & Quick Selector -->
+    <button class="action-btn printer-btn" onclick="selectPrinter()" id="printerBtn" title="Thermal Printer: Click to change">
+      🖨️ <span id="printerNameLabel">Thermal Printer</span>
+    </button>
+
+    <!-- Pop Out Swiggy Companion Window (Dual Monitor Support) -->
+    <button class="action-btn" id="popoutBtn" onclick="popoutActiveAggregator()" title="Pop out Swiggy Partner into secondary window (Dual Monitor)">
       <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path>
         <polyline points="15 3 21 3 21 9"></polyline>
         <line x1="10" y1="14" x2="21" y2="3"></line>
       </svg>
-      <span>Pop Out</span>
+      <span>Swiggy Window</span>
     </button>
 
-    <!-- Reload Active Tab -->
-    <button class="action-btn icon-only" onclick="reloadCurrent()" title="Reload Active Screen (F5)">
+    <!-- Reload Active Screen -->
+    <button class="action-btn icon-only" onclick="reloadCurrent()" title="Reload Active POS Screen (F5)">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <polyline points="23 4 23 10 17 10"></polyline>
         <polyline points="1 20 1 14 7 14"></polyline>
@@ -298,120 +256,76 @@
       </svg>
     </button>
 
-    <!-- Thermal Printer Status & Selector -->
-    <button class="action-btn printer-btn" onclick="selectPrinter()" id="printerBtn" title="Thermal Printer: Click to change">
-      🖨️ <span id="printerNameLabel">Thermal Printer</span>
-    </button>
-
-    <!-- POS Settings -->
+    <!-- POS & Hardware Settings -->
     <button class="action-btn icon-only" onclick="openSettings()" title="POS & Printer Settings">
       <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
         <circle cx="12" cy="12" r="3"></circle>
         <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
       </svg>
     </button>
-
-    <!-- Fullscreen Toggle -->
-    <button class="action-btn icon-only" onclick="toggleFullscreen()" title="Toggle Fullscreen Kiosk (F11)">
-      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-        <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
-      </svg>
-    </button>
   </div>
 
   <script>
-    let currentTab = 'pos';
+    let isFullscreen = false;
 
-    const tabPos = document.getElementById('tabPos');
-    const tabSwiggy = document.getElementById('tabSwiggy');
-    const tabSplit = document.getElementById('tabSplit');
+    const fullscreenBtn = document.getElementById('fullscreenBtn');
+    const fullscreenText = document.getElementById('fullscreenText');
     const swiggyAlert = document.getElementById('swiggyAlert');
     const serverDot = document.getElementById('serverDot');
     const serverText = document.getElementById('serverText');
     const printerNameLabel = document.getElementById('printerNameLabel');
 
-    function updateTabUI(tabId) {
-      currentTab = tabId;
-      [tabPos, tabSwiggy, tabSplit].forEach(t => t.classList.remove('active'));
-
-      if (tabId === 'pos') tabPos.classList.add('active');
-      else if (tabId === 'swiggy') {
-        tabSwiggy.classList.add('active');
-        swiggyAlert.classList.remove('show'); // clear alert once user clicks tab
+    function toggleFullscreen() {
+      if (window.shellAPI && typeof window.shellAPI.toggleFullscreen === 'function') {
+        window.shellAPI.toggleFullscreen();
       }
-      else if (tabId === 'split') tabSplit.classList.add('active');
     }
 
-    function switchTab(tabId) {
-      updateTabUI(tabId);
-      if (window.shellAPI) {
-        window.shellAPI.switchTab(tabId);
+    function updateFullscreenUI(full) {
+      isFullscreen = full;
+      if (fullscreenText) {
+        fullscreenText.textContent = full ? 'Exit Full Screen' : 'Full Screen';
+      }
+      if (fullscreenBtn) {
+        if (full) {
+          fullscreenBtn.classList.add('active');
+          fullscreenBtn.title = 'Exit Full Screen Mode (F11 / Esc)';
+        } else {
+          fullscreenBtn.classList.remove('active');
+          fullscreenBtn.title = 'Enter Full Screen Kiosk Mode (F11)';
+        }
       }
     }
 
     function reloadCurrent() {
-      if (window.shellAPI) window.shellAPI.reloadCurrentView();
+      if (window.shellAPI && typeof window.shellAPI.reloadCurrentView === 'function') {
+        window.shellAPI.reloadCurrentView();
+      }
     }
 
     function popoutActiveAggregator() {
-      if (window.shellAPI) window.shellAPI.popoutAggregator('swiggy');
+      if (window.shellAPI && typeof window.shellAPI.popoutAggregator === 'function') {
+        window.shellAPI.popoutAggregator('swiggy');
+      }
+      if (swiggyAlert) swiggyAlert.classList.remove('show');
     }
 
     function selectPrinter() {
-      if (window.shellAPI) window.shellAPI.selectPrinter();
+      if (window.shellAPI && typeof window.shellAPI.selectPrinter === 'function') {
+        window.shellAPI.selectPrinter();
+      }
     }
 
     function openSettings() {
-      if (window.shellAPI) window.shellAPI.openPosSettings();
+      if (window.shellAPI && typeof window.shellAPI.openPosSettings === 'function') {
+        window.shellAPI.openPosSettings();
+      }
     }
 
     function openServerConfig() {
       if (window.shellAPI && typeof window.shellAPI.openServerConfig === 'function') {
         window.shellAPI.openServerConfig();
       }
-    }
-
-    function toggleFullscreen() {
-      if (window.shellAPI) window.shellAPI.toggleFullscreen();
-    }
-
-    // Initialize with Electron IPC bindings
-    if (window.shellAPI) {
-      window.shellAPI.getInitialState().then((state) => {
-        if (state) {
-          if (state.currentTab) updateTabUI(state.currentTab);
-          if (state.printerName) {
-            printerNameLabel.textContent = state.printerName;
-            printerNameLabel.title = state.printerName;
-          } else {
-            printerNameLabel.textContent = 'System Default';
-          }
-          if (state.serverStatus) {
-            updateServerStatus(state.serverStatus);
-          }
-        }
-      }).catch((err) => {
-        console.warn('Initial state fetch error:', err);
-      });
-
-      window.shellAPI.onTabChanged((tabId) => {
-        updateTabUI(tabId);
-      });
-
-      window.shellAPI.onServerStatus((statusData) => {
-        updateServerStatus(statusData);
-      });
-
-      window.shellAPI.onPrinterChange((printerName) => {
-        printerNameLabel.textContent = printerName || 'System Default';
-        printerNameLabel.title = printerName || 'System Default';
-      });
-
-      window.shellAPI.onOrderAlert((portal) => {
-        if (portal === 'swiggy') {
-          swiggyAlert.classList.add('show');
-        }
-      });
     }
 
     function updateServerStatus(data) {
@@ -425,6 +339,49 @@
       } else if (data.status === 'failed') {
         serverDot.className = 'status-dot offline';
         serverText.textContent = 'Server Offline';
+      }
+    }
+
+    // Initialize with Electron IPC bindings
+    if (window.shellAPI) {
+      window.shellAPI.getInitialState().then((state) => {
+        if (state) {
+          if (state.printerName) {
+            printerNameLabel.textContent = state.printerName;
+            printerNameLabel.title = state.printerName;
+          } else {
+            printerNameLabel.textContent = 'System Default';
+          }
+          if (state.serverStatus) {
+            updateServerStatus(state.serverStatus);
+          }
+          if (typeof state.isFullScreen === 'boolean') {
+            updateFullscreenUI(state.isFullScreen);
+          }
+        }
+      }).catch((err) => {
+        console.warn('Initial state fetch error:', err);
+      });
+
+      window.shellAPI.onServerStatus((statusData) => {
+        updateServerStatus(statusData);
+      });
+
+      window.shellAPI.onPrinterChange((printerName) => {
+        printerNameLabel.textContent = printerName || 'System Default';
+        printerNameLabel.title = printerName || 'System Default';
+      });
+
+      window.shellAPI.onOrderAlert((portal) => {
+        if (portal === 'swiggy' && swiggyAlert) {
+          swiggyAlert.classList.add('show');
+        }
+      });
+
+      if (typeof window.shellAPI.onFullscreenChange === 'function') {
+        window.shellAPI.onFullscreenChange((full) => {
+          updateFullscreenUI(full);
+        });
       }
     }
   </script>

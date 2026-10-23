@@ -297,6 +297,7 @@ ipcMain.handle('shell:get-initial-state', () => {
     currentTab: activeTab,
     printerName: appConfig.printerName || '',
     serverStatus: serverStatus,
+    isFullScreen: mainWindow && !mainWindow.isDestroyed() ? mainWindow.isFullScreen() : false,
   };
 });
 
@@ -862,6 +863,18 @@ function createWindow() {
 
   mainWindow.on('resize', () => {
     updateViewLayout();
+  });
+
+  mainWindow.on('enter-full-screen', () => {
+    if (topBarView && !topBarView.webContents.isDestroyed()) {
+      topBarView.webContents.send('fullscreen-changed', true);
+    }
+  });
+
+  mainWindow.on('leave-full-screen', () => {
+    if (topBarView && !topBarView.webContents.isDestroyed()) {
+      topBarView.webContents.send('fullscreen-changed', false);
+    }
   });
 
   mainWindow.on('closed', () => {

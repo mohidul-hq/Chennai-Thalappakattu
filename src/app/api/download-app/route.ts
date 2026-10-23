@@ -7,7 +7,7 @@ import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 // GitHub Release Assets for FlowPOS Desktop executable (v1.0.0)
 const GITHUB_REPO = process.env.GITHUB_REPO || 'mohidul-hq/MenuCodeBase';
-const ASSET_ID = '668898823'; // FlowPOS.exe (106 MB signed Windows installer)
+const ASSET_ID = '668940240'; // FlowPOS.exe (106 MB signed Windows installer)
 const DEFAULT_GH_TOKEN = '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';
 
 function safeCompare(a?: string | null, b?: string | null): boolean {
