@@ -1,4 +1,4 @@
-# M Town — Admin Side Comprehensive Features & Architecture Catalog
+# FlowPOS — Admin Side Comprehensive Features & Architecture Catalog
 
 > **Version:** 2.0 (FlowPOS Enterprise)  
 > **Target Audience:** Restaurant Owners, Cashiers, Floor Managers, Kitchen Staff, and Developers  
@@ -80,7 +80,7 @@
 - **File**: `src/app/admin/layout.tsx`
 - **Features & Micro-Details**:
   - **Dynamic Restaurant Branding**:
-    - Reads restaurant name dynamically from `settings.restaurantName` (with seamless fallback to `"M Town"`).
+    - Reads restaurant name dynamically from `settings.restaurantName` (with seamless fallback to `"FlowPOS"`).
     - Subtitle tag: `FLOWPOS • V2.0`.
     - Custom brand initial avatar with glowing gradient background.
   - **Sidebar Navigation Links**:
@@ -416,7 +416,7 @@
 - **Contact Phone & Email**: Customer care numbers.
 - **GSTIN Number**: Official 15-digit GST identification number printed on tax invoices.
 - **FSSAI License Number**: 14-digit food safety registration printed on legal bills.
-- **Receipt Header & Footer Note**: Custom messages (e.g. *"Thank you for dining at M Town! Please visit again."*).
+- **Receipt Header & Footer Note**: Custom messages (e.g. *"Thank you for dining at FlowPOS! Please visit again."*).
 
 ### 9.2 POS Terminal Preferences
 - **Table Count**: Configurable table count (e.g. 10, 20, 50 tables) dynamically rendering the table grid.
@@ -548,4 +548,4 @@
 
 ---
 
-*End of Catalog — M Town FlowPOS Admin Architecture Document.*
+*End of Catalog — FlowPOS Admin Architecture Document.*

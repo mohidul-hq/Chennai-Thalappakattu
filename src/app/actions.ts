@@ -444,7 +444,7 @@ export async function getSettings() {
   const db = await getDb();
   let settings = db.settings || {};
   if (!settings.restaurantName) {
-    settings = { ...settings, restaurantName: 'M Town' };
+    settings = { ...settings, restaurantName: 'FlowPOS' };
   }
   if (redis) {
     try {

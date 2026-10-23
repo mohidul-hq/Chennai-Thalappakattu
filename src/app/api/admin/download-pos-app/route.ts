@@ -36,7 +36,7 @@ export async function POST(req: NextRequest) {
     }
 
     const settings = await getSettings();
-    const hotelName = settings?.restaurantName?.trim() || 'M Town';
+    const hotelName = settings?.restaurantName?.trim() || 'FlowPOS';
 
     const zipBuffer = buildWindowsAppPackage({
       webAppUrl,

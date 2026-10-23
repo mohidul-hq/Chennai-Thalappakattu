@@ -135,7 +135,7 @@ export default function OrdersClient({
 
   // Direct printing state
   const [restaurantDetails, setRestaurantDetails] = useState({
-    name: initialSettings?.restaurantName?.trim() || 'M Town',
+    name: initialSettings?.restaurantName?.trim() || 'FlowPOS',
     address: initialSettings?.address || '',
     phone: initialSettings?.phone || '',
     gstin: initialSettings?.gstin || initialSettings?.printer?.gstin || '',
@@ -192,7 +192,7 @@ export default function OrdersClient({
         setPrinterConfig(synced);
 
         setRestaurantDetails({
-          name: s?.restaurantName?.trim() || 'M Town',
+          name: s?.restaurantName?.trim() || 'FlowPOS',
           address: s.address || '',
           phone: s.phone || '',
           gstin: s.gstin || s.printer?.gstin || '',

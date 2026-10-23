@@ -43,7 +43,7 @@ export default function OrderStatusPageClient({
   const [searchError, setSearchError] = useState('');
   const [recentOrderId, setRecentOrderId] = useState('');
 
-  const restaurantDisplayName = settings?.restaurantName?.trim() || 'M Town';
+  const restaurantDisplayName = settings?.restaurantName?.trim() || 'FlowPOS';
 
   useEffect(() => {
     if (typeof window !== 'undefined') {

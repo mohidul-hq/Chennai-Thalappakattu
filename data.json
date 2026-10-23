@@ -329,13 +329,13 @@
     },
     {
       "id": 25,
-      "name": "M Town Special Gravy",
+      "name": "FlowPOS Special Gravy",
       "categoryId": 2,
       "price": 450,
       "dietary": "Non-Veg",
       "status": "Available",
       "image": "/uploads/1790733341193-1b44525f_c385_488d_ad2c_440256f6ce2f_930803.avif",
-      "description": "The house special chicken gravy, prepared with a rich blend of aromatic spices for a distinctive M Town flavour.",
+      "description": "The house special chicken gravy, prepared with a rich blend of aromatic spices for a distinctive FlowPOS flavour.",
       "isSpecial": true
     },
     {

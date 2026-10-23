@@ -3,7 +3,7 @@ import POSClient from '@/app/admin/pos/POSClient';
 
 export async function generateMetadata() {
   const settings = await getSettings();
-  const hotelName = settings?.restaurantName?.trim() || 'M Town';
+  const hotelName = settings?.restaurantName?.trim() || 'FlowPOS';
   return {
     title: `POS Billing - ${hotelName}`,
     description: `Quick order punching and thermal receipt billing terminal for ${hotelName}`,

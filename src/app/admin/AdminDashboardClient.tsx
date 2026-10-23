@@ -58,7 +58,7 @@ export default function AdminDashboardClient({
     );
   }, []);
 
-  const restaurantName = settings?.restaurantName?.trim() || 'M Town';
+  const restaurantName = settings?.restaurantName?.trim() || 'FlowPOS';
 
   // Metrics computation
   const todayRevenue = useMemo(() => {

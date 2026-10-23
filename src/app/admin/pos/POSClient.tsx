@@ -517,7 +517,7 @@ export default function POSClient({
 
   // Restore draft cart from localStorage on mount and set dynamic page title
   useEffect(() => {
-    const hotelName = settings?.restaurantName?.trim() || 'M Town';
+    const hotelName = settings?.restaurantName?.trim() || 'FlowPOS';
     if (typeof document !== 'undefined') {
       document.title = `${hotelName} - POS Billing`;
     }
@@ -1065,7 +1065,7 @@ export default function POSClient({
     }
 
     const upiUrl = `upi://pay?pa=${encodeURIComponent(configuredUpiId)}&pn=${encodeURIComponent(
-      settings?.restaurantName?.trim() || 'M Town'
+      settings?.restaurantName?.trim() || 'FlowPOS'
     )}&am=${effectiveUpi.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Bill-${invoiceNo || 'POS'}${isSplit ? '-SplitUPI' : ''}`)}`;
 
     QRCode.toDataURL(upiUrl, {
@@ -2824,7 +2824,7 @@ export default function POSClient({
           isOpen={isTableQrModalOpen}
           onClose={() => setIsTableQrModalOpen(false)}
           tableCount={configuredTableCount}
-          restaurantName={settings?.restaurantName?.trim() || 'M Town'}
+          restaurantName={settings?.restaurantName?.trim() || 'FlowPOS'}
         />
       )}
 
@@ -2851,7 +2851,7 @@ export default function POSClient({
           <PrinterSelectionModal
             isOpen={showPrinterSelectorModal}
             onClose={() => setShowPrinterSelectorModal(false)}
-            restaurantName={settings?.restaurantName?.trim() || 'M Town'}
+            restaurantName={settings?.restaurantName?.trim() || 'FlowPOS'}
             onPrinterSaved={(updated) => {
               setCurrentDevicePrinter(updated.frontDeskPrinterName || updated.windowsPrinterName || '');
             }}

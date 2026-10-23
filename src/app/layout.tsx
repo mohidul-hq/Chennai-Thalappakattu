@@ -17,7 +17,7 @@ const poppins = Poppins({
 
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await getSettings();
-  const title = settings?.restaurantName?.trim() || "M Town";
+  const title = settings?.restaurantName?.trim() || "FlowPOS";
   const description = `Discover the delicious menu at ${title}. Authentic and fresh food.`;
   const image = settings?.frontPageImage || "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a";
 
@@ -70,7 +70,7 @@ export default async function RootLayout({
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Restaurant",
-    "name": settings?.restaurantName?.trim() || "M Town",
+    "name": settings?.restaurantName?.trim() || "FlowPOS",
     "image": settings?.frontPageImage || "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a",
     "telephone": settings?.phone || "+919933205840",
     "address": {

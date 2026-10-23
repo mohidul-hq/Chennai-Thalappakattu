@@ -67,7 +67,7 @@ interface FoodCookingScreenProps {
 
 export default function FoodCookingScreen({
   order,
-  restaurantName = 'M Town',
+  restaurantName = 'FlowPOS',
   restaurantPhone,
   onClose,
   onExploreMore,

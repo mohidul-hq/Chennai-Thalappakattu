@@ -28,7 +28,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const pathname = usePathname();
   const router = useRouter();
   const isLoginPage = pathname === '/admin/login';
-  const [restaurantName, setRestaurantName] = useState('M Town');
+  const [restaurantName, setRestaurantName] = useState('FlowPOS');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
   const [timeString, setTimeString] = useState<string>('');
@@ -36,7 +36,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   useEffect(() => {
     getSettings().then((settings) => {
-      setRestaurantName(settings?.restaurantName?.trim() || 'M Town');
+      setRestaurantName(settings?.restaurantName?.trim() || 'FlowPOS');
     }).catch(() => {});
 
     if (isLoginPage) return;

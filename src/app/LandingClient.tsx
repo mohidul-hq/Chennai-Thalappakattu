@@ -76,7 +76,7 @@ export default function LandingClient({
     return [...popular, ...specials, ...others].slice(0, 10);
   }, [popularItems, items]);
 
-  const brandName = settings?.restaurantName?.trim() || 'M Town';
+  const brandName = settings?.restaurantName?.trim() || 'FlowPOS';
 
   return (
     <div className="w-full bg-[#f9fafb] dark:bg-[#09090b] text-foreground min-h-screen font-sans flex items-center justify-center">

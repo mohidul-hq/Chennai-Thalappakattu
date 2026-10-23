@@ -1614,7 +1614,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           isOpen={isTableQrModalOpen}
           onClose={() => setIsTableQrModalOpen(false)}
           tableCount={Number(tableCount) || 10}
-          restaurantName={restaurantName || 'M Town'}
+          restaurantName={restaurantName || 'FlowPOS'}
         />
       )}
     </div>

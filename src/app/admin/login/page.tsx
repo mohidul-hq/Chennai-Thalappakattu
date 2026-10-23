@@ -11,7 +11,7 @@ export default function LoginPage() {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [rememberDevice, setRememberDevice] = useState(false);
   const [showForgotHelper, setShowForgotHelper] = useState(false);
-  const [restaurantName, setRestaurantName] = useState('M Town');
+  const [restaurantName, setRestaurantName] = useState('FlowPOS');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
@@ -204,7 +204,7 @@ export default function LoginPage() {
                 required
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="you@mtown.com"
+                placeholder="you@flowpos.com"
                 className="h-11 px-3.5 rounded-lg bg-background text-foreground border border-slate-200 dark:border-slate-800 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all placeholder:text-muted-foreground/60"
               />
             </div>

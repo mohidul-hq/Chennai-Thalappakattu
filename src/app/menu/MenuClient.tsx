@@ -816,7 +816,7 @@ export default function MenuClient({
   );
 
   // Directly take hotel / restaurant name from the admin setting
-  const brandName = settings?.restaurantName?.trim() || 'M Town';
+  const brandName = settings?.restaurantName?.trim() || 'FlowPOS';
 
   const handleCategorySelect = (catName: string, e: React.MouseEvent<HTMLButtonElement>) => {
     triggerHaptic(10);
