@@ -195,7 +195,7 @@ self.addEventListener('fetch', (event) => {
             }
             return networkResponse;
           })
-          .catch(() => cachedResponse);
+          .catch(() => cachedResponse || new Response(null, { status: 504, statusText: 'Gateway Timeout' }));
 
         return cachedResponse || fetchPromise;
       })
@@ -217,7 +217,7 @@ self.addEventListener('fetch', (event) => {
               }
               return res;
             })
-            .catch(() => cached)
+            .catch(() => cached || new Response(null, { status: 504, statusText: 'Gateway Timeout' }))
         );
       })
     );

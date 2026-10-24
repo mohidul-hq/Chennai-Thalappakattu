@@ -15,11 +15,11 @@ function getOutletMigrationFilePath(baseName: string, outletId: string): string 
       `${baseName}.chennai-thala.json`,
     ];
     for (const cand of candidates) {
-      const p = path.join(/*turbopackIgnore: true*/ process.cwd(), cand);
+      const p = path.join(process.cwd(), cand);
       if (fsSync.existsSync(p)) return p;
     }
   }
-  return path.join(/*turbopackIgnore: true*/ process.cwd(), `${baseName}.json`);
+  return path.join(process.cwd(), `${baseName}.json`);
 }
 
 export async function runAutoMigration(outletId: string = 'shifa-hotel'): Promise<{

@@ -71,14 +71,27 @@ function getOutletScopedFilePath(baseName: string): string {
       `${baseName}.chennai-thala.json`,
     ];
     for (const cand of candidates) {
-      const p = path.join(/*turbopackIgnore: true*/ process.cwd(), cand);
+      const p = path.join(process.cwd(), cand);
       if (fsSync.existsSync(p)) {
         return p;
       }
     }
   }
-  return path.join(/*turbopackIgnore: true*/ process.cwd(), `${baseName}.json`);
+  return path.join(process.cwd(), `${baseName}.json`);
 }
+
+// Explicit static references for Next.js NFT output file tracing in AWS Lambda
+const _TRACED_BUNDLED_JSONS = [
+  path.join(process.cwd(), 'data.json'),
+  path.join(process.cwd(), 'data.Chennai-Thalappakattu.json'),
+  path.join(process.cwd(), 'data.chennai-thala.json'),
+  path.join(process.cwd(), 'orders.json'),
+  path.join(process.cwd(), 'orders.Chennai-Thalappakattu.json'),
+  path.join(process.cwd(), 'orders.chennai-thala.json'),
+  path.join(process.cwd(), 'daily_reports.json'),
+  path.join(process.cwd(), 'daily_reports.Chennai-Thalappakattu.json'),
+  path.join(process.cwd(), 'daily_reports.chennai-thala.json'),
+];
 
 const getDbPath = () => getOutletScopedFilePath('data');
 const getOrdersDbPath = () => getOutletScopedFilePath('orders');
@@ -324,18 +337,56 @@ async function getDb(): Promise<any> {
 
   if (!redis) {
     try {
-      const stats = await fs.stat(getDbPath());
-      if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
-        return dbMemoryCache.data;
+      const dbPath = getDbPath();
+      if (fsSync.existsSync(dbPath)) {
+        const stats = await fs.stat(dbPath);
+        if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
+          return dbMemoryCache.data;
+        }
+        const localData = await fs.readFile(dbPath, 'utf-8');
+        const parsed = JSON.parse(localData);
+        dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
+        return parsed;
       }
-      const localData = await fs.readFile(getDbPath(), 'utf-8');
-      const parsed = JSON.parse(localData);
-      dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
-      return parsed;
+
+      // Fallback: base data.json
+      const fallbackPath = path.join(process.cwd(), 'data.json');
+      if (fsSync.existsSync(fallbackPath)) {
+        const stats = await fs.stat(fallbackPath);
+        if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
+          return dbMemoryCache.data;
+        }
+        const localData = await fs.readFile(fallbackPath, 'utf-8');
+        const parsed = JSON.parse(localData);
+        dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
+        return parsed;
+      }
     } catch (err) {
+      console.warn('[getDb] Error reading database file from disk:', err);
       if (dbMemoryCache) return dbMemoryCache.data;
-      throw err;
     }
+
+    if (dbMemoryCache) return dbMemoryCache.data;
+
+    // Safety fallback: if no file could be read, return a default catalog so RSC doesn't crash with 500
+    const fallbackDb = {
+      categories: [
+        { id: 1, name: "BIRYANI", status: "Active" },
+        { id: 2, name: "NON-VEG STARTERS", status: "Active" },
+        { id: 3, name: "CHICKEN GRAVY", status: "Active" }
+      ],
+      items: [],
+      settings: {
+        restaurantName: outletId === 'Chennai-Thalappakattu' || outletId === 'chennai-thala' ? 'Chennai Thalappakattu' : 'Restaurant',
+        currency: '₹',
+        tablesCount: 20,
+        isOrderingEnabled: true,
+        enableGst: false,
+        enableServiceCharge: false
+      }
+    };
+    dbMemoryCache = { data: fallbackDb, mtimeMs: Date.now() };
+    return fallbackDb;
   }
 
   try {
@@ -344,7 +395,10 @@ async function getDb(): Promise<any> {
       const parsed = JSON.parse(rawData);
       if (parsed.settings?.restaurantName === 'Shifa Hotel' || parsed.settings?.restaurantName === 'SHIFA HOTEL') {
         try {
-          const localData = await fs.readFile(getDbPath(), 'utf-8');
+          const dbPath = getDbPath();
+          const localData = fsSync.existsSync(dbPath)
+            ? await fs.readFile(dbPath, 'utf-8')
+            : await fs.readFile(path.join(process.cwd(), 'data.json'), 'utf-8');
           const localParsed = JSON.parse(localData);
           parsed.settings.restaurantName = localParsed.settings?.restaurantName || 'Hotel Name';
           await redis.set(dbKey(), JSON.stringify(parsed));
@@ -353,18 +407,47 @@ async function getDb(): Promise<any> {
       return parsed;
     }
     
-    // If Redis has no data for this restaurant yet (first run), seed from data.json
-    const localData = await fs.readFile(getDbPath(), 'utf-8');
-    const parsedData = JSON.parse(localData);
-    await redis.set(dbKey(), JSON.stringify(parsedData));
-    return parsedData;
+    // If Redis has no data for this restaurant yet (first run), seed from file
+    try {
+      const dbPath = getDbPath();
+      const localData = fsSync.existsSync(dbPath)
+        ? await fs.readFile(dbPath, 'utf-8')
+        : await fs.readFile(path.join(process.cwd(), 'data.json'), 'utf-8');
+      const parsedData = JSON.parse(localData);
+      await redis.set(dbKey(), JSON.stringify(parsedData));
+      return parsedData;
+    } catch {
+      return {
+        categories: [],
+        items: [],
+        settings: {
+          restaurantName: 'Hotel Name',
+          currency: '₹',
+          tablesCount: 20,
+          isOrderingEnabled: true,
+        }
+      };
+    }
   } catch (error) {
     console.error("Redis Error in getDb, falling back to local file:", error);
     try {
-      const localData = await fs.readFile(getDbPath(), 'utf-8');
+      const dbPath = getDbPath();
+      const localData = fsSync.existsSync(dbPath)
+        ? await fs.readFile(dbPath, 'utf-8')
+        : await fs.readFile(path.join(process.cwd(), 'data.json'), 'utf-8');
       return JSON.parse(localData);
     } catch {
-      throw new Error("Failed to connect or read from database.");
+      if (dbMemoryCache) return dbMemoryCache.data;
+      return {
+        categories: [],
+        items: [],
+        settings: {
+          restaurantName: 'Hotel Name',
+          currency: '₹',
+          tablesCount: 20,
+          isOrderingEnabled: true,
+        }
+      };
     }
   }
 }
@@ -1032,11 +1115,35 @@ async function getOrdersInternal(skipShiftCheck = false): Promise<any[]> {
     }
   } else {
     try {
-      const stats = await fs.stat(getOrdersDbPath());
+      const ordersPath = getOrdersDbPath();
+      if (!fsSync.existsSync(ordersPath)) {
+        const fallbackPath = path.join(process.cwd(), 'orders.json');
+        if (fsSync.existsSync(fallbackPath)) {
+          const stats = await fs.stat(fallbackPath);
+          if (ordersMemoryCache && ordersMemoryCache.mtimeMs === stats.mtimeMs) {
+            return ordersMemoryCache.orders;
+          }
+          const data = await fs.readFile(fallbackPath, 'utf-8');
+          const orders: any[] = JSON.parse(data);
+          const ordersById = new Map<string, any>();
+          orders.forEach((o) => {
+            if (o?.id) ordersById.set(o.id, o);
+          });
+          ordersMemoryCache = {
+            orders,
+            ordersById,
+            mtimeMs: stats.mtimeMs,
+            badgeCounts: computeBadgeCounts(orders),
+          };
+          return orders;
+        }
+        return ordersMemoryCache?.orders || [];
+      }
+      const stats = await fs.stat(ordersPath);
       if (ordersMemoryCache && ordersMemoryCache.mtimeMs === stats.mtimeMs) {
         return ordersMemoryCache.orders;
       }
-      const data = await fs.readFile(getOrdersDbPath(), 'utf-8');
+      const data = await fs.readFile(ordersPath, 'utf-8');
       const orders: any[] = JSON.parse(data);
       const ordersById = new Map<string, any>();
       orders.forEach((o) => {
@@ -2981,8 +3088,16 @@ export async function getDailyReportsStore(): Promise<DailyReportsStore> {
     }
   } else {
     try {
-      const raw = await fs.readFile(getDailyReportsPath(), 'utf-8');
-      return JSON.parse(raw);
+      const reportsPath = getDailyReportsPath();
+      if (fsSync.existsSync(reportsPath)) {
+        const raw = await fs.readFile(reportsPath, 'utf-8');
+        return JSON.parse(raw);
+      }
+      const fallbackReportsPath = path.join(process.cwd(), 'daily_reports.json');
+      if (fsSync.existsSync(fallbackReportsPath)) {
+        const raw = await fs.readFile(fallbackReportsPath, 'utf-8');
+        return JSON.parse(raw);
+      }
     } catch {
       // return default
     }
