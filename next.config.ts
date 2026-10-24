@@ -1,6 +1,9 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  outputFileTracingIncludes: {
+    '/**': ['./*.json', './data*.json', './orders*.json', './daily_reports*.json'],
+  },
   images: {
     formats: ['image/avif', 'image/webp'],
     qualities: [75, 85, 90],

@@ -1,6 +1,7 @@
 'use server'
 
 import fs from 'fs/promises';
+import fsSync from 'fs';
 import path from 'path';
 import os from 'os';
 import { exec, execFile } from 'child_process';
@@ -8,6 +9,7 @@ import util from 'util';
 import { revalidatePath } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import crypto from 'crypto';
+import { AsyncLocalStorage } from 'async_hooks';
 import Redis from 'ioredis';
 import sharp from 'sharp';
 import {
@@ -42,7 +44,103 @@ export type { DailyReportSummary, DailyReportsStore };
 const execPromise = util.promisify(exec);
 const execFilePromise = util.promisify(execFile);
 
-const DB_PATH = path.join(process.cwd(), 'data.json');
+/**
+ * Returns the unique key prefix for this restaurant/project.
+ * Safe fallback to 'shifa-hotel' so missing env does not crash the server in production.
+ */
+function getActiveOutletId(): string {
+  return process.env.RESTAURANT_ID || 'shifa-hotel';
+}
+
+export async function getOutletId(): Promise<string> {
+  return getActiveOutletId();
+}
+
+function getRedisPrefix(): string {
+  return getActiveOutletId();
+}
+
+function isChennaiThalaOutlet(outletId?: string): boolean {
+  const id = (outletId || getActiveOutletId()).toLowerCase();
+  return id === 'chennai-thalappakattu' || id === 'chennai-thala' || id.includes('thalappakattu') || id.includes('chennai');
+}
+
+/**
+ * Returns the effective path for reading and writing files.
+ * On Vercel / AWS Lambda, process.cwd() is read-only, but os.tmpdir() is writable.
+ * We seed the file from process.cwd() to os.tmpdir() on first read or write, ensuring
+ * that writes persist across invocations on that runtime without throwing EROFS.
+ */
+function getEffectiveFilePath(targetPath: string, autoSeed: boolean = true): string {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    const filename = path.basename(targetPath);
+    const tmpPath = path.join(os.tmpdir(), filename);
+    if (fsSync.existsSync(tmpPath)) {
+      return tmpPath;
+    }
+    if (autoSeed && fsSync.existsSync(targetPath)) {
+      try {
+        const content = fsSync.readFileSync(targetPath);
+        fsSync.writeFileSync(tmpPath, content);
+        return tmpPath;
+      } catch (e) {
+        return targetPath;
+      }
+    }
+    return tmpPath;
+  }
+  return targetPath;
+}
+
+function getOutletScopedFilePath(baseName: string): string {
+  const outletId = getActiveOutletId();
+  if (isChennaiThalaOutlet(outletId)) {
+    const candidates = [
+      path.join(process.cwd(), `${baseName}.Chennai-Thalappakattu.json`),
+      path.join(process.cwd(), `${baseName}.chennai-thala.json`),
+    ];
+    for (const cand of candidates) {
+      const eff = getEffectiveFilePath(cand, false);
+      if (fsSync.existsSync(eff) || fsSync.existsSync(cand)) {
+        return cand;
+      }
+    }
+    return candidates[0];
+  }
+
+  if (outletId && outletId !== 'shifa-hotel') {
+    const candidates = [
+      path.join(process.cwd(), `${baseName}.${outletId}.json`),
+      path.join(process.cwd(), `${baseName}.${outletId.toLowerCase()}.json`),
+      path.join(process.cwd(), `${baseName}.${outletId.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`),
+    ];
+    for (const cand of candidates) {
+      const eff = getEffectiveFilePath(cand, false);
+      if (fsSync.existsSync(eff) || fsSync.existsSync(cand)) {
+        return cand;
+      }
+    }
+  }
+  return path.join(process.cwd(), `${baseName}.json`);
+}
+
+// Explicit static references for Next.js NFT output file tracing in AWS Lambda
+const _TRACED_BUNDLED_JSONS = [
+  path.join(process.cwd(), 'data.json'),
+  path.join(process.cwd(), 'data.Chennai-Thalappakattu.json'),
+  path.join(process.cwd(), 'data.chennai-thala.json'),
+  path.join(process.cwd(), 'orders.json'),
+  path.join(process.cwd(), 'orders.Chennai-Thalappakattu.json'),
+  path.join(process.cwd(), 'orders.chennai-thala.json'),
+  path.join(process.cwd(), 'daily_reports.json'),
+  path.join(process.cwd(), 'daily_reports.Chennai-Thalappakattu.json'),
+  path.join(process.cwd(), 'daily_reports.chennai-thala.json'),
+];
+
+const getDbPath = () => getOutletScopedFilePath('data');
+const getOrdersDbPath = () => getOutletScopedFilePath('orders');
+const getOrdersHistoryPath = () => getOutletScopedFilePath('orders_history');
+const getDailyReportsPath = () => getOutletScopedFilePath('daily_reports');
 
 // Initialize Redis connection
 // We create the instance outside the function so it can be reused across invocations
@@ -56,7 +154,10 @@ const redis = process.env.REDIS_URL
     })
   : null;
 
-// Enterprise mutex: serializes concurrent writes in-process and supports distributed Redis locking in multi-instance deployments
+const lockStorage = new AsyncLocalStorage<Set<string>>();
+
+// Enterprise mutex: serializes concurrent writes in-process, re-entrant per execution context,
+// and supports distributed Redis locking in multi-instance deployments
 class AsyncMutex {
   private queue: Promise<void> = Promise.resolve();
   private name: string;
@@ -66,6 +167,12 @@ class AsyncMutex {
   }
 
   async runExclusive<T>(fn: () => Promise<T>, timeoutMs = 15000): Promise<T> {
+    const heldLocks = lockStorage.getStore();
+    if (heldLocks && heldLocks.has(this.name)) {
+      // Re-entrant call from the same async execution context: execute directly without deadlocking
+      return await fn();
+    }
+
     let release: () => void;
     const next = new Promise<void>((resolve) => {
       release = resolve;
@@ -117,7 +224,9 @@ class AsyncMutex {
         }
 
         try {
-          return await fn();
+          const nextHeld = new Set(heldLocks || []);
+          nextHeld.add(this.name);
+          return await lockStorage.run(nextHeld, () => fn());
         } finally {
           if (redis && redisLockId) {
             try {
@@ -154,16 +263,18 @@ const ordersLock = new AsyncMutex('orders');
 /**
  * Atomically writes data to disk using temporary file + rename.
  * Guaranteed resilience on Windows NTFS against transient antivirus / file indexer locks.
- * Safe in serverless and read-only container filesystems (e.g. Vercel, AWS Lambda).
+ * Writes to writable /tmp storage on Vercel/AWS Lambda without throwing EROFS.
  */
 async function atomicWriteFile(filePath: string, data: string | Buffer): Promise<void> {
-  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
-    // Disk write safely skipped in read-only cloud lambda containers
-    return;
+  const target = getEffectiveFilePath(filePath, false);
+  const dir = path.dirname(target);
+  if (!fsSync.existsSync(dir)) {
+    try {
+      await fs.mkdir(dir, { recursive: true });
+    } catch {}
   }
 
-  const dir = path.dirname(filePath);
-  const tempFile = path.join(dir, `.${path.basename(filePath)}.tmp-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`);
+  const tempFile = path.join(dir, `.${path.basename(target)}.tmp-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`);
   try {
     await fs.writeFile(tempFile, data, 'utf-8');
 
@@ -172,7 +283,7 @@ async function atomicWriteFile(filePath: string, data: string | Buffer): Promise
     let lastErr: any = null;
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        await fs.rename(tempFile, filePath);
+        await fs.rename(tempFile, target);
         renamed = true;
         break;
       } catch (err: any) {
@@ -187,11 +298,11 @@ async function atomicWriteFile(filePath: string, data: string | Buffer): Promise
 
     if (!renamed) {
       // Fallback direct write if rename consistently blocked on Windows
-      await fs.writeFile(filePath, data, 'utf-8');
+      await fs.writeFile(target, data, 'utf-8');
     }
   } catch (err: any) {
     if (err.code === 'EROFS' || err.code === 'EACCES' || err.code === 'EPERM') {
-      console.warn(`[atomicWriteFile] Filesystem write skipped (${err.code}):`, filePath);
+      console.warn(`[atomicWriteFile] Filesystem write skipped (${err.code}):`, target);
       return;
     }
     throw err;
@@ -200,6 +311,23 @@ async function atomicWriteFile(filePath: string, data: string | Buffer): Promise
       await fs.unlink(tempFile);
     } catch {
       // ignore cleanup error
+    }
+  }
+}
+
+async function writeOutletFiles(baseName: string, dataStr: string): Promise<void> {
+  const primaryPath = getOutletScopedFilePath(baseName);
+  await atomicWriteFile(primaryPath, dataStr);
+
+  // If Chennai Thalappakattu outlet, sync both naming variants
+  if (isChennaiThalaOutlet()) {
+    const p1 = path.join(process.cwd(), `${baseName}.Chennai-Thalappakattu.json`);
+    const p2 = path.join(process.cwd(), `${baseName}.chennai-thala.json`);
+    if (primaryPath !== p1) {
+      await atomicWriteFile(p1, dataStr);
+    }
+    if (primaryPath !== p2) {
+      await atomicWriteFile(p2, dataStr);
     }
   }
 }
@@ -231,28 +359,10 @@ export async function isCurrentUserAdmin(): Promise<boolean> {
   }
 }
 
-/**
- * Returns the unique key prefix for this restaurant/project.
- * Safe fallback to 'shifa-hotel' so missing env does not crash the server in production.
- */
-function getActiveOutletId(): string {
-  return process.env.RESTAURANT_ID || 'shifa-hotel';
-}
-
-export async function getOutletId(): Promise<string> {
-  return getActiveOutletId();
-}
-
-function getRedisPrefix(): string {
-  return getActiveOutletId();
-}
-
 // Pre-built key helpers — call these inside any function that touches Redis
 const dbKey = () => `${getRedisPrefix()}:restaurant_db`;
 const loginKey = (ip: string) => `${getRedisPrefix()}:login_attempts:${ip}`;
 
-const ORDERS_DB_PATH = path.join(process.cwd(), 'orders.json');
-const ORDERS_HISTORY_PATH = path.join(process.cwd(), 'orders_history.json');
 const ordersKey = () => `${getRedisPrefix()}:orders_list`;
 const latestOrderTimeKey = () => `${getRedisPrefix()}:latest_order_time`;
 
@@ -290,18 +400,56 @@ async function getDb(): Promise<any> {
 
   if (!redis) {
     try {
-      const stats = await fs.stat(DB_PATH);
-      if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
-        return dbMemoryCache.data;
+      const dbPath = getEffectiveFilePath(getDbPath());
+      if (fsSync.existsSync(dbPath)) {
+        const stats = await fs.stat(dbPath);
+        if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
+          return dbMemoryCache.data;
+        }
+        const localData = await fs.readFile(dbPath, 'utf-8');
+        const parsed = JSON.parse(localData);
+        dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
+        return parsed;
       }
-      const localData = await fs.readFile(DB_PATH, 'utf-8');
-      const parsed = JSON.parse(localData);
-      dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
-      return parsed;
+
+      // Fallback: base data.json
+      const fallbackPath = getEffectiveFilePath(path.join(process.cwd(), 'data.json'));
+      if (fsSync.existsSync(fallbackPath)) {
+        const stats = await fs.stat(fallbackPath);
+        if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
+          return dbMemoryCache.data;
+        }
+        const localData = await fs.readFile(fallbackPath, 'utf-8');
+        const parsed = JSON.parse(localData);
+        dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
+        return parsed;
+      }
     } catch (err) {
+      console.warn('[getDb] Error reading database file from disk:', err);
       if (dbMemoryCache) return dbMemoryCache.data;
-      throw err;
     }
+
+    if (dbMemoryCache) return dbMemoryCache.data;
+
+    // Safety fallback: if no file could be read, return a default catalog so RSC doesn't crash with 500
+    const fallbackDb = {
+      categories: [
+        { id: 1, name: "BIRYANI", status: "Active" },
+        { id: 2, name: "NON-VEG STARTERS", status: "Active" },
+        { id: 3, name: "CHICKEN GRAVY", status: "Active" }
+      ],
+      items: [],
+      settings: {
+        restaurantName: outletId === 'Chennai-Thalappakattu' || outletId === 'chennai-thala' ? 'Chennai Thalappakattu' : 'Restaurant',
+        currency: '₹',
+        tablesCount: 20,
+        isOrderingEnabled: true,
+        enableGst: false,
+        enableServiceCharge: false
+      }
+    };
+    dbMemoryCache = { data: fallbackDb, mtimeMs: Date.now() };
+    return fallbackDb;
   }
 
   try {
@@ -310,7 +458,10 @@ async function getDb(): Promise<any> {
       const parsed = JSON.parse(rawData);
       if (parsed.settings?.restaurantName === 'Shifa Hotel' || parsed.settings?.restaurantName === 'SHIFA HOTEL') {
         try {
-          const localData = await fs.readFile(DB_PATH, 'utf-8');
+          const dbPath = getEffectiveFilePath(getDbPath());
+          const localData = fsSync.existsSync(dbPath)
+            ? await fs.readFile(dbPath, 'utf-8')
+            : await fs.readFile(getEffectiveFilePath(path.join(process.cwd(), 'data.json')), 'utf-8');
           const localParsed = JSON.parse(localData);
           parsed.settings.restaurantName = localParsed.settings?.restaurantName || 'Hotel Name';
           await redis.set(dbKey(), JSON.stringify(parsed));
@@ -319,18 +470,47 @@ async function getDb(): Promise<any> {
       return parsed;
     }
     
-    // If Redis has no data for this restaurant yet (first run), seed from data.json
-    const localData = await fs.readFile(DB_PATH, 'utf-8');
-    const parsedData = JSON.parse(localData);
-    await redis.set(dbKey(), JSON.stringify(parsedData));
-    return parsedData;
+    // If Redis has no data for this restaurant yet (first run), seed from file
+    try {
+      const dbPath = getEffectiveFilePath(getDbPath());
+      const localData = fsSync.existsSync(dbPath)
+        ? await fs.readFile(dbPath, 'utf-8')
+        : await fs.readFile(getEffectiveFilePath(path.join(process.cwd(), 'data.json')), 'utf-8');
+      const parsedData = JSON.parse(localData);
+      await redis.set(dbKey(), JSON.stringify(parsedData));
+      return parsedData;
+    } catch {
+      return {
+        categories: [],
+        items: [],
+        settings: {
+          restaurantName: 'Hotel Name',
+          currency: '₹',
+          tablesCount: 20,
+          isOrderingEnabled: true,
+        }
+      };
+    }
   } catch (error) {
     console.error("Redis Error in getDb, falling back to local file:", error);
     try {
-      const localData = await fs.readFile(DB_PATH, 'utf-8');
+      const dbPath = getEffectiveFilePath(getDbPath());
+      const localData = fsSync.existsSync(dbPath)
+        ? await fs.readFile(dbPath, 'utf-8')
+        : await fs.readFile(getEffectiveFilePath(path.join(process.cwd(), 'data.json')), 'utf-8');
       return JSON.parse(localData);
     } catch {
-      throw new Error("Failed to connect or read from database.");
+      if (dbMemoryCache) return dbMemoryCache.data;
+      return {
+        categories: [],
+        items: [],
+        settings: {
+          restaurantName: 'Hotel Name',
+          currency: '₹',
+          tablesCount: 20,
+          isOrderingEnabled: true,
+        }
+      };
     }
   }
 }
@@ -350,20 +530,17 @@ async function saveDb(data: any): Promise<void> {
   }
 
   if (!redis) {
-    await dbLock.runExclusive(async () => {
-      const jsonStr = JSON.stringify(data, null, 2);
-      try {
-        await atomicWriteFile(DB_PATH, jsonStr);
-        const stats = await fs.stat(DB_PATH);
-        dbMemoryCache = { data, mtimeMs: stats.mtimeMs };
-      } catch (err: any) {
-        if (err.code !== 'EROFS' && err.code !== 'EACCES') {
-          console.warn('saveDb disk write warning:', err?.message || err);
-        }
-        dbMemoryCache = { data, mtimeMs: Date.now() };
+    const jsonStr = JSON.stringify(data, null, 2);
+    try {
+      await writeOutletFiles('data', jsonStr);
+      dbMemoryCache = { data, mtimeMs: Date.now() };
+    } catch (err: any) {
+      if (err.code !== 'EROFS' && err.code !== 'EACCES') {
+        console.warn('saveDb disk write warning:', err?.message || err);
       }
-      catalogVersion = Date.now();
-    });
+      dbMemoryCache = { data, mtimeMs: Date.now() };
+    }
+    catalogVersion = Date.now();
     return;
   }
 
@@ -581,7 +758,10 @@ export async function addCategory(name: string) {
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     if (!db.categories) db.categories = [];
-    const newId = db.categories.length > 0 ? Math.max(...db.categories.map((c: any) => c.id)) + 1 : 1;
+    const numericIds = db.categories
+      .map((c: any) => Number(c.id))
+      .filter((n: number) => !isNaN(n) && Number.isFinite(n));
+    const newId = numericIds.length > 0 ? Math.max(...numericIds) + 1 : 1;
     const newCat = { id: newId, name: String(name || '').trim(), status: 'Active' };
     db.categories.push(newCat);
     await saveDb(db);
@@ -590,14 +770,20 @@ export async function addCategory(name: string) {
   revalidatePath('/menu');
   revalidatePath('/admin');
   revalidatePath('/admin/categories');
+  revalidatePath('/admin/pos');
 }
 
-export async function deleteCategory(id: number) {
+export async function deleteCategory(id: number | string) {
   await assertAdminSession();
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     if (db.categories) {
-      db.categories = db.categories.filter((c: any) => c.id !== id);
+      const numId = Number(id);
+      const hasValidNum = !isNaN(numId) && Number.isFinite(numId);
+      db.categories = db.categories.filter((c: any) => {
+        const isMatch = (hasValidNum && Number(c.id) === numId) || String(c.id) === String(id);
+        return !isMatch;
+      });
       await saveDb(db);
     }
   });
@@ -605,14 +791,20 @@ export async function deleteCategory(id: number) {
   revalidatePath('/menu');
   revalidatePath('/admin');
   revalidatePath('/admin/categories');
+  revalidatePath('/admin/pos');
 }
 
-export async function updateCategory(id: number, data: any) {
+export async function updateCategory(id: number | string, data: any) {
   await assertAdminSession();
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     if (db.categories) {
-      db.categories = db.categories.map((c: any) => (c.id === id ? { ...c, ...data } : c));
+      const numId = Number(id);
+      const hasValidNum = !isNaN(numId) && Number.isFinite(numId);
+      db.categories = db.categories.map((c: any) => {
+        const isMatch = (hasValidNum && Number(c.id) === numId) || String(c.id) === String(id);
+        return isMatch ? { ...c, ...data, id: c.id } : c;
+      });
       await saveDb(db);
     }
   });
@@ -620,6 +812,7 @@ export async function updateCategory(id: number, data: any) {
   revalidatePath('/menu');
   revalidatePath('/admin');
   revalidatePath('/admin/categories');
+  revalidatePath('/admin/pos');
 }
 
 export async function reorderCategories(orderedIds: number[]) {
@@ -631,13 +824,13 @@ export async function reorderCategories(orderedIds: number[]) {
     
     // Sort according to orderedIds
     for (const id of orderedIds) {
-      const cat = db.categories.find((c: any) => c.id === id);
+      const cat = db.categories.find((c: any) => Number(c.id) === Number(id));
       if (cat) sortedCategories.push(cat);
     }
     
     // Append any categories that weren't in the orderedIds list just in case
     for (const cat of db.categories) {
-      if (!orderedIds.includes(cat.id)) sortedCategories.push(cat);
+      if (!orderedIds.includes(Number(cat.id))) sortedCategories.push(cat);
     }
     
     db.categories = sortedCategories;
@@ -647,6 +840,7 @@ export async function reorderCategories(orderedIds: number[]) {
   revalidatePath('/menu');
   revalidatePath('/admin');
   revalidatePath('/admin/categories');
+  revalidatePath('/admin/pos');
 }
 
 export async function addItem(itemData: any) {
@@ -654,7 +848,10 @@ export async function addItem(itemData: any) {
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     if (!db.items) db.items = [];
-    const newId = db.items.length > 0 ? Math.max(...db.items.map((i: any) => i.id)) + 1 : 1;
+    const numericIds = db.items
+      .map((i: any) => Number(i.id))
+      .filter((n: number) => !isNaN(n) && Number.isFinite(n));
+    const newId = numericIds.length > 0 ? Math.max(...numericIds) + 1 : 1;
     const newItem = { id: newId, ...itemData };
     db.items.push(newItem);
     await saveDb(db);
@@ -663,15 +860,39 @@ export async function addItem(itemData: any) {
   revalidatePath('/menu');
   revalidatePath('/admin');
   revalidatePath('/admin/menu-items');
+  revalidatePath('/admin/pos');
 }
 
-export async function updateMenuItem(id: number, itemData: any) {
+export async function updateMenuItem(id: number | string, itemData: any) {
   await assertAdminSession();
   try {
     await dbLock.runExclusive(async () => {
       const db = await getDb();
       if (db.items) {
-        db.items = db.items.map((i: any) => (i.id === id ? { ...i, ...itemData } : i));
+        const numId = Number(id);
+        const hasValidNum = !isNaN(numId) && Number.isFinite(numId);
+        let found = false;
+        db.items = db.items.map((i: any) => {
+          const isMatch = (hasValidNum && Number(i.id) === numId) || String(i.id) === String(id);
+          if (isMatch) {
+            found = true;
+            return { ...i, ...itemData, id: i.id };
+          }
+          return i;
+        });
+
+        // Resilient fallback: match by name if ID was modified or mismatch
+        if (!found && itemData?.name) {
+          const targetName = String(itemData.name).trim().toLowerCase();
+          db.items = db.items.map((i: any) => {
+            if (String(i.name || '').trim().toLowerCase() === targetName) {
+              found = true;
+              return { ...i, ...itemData, id: i.id };
+            }
+            return i;
+          });
+        }
+
         await saveDb(db);
       }
     });
@@ -679,18 +900,24 @@ export async function updateMenuItem(id: number, itemData: any) {
     revalidatePath('/menu');
     revalidatePath('/admin');
     revalidatePath('/admin/menu-items');
+    revalidatePath('/admin/pos');
   } catch (error: any) {
-    console.error("Error in updateItem:", error);
+    console.error("Error in updateMenuItem:", error);
     throw new Error("Failed to update item on the server.");
   }
 }
 
-export async function deleteItem(id: number) {
+export async function deleteItem(id: number | string) {
   await assertAdminSession();
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     if (db.items) {
-      db.items = db.items.filter((i: any) => i.id !== id);
+      const numId = Number(id);
+      const hasValidNum = !isNaN(numId) && Number.isFinite(numId);
+      db.items = db.items.filter((i: any) => {
+        const isMatch = (hasValidNum && Number(i.id) === numId) || String(i.id) === String(id);
+        return !isMatch;
+      });
       await saveDb(db);
     }
   });
@@ -698,6 +925,7 @@ export async function deleteItem(id: number) {
   revalidatePath('/menu');
   revalidatePath('/admin');
   revalidatePath('/admin/menu-items');
+  revalidatePath('/admin/pos');
 }
 
 export async function updateSettings(settingsData: any) {
@@ -793,6 +1021,10 @@ export async function uploadImage(formData: FormData) {
     buffer = Buffer.from(optimized);
   } catch (sharpErr) {
     console.warn('Sharp image optimization fallback:', sharpErr);
+  }
+
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return `data:image/webp;base64,${buffer.toString('base64')}`;
   }
 
   const filename = `${Date.now()}-${crypto.randomBytes(6).toString('hex')}.webp`;
@@ -1000,11 +1232,35 @@ async function getOrdersInternal(skipShiftCheck = false): Promise<any[]> {
     }
   } else {
     try {
-      const stats = await fs.stat(ORDERS_DB_PATH);
+      const ordersPath = getEffectiveFilePath(getOrdersDbPath());
+      if (!fsSync.existsSync(ordersPath)) {
+        const fallbackPath = getEffectiveFilePath(path.join(process.cwd(), 'orders.json'));
+        if (fsSync.existsSync(fallbackPath)) {
+          const stats = await fs.stat(fallbackPath);
+          if (ordersMemoryCache && ordersMemoryCache.mtimeMs === stats.mtimeMs) {
+            return ordersMemoryCache.orders;
+          }
+          const data = await fs.readFile(fallbackPath, 'utf-8');
+          const orders: any[] = JSON.parse(data);
+          const ordersById = new Map<string, any>();
+          orders.forEach((o) => {
+            if (o?.id) ordersById.set(o.id, o);
+          });
+          ordersMemoryCache = {
+            orders,
+            ordersById,
+            mtimeMs: stats.mtimeMs,
+            badgeCounts: computeBadgeCounts(orders),
+          };
+          return orders;
+        }
+        return ordersMemoryCache?.orders || [];
+      }
+      const stats = await fs.stat(ordersPath);
       if (ordersMemoryCache && ordersMemoryCache.mtimeMs === stats.mtimeMs) {
         return ordersMemoryCache.orders;
       }
-      const data = await fs.readFile(ORDERS_DB_PATH, 'utf-8');
+      const data = await fs.readFile(ordersPath, 'utf-8');
       const orders: any[] = JSON.parse(data);
       const ordersById = new Map<string, any>();
       orders.forEach((o) => {
@@ -1066,7 +1322,8 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
   try {
     let existingHistory: any[] = [];
     try {
-      const data = await fs.readFile(ORDERS_HISTORY_PATH, 'utf-8');
+      const historyFile = getEffectiveFilePath(getOrdersHistoryPath());
+      const data = await fs.readFile(historyFile, 'utf-8');
       existingHistory = JSON.parse(data);
       if (!Array.isArray(existingHistory)) existingHistory = [];
     } catch {
@@ -1080,7 +1337,7 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
       // Keep up to 10,000 historical orders permanently accessible on disk
       const bounded = merged.slice(0, 10000);
       try {
-        await atomicWriteFile(ORDERS_HISTORY_PATH, JSON.stringify(bounded));
+        await atomicWriteFile(getOrdersHistoryPath(), JSON.stringify(bounded));
       } catch (err: any) {
         if (err.code !== 'EROFS' && err.code !== 'EACCES') {
           console.warn('appendToOrdersHistory disk write warning:', err?.message || err);
@@ -1106,7 +1363,8 @@ async function getArchivedOrdersInternal(limit = 100): Promise<any[]> {
   }
 
   try {
-    const data = await fs.readFile(ORDERS_HISTORY_PATH, 'utf-8');
+    const historyFile = getEffectiveFilePath(getOrdersHistoryPath());
+    const data = await fs.readFile(historyFile, 'utf-8');
     const parsed = JSON.parse(data);
     return Array.isArray(parsed) ? parsed.slice(0, limit) : [];
   } catch {
@@ -1166,9 +1424,8 @@ async function saveOrders(orders: any[]): Promise<void> {
   const jsonStr = JSON.stringify(boundedOrders);
   let mtimeMs = timestamp;
   try {
-    await atomicWriteFile(ORDERS_DB_PATH, jsonStr);
-    const stats = await fs.stat(ORDERS_DB_PATH);
-    mtimeMs = stats.mtimeMs;
+    await writeOutletFiles('orders', jsonStr);
+    mtimeMs = Date.now();
   } catch (err: any) {
     if (err.code !== 'EROFS' && err.code !== 'EACCES') {
       console.warn('saveOrders disk write warning:', err?.message || err);
@@ -1227,7 +1484,13 @@ export async function placeOrderCore(
   for (const rawItem of orderData.items.slice(0, 50)) {
     const isNumericId = rawItem.id != null && !Number.isNaN(Number(rawItem.id)) && typeof rawItem.id !== 'boolean';
     const numericId = isNumericId ? Number(rawItem.id) : null;
-    const catalogItem = numericId != null ? catalogMap.get(numericId) : undefined;
+    let catalogItem = numericId != null ? catalogMap.get(numericId) : undefined;
+
+    // Resilient fallback: match by exact or lowercase item name if numeric ID didn't match
+    if (!catalogItem && rawItem.name) {
+      const cleanName = String(rawItem.name).trim().toLowerCase();
+      catalogItem = catalog.find((c: any) => String(c.name || '').trim().toLowerCase() === cleanName);
+    }
 
     let price = 0;
     let name = String(rawItem.name || 'Item').slice(0, 100);
@@ -1252,12 +1515,13 @@ export async function placeOrderCore(
     }
 
     const quantity = Math.max(1, Math.min(99, Math.floor(Number(rawItem.quantity) || 1)));
-    const finalId =
-      numericId !== null
+    const finalId = catalogItem && catalogItem.id != null
+      ? catalogItem.id
+      : (numericId !== null
         ? numericId
-        : rawItem.id != null && !Number.isNaN(rawItem.id)
-        ? String(rawItem.id)
-        : `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        : (rawItem.id != null && !Number.isNaN(rawItem.id)
+          ? String(rawItem.id)
+          : `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`));
 
     sanitizedItems.push({
       id: finalId,
@@ -2816,7 +3080,7 @@ export async function getLatestOrderTimestamp() {
     return ordersMemoryCache.mtimeMs.toString();
   }
   try {
-    const stats = await fs.stat(ORDERS_DB_PATH);
+    const stats = await fs.stat(getOrdersDbPath());
     return stats.mtimeMs.toString();
   } catch {
     return '0';
@@ -2924,7 +3188,6 @@ export async function getNextInvoiceNumber(): Promise<string> {
 // 2:00 AM NIGHT SHIFT & 7-DAY Z-REPORT SYSTEM
 // ==========================================
 
-const DAILY_REPORTS_PATH = path.join(process.cwd(), 'daily_reports.json');
 const dailyReportsKey = () => `${getRedisPrefix()}:daily_reports`;
 
 
@@ -2950,8 +3213,16 @@ export async function getDailyReportsStore(): Promise<DailyReportsStore> {
     }
   } else {
     try {
-      const raw = await fs.readFile(DAILY_REPORTS_PATH, 'utf-8');
-      return JSON.parse(raw);
+      const reportsPath = getEffectiveFilePath(getDailyReportsPath());
+      if (fsSync.existsSync(reportsPath)) {
+        const raw = await fs.readFile(reportsPath, 'utf-8');
+        return JSON.parse(raw);
+      }
+      const fallbackReportsPath = getEffectiveFilePath(path.join(process.cwd(), 'daily_reports.json'));
+      if (fsSync.existsSync(fallbackReportsPath)) {
+        const raw = await fs.readFile(fallbackReportsPath, 'utf-8');
+        return JSON.parse(raw);
+      }
     } catch {
       // return default
     }
@@ -2976,7 +3247,7 @@ async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
     await redis.set(dailyReportsKey(), JSON.stringify(store));
   } else {
     try {
-      await atomicWriteFile(DAILY_REPORTS_PATH, JSON.stringify(store, null, 2));
+      await writeOutletFiles('daily_reports', JSON.stringify(store, null, 2));
     } catch (err: any) {
       if (err.code !== 'EROFS' && err.code !== 'EACCES') {
         console.warn('saveDailyReportsStore disk write warning:', err?.message || err);
@@ -3164,6 +3435,14 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
       }
     : liveShiftReport;
 
+  // Find yesterday's report for accurate vs yesterday comparison
+  const yesterdayKey = getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000);
+  const yesterdayReport =
+    store.reports.find(r => r.dateKey === yesterdayKey) ||
+    store.reports.find(r => r.dateKey && r.dateKey !== dateKey);
+  const yesterdayRevenue = yesterdayReport?.totalRevenue || 0;
+  const yesterdayOrders = yesterdayReport?.totalOrders || 0;
+
   return {
     date: report.formattedDate,
     dateKey: report.dateKey,
@@ -3178,6 +3457,8 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
     cardRevenue: report.cardRevenue,
     totalDiscount: report.totalDiscount,
     totalTax: report.totalTax,
+    yesterdayRevenue,
+    yesterdayOrders,
     topSellingItems: (report.itemsSold || []).slice(0, 10).map((it: any) => ({
       name: it.name,
       quantity: it.quantity,
