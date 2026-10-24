@@ -1,0 +1,416 @@
+{
+  "categories": [
+    {
+      "id": 1,
+      "name": "NON-VEG STARTERS",
+      "status": "Active"
+    },
+    {
+      "id": 2,
+      "name": "CHICKEN GRAVY",
+      "status": "Active"
+    },
+    {
+      "id": 3,
+      "name": "NON-VEG RICE",
+      "status": "Active"
+    },
+    {
+      "id": 4,
+      "name": "BIRYANI",
+      "status": "Active"
+    },
+    {
+      "id": 5,
+      "name": "NON-VEG ROLL & NOODLES",
+      "status": "Active"
+    },
+    {
+      "id": 6,
+      "name": "TANDOOR SNACKS",
+      "status": "Active"
+    },
+    {
+      "id": 7,
+      "name": "EGG",
+      "status": "Active"
+    },
+    {
+      "id": 8,
+      "name": "VEG STARTERS",
+      "status": "Active"
+    },
+    {
+      "id": 9,
+      "name": "ROTI & PARATHA",
+      "status": "Active"
+    },
+    {
+      "id": 10,
+      "name": "NOODLES",
+      "status": "Active"
+    },
+    {
+      "id": 11,
+      "name": "VEG GRAVY",
+      "status": "Active"
+    },
+    {
+      "id": 12,
+      "name": "RICE",
+      "status": "Active"
+    },
+    {
+      "id": 13,
+      "name": "MUTTON SPECIALS",
+      "status": "Active"
+    },
+    {
+      "id": 14,
+      "name": "SALADS & RAITA",
+      "status": "Active"
+    },
+    {
+      "id": 15,
+      "name": "BIRYANI FAMILY PACKS",
+      "status": "Active"
+    }
+  ],
+  "items": [
+    {
+      "id": 1,
+      "name": "Chicken 65",
+      "categoryId": 1,
+      "price": 170,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Crispy, spice-coated chicken bites with a bold, savoury kick—an irresistible start to your meal.",
+      "isSpecial": false
+    },
+    {
+      "id": 2,
+      "name": "Leg (1 Pcs)",
+      "categoryId": 1,
+      "price": 70,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
+      "isSpecial": false
+    },
+    {
+      "id": 3,
+      "name": "Boneless 65",
+      "categoryId": 1,
+      "price": 190,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
+      "isSpecial": false
+    },
+    {
+      "id": 4,
+      "name": "Chicken Pakoda",
+      "categoryId": 1,
+      "price": 130,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
+      "isSpecial": false
+    },
+    {
+      "id": 5,
+      "name": "Chicken Pakoda Half",
+      "categoryId": 1,
+      "price": 70,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
+      "isSpecial": false
+    },
+    {
+      "id": 6,
+      "name": "Liver Fry",
+      "categoryId": 1,
+      "price": 140,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
+      "isSpecial": false
+    },
+    {
+      "id": 7,
+      "name": "Liver Fry Half",
+      "categoryId": 1,
+      "price": 70,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
+      "isSpecial": false
+    },
+    {
+      "id": 8,
+      "name": "Chicken Dum Biryani",
+      "categoryId": 4,
+      "price": 150,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Aromatic biryani rice and tender chicken come together in a richly spiced, comforting dum-style favourite.",
+      "isSpecial": false
+    },
+    {
+      "id": 9,
+      "name": "Chicken Dum Biryani Half",
+      "categoryId": 4,
+      "price": 100,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
+      "isSpecial": false
+    },
+    {
+      "id": 10,
+      "name": "Chicken 65 Biryani",
+      "categoryId": 4,
+      "price": 170,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "A flavour-packed biryani topped with spicy Chicken 65 for a delicious mix of fragrant rice and crispy bites.",
+      "isSpecial": false
+    },
+    {
+      "id": 11,
+      "name": "Chicken 65 Biryani Half",
+      "categoryId": 4,
+      "price": 110,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
+      "isSpecial": false
+    },
+    {
+      "id": 12,
+      "name": "Mutton Biryani",
+      "categoryId": 4,
+      "price": 360,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "A hearty biryani with fragrant rice, warming spices and rich mutton flavour in every satisfying spoonful.",
+      "isSpecial": false
+    },
+    {
+      "id": 13,
+      "name": "Mutton Biryani Half",
+      "categoryId": 4,
+      "price": 210,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
+      "isSpecial": false
+    },
+    {
+      "id": 14,
+      "name": "Prawn Biryani",
+      "categoryId": 4,
+      "price": 330,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant, spiced rice paired with prawns for a delicious seafood biryani full of coastal-style flavour.",
+      "isSpecial": false
+    },
+    {
+      "id": 15,
+      "name": "Prawn Biryani Half",
+      "categoryId": 4,
+      "price": 210,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
+      "isSpecial": false
+    },
+    {
+      "id": 16,
+      "name": "Hyderabadi Biryani",
+      "categoryId": 4,
+      "price": 190,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
+      "isSpecial": false
+    },
+    {
+      "id": 17,
+      "name": "Hyderabadi Biryani Half",
+      "categoryId": 4,
+      "price": 120,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
+      "isSpecial": false
+    },
+    {
+      "id": 18,
+      "name": "Egg Biryani",
+      "categoryId": 4,
+      "price": 130,
+      "dietary": "Egg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant basmati rice layered with egg and warming biryani spices for a satisfying, flavour-packed classic.",
+      "isSpecial": false
+    },
+    {
+      "id": 19,
+      "name": "Egg Biryani Half",
+      "categoryId": 4,
+      "price": 90,
+      "dietary": "Egg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
+      "isSpecial": false
+    },
+    {
+      "id": 20,
+      "name": "Plain Biryani (Khuska)",
+      "categoryId": 4,
+      "price": 120,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Aromatic biryani rice seasoned with classic spices—simple, fragrant and perfect alongside your favourite curry.",
+      "isSpecial": false
+    },
+    {
+      "id": 21,
+      "name": "Plain Biryani (Khuska) Half",
+      "categoryId": 4,
+      "price": 80,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
+      "isSpecial": false
+    },
+    {
+      "id": 22,
+      "name": "Tandoori Chicken Biryani",
+      "categoryId": 4,
+      "price": 280,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
+      "isSpecial": false
+    },
+    {
+      "id": 23,
+      "name": "Mix Veg Biryani",
+      "categoryId": 12,
+      "price": 170,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant rice cooked with a medley of vegetables and aromatic spices for a satisfying, flavourful rice favourite.",
+      "isSpecial": false
+    },
+    {
+      "id": 24,
+      "name": "Paneer Biryani",
+      "categoryId": 12,
+      "price": 200,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant rice cooked with a medley of vegetables and aromatic spices for a satisfying, flavourful rice favourite.",
+      "isSpecial": false
+    },
+    {
+      "id": 25,
+      "name": "Mushroom Biryani",
+      "categoryId": 12,
+      "price": 200,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "",
+      "description": "Fragrant rice cooked with a medley of vegetables and aromatic spices for a satisfying, flavourful rice favourite.",
+      "isSpecial": false
+    },
+    {
+      "id": 26,
+      "name": "Pulao",
+      "categoryId": 12,
+      "price": 140,
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "",
+      "description": "A comforting rice dish with a fragrant aroma, ideal alongside curries, gravies and starters.",
+      "isSpecial": false
+    }
+  ],
+  "settings": {
+    "restaurantName": "Chennai Thalappakattu",
+    "address": "Bathu Basti, Garacharma, Sri Vijaya Puram, South Andaman",
+    "phone": "+91 9933205840",
+    "showDietary": true,
+    "acceptOrders": true,
+    "showTodaySpecial": true,
+    "theme": "default",
+    "frontPageImage": "/uploads/1790744935544-1b44525f_c385_488d_ad2c_440256f6ce2f_930803.avif",
+    "mapUrl": "",
+    "visitors": 0,
+    "isMaintenanceMode": false,
+    "loyalty": {
+      "enabled": false,
+      "staffPin": "1234",
+      "gift1Target": 3,
+      "gift1Label": "Free Dessert of your choice",
+      "gift1Description": "Show this screen to our staff to claim your free dessert!",
+      "gift2Target": 5,
+      "gift2Label": "One Free Main Course",
+      "gift2Description": "Show this screen to claim your free main course!"
+    },
+    "social": {
+      "googleReviewUrl": "https://www.instagram.com/",
+      "instagramUrl": "https://www.instagram.com/",
+      "facebookUrl": "https://www.instagram.com/"
+    },
+    "gstin": "33AAEFT7567M1ZL",
+    "fssai": "1020045504879",
+    "printer": {
+      "paperWidth": "80mm",
+      "autoPrintKot": false,
+      "autoPrintFrontDesk": false,
+      "autoBillDelayMinutes": 1,
+      "frontDeskPrintMode": "bill_only",
+      "kitchenPrinterName": "",
+      "frontDeskPrinterName": "",
+      "windowsPrinterName": "",
+      "upiId": "mohidulh71-2@okhdfcbank",
+      "footerMessage": "Thank you for dining with us! Visit again."
+    },
+    "pos": {
+      "tableCount": 10,
+      "defaultPaymentMode": "UPI",
+      "defaultTaxEnabled": true,
+      "taxRate": 5
+    },
+    "showPopularDishes": true
+  }
+}

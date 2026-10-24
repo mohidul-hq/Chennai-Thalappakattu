@@ -1,6 +1,7 @@
 'use server'
 
 import fs from 'fs/promises';
+import fsSync from 'fs';
 import path from 'path';
 import os from 'os';
 import { exec, execFile } from 'child_process';
@@ -43,7 +44,46 @@ export type { DailyReportSummary, DailyReportsStore };
 const execPromise = util.promisify(exec);
 const execFilePromise = util.promisify(execFile);
 
-const DB_PATH = path.join(process.cwd(), 'data.json');
+/**
+ * Returns the unique key prefix for this restaurant/project.
+ * Safe fallback to 'shifa-hotel' so missing env does not crash the server in production.
+ */
+function getActiveOutletId(): string {
+  return process.env.RESTAURANT_ID || 'shifa-hotel';
+}
+
+export async function getOutletId(): Promise<string> {
+  return getActiveOutletId();
+}
+
+function getRedisPrefix(): string {
+  return getActiveOutletId();
+}
+
+function getOutletScopedFilePath(baseName: string): string {
+  const outletId = getActiveOutletId();
+  if (outletId && outletId !== 'shifa-hotel') {
+    const candidates = [
+      `${baseName}.${outletId}.json`,
+      `${baseName}.${outletId.toLowerCase()}.json`,
+      `${baseName}.${outletId.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`,
+      `${baseName}.Chennai-Thalappakattu.json`,
+      `${baseName}.chennai-thala.json`,
+    ];
+    for (const cand of candidates) {
+      const p = path.join(/*turbopackIgnore: true*/ process.cwd(), cand);
+      if (fsSync.existsSync(p)) {
+        return p;
+      }
+    }
+  }
+  return path.join(/*turbopackIgnore: true*/ process.cwd(), `${baseName}.json`);
+}
+
+const getDbPath = () => getOutletScopedFilePath('data');
+const getOrdersDbPath = () => getOutletScopedFilePath('orders');
+const getOrdersHistoryPath = () => getOutletScopedFilePath('orders_history');
+const getDailyReportsPath = () => getOutletScopedFilePath('daily_reports');
 
 // Initialize Redis connection
 // We create the instance outside the function so it can be reused across invocations
@@ -243,28 +283,10 @@ export async function isCurrentUserAdmin(): Promise<boolean> {
   }
 }
 
-/**
- * Returns the unique key prefix for this restaurant/project.
- * Safe fallback to 'shifa-hotel' so missing env does not crash the server in production.
- */
-function getActiveOutletId(): string {
-  return process.env.RESTAURANT_ID || 'shifa-hotel';
-}
-
-export async function getOutletId(): Promise<string> {
-  return getActiveOutletId();
-}
-
-function getRedisPrefix(): string {
-  return getActiveOutletId();
-}
-
 // Pre-built key helpers — call these inside any function that touches Redis
 const dbKey = () => `${getRedisPrefix()}:restaurant_db`;
 const loginKey = (ip: string) => `${getRedisPrefix()}:login_attempts:${ip}`;
 
-const ORDERS_DB_PATH = path.join(process.cwd(), 'orders.json');
-const ORDERS_HISTORY_PATH = path.join(process.cwd(), 'orders_history.json');
 const ordersKey = () => `${getRedisPrefix()}:orders_list`;
 const latestOrderTimeKey = () => `${getRedisPrefix()}:latest_order_time`;
 
@@ -302,11 +324,11 @@ async function getDb(): Promise<any> {
 
   if (!redis) {
     try {
-      const stats = await fs.stat(DB_PATH);
+      const stats = await fs.stat(getDbPath());
       if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
         return dbMemoryCache.data;
       }
-      const localData = await fs.readFile(DB_PATH, 'utf-8');
+      const localData = await fs.readFile(getDbPath(), 'utf-8');
       const parsed = JSON.parse(localData);
       dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
       return parsed;
@@ -322,7 +344,7 @@ async function getDb(): Promise<any> {
       const parsed = JSON.parse(rawData);
       if (parsed.settings?.restaurantName === 'Shifa Hotel' || parsed.settings?.restaurantName === 'SHIFA HOTEL') {
         try {
-          const localData = await fs.readFile(DB_PATH, 'utf-8');
+          const localData = await fs.readFile(getDbPath(), 'utf-8');
           const localParsed = JSON.parse(localData);
           parsed.settings.restaurantName = localParsed.settings?.restaurantName || 'Hotel Name';
           await redis.set(dbKey(), JSON.stringify(parsed));
@@ -332,14 +354,14 @@ async function getDb(): Promise<any> {
     }
     
     // If Redis has no data for this restaurant yet (first run), seed from data.json
-    const localData = await fs.readFile(DB_PATH, 'utf-8');
+    const localData = await fs.readFile(getDbPath(), 'utf-8');
     const parsedData = JSON.parse(localData);
     await redis.set(dbKey(), JSON.stringify(parsedData));
     return parsedData;
   } catch (error) {
     console.error("Redis Error in getDb, falling back to local file:", error);
     try {
-      const localData = await fs.readFile(DB_PATH, 'utf-8');
+      const localData = await fs.readFile(getDbPath(), 'utf-8');
       return JSON.parse(localData);
     } catch {
       throw new Error("Failed to connect or read from database.");
@@ -364,8 +386,8 @@ async function saveDb(data: any): Promise<void> {
   if (!redis) {
     const jsonStr = JSON.stringify(data, null, 2);
     try {
-      await atomicWriteFile(DB_PATH, jsonStr);
-      const stats = await fs.stat(DB_PATH);
+      await atomicWriteFile(getDbPath(), jsonStr);
+      const stats = await fs.stat(getDbPath());
       dbMemoryCache = { data, mtimeMs: stats.mtimeMs };
     } catch (err: any) {
       if (err.code !== 'EROFS' && err.code !== 'EACCES') {
@@ -1010,11 +1032,11 @@ async function getOrdersInternal(skipShiftCheck = false): Promise<any[]> {
     }
   } else {
     try {
-      const stats = await fs.stat(ORDERS_DB_PATH);
+      const stats = await fs.stat(getOrdersDbPath());
       if (ordersMemoryCache && ordersMemoryCache.mtimeMs === stats.mtimeMs) {
         return ordersMemoryCache.orders;
       }
-      const data = await fs.readFile(ORDERS_DB_PATH, 'utf-8');
+      const data = await fs.readFile(getOrdersDbPath(), 'utf-8');
       const orders: any[] = JSON.parse(data);
       const ordersById = new Map<string, any>();
       orders.forEach((o) => {
@@ -1076,7 +1098,7 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
   try {
     let existingHistory: any[] = [];
     try {
-      const data = await fs.readFile(ORDERS_HISTORY_PATH, 'utf-8');
+      const data = await fs.readFile(getOrdersHistoryPath(), 'utf-8');
       existingHistory = JSON.parse(data);
       if (!Array.isArray(existingHistory)) existingHistory = [];
     } catch {
@@ -1090,7 +1112,7 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
       // Keep up to 10,000 historical orders permanently accessible on disk
       const bounded = merged.slice(0, 10000);
       try {
-        await atomicWriteFile(ORDERS_HISTORY_PATH, JSON.stringify(bounded));
+        await atomicWriteFile(getOrdersHistoryPath(), JSON.stringify(bounded));
       } catch (err: any) {
         if (err.code !== 'EROFS' && err.code !== 'EACCES') {
           console.warn('appendToOrdersHistory disk write warning:', err?.message || err);
@@ -1116,7 +1138,7 @@ async function getArchivedOrdersInternal(limit = 100): Promise<any[]> {
   }
 
   try {
-    const data = await fs.readFile(ORDERS_HISTORY_PATH, 'utf-8');
+    const data = await fs.readFile(getOrdersHistoryPath(), 'utf-8');
     const parsed = JSON.parse(data);
     return Array.isArray(parsed) ? parsed.slice(0, limit) : [];
   } catch {
@@ -1176,8 +1198,8 @@ async function saveOrders(orders: any[]): Promise<void> {
   const jsonStr = JSON.stringify(boundedOrders);
   let mtimeMs = timestamp;
   try {
-    await atomicWriteFile(ORDERS_DB_PATH, jsonStr);
-    const stats = await fs.stat(ORDERS_DB_PATH);
+    await atomicWriteFile(getOrdersDbPath(), jsonStr);
+    const stats = await fs.stat(getOrdersDbPath());
     mtimeMs = stats.mtimeMs;
   } catch (err: any) {
     if (err.code !== 'EROFS' && err.code !== 'EACCES') {
@@ -2826,7 +2848,7 @@ export async function getLatestOrderTimestamp() {
     return ordersMemoryCache.mtimeMs.toString();
   }
   try {
-    const stats = await fs.stat(ORDERS_DB_PATH);
+    const stats = await fs.stat(getOrdersDbPath());
     return stats.mtimeMs.toString();
   } catch {
     return '0';
@@ -2934,7 +2956,6 @@ export async function getNextInvoiceNumber(): Promise<string> {
 // 2:00 AM NIGHT SHIFT & 7-DAY Z-REPORT SYSTEM
 // ==========================================
 
-const DAILY_REPORTS_PATH = path.join(process.cwd(), 'daily_reports.json');
 const dailyReportsKey = () => `${getRedisPrefix()}:daily_reports`;
 
 
@@ -2960,7 +2981,7 @@ export async function getDailyReportsStore(): Promise<DailyReportsStore> {
     }
   } else {
     try {
-      const raw = await fs.readFile(DAILY_REPORTS_PATH, 'utf-8');
+      const raw = await fs.readFile(getDailyReportsPath(), 'utf-8');
       return JSON.parse(raw);
     } catch {
       // return default
@@ -2986,7 +3007,7 @@ async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
     await redis.set(dailyReportsKey(), JSON.stringify(store));
   } else {
     try {
-      await atomicWriteFile(DAILY_REPORTS_PATH, JSON.stringify(store, null, 2));
+      await atomicWriteFile(getDailyReportsPath(), JSON.stringify(store, null, 2));
     } catch (err: any) {
       if (err.code !== 'EROFS' && err.code !== 'EACCES') {
         console.warn('saveDailyReportsStore disk write warning:', err?.message || err);
