@@ -1,6 +1,45 @@
 {
-  "lastResetBusinessDate": "2026-10-23",
+  "lastResetBusinessDate": "2026-10-24",
   "reports": [
+    {
+      "dateKey": "2026-10-23",
+      "formattedDate": "23 Oct 2026",
+      "closedAt": 1792810500000,
+      "isAutoClosed": true,
+      "totalOrders": 12,
+      "dineInOrders": 10,
+      "takeawayOrders": 2,
+      "completedOrders": 12,
+      "cancelledOrders": 0,
+      "totalRevenue": 14250,
+      "cashRevenue": 7500,
+      "upiRevenue": 5250,
+      "cardRevenue": 1500,
+      "totalDiscount": 0,
+      "totalTax": 678,
+      "itemsSold": [
+        {
+          "name": "Chicken 65 Biryani Half",
+          "quantity": 18,
+          "totalAmount": 1980
+        },
+        {
+          "name": "Mutton Biryani",
+          "quantity": 12,
+          "totalAmount": 4320
+        },
+        {
+          "name": "Chicken 65",
+          "quantity": 14,
+          "totalAmount": 2380
+        },
+        {
+          "name": "Prawn Biryani",
+          "quantity": 6,
+          "totalAmount": 1980
+        }
+      ]
+    },
     {
       "dateKey": "2026-10-22",
       "formattedDate": "22 Oct 2026",

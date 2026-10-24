@@ -1,1 +1,297 @@
-[]
+[
+  {
+    "id": "ORD-841920",
+    "invoiceNo": "INV-101",
+    "isSettled": true,
+    "settledAt": 1792821600000,
+    "paymentMode": "Cash",
+    "deviceId": "pos_terminal_01",
+    "trackingToken": "841920-live-track-token-1",
+    "items": [
+      {
+        "id": 11,
+        "name": "Chicken 65 Biryani Half",
+        "price": 110,
+        "quantity": 2,
+        "dietary": "Non-Veg",
+        "batchNumber": 1,
+        "isAddon": false
+      },
+      {
+        "id": 1,
+        "name": "Chicken 65",
+        "price": 170,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "batchNumber": 1,
+        "isAddon": false
+      }
+    ],
+    "subtotal": 390,
+    "discountAmount": 0,
+    "taxAmount": 19.5,
+    "roundOff": 0.5,
+    "totalAmount": 410,
+    "tableNumber": "1",
+    "orderType": "Dine-In",
+    "customerName": "Guest",
+    "status": "Completed",
+    "createdAt": 1792821000000,
+    "kotBatches": [
+      {
+        "id": "ORD-841920-b1",
+        "orderId": "ORD-841920",
+        "tableNumber": "1",
+        "batchNumber": 1,
+        "timestamp": 1792821000000,
+        "items": [
+          {
+            "id": 11,
+            "name": "Chicken 65 Biryani Half",
+            "price": 110,
+            "quantity": 2,
+            "dietary": "Non-Veg",
+            "batchNumber": 1,
+            "isAddon": false
+          },
+          {
+            "id": 1,
+            "name": "Chicken 65",
+            "price": 170,
+            "quantity": 1,
+            "dietary": "Non-Veg",
+            "batchNumber": 1,
+            "isAddon": false
+          }
+        ],
+        "type": "NEW"
+      }
+    ],
+    "printCount": 1,
+    "billPrintCount": 1
+  },
+  {
+    "id": "ORD-932145",
+    "invoiceNo": "INV-102",
+    "isSettled": true,
+    "settledAt": 1792826100000,
+    "paymentMode": "UPI",
+    "deviceId": "pos_terminal_01",
+    "trackingToken": "932145-live-track-token-2",
+    "items": [
+      {
+        "id": 12,
+        "name": "Mutton Biryani",
+        "price": 360,
+        "quantity": 2,
+        "dietary": "Non-Veg",
+        "batchNumber": 1,
+        "isAddon": false
+      }
+    ],
+    "subtotal": 720,
+    "discountAmount": 0,
+    "taxAmount": 36,
+    "roundOff": 4,
+    "totalAmount": 760,
+    "tableNumber": "3",
+    "orderType": "Dine-In",
+    "customerName": "Guest",
+    "status": "Completed",
+    "createdAt": 1792825500000,
+    "kotBatches": [
+      {
+        "id": "ORD-932145-b1",
+        "orderId": "ORD-932145",
+        "tableNumber": "3",
+        "batchNumber": 1,
+        "timestamp": 1792825500000,
+        "items": [
+          {
+            "id": 12,
+            "name": "Mutton Biryani",
+            "price": 360,
+            "quantity": 2,
+            "dietary": "Non-Veg",
+            "batchNumber": 1,
+            "isAddon": false
+          }
+        ],
+        "type": "NEW"
+      }
+    ],
+    "printCount": 1,
+    "billPrintCount": 1
+  },
+  {
+    "id": "ORD-418290",
+    "invoiceNo": "INV-103",
+    "isSettled": true,
+    "settledAt": 1792828500000,
+    "paymentMode": "UPI",
+    "deviceId": "pos_terminal_01",
+    "trackingToken": "418290-live-track-token-3",
+    "items": [
+      {
+        "id": 14,
+        "name": "Prawn Biryani",
+        "price": 330,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "batchNumber": 1,
+        "isAddon": false
+      }
+    ],
+    "subtotal": 330,
+    "discountAmount": 0,
+    "taxAmount": 16.5,
+    "roundOff": 3.5,
+    "totalAmount": 350,
+    "tableNumber": "Takeaway-1",
+    "orderType": "Takeaway",
+    "customerName": "Ramesh",
+    "status": "Completed",
+    "createdAt": 1792828200000,
+    "kotBatches": [
+      {
+        "id": "ORD-418290-b1",
+        "orderId": "ORD-418290",
+        "tableNumber": "Takeaway-1",
+        "batchNumber": 1,
+        "timestamp": 1792828200000,
+        "items": [
+          {
+            "id": 14,
+            "name": "Prawn Biryani",
+            "price": 330,
+            "quantity": 1,
+            "dietary": "Non-Veg",
+            "batchNumber": 1,
+            "isAddon": false
+          }
+        ],
+        "type": "NEW"
+      }
+    ],
+    "printCount": 1,
+    "billPrintCount": 1
+  },
+  {
+    "id": "ORD-512039",
+    "isSettled": false,
+    "paymentMode": "Pending",
+    "deviceId": "pos_terminal_01",
+    "trackingToken": "512039-live-track-token-4",
+    "items": [
+      {
+        "id": 16,
+        "name": "Hyderabadi Biryani",
+        "price": 190,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "batchNumber": 1,
+        "isAddon": false
+      },
+      {
+        "id": 1,
+        "name": "Chicken 65",
+        "price": 170,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "batchNumber": 1,
+        "isAddon": false
+      }
+    ],
+    "subtotal": 360,
+    "discountAmount": 0,
+    "taxAmount": 18,
+    "roundOff": 0,
+    "totalAmount": 378,
+    "tableNumber": "2",
+    "orderType": "Dine-In",
+    "customerName": "Guest",
+    "status": "Preparing",
+    "createdAt": 1792830000000,
+    "kotBatches": [
+      {
+        "id": "ORD-512039-b1",
+        "orderId": "ORD-512039",
+        "tableNumber": "2",
+        "batchNumber": 1,
+        "timestamp": 1792830000000,
+        "items": [
+          {
+            "id": 16,
+            "name": "Hyderabadi Biryani",
+            "price": 190,
+            "quantity": 1,
+            "dietary": "Non-Veg",
+            "batchNumber": 1,
+            "isAddon": false
+          },
+          {
+            "id": 1,
+            "name": "Chicken 65",
+            "price": 170,
+            "quantity": 1,
+            "dietary": "Non-Veg",
+            "batchNumber": 1,
+            "isAddon": false
+          }
+        ],
+        "type": "NEW"
+      }
+    ],
+    "kotPrintCount": 1
+  },
+  {
+    "id": "ORD-623914",
+    "isSettled": false,
+    "paymentMode": "Pending",
+    "deviceId": "pos_terminal_01",
+    "trackingToken": "623914-live-track-token-5",
+    "items": [
+      {
+        "id": 12,
+        "name": "Mutton Biryani",
+        "price": 360,
+        "quantity": 1,
+        "dietary": "Non-Veg",
+        "batchNumber": 1,
+        "isAddon": false
+      }
+    ],
+    "subtotal": 360,
+    "discountAmount": 0,
+    "taxAmount": 18,
+    "roundOff": 0,
+    "totalAmount": 378,
+    "tableNumber": "4",
+    "orderType": "Dine-In",
+    "customerName": "Guest",
+    "status": "New",
+    "createdAt": 1792830900000,
+    "kotBatches": [
+      {
+        "id": "ORD-623914-b1",
+        "orderId": "ORD-623914",
+        "tableNumber": "4",
+        "batchNumber": 1,
+        "timestamp": 1792830900000,
+        "items": [
+          {
+            "id": 12,
+            "name": "Mutton Biryani",
+            "price": 360,
+            "quantity": 1,
+            "dietary": "Non-Veg",
+            "batchNumber": 1,
+            "isAddon": false
+          }
+        ],
+        "type": "NEW"
+      }
+    ],
+    "kotPrintCount": 1
+  }
+]

@@ -3310,6 +3310,14 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
       }
     : liveShiftReport;
 
+  // Find yesterday's report for accurate vs yesterday comparison
+  const yesterdayKey = getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000);
+  const yesterdayReport =
+    store.reports.find(r => r.dateKey === yesterdayKey) ||
+    store.reports.find(r => r.dateKey && r.dateKey !== dateKey);
+  const yesterdayRevenue = yesterdayReport?.totalRevenue || 0;
+  const yesterdayOrders = yesterdayReport?.totalOrders || 0;
+
   return {
     date: report.formattedDate,
     dateKey: report.dateKey,
@@ -3324,6 +3332,8 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
     cardRevenue: report.cardRevenue,
     totalDiscount: report.totalDiscount,
     totalTax: report.totalTax,
+    yesterdayRevenue,
+    yesterdayOrders,
     topSellingItems: (report.itemsSold || []).slice(0, 10).map((it: any) => ({
       name: it.name,
       quantity: it.quantity,
