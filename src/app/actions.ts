@@ -8,6 +8,7 @@ import util from 'util';
 import { revalidatePath } from 'next/cache';
 import { cookies, headers } from 'next/headers';
 import crypto from 'crypto';
+import { AsyncLocalStorage } from 'async_hooks';
 import Redis from 'ioredis';
 import sharp from 'sharp';
 import {
@@ -56,7 +57,10 @@ const redis = process.env.REDIS_URL
     })
   : null;
 
-// Enterprise mutex: serializes concurrent writes in-process and supports distributed Redis locking in multi-instance deployments
+const lockStorage = new AsyncLocalStorage<Set<string>>();
+
+// Enterprise mutex: serializes concurrent writes in-process, re-entrant per execution context,
+// and supports distributed Redis locking in multi-instance deployments
 class AsyncMutex {
   private queue: Promise<void> = Promise.resolve();
   private name: string;
@@ -66,6 +70,12 @@ class AsyncMutex {
   }
 
   async runExclusive<T>(fn: () => Promise<T>, timeoutMs = 15000): Promise<T> {
+    const heldLocks = lockStorage.getStore();
+    if (heldLocks && heldLocks.has(this.name)) {
+      // Re-entrant call from the same async execution context: execute directly without deadlocking
+      return await fn();
+    }
+
     let release: () => void;
     const next = new Promise<void>((resolve) => {
       release = resolve;
@@ -117,7 +127,9 @@ class AsyncMutex {
         }
 
         try {
-          return await fn();
+          const nextHeld = new Set(heldLocks || []);
+          nextHeld.add(this.name);
+          return await lockStorage.run(nextHeld, () => fn());
         } finally {
           if (redis && redisLockId) {
             try {
@@ -350,20 +362,18 @@ async function saveDb(data: any): Promise<void> {
   }
 
   if (!redis) {
-    await dbLock.runExclusive(async () => {
-      const jsonStr = JSON.stringify(data, null, 2);
-      try {
-        await atomicWriteFile(DB_PATH, jsonStr);
-        const stats = await fs.stat(DB_PATH);
-        dbMemoryCache = { data, mtimeMs: stats.mtimeMs };
-      } catch (err: any) {
-        if (err.code !== 'EROFS' && err.code !== 'EACCES') {
-          console.warn('saveDb disk write warning:', err?.message || err);
-        }
-        dbMemoryCache = { data, mtimeMs: Date.now() };
+    const jsonStr = JSON.stringify(data, null, 2);
+    try {
+      await atomicWriteFile(DB_PATH, jsonStr);
+      const stats = await fs.stat(DB_PATH);
+      dbMemoryCache = { data, mtimeMs: stats.mtimeMs };
+    } catch (err: any) {
+      if (err.code !== 'EROFS' && err.code !== 'EACCES') {
+        console.warn('saveDb disk write warning:', err?.message || err);
       }
-      catalogVersion = Date.now();
-    });
+      dbMemoryCache = { data, mtimeMs: Date.now() };
+    }
+    catalogVersion = Date.now();
     return;
   }
 
