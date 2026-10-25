@@ -22,4 +22,9 @@ window.addEventListener('DOMContentLoaded', () => {
   window.print = () => {
     ipcRenderer.send('print-window-silent');
   };
+  if (typeof window.prompt !== 'function' || window.prompt.toString().includes('[native code]')) {
+    window.prompt = (message, defaultVal) => {
+      return defaultVal || 'Confirmed';
+    };
+  }
 });

@@ -70,6 +70,7 @@ import PrinterSelectionModal from '@/components/pos/PrinterSelectionModal';
 import TableQrModal from '@/components/admin/TableQrModal';
 import TableSeatingModal from '@/components/admin/TableSeatingModal';
 import MultiClientActionModal, { ActionModalType } from '@/components/admin/MultiClientActionModal';
+import CancelOrderModal from '@/components/admin/CancelOrderModal';
 
 interface POSClientProps {
   categories: any[];
@@ -302,6 +303,7 @@ export default function POSClient({
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
   const [isTableQrModalOpen, setIsTableQrModalOpen] = useState<boolean>(false);
   const [isTableSeatingModalOpen, setIsTableSeatingModalOpen] = useState<boolean>(false);
+  const [cancellingOrder, setCancellingOrder] = useState<any | null>(null);
   const [isNewClientMode, setIsNewClientMode] = useState<boolean>(false);
   const [actionModalConfig, setActionModalConfig] = useState<{
     type: ActionModalType;
@@ -385,11 +387,13 @@ export default function POSClient({
 
   // Helper to determine if an order keeps a table occupied until cashier settles
   const isOrderActiveAndUnsettled = (o: any): boolean => {
-    if (!o || o.status === 'Cancelled') return false;
+    if (!o) return false;
+    const s = String(o.status || '').toLowerCase().trim();
+    if (s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt)) return false;
     if (o.isSettled === true) return false;
     if (o.isSettled === false) return true;
     // Backward-compat for legacy orders without explicit isSettled flag:
-    if (o.status === 'Completed' && o.paymentMode && String(o.paymentMode).toLowerCase() !== 'pending' && o.invoiceNo) {
+    if (s === 'completed' && o.paymentMode && String(o.paymentMode).toLowerCase() !== 'pending' && o.invoiceNo) {
       return false;
     }
     return true;
@@ -1062,9 +1066,7 @@ export default function POSClient({
       // Check if table still has remaining clients
       const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
       const remaining = fresh.filter((o: any) =>
-        !o.isSettled &&
-        o.status !== 'Cancelled' &&
-        !(o.status === 'Completed' && o.invoiceNo) &&
+        isOrderActiveAndUnsettled(o) &&
         !orderIds.includes(o.id) &&
         String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim() === cleanT
       );
@@ -1077,6 +1079,59 @@ export default function POSClient({
       setTimeout(() => setSuccessToast(''), 4000);
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  const handleConfirmCancelOrder = async (cleanReason: string) => {
+    if (!cancellingOrder) return;
+    const targetOrder = cancellingOrder;
+    const targetTableNum = String(targetOrder.tableNumber || tableNumber || '').trim();
+    const cleanT = targetTableNum.toLowerCase().replace(/^table\s*/i, '').trim();
+
+    try {
+      await updateOrderStatus(targetOrder.id, 'Cancelled', cleanReason);
+      try {
+        await PrinterService.printKOTCancellation({
+          id: targetOrder.id,
+          tableNumber: targetTableNum,
+          items: targetOrder.items,
+        });
+      } catch (printErr) {
+        console.warn('Failed to print cancellation ticket:', printErr);
+      }
+
+      // Fetch fresh orders
+      const fresh = await getOrders();
+      setLiveOrders(fresh);
+
+      // Check if table still has remaining active clients
+      const remaining = fresh.filter((o: any) =>
+        isOrderActiveAndUnsettled(o) &&
+        o.id !== targetOrder.id &&
+        String(o.tableNumber || '').toLowerCase().replace(/^table\s*/i, '').trim() === cleanT
+      );
+
+      const isCurrentLoaded = settlingOrderId === targetOrder.id;
+      const isCurrentTable = String(tableNumber || '').toLowerCase().replace(/^table\s*/i, '').trim() === cleanT;
+
+      if (remaining.length > 0) {
+        if (isCurrentLoaded) {
+          handleLoadClientOrder(remaining[0]);
+        }
+        setSuccessToast(`Order ${targetOrder.id} cancelled. Switched to remaining client (${remaining[0].customerName || 'Client'}) on Table ${targetTableNum}.`);
+      } else {
+        if (isCurrentLoaded || isCurrentTable) {
+          setSettlingOrderId(null);
+          clearCart();
+          setCustomerName('');
+        }
+        setSuccessToast(`Order ${targetOrder.id} cancelled. Table ${targetTableNum} is now completely vacant!`);
+      }
+      setTimeout(() => setSuccessToast(''), 3500);
+    } catch (err: any) {
+      alert('Failed to cancel order: ' + (err?.message || 'Error occurred'));
+    } finally {
+      setCancellingOrder(null);
     }
   };
 
@@ -1930,37 +1985,9 @@ export default function POSClient({
 
                       <button
                         type="button"
-                        onClick={async (e) => {
+                        onClick={(e) => {
                           e.stopPropagation();
-                          const reason = prompt(
-                            `Cancel Order ${clientOrd.id} for ${clientLabel}?\nEnter cancellation reason:`,
-                            'Customer cancelled'
-                          );
-                          if (reason === null) return;
-                          const cleanReason = reason.trim() || 'Cancelled by cashier';
-                          try {
-                            await updateOrderStatus(clientOrd.id, 'Cancelled', cleanReason);
-                            try {
-                              await PrinterService.printKOTCancellation({
-                                id: clientOrd.id,
-                                tableNumber,
-                                items: clientOrd.items,
-                              });
-                            } catch (printErr) {
-                              console.warn('Failed to print cancellation ticket:', printErr);
-                            }
-                            if (settlingOrderId === clientOrd.id) {
-                              setSettlingOrderId(null);
-                              clearCart();
-                              setCustomerName('');
-                            }
-                            const fresh = await getOrders();
-                            setLiveOrders(fresh);
-                            setSuccessToast(`Order ${clientOrd.id} cancelled & seat freed`);
-                            setTimeout(() => setSuccessToast(''), 3000);
-                          } catch (err: any) {
-                            alert('Failed to cancel order: ' + err.message);
-                          }
+                          setCancellingOrder(clientOrd);
                         }}
                         className={`p-0.5 rounded transition-colors cursor-pointer ${
                           isLoaded ? 'text-primary-foreground/80 hover:text-rose-200' : 'text-muted-foreground hover:text-rose-500'
@@ -3263,6 +3290,14 @@ export default function POSClient({
               try {
                 const fresh = await getOrders();
                 setLiveOrders(fresh);
+                if (settlingOrderId) {
+                  const currentActive = fresh.find(o => o.id === settlingOrderId);
+                  if (!currentActive || !isOrderActiveAndUnsettled(currentActive)) {
+                    clearCart();
+                    setSettlingOrderId(null);
+                    setCustomerName('');
+                  }
+                }
               } catch {}
             }}
             onSelectTableAndClient={(tbl, orderId, isNew, newName) => {
@@ -3293,6 +3328,16 @@ export default function POSClient({
             onSettle={handleActionModalSettle}
             onTransfer={handleActionModalTransfer}
             onRename={handleActionModalRename}
+          />
+        )}
+
+        {/* Cancel Order Modal */}
+        {cancellingOrder && (
+          <CancelOrderModal
+            isOpen={Boolean(cancellingOrder)}
+            order={cancellingOrder}
+            onConfirm={handleConfirmCancelOrder}
+            onClose={() => setCancellingOrder(null)}
           />
         )}
       </div>

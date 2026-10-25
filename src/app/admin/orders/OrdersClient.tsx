@@ -52,6 +52,7 @@ import {
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 import ZReportModal from '@/components/admin/ZReportModal';
+import CancelOrderModal from '@/components/admin/CancelOrderModal';
 import { getBusinessDateKey } from '@/lib/reports';
 import { KOTBatch, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
 
@@ -112,6 +113,7 @@ export default function OrdersClient({
   } | null>(null);
   const [voidReason, setVoidReason] = useState<string>('Kitchen Out of Stock');
   const [isVoiding, setIsVoiding] = useState<boolean>(false);
+  const [cancellingOrder, setCancellingOrder] = useState<any | null>(null);
 
   // Subscribe to offline sync state updates
   useEffect(() => {
@@ -574,6 +576,28 @@ export default function OrdersClient({
       await OfflineStorage.queueOfflineStatusUpdate(id, newStatus);
       offlineSyncEngine.broadcastQueueChange();
       addToast('info', `Status updated offline (Queued for sync)`);
+    }
+  };
+
+  const handleConfirmCancelOrder = async (cleanReason: string) => {
+    if (!cancellingOrder) return;
+    const targetOrder = cancellingOrder;
+    try {
+      await handleUpdateStatus(targetOrder.id, 'Cancelled', cleanReason);
+      try {
+        await PrinterService.printKOTCancellation({
+          id: targetOrder.id,
+          tableNumber: targetOrder.tableNumber,
+          items: targetOrder.items,
+        });
+        addToast('info', `Order ${targetOrder.id} cancelled & kitchen void ticket printed.`);
+      } catch (err) {
+        console.warn('Failed to print cancellation ticket:', err);
+      }
+    } catch (err: any) {
+      addToast('error', `Failed to cancel order: ${err?.message || 'Error'}`);
+    } finally {
+      setCancellingOrder(null);
     }
   };
 
@@ -1364,25 +1388,7 @@ export default function OrdersClient({
               )}
               {(isNew || isPrep) && (
                 <button
-                  onClick={async () => {
-                    const reason = prompt(
-                      `Cancel Order ${order.id}?\nEnter cancellation reason (optional):`,
-                      'Customer requested cancellation'
-                    );
-                    if (reason === null) return;
-                    const cleanReason = reason.trim() || 'Cancelled by staff';
-                    await handleUpdateStatus(order.id, 'Cancelled', cleanReason);
-                    try {
-                      await PrinterService.printKOTCancellation({
-                        id: order.id,
-                        tableNumber: order.tableNumber,
-                        items: order.items,
-                      });
-                      addToast('info', `Order ${order.id} cancelled & kitchen void ticket printed.`);
-                    } catch (err) {
-                      console.warn('Failed to print cancellation ticket:', err);
-                    }
-                  }}
+                  onClick={() => setCancellingOrder(order)}
                   className="w-10 h-10 flex items-center justify-center border border-red-500/30 text-red-500 hover:bg-red-500/10 rounded-xl active:scale-95 transition-all shrink-0 cursor-pointer"
                   title="Cancel Order (Sends VOID ticket to kitchen)"
                 >
@@ -2167,6 +2173,16 @@ export default function OrdersClient({
         }}
         onToast={addToast}
       />
+
+      {/* Cancel Order In-App Modal */}
+      {cancellingOrder && (
+        <CancelOrderModal
+          isOpen={Boolean(cancellingOrder)}
+          order={cancellingOrder}
+          onConfirm={handleConfirmCancelOrder}
+          onClose={() => setCancellingOrder(null)}
+        />
+      )}
     </div>
   );
 }

@@ -236,59 +236,57 @@ export class ReceiptRenderer {
       ? `SPLIT (${order.splitPayment ? `Cash: ₹${order.splitPayment.cashAmount}, UPI: ₹${order.splitPayment.upiAmount}` : 'Cash + UPI'})`
       : String(order.paymentMode || 'Pending').toUpperCase();
 
-    return `
-      <div class="customer-bill">
-        ${isDuplicate ? '<div class="center bold" style="font-size: 1.1em; margin-bottom: 4px;">*** DUPLICATE RECEIPT ***</div>' : ''}
+    const isPaid = order.status === 'Completed' || (order.paymentMode && String(order.paymentMode).toLowerCase() !== 'pending');
 
-        <div class="center">
-          <div class="double-size bold">${escapeHtml(restaurantDetails.name || 'Hotel POS')}</div>
-          ${restaurantDetails.address ? `<div style="font-size: 0.9em; margin-top: 2px;">${escapeHtml(restaurantDetails.address)}</div>` : ''}
-          ${restaurantDetails.phone ? `<div style="font-size: 0.9em;">Ph: ${escapeHtml(restaurantDetails.phone)}</div>` : ''}
-          ${gstin ? `<div style="font-size: 0.85em; margin-top: 2px;">GSTIN: ${escapeHtml(gstin)}</div>` : ''}
-          ${fssai ? `<div style="font-size: 0.85em;">FSSAI: ${escapeHtml(fssai)}</div>` : ''}
+    return `
+      <div class="customer-bill" style="font-size: ${is58mm ? '11px' : '12px'}; line-height: 1.2;">
+        <div class="center" style="margin-bottom: 2px;">
+          <div class="bold" style="font-size: 1.05em; letter-spacing: 1px; border-bottom: 1px solid #000; display: inline-block; padding-bottom: 1px;">
+            ${isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE'}
+          </div>
+          <div class="double-size bold" style="margin-top: 2px;">${escapeHtml(restaurantDetails.name || 'Hotel POS')}</div>
+          ${restaurantDetails.address ? `<div style="font-size: 0.85em; margin-top: 1px;">${escapeHtml(restaurantDetails.address)}</div>` : ''}
+          <div style="font-size: 0.82em; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; margin-top: 1px;">
+            ${restaurantDetails.phone ? `<span>Ph: ${escapeHtml(restaurantDetails.phone)}</span>` : ''}
+            ${gstin ? `<span>GSTIN: <strong>${escapeHtml(gstin)}</strong></span>` : ''}
+            ${fssai ? `<span>FSSAI: ${escapeHtml(fssai)}</span>` : ''}
+          </div>
         </div>
 
         ${isMergedBill ? `
-        <div style="border: 1.5px dashed #000; padding: 4px; margin: 6px 0; text-align: center; font-weight: bold; font-size: 0.9em; background: #fafafa;">
-          *** MERGED BILL (${escapeHtml(totalRounds)} ROUNDS / ADD-ONS) ***
-          <div style="font-size: 0.8em; font-weight: normal; color: #444; margin-top: 2px;">
-            Same-device add-on orders consolidated into unified bill
-          </div>
+        <div style="text-align: center; font-size: 0.8em; font-weight: bold; background: #eee; padding: 1px 4px; margin: 2px 0; border: 1px dashed #666;">
+          [Merged Bill: ${escapeHtml(totalRounds)} Rounds &bull; ${totalBillQuantity} Items]
         </div>
         ` : ''}
 
-        <div class="divider-double"></div>
+        <div class="divider-dash"></div>
 
-        <div style="font-size: 0.9em;">
+        <div style="font-size: 0.88em;">
           <div style="display: flex; justify-content: space-between;">
             <span class="bold">${order.invoiceNo ? `Invoice: #${escapeHtml(order.invoiceNo)}` : `Bill: Running`}</span>
             <span>${dateStr} ${timeStr}</span>
           </div>
-          <div style="display: flex; justify-content: space-between; margin-top: 2px;">
-            <span>Order ID: <strong>${escapeHtml(order.id || 'N/A')}</strong></span>
+          <div style="display: flex; justify-content: space-between; margin-top: 1px;">
             <span class="bold">${isTakeaway ? 'TYPE: TAKEAWAY' : `TABLE: ${escapeHtml(order.tableNumber)}`}</span>
+            <span>Pay: <strong>${escapeHtml(paymentLabel)}</strong></span>
           </div>
-          <div style="display: flex; justify-content: space-between; margin-top: 2px;">
-            <span>Customer: ${escapeHtml(order.customerName || 'Guest')}</span>
-            <span>Pay: ${escapeHtml(paymentLabel)}</span>
-          </div>
-          ${isMergedBill ? `
-          <div style="display: flex; justify-content: space-between; margin-top: 2px; font-size: 0.85em; color: #333;">
-            <span>Rounds: ${totalRounds} (Original + Add-ons)</span>
-            <span>${totalBillQuantity} Items Total</span>
+          ${order.customerName && order.customerName.toLowerCase() !== 'guest' ? `
+          <div style="display: flex; justify-content: space-between; margin-top: 1px; font-size: 0.85em; color: #333;">
+            <span>Customer: ${escapeHtml(order.customerName)}</span>
+            <span>Status: ${isPaid ? 'PAID' : 'DUE'}</span>
           </div>
           ` : ''}
         </div>
 
         <div class="divider-dash"></div>
 
-        <table>
+        <table style="width: 100%; border-collapse: collapse;">
           <thead>
-            <tr style="border-bottom: 1px solid #000; font-size: 0.9em;">
+            <tr style="border-bottom: 1px solid #000; font-size: 0.88em;">
               ${
                 is58mm
                   ? '<th class="left">ITEM</th><th style="text-align: right;">RATE</th><th class="right">AMT</th>'
-                  : '<th class="left" style="width: 48%;">ITEM</th><th class="center" style="width: 17%;">QTY</th><th class="right" style="width: 15%;">RATE</th><th class="right" style="width: 20%;">AMT</th>'
+                  : '<th class="left" style="width: 50%;">ITEM</th><th class="center" style="width: 15%;">QTY</th><th class="right" style="width: 15%;">RATE</th><th class="right" style="width: 20%;">AMT</th>'
               }
             </tr>
           </thead>
@@ -299,7 +297,7 @@ export class ReceiptRenderer {
 
         <div class="divider-dash"></div>
 
-        <div style="font-size: 0.95em;">
+        <div style="font-size: 0.9em;">
           <div style="display: flex; justify-content: space-between; padding: 1px 0;">
             <span>Subtotal:</span>
             <span>₹${subtotal.toFixed(2)}</span>
@@ -319,11 +317,11 @@ export class ReceiptRenderer {
                 <span>GST (5%):</span>
                 <span>+₹${taxAmount.toFixed(2)}</span>
               </div>
-              <div style="display: flex; justify-content: space-between; padding: 0 0 1px 8px; font-size: 0.85em; color: #444;">
+              <div style="display: flex; justify-content: space-between; padding: 0 0 1px 8px; font-size: 0.82em; color: #444;">
                 <span>• CGST (2.5%):</span>
                 <span>₹${(taxAmount / 2).toFixed(2)}</span>
               </div>
-              <div style="display: flex; justify-content: space-between; padding: 0 0 1px 8px; font-size: 0.85em; color: #444;">
+              <div style="display: flex; justify-content: space-between; padding: 0 0 1px 8px; font-size: 0.82em; color: #444;">
                 <span>• SGST (2.5%):</span>
                 <span>₹${(taxAmount / 2).toFixed(2)}</span>
               </div>
@@ -332,34 +330,31 @@ export class ReceiptRenderer {
           }
           ${
             roundOff !== 0
-              ? `<div style="display: flex; justify-content: space-between; padding: 1px 0; font-weight: 600; color: #222;">
+              ? `<div style="display: flex; justify-content: space-between; padding: 1px 0; font-weight: 600;">
                   <span>${roundOff < 0 ? 'Less: Round Off' : 'Add: Round Off'}:</span>
                   <span>${roundOff < 0 ? `-₹${Math.abs(roundOff).toFixed(2)}` : `+₹${roundOff.toFixed(2)}`}</span>
                 </div>`
-              : `<div style="display: flex; justify-content: space-between; padding: 1px 0; font-size: 0.85em; color: #666;">
-                  <span>Round Off:</span>
-                  <span>₹0.00</span>
-                </div>`
+              : ''
           }
         </div>
 
         <div class="divider-double"></div>
 
-        <div style="display: flex; justify-content: space-between; align-items: center; margin: 4px 0;">
-          <span class="bold" style="font-size: 1.15em;">GRAND TOTAL:</span>
+        <div style="display: flex; justify-content: space-between; align-items: center; margin: 3px 0;">
+          <span class="bold" style="font-size: 1.1em;">NET TOTAL:</span>
           <span class="double-size bold">₹${finalGrandTotal.toFixed(2)}</span>
         </div>
 
         ${
           order.paymentMode === 'Split' && order.splitPayment
             ? `
-          <div style="font-size: 0.9em; padding: 3px 0; border-top: 1px dashed #666; margin-top: 2px;">
-            <div style="display: flex; justify-content: space-between; color: #222;">
-              <span>• Tendered Cash:</span>
+          <div style="font-size: 0.85em; padding: 2px 0; border-top: 1px dashed #666; margin-top: 2px;">
+            <div style="display: flex; justify-content: space-between;">
+              <span>• Cash Paid:</span>
               <span class="bold">₹${Number(order.splitPayment.cashAmount || 0).toFixed(2)}</span>
             </div>
-            <div style="display: flex; justify-content: space-between; color: #222;">
-              <span>• Tendered UPI:</span>
+            <div style="display: flex; justify-content: space-between;">
+              <span>• UPI Paid:</span>
               <span class="bold">₹${Number(order.splitPayment.upiAmount || 0).toFixed(2)}</span>
             </div>
           </div>
@@ -372,13 +367,13 @@ export class ReceiptRenderer {
         ${
           upiQrDataUrl
             ? `
-          <div class="qr-container center">
-            <div style="font-size: 0.85em; font-weight: bold; margin-bottom: 2px;">
-              ${isSplitPayment ? `SCAN & PAY UPI SHARE: &#8377;${targetUpiAmount.toFixed(2)}` : 'SCAN & PAY VIA UPI'}
+          <div class="qr-container center" style="margin: 4px 0;">
+            <div style="font-size: 0.8em; font-weight: bold; margin-bottom: 2px;">
+              ${isSplitPayment ? `UPI SHARE: ₹${targetUpiAmount.toFixed(2)}` : 'SCAN & PAY VIA UPI'}
             </div>
-            <img src="${upiQrDataUrl}" alt="UPI QR Code" />
-            <div style="font-size: 0.8em; margin-top: 2px;">
-              UPI: ${config.upiId} ${isSplitPayment ? `(Cash: &#8377;${Number(order.splitPayment?.cashAmount || 0).toFixed(2)} | UPI: &#8377;${targetUpiAmount.toFixed(2)})` : ''}
+            <img src="${upiQrDataUrl}" alt="UPI QR Code" style="width: 95px; height: 95px; margin: 0 auto; display: block;" />
+            <div style="font-size: 0.78em; margin-top: 1px; color: #333;">
+              UPI: ${escapeHtml(config.upiId)}
             </div>
           </div>
           <div class="divider-dash"></div>
@@ -386,18 +381,8 @@ export class ReceiptRenderer {
             : ''
         }
 
-        <div class="divider-dash"></div>
-
-        <div class="center" style="margin: 8px 0;">
-          <div style="font-size: 1.2em; letter-spacing: 3px; font-weight: bold;">&#9733; &#9733; &#9733; &#9733; &#9733;</div>
-          <div style="font-size: 0.9em; font-weight: bold; margin-top: 3px; text-transform: uppercase;">Please Rate Us 5 Stars!</div>
-          <div style="font-size: 0.78em; color: #444; margin-top: 1px;">We love serving you! Leave us a review</div>
-        </div>
-
-        <div class="divider-dash"></div>
-
-        <div class="center" style="margin-top: 6px; font-size: 0.9em;">
-          ${escapeHtml(config.footerMessage || 'Thank you for dining with us! Visit again.')}
+        <div class="center" style="margin-top: 4px; font-size: 0.85em;">
+          ${escapeHtml(config.footerMessage || 'Thank you! Visit again.')}
         </div>
       </div>
     `;

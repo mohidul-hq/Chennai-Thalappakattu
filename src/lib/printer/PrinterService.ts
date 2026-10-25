@@ -248,11 +248,12 @@ export class PrinterService {
         if (useWindows) {
           const formatter = new TextFormatter(config.paperWidth);
           const lines: string[] = [];
-          if (isDuplicate) lines.push(formatter.center('*** DUPLICATE RECEIPT ***'));
+          lines.push(formatter.center(isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE'));
           lines.push(formatter.center(restaurantDetails.name || 'Hotel POS'));
           if (restaurantDetails.address) lines.push(formatter.center(restaurantDetails.address));
           if (restaurantDetails.phone) lines.push(formatter.center(`Tel: ${restaurantDetails.phone}`));
           if (restaurantDetails.gstin || config.gstin) lines.push(formatter.center(`GSTIN: ${restaurantDetails.gstin || config.gstin}`));
+          if (restaurantDetails.fssai || config.fssai) lines.push(formatter.center(`FSSAI: ${restaurantDetails.fssai || config.fssai}`));
 
           const isMergedBill = Boolean(
             order.isMerged ||
@@ -270,11 +271,10 @@ export class PrinterService {
           );
 
           if (isMergedBill) {
-            lines.push(formatter.center(`*** MERGED BILL (${totalRounds} ROUNDS) ***`));
-            lines.push(formatter.center('(Consolidated same-device orders)'));
+            lines.push(formatter.center(`[Merged Bill: ${totalRounds} Rounds]`));
           }
 
-          lines.push(formatter.divider('='));
+          lines.push(formatter.divider('-'));
           const dateStr = new Date(order.createdAt).toLocaleDateString();
           const timeStr = new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
           if (order.invoiceNo) {
@@ -340,18 +340,16 @@ export class PrinterService {
             const roundLabel = roundOff < 0 ? 'Less: Round Off:' : 'Add: Round Off:';
             const roundVal = roundOff < 0 ? `-Rs.${Math.abs(roundOff).toFixed(2)}` : `+Rs.${roundOff.toFixed(2)}`;
             lines.push(formatter.leftRight(roundLabel, roundVal));
-          } else {
-            lines.push(formatter.leftRight('Round Off:', 'Rs.0.00'));
           }
           lines.push(formatter.divider('='));
-          lines.push(formatter.leftRight('GRAND TOTAL:', `Rs.${finalGrandTotal.toFixed(2)}`));
+          lines.push(formatter.leftRight('NET TOTAL:', `Rs.${finalGrandTotal.toFixed(2)}`));
           lines.push(formatter.divider('-'));
           lines.push(formatter.center(`Payment: ${String(order.paymentMode || 'Pending').toUpperCase()}`));
           if (config.upiId) {
             lines.push(formatter.center(`UPI ID: ${config.upiId}`));
           }
           lines.push(formatter.center(config.footerMessage || 'Thank you! Visit us again!'));
-          lines.push('\r\n\r\n\r\n');
+          lines.push('\r\n\r\n');
           const winRes = await printSilentViaWindows(lines.join('\r\n'), targetPrinter);
           if (winRes.success) return winRes;
           console.warn('Direct Windows spooler message:', winRes.message, '- falling back to Universal Print');

@@ -33,6 +33,7 @@ import {
 import { PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import MultiClientActionModal, { ActionModalType } from '@/components/admin/MultiClientActionModal';
+import CancelOrderModal from '@/components/admin/CancelOrderModal';
 
 interface TableSeatingModalProps {
   isOpen: boolean;
@@ -61,6 +62,8 @@ export default function TableSeatingModal({
     title?: string;
   } | null>(null);
 
+  const [cancellingOrderData, setCancellingOrderData] = useState<{ ord: any; tableNum: string } | null>(null);
+
   const showToast = (msg: string) => {
     setToastMessage(msg);
     setTimeout(() => setToastMessage(''), 3500);
@@ -73,10 +76,12 @@ export default function TableSeatingModal({
 
   // Helper to determine if order is active and keeps a table occupied
   const isOrderActiveAndUnsettled = (o: any): boolean => {
-    if (!o || o.status === 'Cancelled') return false;
+    if (!o) return false;
+    const s = String(o.status || '').toLowerCase().trim();
+    if (s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt)) return false;
     if (o.isSettled === true) return false;
     if (o.isSettled === false) return true;
-    if (o.status === 'Completed' && o.paymentMode && String(o.paymentMode).toLowerCase() !== 'pending' && o.invoiceNo) {
+    if (s === 'completed' && o.paymentMode && String(o.paymentMode).toLowerCase() !== 'pending' && o.invoiceNo) {
       return false;
     }
     return true;
@@ -182,21 +187,20 @@ export default function TableSeatingModal({
     onRefreshOrders?.();
   };
 
-  const handleCancelClient = async (ord: any, t: string) => {
-    const clientName = ord.customerName || `Order ${ord.id}`;
-    const reason = prompt(
-      `Cancel Order ${ord.id} for ${clientName} on Table ${t}?\nEnter cancellation reason (optional):`,
-      'Customer cancelled'
-    );
-    if (reason === null) return;
-    const cleanReason = reason.trim() || 'Cancelled by staff';
+  const handleCancelClient = (ord: any, t: string) => {
+    setCancellingOrderData({ ord, tableNum: t });
+  };
+
+  const handleConfirmCancelClient = async (cleanReason: string) => {
+    if (!cancellingOrderData) return;
+    const { ord, tableNum } = cancellingOrderData;
     setActionLoading(`cancel-client-${ord.id}`);
     try {
       await updateOrderStatus(ord.id, 'Cancelled', cleanReason);
       try {
         await PrinterService.printKOTCancellation({
           id: ord.id,
-          tableNumber: String(t),
+          tableNumber: String(tableNum),
           items: ord.items,
         });
       } catch (printErr) {
@@ -208,6 +212,7 @@ export default function TableSeatingModal({
       alert(err?.message || 'Failed to cancel order');
     } finally {
       setActionLoading(null);
+      setCancellingOrderData(null);
     }
   };
 
@@ -643,6 +648,16 @@ export default function TableSeatingModal({
           onSettle={handleActionModalSettle}
           onTransfer={handleActionModalTransfer}
           onRename={handleActionModalRename}
+        />
+      )}
+
+      {/* Cancel Order In-App Modal */}
+      {cancellingOrderData && (
+        <CancelOrderModal
+          isOpen={Boolean(cancellingOrderData)}
+          order={cancellingOrderData.ord}
+          onConfirm={handleConfirmCancelClient}
+          onClose={() => setCancellingOrderData(null)}
         />
       )}
     </div>

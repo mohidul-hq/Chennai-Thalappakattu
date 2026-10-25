@@ -1898,6 +1898,9 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
   await assertAdminSession();
   const cleanId = String(orderId || '').trim();
   const cleanReason = String(reason || 'Cancelled by staff').trim();
+  const normStatus = String(status || '').trim();
+  const isCancelled = normStatus.toLowerCase() === 'cancelled' || normStatus.toLowerCase() === 'canceled';
+
   await ordersLock.runExclusive(async () => {
     const orders = await getOrders(true);
     const index = orders.findIndex((o: any) => {
@@ -1907,9 +1910,9 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
       return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
     });
     if (index !== -1) {
-      orders[index].status = status;
+      orders[index].status = isCancelled ? 'Cancelled' : normStatus;
       orders[index].updatedAt = Date.now();
-      if (status === 'Cancelled') {
+      if (isCancelled) {
         orders[index].isSettled = true; // Vacates dining table and removes from active running tabs
         orders[index].cancelledAt = Date.now();
         orders[index].cancelReason = cleanReason;
@@ -1922,6 +1925,33 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
         }
       }
       await saveOrders(orders);
+    } else if (isCancelled) {
+      // Check if order exists in orders_history and update it there as well
+      try {
+        const historyOrders = await getOrdersHistoryInternal();
+        const hIndex = historyOrders.findIndex((o: any) => {
+          if (!o?.id) return false;
+          const oid = String(o.id).trim().toUpperCase();
+          const cid = cleanId.toUpperCase();
+          return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
+        });
+        if (hIndex !== -1) {
+          historyOrders[hIndex].status = 'Cancelled';
+          historyOrders[hIndex].isSettled = true;
+          historyOrders[hIndex].updatedAt = Date.now();
+          historyOrders[hIndex].cancelledAt = Date.now();
+          historyOrders[hIndex].cancelReason = cleanReason;
+          if (Array.isArray(historyOrders[hIndex].items)) {
+            historyOrders[hIndex].items.forEach((it: any) => {
+              it.isVoided = true;
+              if (!it.voidReason) it.voidReason = cleanReason;
+            });
+          }
+          await saveOrdersHistoryInternal(historyOrders);
+        }
+      } catch (hErr) {
+        console.warn('Could not update order in history:', hErr);
+      }
     }
   });
   revalidatePath('/admin');

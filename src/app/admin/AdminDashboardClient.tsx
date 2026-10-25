@@ -128,13 +128,19 @@ export default function AdminDashboardClient({
 
   const restaurantName = settings?.restaurantName?.trim() || 'FlowPOS';
 
+  const isCancelledOrder = (o: any) => {
+    if (!o) return false;
+    const s = String(o.status || '').toLowerCase().trim();
+    return s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt);
+  };
+
   // 100% Real metrics computation from live orders & verified sales summary
   const todayRevenue = useMemo(() => {
     if (salesSummary?.totalRevenue !== undefined && salesSummary?.totalRevenue !== null) {
       return Number(salesSummary.totalRevenue) || 0;
     }
     return orders
-      .filter((o) => o && o.status !== 'Cancelled')
+      .filter((o) => !isCancelledOrder(o))
       .reduce((acc, o) => acc + Number(o.totalAmount || o.finalAmount || o.subtotal || 0), 0);
   }, [salesSummary, orders]);
 
@@ -142,7 +148,7 @@ export default function AdminDashboardClient({
     if (salesSummary?.totalOrders !== undefined && salesSummary?.totalOrders !== null) {
       return Number(salesSummary.totalOrders) || 0;
     }
-    return orders.length;
+    return orders.filter((o) => !isCancelledOrder(o)).length;
   }, [salesSummary, orders]);
 
   const dineInCount = useMemo(() => {
@@ -151,8 +157,7 @@ export default function AdminDashboardClient({
     }
     return orders.filter(
       (o) =>
-        o &&
-        o.status !== 'Cancelled' &&
+        !isCancelledOrder(o) &&
         (o.orderType === 'Dine-In' ||
           (o.tableNumber && !String(o.tableNumber).toLowerCase().includes('takeaway')))
     ).length;
@@ -164,19 +169,18 @@ export default function AdminDashboardClient({
     }
     return orders.filter(
       (o) =>
-        o &&
-        o.status !== 'Cancelled' &&
+        !isCancelledOrder(o) &&
         (o.orderType === 'Takeaway' ||
           String(o.tableNumber || '').toLowerCase().includes('takeaway'))
     ).length;
   }, [salesSummary, orders]);
 
   const activeOrders = useMemo(() => {
-    return orders.filter((o) => o && (o.status === 'New' || o.status === 'Preparing'));
+    return orders.filter((o) => o && !isCancelledOrder(o) && (o.status === 'New' || o.status === 'Preparing'));
   }, [orders]);
 
   const kitchenQueueCount = activeOrders.length;
-  const newOrdersCount = orders.filter((o) => o && o.status === 'New').length;
+  const newOrdersCount = orders.filter((o) => o && !isCancelledOrder(o) && o.status === 'New').length;
 
   const avgOrderValue = useMemo(() => {
     if (todayOrdersCount > 0 && todayRevenue > 0) {
@@ -218,7 +222,7 @@ export default function AdminDashboardClient({
       return Number(salesSummary.cashRevenue) || 0;
     }
     return orders
-      .filter((o) => o && o.status !== 'Cancelled')
+      .filter((o) => !isCancelledOrder(o))
       .reduce((acc, o) => {
         const mode = String(o.paymentMode || 'Cash').toLowerCase();
         if (mode === 'split' && o.splitPayment) {
@@ -233,7 +237,7 @@ export default function AdminDashboardClient({
       return Number(salesSummary.upiRevenue) || 0;
     }
     return orders
-      .filter((o) => o && o.status !== 'Cancelled')
+      .filter((o) => !isCancelledOrder(o))
       .reduce((acc, o) => {
         const mode = String(o.paymentMode || '').toLowerCase();
         if (mode === 'split' && o.splitPayment) {
@@ -248,7 +252,7 @@ export default function AdminDashboardClient({
       return Number(salesSummary.cardRevenue) || 0;
     }
     return orders
-      .filter((o) => o && o.status !== 'Cancelled')
+      .filter((o) => !isCancelledOrder(o))
       .reduce((acc, o) => {
         const mode = String(o.paymentMode || '').toLowerCase();
         if (mode === 'split' && o.splitPayment) {
@@ -260,8 +264,9 @@ export default function AdminDashboardClient({
 
   // Real Recent Orders from today's orders
   const recentOrders = useMemo(() => {
-    if (orders.length > 0) {
-      return [...orders]
+    const validOrders = orders.filter((o) => !isCancelledOrder(o));
+    if (validOrders.length > 0) {
+      return [...validOrders]
         .slice(-5)
         .reverse()
         .map((o, idx) => {
@@ -309,7 +314,7 @@ export default function AdminDashboardClient({
     // Calculate from orders
     const itemMap = new Map<string, number>();
     orders.forEach((o) => {
-      if (o && o.status !== 'Cancelled' && Array.isArray(o.items)) {
+      if (o && !isCancelledOrder(o) && Array.isArray(o.items)) {
         o.items.forEach((it: any) => {
           if (it.isVoided) return;
           const current = itemMap.get(it.name) || 0;
@@ -343,7 +348,7 @@ export default function AdminDashboardClient({
     const hourLabels = ['09', '11', '13', '15', '17', '19', '21', '23'];
 
     orders.forEach((o) => {
-      if (!o || o.status === 'Cancelled') return;
+      if (!o || isCancelledOrder(o)) return;
       const ts = o.createdAt || (o.kotBatches && o.kotBatches[0]?.timestamp);
       if (!ts) return;
       const h = new Date(ts).getHours();

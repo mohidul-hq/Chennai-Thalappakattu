@@ -65,7 +65,8 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
 
   matchingOrders.forEach((o: any) => {
     const s = String(o.status || '').toLowerCase().trim();
-    if (s === 'cancelled') {
+    const isCancelled = s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt);
+    if (isCancelled) {
       cancelledOrders++;
       return;
     }
@@ -119,12 +120,15 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
     totalAmount: data.totalAmount,
   })).sort((a, b) => b.quantity - a.quantity);
 
+  // Net valid settled/active orders (excluding cancelled)
+  const validTotalOrders = Math.max(0, matchingOrders.length - cancelledOrders);
+
   return {
     dateKey,
     formattedDate,
     closedAt: Date.now(),
     isAutoClosed: isAuto,
-    totalOrders: matchingOrders.length,
+    totalOrders: validTotalOrders,
     dineInOrders,
     takeawayOrders,
     completedOrders,

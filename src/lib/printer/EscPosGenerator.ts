@@ -156,9 +156,7 @@ export class EscPosGenerator {
 
     // Header
     this.align('center');
-    if (isDuplicate) {
-      this.bold(true).line('*** DUPLICATE RECEIPT ***').bold(false);
-    }
+    this.bold(true).line(isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE').bold(false);
     this.bold(true).doubleHeight(true);
     this.line(restaurantDetails.name || 'Hotel POS');
     this.doubleHeight(false).bold(false);
@@ -194,11 +192,10 @@ export class EscPosGenerator {
     );
 
     if (isMergedBill) {
-      this.bold(true).line(`*** MERGED BILL (${totalRounds} ROUNDS) ***`).bold(false);
-      this.line('(Consolidated same-device orders)');
+      this.line(`[Merged Bill: ${totalRounds} Rounds]`);
     }
 
-    this.line(this.formatter.divider('='));
+    this.line(this.formatter.divider('-'));
 
     // Bill Info
     this.align('left');
@@ -295,15 +292,13 @@ export class EscPosGenerator {
       const roundLabel = roundOff < 0 ? 'Less: Round Off:' : 'Add: Round Off:';
       const roundVal = roundOff < 0 ? `-Rs.${Math.abs(roundOff).toFixed(2)}` : `+Rs.${roundOff.toFixed(2)}`;
       this.line(this.formatter.leftRight(roundLabel, roundVal));
-    } else {
-      this.line(this.formatter.leftRight('Round Off:', 'Rs.0.00'));
     }
 
     this.line(this.formatter.divider('='));
 
     // Grand Total (Big)
     this.bold(true).doubleHeight(true);
-    this.line(this.formatter.leftRight('GRAND TOTAL:', `Rs.${finalGrandTotal.toFixed(2)}`));
+    this.line(this.formatter.leftRight('NET TOTAL:', `Rs.${finalGrandTotal.toFixed(2)}`));
     this.doubleHeight(false).bold(false);
 
     this.line(this.formatter.divider('-'));
@@ -320,16 +315,6 @@ export class EscPosGenerator {
     }
     this.bold(false);
 
-    // 5-Star Rating Section
-    this.line(this.formatter.divider('-'));
-    this.align('center');
-    this.line('* * * * *');
-    this.bold(true);
-    this.line('PLEASE RATE US 5 STARS!');
-    this.bold(false);
-    this.line('We love serving you!');
-    this.line(this.formatter.divider('-'));
-
     // Footer custom messages
     if (this.config.footerMessage) {
       const footerLines = this.formatter.wrapText(this.config.footerMessage, this.formatter.width);
@@ -338,7 +323,7 @@ export class EscPosGenerator {
       this.line('Thank you! Visit us again!');
     }
 
-    this.feed(3);
+    this.feed(2);
     if (this.config.autoCut) {
       this.cut();
     }

@@ -63,7 +63,7 @@ export class UniversalPrinter {
               background: #ffffff;
               width: ${printableMm};
               margin: 0 auto;
-              padding: 4mm 2mm;
+              padding: 2mm 1mm;
               box-sizing: border-box;
               -webkit-print-color-adjust: exact;
               print-color-adjust: exact;
@@ -82,13 +82,13 @@ export class UniversalPrinter {
             }
             .divider-dash {
               border-top: 1px dashed #000000;
-              margin: 5px 0;
+              margin: 3px 0;
             }
             .divider-double {
               border-top: 1px solid #000000;
               border-bottom: 1px solid #000000;
               height: 2px;
-              margin: 6px 0;
+              margin: 3px 0;
             }
             table {
               width: 100%;
