@@ -1928,7 +1928,16 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
     } else if (isCancelled) {
       // Check if order exists in orders_history and update it there as well
       try {
-        const historyOrders = await getOrdersHistoryInternal();
+        let historyOrders: any[] = [];
+        const historyFile = getEffectiveFilePath(getOrdersHistoryPath());
+        try {
+          const data = await fs.readFile(historyFile, 'utf-8');
+          historyOrders = JSON.parse(data);
+          if (!Array.isArray(historyOrders)) historyOrders = [];
+        } catch {
+          historyOrders = [];
+        }
+
         const hIndex = historyOrders.findIndex((o: any) => {
           if (!o?.id) return false;
           const oid = String(o.id).trim().toUpperCase();
@@ -1947,7 +1956,10 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
               if (!it.voidReason) it.voidReason = cleanReason;
             });
           }
-          await saveOrdersHistoryInternal(historyOrders);
+          await atomicWriteFile(getOrdersHistoryPath(), JSON.stringify(historyOrders));
+          if (isMongoConfigured()) {
+            await appendMongoOrdersHistory(getActiveOutletId(), [historyOrders[hIndex]]);
+          }
         }
       } catch (hErr) {
         console.warn('Could not update order in history:', hErr);
