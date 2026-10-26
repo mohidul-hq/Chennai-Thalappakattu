@@ -25,7 +25,8 @@ export async function middleware(request: NextRequest) {
   if (
     pathname.startsWith('/api/admin') &&
     !pathname.startsWith('/api/admin/download-pos-bat') &&
-    !pathname.startsWith('/api/admin/download-pos-app')
+    !pathname.startsWith('/api/admin/download-pos-app') &&
+    !pathname.startsWith('/api/admin/sync-redis-to-mongo')
   ) {
     const authCookie = request.cookies.get('admin_session');
     const isValid = await verifySessionToken(authCookie?.value);
