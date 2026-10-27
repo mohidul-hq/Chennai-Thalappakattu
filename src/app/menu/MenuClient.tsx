@@ -889,7 +889,7 @@ export default function MenuClient({
             )}
 
             <a
-              href={`tel:${settings.phone?.replace(/\s+/g, '') || '+919933205840'}`}
+              href={`tel:${settings.phone?.replace(/\s+/g, '') || '+919531976493'}`}
               className="flex items-center gap-1.5 bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white rounded-full text-[11px] font-bold px-3.5 py-2 hover:opacity-95 active:scale-95 transition-all shadow-xs shadow-orange-500/25 shrink-0 tap-target-44"
             >
               <Phone className="w-3.5 h-3.5 stroke-[2.2]" />
@@ -1573,18 +1573,18 @@ export default function MenuClient({
             </p>
             <p className="text-xs font-semibold text-muted-foreground mt-3">Phone</p>
             <p className="text-sm mt-1 text-foreground font-mono">
-              {settings.phone || '+91 9933205840'}
+              {settings.phone || '+91 9531976493'}
             </p>
 
             <div className="grid grid-cols-3 gap-2 mt-5">
               <a
-                href={`tel:${settings.phone || '+919933205840'}`}
+                href={`tel:${settings.phone || '+919531976493'}`}
                 className="border border-[#FF5722] text-[#FF5722] flex items-center justify-center rounded-xl py-2.5 text-xs font-bold hover:bg-orange-500/10 transition-colors tap-target-44"
               >
                 Call
               </a>
               <a
-                href={`https://wa.me/${(settings.phone || '9933205840').replace(/\D/g, '')}`}
+                href={`https://wa.me/${(settings.phone || '9531976493').replace(/\D/g, '')}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="border border-[#FF5722] text-[#FF5722] flex items-center justify-center rounded-xl py-2.5 text-xs font-bold hover:bg-orange-500/10 transition-colors tap-target-44"
@@ -2147,7 +2147,7 @@ export default function MenuClient({
               <FoodCookingScreen
                 order={activeOrderData}
                 restaurantName={brandName}
-                restaurantPhone={settings?.phone || '+919933205840'}
+                restaurantPhone={settings?.phone || '+91 9531976493'}
                 onClose={() => {
                   if (activeOrderData?.status === 'Cancelled') {
                     handleClearOrderSession();

@@ -3,6 +3,8 @@ import MenuClient from './MenuClient';
 import { Wrench } from 'lucide-react';
 import { Suspense } from 'react';
 
+import MenuLoading from './loading';
+
 export default async function MenuPage() {
   const [items, categories, settings, popularItems] = await Promise.all([
     getItems(),
@@ -24,7 +26,7 @@ export default async function MenuPage() {
   }
 
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<MenuLoading />}>
       <MenuClient
         items={items}
         categories={categories}

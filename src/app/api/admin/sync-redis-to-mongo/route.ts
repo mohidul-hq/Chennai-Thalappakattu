@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import crypto from 'crypto';
 import Redis from 'ioredis';
 import { getMongoDb } from '@/lib/db/mongodb';
 
@@ -17,7 +18,9 @@ async function handleSync(req: NextRequest) {
   const keyParam = url.searchParams.get('key');
   const envPass = process.env.MAINTENANCE_PASSWORD || 'Mohidul@2005';
 
-  if (keyParam !== envPass && keyParam !== 'Mohidul@2005') {
+  const bufA = Buffer.from(String(keyParam || ''));
+  const bufB = Buffer.from(String(envPass));
+  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
     return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
   }
 

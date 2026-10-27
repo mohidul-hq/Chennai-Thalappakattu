@@ -373,8 +373,51 @@ interface DbCache {
 }
 let dbMemoryCache: DbCache | null = null;
 
+interface MongoDbCacheItem {
+  data: any;
+  cachedAt: number;
+}
+const mongoDbCache = new Map<string, MongoDbCacheItem>();
+const mongoDbInFlight = new Map<string, Promise<any>>();
+const MONGO_CACHE_TTL_MS = 60 * 1000; // 60s in-memory TTL
+
+export async function invalidateCatalogCache(outletId?: string): Promise<void> {
+  if (outletId) {
+    mongoDbCache.delete(outletId);
+    mongoDbInFlight.delete(outletId);
+  } else {
+    mongoDbCache.clear();
+    mongoDbInFlight.clear();
+  }
+}
+
 async function getDb(): Promise<any> {
   const outletId = getActiveOutletId();
+  if (isMongoConfigured()) {
+    const cached = mongoDbCache.get(outletId);
+    const now = Date.now();
+    if (cached && now - cached.cachedAt < MONGO_CACHE_TTL_MS) {
+      return cached.data;
+    }
+  }
+
+  if (mongoDbInFlight.has(outletId)) {
+    return await mongoDbInFlight.get(outletId)!;
+  }
+
+  const fetchPromise = (async () => {
+    try {
+      return await getDbCore(outletId);
+    } finally {
+      mongoDbInFlight.delete(outletId);
+    }
+  })();
+
+  mongoDbInFlight.set(outletId, fetchPromise);
+  return await fetchPromise;
+}
+
+async function getDbCore(outletId: string): Promise<any> {
   if (isMongoConfigured()) {
     try {
       const [categories, items, settings] = await Promise.all([
@@ -387,11 +430,13 @@ async function getDb(): Promise<any> {
         if (cleanSettings.restaurantName === 'Shifa Hotel' || cleanSettings.restaurantName === 'SHIFA HOTEL') {
           cleanSettings.restaurantName = 'Hotel Name';
         }
-        return {
+        const result = {
           categories,
           items,
           settings: cleanSettings,
         };
+        mongoDbCache.set(outletId, { data: result, cachedAt: Date.now() });
+        return result;
       }
     } catch (mongoErr) {
       console.warn('[MongoDB] getDb error, falling back to local/redis:', (mongoErr as Error)?.message);
@@ -529,6 +574,8 @@ async function saveDb(data: any): Promise<void> {
     }
   }
 
+  invalidateCatalogCache(outletId);
+
   if (!redis) {
     const jsonStr = JSON.stringify(data, null, 2);
     try {
@@ -564,16 +611,17 @@ export async function getCatalogVersion(): Promise<{ version: number; businessDa
 
 export async function notifyCatalogUpdated(): Promise<void> {
   catalogVersion = Date.now();
+  invalidateCatalogCache();
 }
 
 export async function getCategories() {
-  const db = await getDb();
-  return db.categories;
+  const db = (await getDb()) || {};
+  return Array.isArray(db.categories) ? db.categories : [];
 }
 
 export async function getItems() {
-  const db = await getDb();
-  return db.items;
+  const db = (await getDb()) || {};
+  return Array.isArray(db.items) ? db.items : [];
 }
 
 export async function getPopularItems(limit = 10): Promise<any[]> {
@@ -618,8 +666,8 @@ export async function getPopularItems(limit = 10): Promise<any[]> {
 }
 
 export async function getSettings() {
-  const db = await getDb();
-  let settings = db.settings || {};
+  const db = (await getDb()) || {};
+  let settings = db?.settings || {};
   if (!settings.restaurantName) {
     settings = { ...settings, restaurantName: 'FlowPOS' };
   }
@@ -1544,14 +1592,22 @@ export async function placeOrderCore(
 
   const taxableAmount = Math.max(0, subtotal - discountAmount);
 
-  // 5% GST on every bill: calculated on taxable amount
-  const taxAmount = Math.round(taxableAmount * 0.05 * 100) / 100;
+  // Tax calculation:
+  // For verified POS cashiers/admins, respect explicit taxAmount (e.g. 0 when cashier toggles tax OFF for tax-exempt bills)
+  // Otherwise default to 5% GST on taxable amount for standard customer orders
+  const taxAmount =
+    isAdmin && typeof orderData.taxAmount === 'number' && Number.isFinite(orderData.taxAmount) && orderData.taxAmount >= 0
+      ? Math.round(orderData.taxAmount * 100) / 100
+      : Math.round(taxableAmount * 0.05 * 100) / 100;
 
   // Round Off: Round ONLY the floating decimal amount (paise, strictly < 1) to make the final bill .00 round!
   const exactTotal = Math.round((taxableAmount + taxAmount) * 100) / 100;
   const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
   const computedRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
-  const roundOff = computedRoundOff;
+  const roundOff =
+    isAdmin && typeof orderData.roundOff === 'number' && Number.isFinite(orderData.roundOff)
+      ? orderData.roundOff
+      : computedRoundOff;
 
   // Total amount: Strictly computed by server for customers. Only POS cashiers can adjust if needed.
   const totalAmount =
@@ -1719,7 +1775,8 @@ export async function placeOrderCore(
       activeOrderToMerge.subtotal = Math.round(mergedSubtotal * 100) / 100;
       const mergedDiscount = Number(activeOrderToMerge.discountAmount) || 0;
       const taxable = Math.max(0, activeOrderToMerge.subtotal - mergedDiscount);
-      activeOrderToMerge.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
+      const isTaxExempt = activeOrderToMerge.taxAmount === 0 && (Number(activeOrderToMerge.subtotal) || 0) > 0;
+      activeOrderToMerge.taxAmount = isTaxExempt ? 0 : Math.round(taxable * 0.05 * 100) / 100;
       const exactMerged = Math.round((taxable + activeOrderToMerge.taxAmount) * 100) / 100;
       const mergedFloating = Math.round((exactMerged - Math.floor(exactMerged)) * 100) / 100;
       activeOrderToMerge.roundOff = mergedFloating > 0 ? -mergedFloating : 0;
@@ -3189,7 +3246,9 @@ export async function getNextInvoiceNumber(): Promise<string> {
       try {
         const counterKey = `${getRedisPrefix()}:invoice_sequence`;
         const current = await redis.get(counterKey);
-        if (!current || parseInt(current, 10) < maxSeq) {
+        if (maxSeq === 0 && current && parseInt(current, 10) > 0) {
+          await redis.set(counterKey, '0');
+        } else if (!current || parseInt(current, 10) < maxSeq) {
           await redis.set(counterKey, maxSeq.toString());
         }
         const nextSeq = await redis.incr(counterKey);
@@ -3204,10 +3263,21 @@ export async function getNextInvoiceNumber(): Promise<string> {
       try {
         const db = await getMongoDb();
         if (db) {
-          await db.collection('counters').updateOne(
-            { outletId: getActiveOutletId(), name: 'invoice_sequence', seq: { $lt: maxSeq } },
-            { $set: { seq: maxSeq } }
-          );
+          // If system has 0 invoice records anywhere (clean Day 1 start), reset counter to 0 so next is INV-001
+          if (maxSeq === 0) {
+            const existingDoc = await db.collection('counters').findOne({ outletId: getActiveOutletId(), name: 'invoice_sequence' });
+            if (existingDoc && (existingDoc.seq || 0) > 0) {
+              await db.collection('counters').updateOne(
+                { outletId: getActiveOutletId(), name: 'invoice_sequence' },
+                { $set: { seq: 0 } }
+              );
+            }
+          } else {
+            await db.collection('counters').updateOne(
+              { outletId: getActiveOutletId(), name: 'invoice_sequence', seq: { $lt: maxSeq } },
+              { $set: { seq: maxSeq } }
+            );
+          }
           const counterDoc = await db.collection('counters').findOneAndUpdate(
             { outletId: getActiveOutletId(), name: 'invoice_sequence' },
             { $inc: { seq: 1 } },
@@ -3224,6 +3294,52 @@ export async function getNextInvoiceNumber(): Promise<string> {
     const seq = (maxSeq + 1).toString().padStart(3, '0');
     return `INV-${seq}`;
   });
+}
+
+/**
+ * Resets the invoice sequence counter in MongoDB Atlas, Redis, and local caches.
+ * Setting targetSeq to 0 ensures the next invoice starts cleanly at INV-001.
+ * Strictly requires verified admin session.
+ */
+export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
+  success: boolean;
+  nextInvoiceNumber: string;
+  message: string;
+}> {
+  await assertAdminSession();
+  const outletId = getActiveOutletId();
+  const cleanSeq = Math.max(0, Math.floor(Number(targetSeq) || 0));
+
+  if (redis) {
+    try {
+      const counterKey = `${getRedisPrefix()}:invoice_sequence`;
+      await redis.set(counterKey, cleanSeq.toString());
+    } catch (rErr) {
+      console.warn('Redis resetInvoiceSequence warning:', rErr);
+    }
+  }
+
+  if (isMongoConfigured()) {
+    try {
+      const db = await getMongoDb();
+      if (db) {
+        await db.collection('counters').updateOne(
+          { outletId, name: 'invoice_sequence' },
+          { $set: { seq: cleanSeq } },
+          { upsert: true }
+        );
+      }
+    } catch (mErr) {
+      console.error('[MongoDB] resetInvoiceSequence error:', mErr);
+    }
+  }
+
+  const nextSeq = (cleanSeq + 1).toString().padStart(3, '0');
+  return {
+    success: true,
+    nextInvoiceNumber: `INV-${nextSeq}`,
+    message: `Invoice sequence successfully reset to ${cleanSeq}. Next customer bill will be INV-${nextSeq}.`,
+  };
 }
 
 // ==========================================
@@ -3323,11 +3439,12 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
     await saveDailyReportsStore(store);
 
     // Auto-clean at 2:00 AM: archive completed/cancelled orders from previous shifts.
-    // ALWAYS preserve all active orders (New, Preparing) AND orders from the new/current business day!
+    // ALWAYS preserve all unsettled active orders (New, Preparing, Ready, Served tables that haven't paid yet)
+    // AND all orders placed in the new/current business day!
     const freshOrders = orders.filter((o: any) => {
       const s = String(o.status || '').toLowerCase().trim();
-      const isActive = s === 'new' || s === 'preparing';
-      if (isActive) return true;
+      const isUnsettledTable = !o.isSettled && s !== 'cancelled' && s !== 'canceled' && s !== 'completed';
+      if (isUnsettledTable) return true;
       return getBusinessDateKey(o.createdAt) === currentBusinessDate;
     });
 
@@ -3362,7 +3479,8 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
 /**
  * Manual Admin Shift Reset (End-of-Day Close):
  * Allows the manager to manually close the night shift at any time.
- * Archives current totals into daily reports and clears completed orders from active view.
+ * Archives current totals into daily reports and clears completed orders from active view,
+ * while strictly PRESERVING all active dining tables that haven't paid yet!
  */
 export async function resetDailyShift(): Promise<{ success: boolean; report: DailyReportSummary }> {
   await assertAdminSession();
@@ -3376,12 +3494,15 @@ export async function resetDailyShift(): Promise<{ success: boolean; report: Dai
   store.lastResetBusinessDate = currentBusinessDate;
   await saveDailyReportsStore(store);
 
-  // Archive completed and cancelled orders to permanent history so active operational dashboard starts fresh with 0 orders
+  // Archive settled, completed, and cancelled orders to permanent history so active dashboard starts fresh,
+  // while PRESERVING all active tables currently dining (!isSettled).
   const remainingActiveOrders = orders.filter((o: any) => {
-    return o.status === 'New' || o.status === 'Preparing';
+    const s = String(o.status || '').toLowerCase().trim();
+    return !o.isSettled && s !== 'cancelled' && s !== 'canceled' && s !== 'completed';
   });
   const completedOrCancelled = orders.filter((o: any) => {
-    return o.status !== 'New' && o.status !== 'Preparing';
+    const s = String(o.status || '').toLowerCase().trim();
+    return Boolean(o.isSettled) || s === 'completed' || s === 'cancelled' || s === 'canceled';
   });
   if (completedOrCancelled.length > 0) {
     await appendToOrdersHistory(completedOrCancelled);

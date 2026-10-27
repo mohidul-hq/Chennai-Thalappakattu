@@ -204,7 +204,7 @@ export default function OrderStatusPageClient({
             <FoodCookingScreen
               order={orderData}
               restaurantName={restaurantDisplayName}
-              restaurantPhone={settings?.phone || '+919933205840'}
+              restaurantPhone={settings?.phone || '+91 9531976493'}
               onClose={handleClearOrder}
               isModal={false}
             />

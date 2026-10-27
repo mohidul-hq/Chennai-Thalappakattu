@@ -267,7 +267,7 @@ export default function LandingClient({
             
             <div className="grid grid-cols-2 gap-3 w-full">
               <a 
-                href={`tel:${settings.phone || '+919933205840'}`} 
+                href={`tel:${settings.phone || '+91 9531976493'}`} 
                 className="flex items-center justify-center gap-2 h-11 rounded-lg border-2 border-primary text-primary font-semibold text-sm hover:bg-primary/5 transition-colors"
               >
                 <Phone className="w-4 h-4" />

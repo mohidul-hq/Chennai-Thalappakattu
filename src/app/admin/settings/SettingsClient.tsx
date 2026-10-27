@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
-import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword, getDatabaseMetricsAction, triggerDatabaseRetentionAction } from '@/app/actions';
+import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword, getDatabaseMetricsAction, triggerDatabaseRetentionAction, resetInvoiceSequence } from '@/app/actions';
 import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
@@ -40,6 +40,8 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [isLoadingDbMetrics, setIsLoadingDbMetrics] = useState<boolean>(false);
   const [isPruningDb, setIsPruningDb] = useState<boolean>(false);
   const [pruneResultMsg, setPruneResultMsg] = useState<string>('');
+  const [isResettingCounter, setIsResettingCounter] = useState<boolean>(false);
+  const [counterResetMsg, setCounterResetMsg] = useState<string>('');
 
   const loadDbMetrics = async () => {
     setIsLoadingDbMetrics(true);
@@ -92,6 +94,23 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       setPruneResultMsg(err?.message || 'Error executing retention check');
     } finally {
       setIsPruningDb(false);
+    }
+  };
+
+  const handleResetInvoiceCounter = async () => {
+    if (!window.confirm('Are you sure you want to reset the invoice counter? The next customer bill generated will be INV-001.')) {
+      return;
+    }
+    setIsResettingCounter(true);
+    setCounterResetMsg('');
+    try {
+      const res = await resetInvoiceSequence(0);
+      setCounterResetMsg(res.message);
+      await loadDbMetrics();
+    } catch (err: any) {
+      setCounterResetMsg(err?.message || 'Failed to reset invoice counter');
+    } finally {
+      setIsResettingCounter(false);
     }
   };
 
@@ -1628,6 +1647,36 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                     {pruneResultMsg && (
                       <div className="p-3 rounded-lg border border-border bg-muted/30 text-xs font-mono text-foreground">
                         ℹ️ {pruneResultMsg}
+                      </div>
+                    )}
+
+                    {/* Invoice Sequence Counter Reset Tool */}
+                    <div className="p-4 rounded-xl border border-amber-500/30 bg-amber-500/5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex items-start gap-3">
+                        <div className="p-2 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400 shrink-0">
+                          <Receipt className="w-5 h-5" />
+                        </div>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-bold text-sm text-foreground">Production Invoice Counter Reset</span>
+                          <span className="text-xs text-muted-foreground leading-relaxed">
+                            Resets the atomic bill sequence in MongoDB Atlas so client launch starts fresh at <strong>INV-001</strong>.
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleResetInvoiceCounter}
+                        disabled={isResettingCounter}
+                        className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs hover:shadow-md transition-all active:scale-95 shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isResettingCounter ? 'animate-spin' : ''}`} />
+                        <span>{isResettingCounter ? 'Resetting...' : 'Reset to INV-001'}</span>
+                      </button>
+                    </div>
+
+                    {counterResetMsg && (
+                      <div className="p-3 rounded-lg border border-amber-500/30 bg-amber-500/10 text-xs font-mono text-amber-800 dark:text-amber-200">
+                        ✅ {counterResetMsg}
                       </div>
                     )}
 
