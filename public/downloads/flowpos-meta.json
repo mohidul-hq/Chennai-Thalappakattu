@@ -1,0 +1,11 @@
+{
+  "name": "FlowPOS.exe",
+  "version": "1.0.0",
+  "totalSize": 111517088,
+  "sha256": "0f50b4854469bb6abf1b4c3f089a82b0e57b22cf4602c1e7b885ca7ee0e5c726",
+  "parts": [
+    "flowpos-core.part1",
+    "flowpos-core.part2",
+    "flowpos-core.part3"
+  ]
+}

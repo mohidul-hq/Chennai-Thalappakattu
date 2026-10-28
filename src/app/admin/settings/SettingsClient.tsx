@@ -278,16 +278,58 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const handleDownloadExe = async () => {
     setIsDownloading(true);
     setDownloadError('');
-    setDownloadSuccess('');
+    setDownloadSuccess('Preparing FlowPOS.exe download...');
 
     try {
+      // 1. Check for multi-part binary in public/downloads (100% reliable across all CDNs)
+      const metaRes = await fetch('/downloads/flowpos-meta.json?v=' + Date.now()).catch(() => null);
+      if (metaRes && metaRes.ok) {
+        const meta = await metaRes.json().catch(() => null);
+        const parts: string[] = meta?.parts || [];
+        if (parts.length > 0) {
+          const buffers: Uint8Array[] = [];
+          for (let i = 0; i < parts.length; i++) {
+            setDownloadSuccess(`Downloading FlowPOS.exe (Part ${i + 1}/${parts.length})...`);
+            const partRes = await fetch(`/downloads/${parts[i]}`);
+            if (!partRes.ok) {
+              throw new Error(`Failed to load ${parts[i]}`);
+            }
+            const buf = await partRes.arrayBuffer();
+            buffers.push(new Uint8Array(buf));
+          }
+
+          setDownloadSuccess('Assembling FlowPOS.exe installer...');
+          const combinedBlob = new Blob(buffers as any, { type: 'application/vnd.microsoft.portable-executable' });
+          const url = window.URL.createObjectURL(combinedBlob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'FlowPOS.exe';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.URL.revokeObjectURL(url);
+          setDownloadSuccess('FlowPOS.exe downloaded successfully! Run to install on Windows 10 & 11.');
+          setTimeout(() => setDownloadSuccess(''), 8000);
+          return;
+        }
+      }
+
+      // 2. Direct streaming fallback via API
       const downloadUrl = `/api/download-app?token=${encodeURIComponent(downloadPassword.trim())}&v=${Date.now()}`;
+      const res = await fetch(downloadUrl);
+      if (!res.ok) {
+        const errText = await res.text().catch(() => 'Download failed');
+        throw new Error(errText);
+      }
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
       const a = document.createElement('a');
-      a.href = downloadUrl;
+      a.href = url;
       a.download = 'FlowPOS.exe';
       document.body.appendChild(a);
       a.click();
       a.remove();
+      window.URL.revokeObjectURL(url);
       setDownloadSuccess('FlowPOS.exe download started! Ready for Windows 10 & 11.');
       setTimeout(() => setDownloadSuccess(''), 7000);
     } catch (err: any) {
