@@ -126,6 +126,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   };
 
   const isPOSPage = Boolean(pathname && pathname.startsWith('/admin/pos'));
+  const isSwiggyPage = Boolean(pathname && pathname.startsWith('/admin/swiggy'));
+  const isFullscreenTerminal = isPOSPage || isSwiggyPage;
 
   if (isLoginPage) {
     return (
@@ -147,7 +149,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const PageIcon = pageInfo.icon;
 
   return (
-    <div className={`admin-theme flex bg-slate-50 dark:bg-slate-950 text-foreground selection:bg-blue-500/20 ${isPOSPage ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'}`}>
+    <div className={`admin-theme flex bg-slate-50 dark:bg-slate-950 text-foreground selection:bg-blue-500/20 ${isFullscreenTerminal ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'}`}>
       <AdminBackgroundPrinter />
 
       {/* Top Mobile Header */}
@@ -300,20 +302,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Link
                 key={item.label}
                 href={item.href}
-                onClick={(e) => {
-                  if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
-                    e.preventDefault();
-                    (window as any).electronAPI.switchTab('swiggy');
-                  }
-                }}
                 className={`group flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-all cursor-pointer ${
                   isActive
-                    ? 'bg-orange-50 text-orange-600 dark:bg-orange-950/40 dark:text-orange-400 font-semibold'
+                    ? 'bg-orange-500/15 text-orange-600 dark:text-orange-400 font-semibold border border-orange-500/30 shadow-xs'
                     : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-slate-900/60'
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div className="w-7 h-7 rounded-md font-bold text-xs flex items-center justify-center text-white bg-orange-500 shadow-2xs shrink-0">
+                  <div className={`w-7 h-7 rounded-md font-bold text-xs flex items-center justify-center text-white shrink-0 transition-transform group-hover:scale-105 ${
+                    isActive ? 'bg-orange-600 shadow-sm' : 'bg-orange-500 shadow-2xs'
+                  }`}>
                     S
                   </div>
                   <div className="truncate min-w-0">
@@ -323,7 +321,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                     </span>
                   </div>
                 </div>
-                <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" />
+                <span className={`w-2 h-2 rounded-full shrink-0 ${isActive ? 'bg-orange-500 animate-pulse' : 'bg-orange-500/70'}`} />
               </Link>
             );
           })}
@@ -399,12 +397,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
       {/* Main Wrapper */}
       <div className={`flex-1 lg:ml-[240px] flex flex-col ${
-        isPOSPage
+        isFullscreenTerminal
           ? 'h-[100dvh] max-h-[100dvh] overflow-hidden min-h-0'
           : 'min-h-screen'
       }`}>
         {/* Desktop Header */}
-        {!isPOSPage && (
+        {!isFullscreenTerminal && (
           <header className="hidden lg:flex sticky top-0 z-30 h-16 bg-card border-b border-slate-200 dark:border-slate-800 px-8 items-center justify-between shadow-2xs transition-all">
             <div className="flex items-center gap-3">
               <div className="p-2 rounded-lg bg-muted text-foreground">
@@ -421,17 +419,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               {/* Swiggy Status Pill */}
               <button
                 type="button"
-                onClick={() => {
-                  if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
-                    (window as any).electronAPI.switchTab('swiggy');
-                  } else {
-                    router.push('/admin/swiggy');
-                  }
-                }}
+                onClick={() => router.push('/admin/swiggy')}
                 className="flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium text-orange-600 dark:text-orange-400 border border-orange-200 dark:border-orange-800/60 hover:bg-orange-50 dark:hover:bg-orange-950/40 transition-all cursor-pointer"
                 title="Switch to Swiggy Partner"
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+                <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
                 <span>Swiggy</span>
               </button>
 
@@ -498,7 +490,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         )}
 
         {/* Offline Alert Strip */}
-        {syncState.status === 'offline' && !isPOSPage && (
+        {syncState.status === 'offline' && !isFullscreenTerminal && (
           <div className="bg-amber-500/10 border-b border-amber-500/20 text-amber-800 dark:text-amber-200 px-4 py-2 text-xs flex items-center justify-between z-20">
             <div className="flex items-center gap-2">
               <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
@@ -517,19 +509,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         {/* Page Content Area */}
         <main className={`flex-1 transition-all box-border flex flex-col ${
-          isPOSPage
-            ? 'h-[calc(100dvh-4rem)] lg:h-full mt-16 lg:mt-0 p-2 sm:p-3 lg:p-4 overflow-hidden min-h-0'
+          isFullscreenTerminal
+            ? 'h-[calc(100dvh-4rem)] lg:h-full mt-16 lg:mt-0 p-0 overflow-hidden min-h-0'
             : 'p-4 sm:p-6 lg:p-6 pt-20 lg:pt-6 justify-between'
         }`}>
           <div className={`w-full ${
-            isPOSPage
-              ? 'max-w-[1920px] mx-auto flex-1 flex flex-col h-full min-h-0 overflow-hidden'
+            isFullscreenTerminal
+              ? 'w-full flex-1 flex flex-col h-full min-h-0 overflow-hidden'
               : 'max-w-[1400px] mx-auto overflow-x-hidden flex-1'
           }`}>
             {children}
           </div>
 
-          {!isPOSPage && (
+          {!isFullscreenTerminal && (
             <footer className="mt-8 pt-4 pb-2 border-t border-slate-200/60 dark:border-slate-800/60 text-center">
               <p className="text-xs text-muted-foreground">
                 FlowPOS for {restaurantName} &bull; v2.0

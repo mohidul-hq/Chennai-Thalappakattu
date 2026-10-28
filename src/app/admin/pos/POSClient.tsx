@@ -1730,11 +1730,7 @@ export default function POSClient({
           <button
             type="button"
             onClick={() => {
-              if (typeof window !== 'undefined' && (window as any).electronAPI?.switchTab) {
-                (window as any).electronAPI.switchTab('swiggy');
-              } else {
-                router.push('/admin/swiggy');
-              }
+              router.push('/admin/swiggy');
             }}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 hover:bg-orange-500/20 text-orange-600 dark:text-orange-400 text-xs font-semibold transition-all cursor-pointer active:scale-95"
             title="Switch to Swiggy Partner (Ctrl+2)"
