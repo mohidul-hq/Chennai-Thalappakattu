@@ -8,7 +8,6 @@ import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 // GitHub Release Assets for FlowPOS Desktop executable (v1.0.0)
 const GITHUB_REPO = process.env.GITHUB_REPO || 'mohidul-hq/MenuCodeBase';
 const ASSET_ID = '668940240'; // FlowPOS.exe (106 MB signed Windows installer)
-const DEFAULT_GH_TOKEN = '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';
 
 function safeCompare(a?: string | null, b?: string | null): boolean {
   if (!a || !b) return false;
@@ -48,16 +47,20 @@ function findLocalExecutable(): string | null {
 }
 
 async function getRemoteSignedUrl(): Promise<string | null> {
-  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || DEFAULT_GH_TOKEN;
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
 
   try {
+    const headers: Record<string, string> = {
+      Accept: 'application/octet-stream',
+      'User-Agent': 'FlowPOS-Download',
+    };
+    if (token) {
+      headers['Authorization'] = `token ${token}`;
+    }
+
     const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/assets/${ASSET_ID}`, {
       method: 'GET',
-      headers: {
-        Authorization: `token ${token}`,
-        Accept: 'application/octet-stream',
-        'User-Agent': 'FlowPOS-Download',
-      },
+      headers,
       redirect: 'manual',
       cache: 'no-store',
     });

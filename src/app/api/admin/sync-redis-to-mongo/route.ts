@@ -16,7 +16,10 @@ export async function POST(req: NextRequest) {
 async function handleSync(req: NextRequest) {
   const url = new URL(req.url);
   const keyParam = url.searchParams.get('key');
-  const envPass = process.env.MAINTENANCE_PASSWORD || 'Mohidul@2005';
+  const envPass = process.env.MAINTENANCE_PASSWORD;
+  if (!envPass) {
+    return NextResponse.json({ error: 'Maintenance mode unconfigured on server' }, { status: 500 });
+  }
 
   const bufA = Buffer.from(String(keyParam || ''));
   const bufB = Buffer.from(String(envPass));

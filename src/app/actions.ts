@@ -1108,10 +1108,15 @@ export async function loginAdmin(user: string, pass: string) {
   const cleanUser = String(user || '').trim().toLowerCase();
   const rateLimitKey = `${cleanUser}_${ip}`;
   
-  const envUser = (process.env.ADMIN_USER || 'admin').trim();
-  const envPass = (process.env.ADMIN_PASS || 'password123').trim();
   const cleanInputUser = String(user || '').trim().toLowerCase();
   const cleanInputPass = String(pass || '').trim();
+
+  if (!cleanInputUser || !cleanInputPass) {
+    return { success: false, error: 'Username and password are required' };
+  }
+
+  const envUser = (process.env.ADMIN_USER || 'admin').trim();
+  const envPass = (process.env.ADMIN_PASS || 'password123').trim();
 
   const userBufA = Buffer.from(cleanInputUser);
   const userBufB = Buffer.from(envUser.toLowerCase());
