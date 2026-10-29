@@ -2,29 +2,39 @@ import { NextRequest, NextResponse } from 'next/server';
 import crypto from 'crypto';
 import Redis from 'ioredis';
 import { getMongoDb } from '@/lib/db/mongodb';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: NextRequest) {
-  return handleSync(req);
+function safeCompare(a?: string | null, b?: string | null): boolean {
+  if (!a || !b) return false;
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
 }
 
 export async function POST(req: NextRequest) {
-  return handleSync(req);
-}
+  const clientIp = getClientIp(req);
+  const rl = checkRateLimit(`sync_redis_to_mongo:${clientIp}`, 5, 600);
+  if (!rl.success) {
+    return NextResponse.json(
+      { error: `Too many attempts. Please try again in ${rl.resetSeconds} seconds.` },
+      { status: 429 }
+    );
+  }
 
-async function handleSync(req: NextRequest) {
-  const url = new URL(req.url);
-  const keyParam = url.searchParams.get('key');
   const envPass = process.env.MAINTENANCE_PASSWORD;
   if (!envPass) {
     return NextResponse.json({ error: 'Maintenance mode unconfigured on server' }, { status: 500 });
   }
 
-  const bufA = Buffer.from(String(keyParam || ''));
-  const bufB = Buffer.from(String(envPass));
-  if (bufA.length !== bufB.length || !crypto.timingSafeEqual(bufA, bufB)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+  const body = await req.json().catch(() => ({}));
+  const authHeader = req.headers.get('authorization')?.replace(/^Bearer\s+/i, '').trim();
+  const providedPassword = (body?.password || authHeader || '').trim();
+
+  if (!safeCompare(providedPassword, envPass.trim())) {
+    return NextResponse.json({ error: 'Unauthorized: Invalid maintenance password' }, { status: 401 });
   }
 
   const results: any = {
@@ -82,12 +92,10 @@ async function handleSync(req: NextRequest) {
     // Determine candidate with ~161 items or maximum images
     let bestCandidate: any = null;
     if (results.extractedCandidates.length > 0) {
-      // Prioritize candidate with ~161 items or highest images
       bestCandidate = results.extractedCandidates.find(
         (c: any) => c.itemsCount >= 150 && c.itemsCount <= 170
       );
       if (!bestCandidate) {
-        // Fallback to one with most items or most images
         bestCandidate = results.extractedCandidates.sort(
           (a: any, b: any) => (b.itemsWithImagesCount - a.itemsWithImagesCount) || (b.itemsCount - a.itemsCount)
         )[0];
@@ -184,23 +192,29 @@ async function handleSync(req: NextRequest) {
           await db.collection('menu_items').deleteMany({ outletId, id: { $nin: Array.from(validItemIds) } });
         }
 
-        // 5. Empty Orders as requested
-        const delActive = await db.collection('orders_active').deleteMany({ outletId });
-        const delHistory = await db.collection('orders_history').deleteMany({ outletId });
-        results.ordersEmptied = {
-          activeDeleted: delActive.deletedCount,
-          historyDeleted: delHistory.deletedCount,
-        };
+        // 5. Orders: Strictly preserve live orders by default.
+        // Only wipe if explicit emergency confirmation parameter is passed.
+        if (body?.wipeOrders === true && body?.confirmWipe === 'CONFIRM_PERMANENT_WIPE') {
+          const delActive = await db.collection('orders_active').deleteMany({ outletId });
+          const delHistory = await db.collection('orders_history').deleteMany({ outletId });
+          results.ordersEmptied = {
+            activeDeleted: delActive.deletedCount,
+            historyDeleted: delHistory.deletedCount,
+          };
 
-        // Also empty orders in Redis
-        if (redisClient) {
-          const orderKeys = await redisClient.keys(`*orders*`);
-          for (const ok of orderKeys) {
-            await redisClient.del(ok);
+          if (redisClient) {
+            const orderKeys = await redisClient.keys(`*orders*`);
+            for (const ok of orderKeys) {
+              await redisClient.del(ok);
+            }
+            results.redisOrdersKeysDeleted = orderKeys;
           }
-          results.redisOrdersKeysDeleted = orderKeys;
+        } else {
+          results.ordersPreserved = true;
+        }
 
-          // Keep Redis menu cache refreshed with this updated data
+        // Refresh Redis menu cache
+        if (redisClient) {
           const targetDbKey = `restaurant:${outletId}:restaurant_db`;
           await redisClient.set(targetDbKey, JSON.stringify(menuData));
           results.redisCacheUpdatedKey = targetDbKey;
@@ -223,4 +237,11 @@ async function handleSync(req: NextRequest) {
       redisClient.disconnect();
     }
   }
+}
+
+export async function GET() {
+  return NextResponse.json(
+    { error: 'Method Not Allowed. POST with JSON body is required to prevent credential exposure in URLs.' },
+    { status: 405, headers: { Allow: 'POST' } }
+  );
 }

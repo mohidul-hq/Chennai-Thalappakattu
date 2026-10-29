@@ -101,7 +101,7 @@ function getOutletScopedFilePath(baseName: string): string {
     ];
     for (const cand of candidates) {
       const eff = getEffectiveFilePath(cand, false);
-      if (fsSync.existsSync(eff) || fsSync.existsSync(cand)) {
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ eff) || fsSync.existsSync(/*turbopackIgnore: true*/ cand)) {
         return cand;
       }
     }
@@ -381,7 +381,7 @@ const mongoDbCache = new Map<string, MongoDbCacheItem>();
 const mongoDbInFlight = new Map<string, Promise<any>>();
 const MONGO_CACHE_TTL_MS = 60 * 1000; // 60s in-memory TTL
 
-export async function invalidateCatalogCache(outletId?: string): Promise<void> {
+async function invalidateCatalogCache(outletId?: string): Promise<void> {
   if (outletId) {
     mongoDbCache.delete(outletId);
     mongoDbInFlight.delete(outletId);
@@ -609,7 +609,7 @@ export async function getCatalogVersion(): Promise<{ version: number; businessDa
   };
 }
 
-export async function notifyCatalogUpdated(): Promise<void> {
+async function notifyCatalogUpdated(): Promise<void> {
   catalogVersion = Date.now();
   invalidateCatalogCache();
 }
@@ -1232,7 +1232,7 @@ async function maybeCheckAutoResetShift(): Promise<void> {
   if (now - lastShiftCheckMs > 5 * 60 * 1000) {
     lastShiftCheckMs = now;
     try {
-      await checkAndAutoResetShift();
+      await checkAndAutoResetShiftCore();
     } catch (err) {
       console.error('Error during auto shift reset check:', err);
     }
@@ -1313,7 +1313,7 @@ async function getOrdersInternal(skipShiftCheck = false): Promise<any[]> {
         }
         return ordersMemoryCache?.orders || [];
       }
-      const stats = await fs.stat(ordersPath);
+      const stats = await fs.stat(/*turbopackIgnore: true*/ ordersPath);
       if (ordersMemoryCache && ordersMemoryCache.mtimeMs === stats.mtimeMs) {
         return ordersMemoryCache.orders;
       }
@@ -3191,7 +3191,7 @@ export async function getLatestOrderTimestamp() {
     return ordersMemoryCache.mtimeMs.toString();
   }
   try {
-    const stats = await fs.stat(getOrdersDbPath());
+    const stats = await fs.stat(/*turbopackIgnore: true*/ getOrdersDbPath());
     return stats.mtimeMs.toString();
   } catch {
     return '0';
@@ -3220,6 +3220,7 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
 const invoiceMutex = new AsyncMutex('invoice_sequence_lock');
 
 export async function getNextInvoiceNumber(): Promise<string> {
+  await assertAdminSession();
   return await invoiceMutex.runExclusive(async () => {
     const orders = await getOrdersInternal();
     let maxSeq = 0;
@@ -3357,6 +3358,7 @@ export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
 // ==========================================
 
 export async function getNextTakeawayTokenNumber(): Promise<string> {
+  await assertAdminSession();
   try {
     const orders = await getOrdersInternal();
     const today = new Date();
@@ -3400,7 +3402,10 @@ export async function getNextTakeawayTokenNumber(): Promise<string> {
 const dailyReportsKey = () => `${getRedisPrefix()}:daily_reports`;
 
 
-export async function getDailyReportsStore(): Promise<DailyReportsStore> {
+export async function getDailyReportsStore(skipAdminCheck = false): Promise<DailyReportsStore> {
+  if (!skipAdminCheck) {
+    await assertAdminSession();
+  }
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
     try {
@@ -3470,9 +3475,9 @@ async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
  * If yes, archives yesterday's Z-Report, resets the operational dashboard,
  * triggers the 1-Year Retention & 85% Auto-Pruner, and archives past shift orders.
  */
-export async function checkAndAutoResetShift(): Promise<boolean> {
+async function checkAndAutoResetShiftCore(): Promise<boolean> {
   const currentBusinessDate = getBusinessDateKey();
-  const store = await getDailyReportsStore();
+  const store = await getDailyReportsStore(true);
 
   if (store.lastResetBusinessDate !== currentBusinessDate) {
     const previousDateKey = store.lastResetBusinessDate;
@@ -3571,7 +3576,7 @@ export async function resetDailyShift(): Promise<{ success: boolean; report: Dai
  */
 export async function get7DayZReports(): Promise<DailyReportSummary[]> {
   await assertAdminSession();
-  await checkAndAutoResetShift();
+  await checkAndAutoResetShiftCore();
   const store = await getDailyReportsStore();
   const orders = await getOrdersInternal();
   const currentBusinessDate = getBusinessDateKey();
@@ -3624,7 +3629,7 @@ export async function get7DayZReports(): Promise<DailyReportSummary[]> {
 
 export async function getDailySalesSummary(targetDateKey?: string): Promise<any> {
   await assertAdminSession();
-  await checkAndAutoResetShift();
+  await checkAndAutoResetShiftCore();
   const dateKey = targetDateKey || getBusinessDateKey();
   const orders = await getOrdersInternal();
   const store = await getDailyReportsStore();
