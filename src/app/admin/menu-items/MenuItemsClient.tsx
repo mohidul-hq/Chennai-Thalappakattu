@@ -45,6 +45,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
       }
     }
   }, [initialItems, categories]);
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<any>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -52,6 +53,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   
   // Form State
   const [name, setName] = useState('');
+  const [code, setCode] = useState('');
   const [categoryId, setCategoryId] = useState(categories[0]?.id || 1);
   const [price, setPrice] = useState('');
   const [dietary, setDietary] = useState('Veg');
@@ -64,6 +66,11 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   const openAddModal = () => {
     setEditingItem(null);
     setName('');
+    const numericCodes = items
+      .map((i: any) => parseInt(String(i.code || '').replace(/\D/g, ''), 10))
+      .filter((n: number) => !isNaN(n) && Number.isFinite(n));
+    const nextCode = numericCodes.length > 0 ? String(Math.max(...numericCodes) + 1) : '101';
+    setCode(nextCode);
     setCategoryId(categories[0]?.id || 1);
     setPrice('');
     setDietary('Veg');
@@ -78,6 +85,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   const openEditModal = (item: any) => {
     setEditingItem(item);
     setName(item.name || '');
+    setCode(item.code ? String(item.code) : String(item.id || ''));
     setCategoryId(item.categoryId || categories[0]?.id || 1);
     setPrice(item.price ? item.price.toString() : '');
     setDietary(item.dietary || 'Veg');
@@ -97,6 +105,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     try {
       const payload = {
         name,
+        code: code.trim() || undefined,
         categoryId: Number(categoryId),
         price: Number(price),
         dietary,
@@ -112,7 +121,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
         setItems(items.map(i => i.id === editingItem.id ? { ...i, ...payload } : i));
       } else {
         const newId = items.length > 0 ? Math.max(...items.map(i => i.id)) + 1 : 1;
-        const newItem = { id: newId, ...payload };
+        const newItem = { id: newId, ...payload, code: code.trim() || String(newId) };
         await addItem(payload);
         setItems([...items, newItem]);
       }
@@ -256,6 +265,9 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
               </div>
 
               <div className="flex items-center gap-2 mt-2">
+                <span className="bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] px-2 py-0.5 rounded-md font-mono font-black border border-blue-500/20">
+                  #{item.code || item.id}
+                </span>
                 <span className="bg-muted text-muted-foreground text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider border border-border/60">
                   {getCategoryName(item.categoryId)}
                 </span>
@@ -326,9 +338,15 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
               <button onClick={() => setIsModalOpen(false)} className="text-muted-foreground hover:text-foreground text-xl cursor-pointer p-1 rounded-md leading-none">&times;</button>
             </div>
             <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-5 sm:p-6 flex flex-col gap-4">
-              <div className="grid gap-1.5">
-                <label className="text-xs font-bold text-foreground">Name</label>
-                <input required value={name} onChange={e => setName(e.target.value)} type="text" className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs" />
+              <div className="grid grid-cols-3 gap-3">
+                <div className="col-span-2 grid gap-1.5">
+                  <label className="text-xs font-bold text-foreground">Dish Name</label>
+                  <input required value={name} onChange={e => setName(e.target.value)} type="text" className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs" />
+                </div>
+                <div className="grid gap-1.5">
+                  <label className="text-xs font-bold text-foreground">Dish Code</label>
+                  <input value={code} onChange={e => setCode(e.target.value)} placeholder="e.g. 101" type="text" className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-mono font-black text-center outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs" />
+                </div>
               </div>
               
               <div className="grid grid-cols-2 gap-3 sm:gap-4">

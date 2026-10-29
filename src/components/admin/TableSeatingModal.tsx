@@ -245,7 +245,7 @@ export default function TableSeatingModal({
         {/* Header Console */}
         <div className="p-4 sm:p-6 border-b border-border bg-gradient-to-r from-card via-card/95 to-card flex flex-col sm:flex-row sm:items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 shadow-xs">
+            <div className="w-11 h-11 rounded-2xl bg-red-500/15 border border-amber-500/30 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0 shadow-xs">
               <Users className="w-6 h-6" />
             </div>
             <div>
@@ -316,7 +316,7 @@ export default function TableSeatingModal({
               onClick={() => setFilter('occupied')}
               className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 filter === 'occupied'
-                  ? 'bg-amber-500 text-white shadow-xs'
+                  ? 'bg-red-600 text-white shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -326,7 +326,7 @@ export default function TableSeatingModal({
               onClick={() => setFilter('available')}
               className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
                 filter === 'available'
-                  ? 'bg-blue-600 text-white shadow-xs'
+                  ? 'bg-emerald-600 text-white shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
               }`}
             >
@@ -367,11 +367,7 @@ export default function TableSeatingModal({
                 <div
                   key={t}
                   className={`rounded-2xl border p-4 flex flex-col justify-between transition-all ${
-                    isOccupied
-                      ? hasMultipleClients
-                        ? 'bg-orange-500/5 border-orange-500/40 shadow-xs'
-                        : 'bg-amber-500/5 border-amber-500/35 shadow-xs'
-                      : 'bg-card border-border/80 hover:border-border shadow-2xs'
+                    isOccupied ? 'bg-red-500/[0.04] border-red-500/40 shadow-xs dark:bg-red-950/20 dark:border-red-600/40' : 'bg-emerald-500/[0.03] border-emerald-500/30 shadow-2xs dark:bg-emerald-950/15 dark:border-emerald-700/30 hover:border-emerald-500/50'
                   }`}
                 >
                   {/* Top Table Card Bar */}
@@ -380,11 +376,7 @@ export default function TableSeatingModal({
                       <div className="flex items-center gap-2">
                         <div
                           className={`w-9 h-9 rounded-xl flex items-center justify-center font-black font-mono text-sm shadow-2xs ${
-                            isOccupied
-                              ? hasMultipleClients
-                                ? 'bg-orange-500 text-white'
-                                : 'bg-amber-500 text-white'
-                              : 'bg-muted text-muted-foreground'
+                            isOccupied ? 'bg-red-600 text-white' : 'bg-emerald-600 text-white'
                           }`}
                         >
                           T{t}
@@ -394,9 +386,7 @@ export default function TableSeatingModal({
                             <span className="font-black text-sm text-foreground">Table {t}</span>
                             <span
                               className={`text-[11px] font-bold px-2 py-0.5 rounded-lg border shadow-2xs ${
-                                isOccupied
-                                  ? 'bg-[#fff7ed] dark:bg-amber-950/40 border-amber-400 dark:border-amber-600/70 text-[#c2410c] dark:text-amber-300'
-                                  : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-[#2563eb] dark:text-blue-400'
+                                isOccupied ? 'bg-red-100 text-red-800 border-red-300 dark:bg-red-950/60 dark:text-red-300 dark:border-red-700' : 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700'
                               }`}
                             >
                               {isOccupied

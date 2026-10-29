@@ -54,6 +54,7 @@ export interface KOTBatch {
   timestamp: number;
   orderId: string;
   tableNumber: string;
+  tokenNumber?: string | number;
   type: 'NEW' | 'RUNNING' | 'CANCEL';
   items: KOTItem[];
   reprintCount?: number;
@@ -80,6 +81,7 @@ export interface POSOrder {
   id: string;
   invoiceNo?: string;
   tableNumber: string;
+  tokenNumber?: string | number;
   orderType?: 'Dine-In' | 'Takeaway' | 'Delivery';
   customerName?: string;
   customerPhone?: string;

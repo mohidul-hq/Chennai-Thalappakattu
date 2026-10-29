@@ -30,6 +30,7 @@ export interface MenuItemDocument {
   description?: string;
   isSpecial?: boolean;
   sortOrder?: number;
+  code?: string;
 }
 
 export interface OrderItem {

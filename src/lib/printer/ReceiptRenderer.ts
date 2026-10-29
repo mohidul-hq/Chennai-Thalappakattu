@@ -267,7 +267,7 @@ export class ReceiptRenderer {
             <span>${dateStr} ${timeStr}</span>
           </div>
           <div style="display: flex; justify-content: space-between; margin-top: 1px;">
-            <span class="bold">${isTakeaway ? 'TYPE: TAKEAWAY' : `TABLE: ${escapeHtml(order.tableNumber)}`}</span>
+            <span class="bold">${isTakeaway ? (order.tokenNumber ? `TYPE: TAKEAWAY (TOKEN #${escapeHtml(String(order.tokenNumber))})` : (order.tableNumber && order.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(order.tableNumber).toUpperCase() : 'TYPE: TAKEAWAY')) : `TABLE: ${escapeHtml(order.tableNumber)}`}</span>
             <span>Pay: <strong>${escapeHtml(paymentLabel)}</strong></span>
           </div>
           ${order.customerName && order.customerName.toLowerCase() !== 'guest' ? `

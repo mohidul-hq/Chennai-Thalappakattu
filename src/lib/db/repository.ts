@@ -95,6 +95,7 @@ export async function getMongoItems(outletId: string): Promise<any[] | null> {
       image: d.image,
       description: d.description,
       isSpecial: d.isSpecial,
+      code: d.code || (d.id ? String(d.id) : undefined),
     }));
   } catch (err) {
     console.error('[Repository] getMongoItems error:', err);
@@ -129,6 +130,7 @@ export async function saveMongoItems(outletId: string, items: any[]): Promise<bo
             description: i.description || '',
             isSpecial: Boolean(i.isSpecial),
             sortOrder: index + 1,
+            code: i.code ? String(i.code).trim() : (i.id ? String(i.id) : ''),
           },
         },
         upsert: true,

@@ -1,4 +1,4 @@
-import { getCategories, getItems, getSettings, getNextInvoiceNumber } from '@/app/actions';
+import { getCategories, getItems, getSettings, getNextInvoiceNumber, getNextTakeawayTokenNumber } from '@/app/actions';
 import POSClient from '@/app/admin/pos/POSClient';
 
 export async function generateMetadata() {
@@ -11,11 +11,12 @@ export async function generateMetadata() {
 }
 
 export default async function POSPage() {
-  const [categories, items, settings, nextInvoiceNo] = await Promise.all([
+  const [categories, items, settings, nextInvoiceNo, nextTakeawayToken] = await Promise.all([
     getCategories(),
     getItems(),
     getSettings(),
     getNextInvoiceNumber(),
+    getNextTakeawayTokenNumber(),
   ]);
 
   return (
@@ -24,6 +25,7 @@ export default async function POSPage() {
       initialItems={items || []}
       settings={settings || {}}
       nextInvoiceNo={nextInvoiceNo || 'INV-001'}
+      initialTakeawayToken={nextTakeawayToken || '1'}
     />
   );
 }

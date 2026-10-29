@@ -77,6 +77,7 @@ interface POSClientProps {
   initialItems: any[];
   settings: any;
   nextInvoiceNo: string;
+  initialTakeawayToken?: string;
 }
 
 // Simple synthesizer sound for tactile POS counter feedback
@@ -247,6 +248,7 @@ export default function POSClient({
   initialItems,
   settings,
   nextInvoiceNo: initialInvoiceNo,
+  initialTakeawayToken = '1',
 }: POSClientProps) {
   // Settings values with robust defaults
   const configuredTableCount = Math.max(1, Number(settings?.pos?.tableCount) || 10);
@@ -268,6 +270,10 @@ export default function POSClient({
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
   const [invoiceNo, setInvoiceNo] = useState<string>(initialInvoiceNo);
+  const [takeawayToken, setTakeawayToken] = useState<string>(initialTakeawayToken || '1');
+  const tokenInputRef = useRef<HTMLInputElement>(null);
+  const tableInputRef = useRef<HTMLInputElement>(null);
+  const [lastAddedItemId, setLastAddedItemId] = useState<number | string | null>(null);
 
   // Catalog state
   const [selectedCategory, setSelectedCategory] = useState<number | 'all'>('all');
@@ -399,12 +405,16 @@ export default function POSClient({
     return true;
   };
 
+  const normalizeTableNumber = (val: string | number): string => {
+    return String(val || '').toLowerCase().replace(/^(table|t)\s*/i, '').trim();
+  };
+
   // Group all active unsettled orders by table number to detect multiple bills on same table
   const activeOrdersByTable = useMemo(() => {
     const map = new Map<string, any[]>();
     liveOrders.forEach((o) => {
       if (isOrderActiveAndUnsettled(o)) {
-        const t = String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim();
+        const t = normalizeTableNumber(o.tableNumber);
         if (t && !t.includes('takeaway')) {
           const list = map.get(t) || [];
           list.push(o);
@@ -534,6 +544,23 @@ export default function POSClient({
     setCurrentDevicePrinter(cfg.frontDeskPrinterName || cfg.windowsPrinterName || '');
   }, [settings]);
 
+  // Auto-focus search on load for instant keyboard punching
+  useEffect(() => {
+    searchInputRef.current?.focus();
+  }, []);
+
+  const handleRegenerateToken = async () => {
+    try {
+      const { getNextTakeawayTokenNumber } = await import('@/app/actions');
+      const next = await getNextTakeawayTokenNumber();
+      if (next) {
+        setTakeawayToken(next);
+        setSuccessToast(`Takeaway Token #${next} ready`);
+        setTimeout(() => setSuccessToast(''), 3000);
+      }
+    } catch {}
+  };
+
   // Restore draft cart from localStorage on mount and set dynamic page title
   useEffect(() => {
     const hotelName = settings?.restaurantName?.trim() || 'FlowPOS';
@@ -580,9 +607,22 @@ export default function POSClient({
     setHighlightedIndex(0);
   }, [searchQuery, selectedCategory, dietaryFilter]);
 
+  // Parse search query to check for dish code and optional quantity multiplier (e.g. "101*2", "101x3", "101 2")
+  const parsedSearch = useMemo(() => {
+    const raw = (searchQuery || '').trim();
+    if (!raw) return { queryText: '', multiplier: 1 };
+    const multMatch = raw.match(/^([a-zA-Z0-9#-]+)[*xX\s](\d+)$/);
+    if (multMatch) {
+      const q = multMatch[1].trim();
+      const mult = Math.max(1, parseInt(multMatch[2], 10) || 1);
+      return { queryText: q, multiplier: mult };
+    }
+    return { queryText: raw, multiplier: 1 };
+  }, [searchQuery]);
+
   // Filtered menu items with typo tolerance, acronym search, ID match, and ranking
   const { filteredItems, typoCorrection } = useMemo(() => {
-    const rawQ = searchQuery.trim();
+    const rawQ = parsedSearch.queryText.trim();
     // Strip accidental leading slash if cashier pressed / while focusing, or # for item ID
     const effectiveQ = rawQ.replace(/^[/]+/, '').trim();
     if (!effectiveQ) {
@@ -603,7 +643,7 @@ export default function POSClient({
     // Check typo dictionary for words in the query
     let correctedWord: string | null = null;
     const words = lowerQ.split(/\s+/).filter(Boolean);
-    const correctedWords = words.map(w => {
+    const correctedWords = words.map((w: string) => {
       const stripped = w.replace(/^[/#!]+/, '');
       if (POS_FOOD_TYPO_MAP[stripped]) {
         correctedWord = POS_FOOD_TYPO_MAP[stripped];
@@ -669,7 +709,7 @@ export default function POSClient({
       }
 
       // 6. All query words present in dish name
-      const allWordsInName = words.length > 1 && words.every(w => itemName.includes(w));
+      const allWordsInName = words.length > 1 && words.every((w: string) => itemName.includes(w));
       if (allWordsInName) {
         scoredItems.push({ item, score: 500 });
         continue;
@@ -710,7 +750,7 @@ export default function POSClient({
       filteredItems: scoredItems.map(s => s.item),
       typoCorrection: typoInfo,
     };
-  }, [menuItems, selectedCategory, searchQuery, dietaryFilter]);
+  }, [menuItems, selectedCategory, parsedSearch, dietaryFilter]);
 
   // Keep highlighted item in view during keyboard navigation
   useEffect(() => {
@@ -1297,9 +1337,14 @@ export default function POSClient({
     setIsSubmitting(true);
     try {
       const idempotencyKey = `pos-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const finalTableNumber = orderType === 'Takeaway'
+        ? (takeawayToken.trim() ? ('Takeaway #' + takeawayToken.trim()) : 'Takeaway')
+        : (tableNumber.trim() ? (tableNumber.trim().toUpperCase().startsWith('T') ? tableNumber.trim().toUpperCase() : ('T' + tableNumber.trim())) : 'T1');
+
       const orderPayload = {
         invoiceNo,
-        tableNumber,
+        tableNumber: finalTableNumber,
+        tokenNumber: orderType === 'Takeaway' ? (takeawayToken.trim() || undefined) : undefined,
         orderType,
         customerName: customerName.trim() || undefined,
         customerPhone: customerPhone.trim() || undefined,
@@ -1424,7 +1469,8 @@ export default function POSClient({
         batchNumber: 1,
         timestamp: Date.now(),
         orderId: placedOrder.id,
-        tableNumber,
+        tableNumber: finalTableNumber,
+        tokenNumber: orderType === 'Takeaway' ? takeawayToken : undefined,
         type: 'NEW' as const,
         items: cart,
       };
@@ -1597,60 +1643,154 @@ export default function POSClient({
     }, 30);
   };
 
-  // Keyboard shortcuts handler for rapid POS counter operations
+    // Comprehensive keyboard-only navigation for zero-mouse operations
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName);
+      const isSearchFocused = target === searchInputRef.current;
+      const isTokenFocused = target === tokenInputRef.current;
 
-      // Arrow keys to change table number (Left / Right / Up / Down)
+      // 1. Switch Dine-In (Alt+1) / Takeaway (Alt+2) - ALWAYS ACTIVE
+      if (e.altKey && (e.key === '1' || e.key === '!')) {
+        e.preventDefault();
+        handleOrderTypeChange('Dine-In');
+        return;
+      }
+      if (e.altKey && (e.key === '2' || e.key === '@')) {
+        e.preventDefault();
+        handleOrderTypeChange('Takeaway');
+        return;
+      }
+
+      // 2. Focus Takeaway Token Number (Alt+N or F10)
+      if ((e.altKey && (e.key === 'n' || e.key === 'N')) || e.key === 'F10') {
+        e.preventDefault();
+        if (orderType !== 'Takeaway') {
+          handleOrderTypeChange('Takeaway');
+        }
+        setTimeout(() => {
+          tokenInputRef.current?.focus();
+          tokenInputRef.current?.select();
+        }, 50);
+        return;
+      }
+
+      // 3. Arrow keys to change table number (Left / Right / Up / Down) or Alt+Left/Right
       if (
         (!isTyping && (e.key === 'ArrowRight' || e.key === 'ArrowUp')) ||
-        (e.altKey && e.key === 'ArrowRight')
+        (e.altKey && (e.key === 'ArrowRight' || e.key === ']'))
       ) {
         e.preventDefault();
         changeTableByDelta(1);
+        return;
       } else if (
         (!isTyping && (e.key === 'ArrowLeft' || e.key === 'ArrowDown')) ||
-        (e.altKey && e.key === 'ArrowLeft')
+        (e.altKey && (e.key === 'ArrowLeft' || e.key === '['))
       ) {
         e.preventDefault();
         changeTableByDelta(-1);
-      } else if (e.key === 'F1') {
+        return;
+      }
+
+      // 4. Payment Modes (F1=Cash, F2=UPI, F5=Card, Alt+S=Split)
+      if (e.key === 'F1') {
         e.preventDefault();
         setPaymentMode('Cash');
+        return;
       } else if (e.key === 'F2') {
         e.preventDefault();
         setPaymentMode('UPI');
-      } else if (e.key === 'F3' || (!isTyping && e.key === '/')) {
+        return;
+      } else if (e.key === 'F5') {
+        e.preventDefault();
+        setPaymentMode('Card');
+        return;
+      } else if (e.altKey && (e.key === 's' || e.key === 'S')) {
+        e.preventDefault();
+        setPaymentMode('Split');
+        return;
+      }
+
+      // 5. Focus Food Search (F3 or / or Alt+F)
+      if (e.key === 'F3' || (!isTyping && e.key === '/') || (e.altKey && (e.key === 'f' || e.key === 'F'))) {
         e.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
-      } else if (e.key === 'F4') {
+        return;
+      }
+
+      // 6. Settle Bill & Print Invoice (F4 or Ctrl+Enter)
+      if (e.key === 'F4' || (e.ctrlKey && e.key === 'Enter')) {
         e.preventDefault();
         if (cart.length > 0 && !isSubmitting) {
           handleSubmitOrder('Completed', 'bill');
         }
-      } else if (e.key === 'F8') {
+        return;
+      }
+
+      // 7. Fire KOT to Kitchen (F8)
+      if (e.key === 'F8') {
         e.preventDefault();
         if (cart.length > 0 && !isSubmitting) {
           handleSubmitOrder('New', 'kot');
         }
-      } else if (e.altKey && (e.key === 'q' || e.key === 'Q')) {
+        return;
+      }
+
+      // 8. Quick Cash Settle (Alt+Q)
+      if (e.altKey && (e.key === 'q' || e.key === 'Q')) {
         e.preventDefault();
         if (cart.length > 0 && !isSubmitting) {
           handleQuickCashSettle();
         }
-      } else if (e.key === 'F7' || (e.altKey && (e.key === 'c' || e.key === 'C'))) {
+        return;
+      }
+
+      // 9. Custom Item Modal (F7 or Alt+C)
+      if (e.key === 'F7' || (e.altKey && (e.key === 'c' || e.key === 'C'))) {
         e.preventDefault();
         handleOpenCustomItemModal(searchQuery);
-      } else if (e.key === 'Escape') {
+        return;
+      }
+
+      // 10. Clear / Reset Cart (Alt+X or Ctrl+Backspace)
+      if ((e.altKey && (e.key === 'x' || e.key === 'X')) || (e.ctrlKey && e.key === 'Backspace' && !isTyping)) {
+        e.preventDefault();
+        if (cart.length > 0) {
+          clearCart();
+          setSuccessToast('Order cart reset');
+          setTimeout(() => setSuccessToast(''), 2500);
+        }
+        return;
+      }
+
+      // 10b. Open Table Seating & Multi-Client Manager (Alt+M)
+      if (e.altKey && (e.key === 'm' || e.key === 'M')) {
+        e.preventDefault();
+        setIsTableSeatingModalOpen(prev => !prev);
+        return;
+      }
+
+      // 11. View Shortcuts Modal (F9 or ?)
+      if (e.key === 'F9' || (!isTyping && e.key === '?')) {
+        e.preventDefault();
+        setShowShortcutsModal(prev => !prev);
+        return;
+      }
+
+      // 12. Escape
+      if (e.key === 'Escape') {
         if (isCustomItemModalOpen) {
           setIsCustomItemModalOpen(false);
+        } else if (showShortcutsModal) {
+          setShowShortcutsModal(false);
         } else if (searchQuery) {
           setSearchQuery('');
+          setHighlightedIndex(0);
+          searchInputRef.current?.select();
         }
-        if (showShortcutsModal) setShowShortcutsModal(false);
+        return;
       }
     };
 
@@ -2119,7 +2259,7 @@ export default function POSClient({
               <input
                 ref={searchInputRef}
                 type="text"
-                placeholder="Search menu items"
+                placeholder="Search dishes by name or code (e.g. 101, 101*2)... [F3]"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
@@ -2685,7 +2825,7 @@ export default function POSClient({
                 }`}
               >
                 <Banknote className="w-3.5 h-3.5" />
-                <span>Cash</span>
+                <span>Cash [F1]</span>
               </button>
               <button
                 type="button"
@@ -2697,7 +2837,7 @@ export default function POSClient({
                 }`}
               >
                 <QrCode className="w-3.5 h-3.5" />
-                <span>UPI</span>
+                <span>UPI [F2]</span>
               </button>
               <button
                 type="button"
@@ -2709,7 +2849,7 @@ export default function POSClient({
                 }`}
               >
                 <CreditCard className="w-3.5 h-3.5" />
-                <span>Card</span>
+                <span>Card [F5]</span>
               </button>
               <button
                 type="button"
@@ -2728,7 +2868,7 @@ export default function POSClient({
                 }`}
               >
                 <Percent className="w-3.5 h-3.5" />
-                <span>Split</span>
+                <span>Split [Alt+S]</span>
               </button>
             </div>
           </div>
@@ -2846,7 +2986,7 @@ export default function POSClient({
               title={settlingOrderId ? "Settle bill and print customer invoice (F4)" : "Place order and print customer invoice (F4)"}
             >
               <Receipt className="w-4 h-4" />
-              <span>{settlingOrderId ? 'Settle bill (F4)' : 'Place & Settle (F4)'}</span>
+              <span>{settlingOrderId ? 'Settle bill (F4 / Ctrl+↵)' : 'Place & Settle (F4 / Ctrl+↵)'}</span>
             </button>
 
             {/* Secondary Action Row: Fire KOT & Quick Cash */}
@@ -2873,6 +3013,125 @@ export default function POSClient({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Keyboard Quick Navigation HUD for Fast Zero-Mouse Operations */}
+      <div className="bg-card/95 backdrop-blur-xs border border-border/80 rounded-xl px-3 py-1.5 shadow-xs flex items-center justify-between gap-2 overflow-x-auto scrollbar-none text-[11px] shrink-0">
+        <div className="flex items-center gap-1.5 text-muted-foreground font-medium shrink-0">
+          <Keyboard className="w-3.5 h-3.5 text-primary" />
+          <span className="font-semibold text-foreground">Hotkeys:</span>
+        </div>
+        <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
+          <button
+            type="button"
+            onClick={() => { searchInputRef.current?.focus(); searchInputRef.current?.select(); }}
+            className="px-1.5 py-0.5 rounded bg-muted hover:bg-muted-foreground/15 border border-border text-foreground font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer"
+            title="Focus dish search or enter code"
+          >
+            <span className="text-primary font-black">F3</span> Search/Code
+          </button>
+          <span className="px-1.5 py-0.5 rounded bg-muted/60 border border-border/60 text-muted-foreground font-mono text-[10px] shrink-0" title="Type code and multiplier, e.g. 101*2">
+            <span className="text-foreground font-bold">101*2</span> Qty
+          </span>
+          <span className="px-1.5 py-0.5 rounded bg-muted/60 border border-border/60 text-muted-foreground font-mono text-[10px] shrink-0" title="+ or - when search is empty changes last item quantity">
+            <span className="text-foreground font-bold">+ / -</span> Adjust
+          </span>
+          <button
+            type="button"
+            onClick={() => handleOrderTypeChange('Dine-In')}
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
+              orderType === 'Dine-In' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+            }`}
+            title="Switch to Dine-In (Alt+1)"
+          >
+            <span className="font-black">Alt+1</span> Dine-In
+          </button>
+          <button
+            type="button"
+            onClick={() => handleOrderTypeChange('Takeaway')}
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
+              orderType === 'Takeaway' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+            }`}
+            title="Switch to Takeaway & Auto-Token (Alt+2)"
+          >
+            <span className="font-black">Alt+2</span> Takeaway
+          </button>
+          {orderType === 'Takeaway' ? (
+            <button
+              type="button"
+              onClick={() => { tokenInputRef.current?.focus(); tokenInputRef.current?.select(); }}
+              className="px-1.5 py-0.5 rounded bg-muted hover:bg-muted-foreground/15 border border-border text-foreground font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer"
+              title="Edit Takeaway Token Number (Alt+N or F10)"
+            >
+              <span className="text-primary font-black">Alt+N</span> Token #{takeawayToken}
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => { tableInputRef.current?.focus(); tableInputRef.current?.select(); }}
+              className="px-1.5 py-0.5 rounded bg-muted hover:bg-muted-foreground/15 border border-border text-foreground font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer"
+              title="Jump to Table Number (Alt+T)"
+            >
+              <span className="text-primary font-black">Alt+T</span> Table
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setPaymentMode('Cash')}
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
+              paymentMode === 'Cash' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+            }`}
+            title="Cash Payment Mode (F1)"
+          >
+            <span className="font-black">F1</span> Cash
+          </button>
+          <button
+            type="button"
+            onClick={() => setPaymentMode('UPI')}
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
+              paymentMode === 'UPI' ? 'bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+            }`}
+            title="UPI Payment Mode (F2)"
+          >
+            <span className="font-black">F2</span> UPI
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSubmitOrder('Completed', 'bill')}
+            disabled={cart.length === 0 || isSubmitting}
+            className="px-1.5 py-0.5 rounded bg-primary text-primary-foreground font-mono text-[10px] font-bold shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
+            title="Settle Bill & Print (F4 or Ctrl+Enter)"
+          >
+            <span className="font-black">F4</span> Settle Bill
+          </button>
+          <button
+            type="button"
+            onClick={handleQuickCashSettle}
+            disabled={cart.length === 0 || isSubmitting}
+            className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-mono text-[10px] font-bold shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
+            title="Instant 1-Click Cash Settle & Print both (Alt+Q)"
+          >
+            <span className="font-black">Alt+Q</span> Quick Cash
+          </button>
+          <button
+            type="button"
+            onClick={() => handleSubmitOrder('New', 'kot')}
+            disabled={cart.length === 0 || isSubmitting}
+            className="px-1.5 py-0.5 rounded bg-amber-600 text-white font-mono text-[10px] font-bold shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
+            title="Fire KOT to Kitchen (F8)"
+          >
+            <span className="font-black">F8</span> KOT
+          </button>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowShortcutsModal(true)}
+          className="text-xs text-primary hover:underline font-bold shrink-0 flex items-center gap-1 cursor-pointer"
+          title="View all keyboard shortcuts (F9 or ?)"
+        >
+          <span>All Keys</span>
+          <kbd className="px-1 py-0.2 rounded bg-muted border text-[9px] font-mono">F9</kbd>
+        </button>
       </div>
 
       {/* Mobile Floating Quick-Cart Footer (Visible only on screens < lg when in Catalog mode with items in cart) */}

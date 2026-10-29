@@ -109,7 +109,11 @@ export class EscPosGenerator {
     // Large Table Number
     this.align('center');
     this.doubleSize(true).bold(true);
-    this.line(`TABLE: ${kot.tableNumber}`);
+    if (kot.tokenNumber) {
+      this.line(`TAKEAWAY TOKEN: #${kot.tokenNumber}`);
+    } else {
+      this.line(`TABLE: ${kot.tableNumber}`);
+    }
     this.doubleSize(false).bold(false);
     this.line(this.formatter.divider('-'));
 

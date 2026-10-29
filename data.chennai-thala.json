@@ -87,7 +87,8 @@
       "image": "https://recipe52.com/wp-content/uploads/2022/02/chicken-65-fb-1-of-1-1.jpg",
       "description": "Crispy, spice-coated chicken bites with a bold, savoury kick—an irresistible start to your meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "101"
     },
     {
       "id": 2,
@@ -99,7 +100,8 @@
       "image": "https://static.vecteezy.com/system/resources/previews/053/467/458/non_2x/chicken-leg-piece-background-free-png.png",
       "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "102"
     },
     {
       "id": 3,
@@ -111,7 +113,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2022/04/chicken-65-recipe-restaurant-style.jpg",
       "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "103"
     },
     {
       "id": 4,
@@ -123,7 +126,8 @@
       "image": "https://5.imimg.com/data5/SELLER/Default/2024/9/449790443/MU/HF/NL/230584086/chicken-pakora-half.jpg",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "104"
     },
     {
       "id": 5,
@@ -135,7 +139,8 @@
       "image": "https://5.imimg.com/data5/SELLER/Default/2024/9/449790443/MU/HF/NL/230584086/chicken-pakora-half.jpg",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "105"
     },
     {
       "id": 6,
@@ -147,7 +152,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRrIrY2P4gpNXmLaPHpWTD0Qc2LQ048y0F9CY1qek7V73j8quSPGK15Pkzr&s=10",
       "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "106"
     },
     {
       "id": 7,
@@ -159,7 +165,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRrIrY2P4gpNXmLaPHpWTD0Qc2LQ048y0F9CY1qek7V73j8quSPGK15Pkzr&s=10",
       "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "107"
     },
     {
       "id": 8,
@@ -171,7 +178,8 @@
       "image": "https://hinzcooking.com/wp-content/uploads/2019/08/Hyderabadi-Chicken-Dum-Biryani-Recipe-2-1.jpg",
       "description": "Aromatic biryani rice and tender chicken come together in a richly spiced, comforting dum-style favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "108"
     },
     {
       "id": 9,
@@ -183,7 +191,8 @@
       "image": "https://hinzcooking.com/wp-content/uploads/2019/08/Hyderabadi-Chicken-Dum-Biryani-Recipe-2-1.jpg",
       "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "109"
     },
     {
       "id": 10,
@@ -195,7 +204,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTs7xNgUAJDNU5YmOmtlqnC2NepS1jyfvy81FaVUbZo1g&s=10",
       "description": "A flavour-packed biryani topped with spicy Chicken 65 for a delicious mix of fragrant rice and crispy bites.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "110"
     },
     {
       "id": 11,
@@ -207,7 +217,8 @@
       "image": "https://tapcom-live.ams3.cdn.digitaloceanspaces.com/media/caesar-restaurant-qr-menu/products/1108319-CHICKEN_65__BIRYANI-00055973.JPG",
       "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "111"
     },
     {
       "id": 12,
@@ -219,7 +230,8 @@
       "image": "https://happietrio.com/wp-content/uploads/2023/10/MuttonBiryani1-500x500.jpg",
       "description": "A hearty biryani with fragrant rice, warming spices and rich mutton flavour in every satisfying spoonful.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "112"
     },
     {
       "id": 13,
@@ -231,7 +243,8 @@
       "image": "https://happietrio.com/wp-content/uploads/2023/10/MuttonBiryani1-500x500.jpg",
       "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "113"
     },
     {
       "id": 14,
@@ -243,7 +256,8 @@
       "image": "https://theyummydelights.com/wp-content/uploads/2020/04/prawns-biryani-recipe.jpg",
       "description": "Fragrant, spiced rice paired with prawns for a delicious seafood biryani full of coastal-style flavour.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "114"
     },
     {
       "id": 15,
@@ -255,7 +269,8 @@
       "image": "https://theyummydelights.com/wp-content/uploads/2020/04/prawns-biryani-recipe.jpg",
       "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "115"
     },
     {
       "id": 16,
@@ -267,7 +282,8 @@
       "image": "https://upload.wikimedia.org/wikipedia/commons/7/7c/Hyderabadi_Chicken_Biryani.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original",
       "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "116"
     },
     {
       "id": 17,
@@ -279,7 +295,8 @@
       "image": "https://upload.wikimedia.org/wikipedia/commons/7/7c/Hyderabadi_Chicken_Biryani.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original",
       "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "117"
     },
     {
       "id": 18,
@@ -291,7 +308,8 @@
       "image": "https://cookingfromheart.com/wp-content/uploads/2015/06/Egg-Biriyani-5.jpg",
       "description": "Fragrant basmati rice layered with egg and warming biryani spices for a satisfying, flavour-packed classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "118"
     },
     {
       "id": 19,
@@ -303,7 +321,8 @@
       "image": "https://cookingfromheart.com/wp-content/uploads/2015/06/Egg-Biriyani-5.jpg",
       "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "119"
     },
     {
       "id": 20,
@@ -315,7 +334,8 @@
       "image": "https://i.ytimg.com/vi/VXUmDzRLNH0/maxresdefault.jpg",
       "description": "Aromatic biryani rice seasoned with classic spices—simple, fragrant and perfect alongside your favourite curry.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "120"
     },
     {
       "id": 21,
@@ -327,7 +347,8 @@
       "image": "https://i.ytimg.com/vi/VXUmDzRLNH0/maxresdefault.jpg",
       "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "121"
     },
     {
       "id": 22,
@@ -339,7 +360,8 @@
       "image": "https://i.ytimg.com/vi/Z5C9whQkhbw/maxresdefault.jpg",
       "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "122"
     },
     {
       "id": 23,
@@ -351,7 +373,8 @@
       "image": "https://theartisticcook.com/wp-content/uploads/2024/01/Vegetablebiryani1-500x500.jpg",
       "description": "Fragrant rice cooked with a medley of vegetables and aromatic spices for a satisfying, flavourful rice favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "123"
     },
     {
       "id": 24,
@@ -363,7 +386,8 @@
       "image": "https://bitesofindiaevan.com/wp-content/uploads/2024/11/paneer-biryani.png",
       "description": "Fragrant rice cooked with a medley of vegetables and aromatic spices for a satisfying, flavourful rice favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "124"
     },
     {
       "id": 25,
@@ -375,7 +399,8 @@
       "image": "https://cookingfromheart.com/wp-content/uploads/2017/05/Chettinad-Mushroom-Biryani-4.jpg",
       "description": "Fragrant rice cooked with a medley of vegetables and aromatic spices for a satisfying, flavourful rice favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "125"
     },
     {
       "id": 26,
@@ -387,7 +412,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTnFiEDEfxITFQH9_3ZlOBrhqcIjcVuzB9lDsQxfXCMLPFKTkfhtGLDQvQ&s=10",
       "description": "A comforting rice dish with a fragrant aroma, ideal alongside curries, gravies and starters.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "126"
     },
     {
       "id": 27,
@@ -399,7 +425,8 @@
       "image": "https://www.vegrecipesofindia.com/wp-content/uploads/2025/05/jeera-rice-1.jpg",
       "description": "Fluffy rice tossed with fragrant cumin for a simple, aromatic side that complements rich curries.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "127"
     },
     {
       "id": 28,
@@ -411,7 +438,8 @@
       "image": "https://www.sharmispassions.com/wp-content/uploads/2023/03/GheeRice9.jpg",
       "description": "A comforting rice dish with a fragrant aroma, ideal alongside curries, gravies and starters.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "128"
     },
     {
       "id": 29,
@@ -423,7 +451,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSZAb87bnyM13CDBi-77KrM8pVKklhhafb0W0-CuUdVBksKfPlCeqVz3jE&s=10",
       "description": "Soft, fluffy steamed rice—a versatile pairing for your favourite curry or gravy.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "129"
     },
     {
       "id": 30,
@@ -435,7 +464,8 @@
       "image": "https://iamhomesteader.com/wp-content/uploads/2025/05/Bang-Bang-Chicken-Fried-Rice-2.jpg",
       "description": "Wok-tossed rice with chicken and savoury seasoning for a satisfying Indo-Chinese classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "130"
     },
     {
       "id": 31,
@@ -447,7 +477,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSaWXG-fyRFQj8ugXP2DLi02JWfH29-pYLyeo8SnJMgVuzn9tTC-DlvxY8&s=10",
       "description": "Wok-tossed rice with prawns and savoury seasoning for a delicious seafood-inspired favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "131"
     },
     {
       "id": 32,
@@ -459,7 +490,8 @@
       "image": "https://www.kannammacooks.com/wp-content/uploads/mixed-fried-rice-recipe-1-4.jpg",
       "description": "A generous wok-tossed rice favourite combining mixed ingredients with savoury seasoning in every bite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "132"
     },
     {
       "id": 33,
@@ -471,7 +503,8 @@
       "image": "https://gimmesomeoven.com/wp-content/uploads/2017/07/How-To-Make-Fried-Rice-Recipe-2-1.jpg",
       "description": "Wok-tossed rice with vegetables and savoury seasoning for a quick, flavourful Indo-Chinese favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "133"
     },
     {
       "id": 34,
@@ -483,7 +516,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2021/07/schezwan-fried-rice-recipe.jpg",
       "description": "Wok-tossed rice with vegetables and savoury seasoning for a quick, flavourful Indo-Chinese favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "134"
     },
     {
       "id": 35,
@@ -495,7 +529,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2021/07/schezwan-fried-rice-recipe.jpg",
       "description": "Wok-tossed rice with chicken and savoury seasoning for a satisfying Indo-Chinese classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "135"
     },
     {
       "id": 36,
@@ -507,7 +542,8 @@
       "image": "https://www.sharmispassions.com/wp-content/uploads/2018/03/chicken-fried-rice7.jpg",
       "description": "Wok-tossed rice with chicken and savoury seasoning for a satisfying Indo-Chinese classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "136"
     },
     {
       "id": 37,
@@ -519,7 +555,8 @@
       "image": "https://b.zmtcdn.com/data/dish_photos/c99/377152864687230afe77a566c10d5c99.jpg",
       "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "137"
     },
     {
       "id": 38,
@@ -531,7 +568,8 @@
       "image": "https://b.zmtcdn.com/data/dish_photos/c99/377152864687230afe77a566c10d5c99.jpg",
       "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "138"
     },
     {
       "id": 39,
@@ -543,7 +581,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQKxKzeMAvKtCTYG24VhiXqlPkiy_Ti1SOK5r1h9xfJ7OMUBFX3LITISit5&s=10",
       "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "139"
     },
     {
       "id": 40,
@@ -555,7 +594,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQKxKzeMAvKtCTYG24VhiXqlPkiy_Ti1SOK5r1h9xfJ7OMUBFX3LITISit5&s=10",
       "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "140"
     },
     {
       "id": 41,
@@ -567,7 +607,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSDFOcfnmyoqyImWfN_LVbntpTwIHc0vzEU5ILy1Y3VI2bnkgxhdcLDE8jT&s=10",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "141"
     },
     {
       "id": 42,
@@ -579,7 +620,8 @@
       "image": "https://5.imimg.com/data5/QN/NA/MY-2/chicken-banjara-kebab-500x500.jpg",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "142"
     },
     {
       "id": 43,
@@ -591,7 +633,8 @@
       "image": "https://aromaticessence.co/wp-content/uploads/2017/06/IMG_1149.jpg",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "143"
     },
     {
       "id": 44,
@@ -603,7 +646,8 @@
       "image": "https://sinfullyspicy.com/wp-content/uploads/2014/03/1200-by-1200-images-2.jpg",
       "description": "Chicken pieces seasoned with aromatic spices and cooked for a smoky, satisfying tandoori-style flavour.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "144"
     },
     {
       "id": 45,
@@ -615,7 +659,8 @@
       "image": "https://nodashofgluten.com/wp-content/uploads/2025/02/Afghani-Chicken-Kebab-Recipe-4.webp",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "145"
     },
     {
       "id": 46,
@@ -627,7 +672,8 @@
       "image": "https://media-assets.swiggy.com/swiggy/image/upload/fl_lossy,f_auto,q_auto,w_720,h_420,c_fill/evwnk5wbdgyj9ofcpoah",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "146"
     },
     {
       "id": 47,
@@ -639,7 +685,8 @@
       "image": "https://static.toiimg.com/photo/75601599.cms",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "147"
     },
     {
       "id": 48,
@@ -651,7 +698,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTaLtVyeCz-B2o6twRoA7PlKMXnPvJYg1IXMpdVmxIE-owoENg1fgFSfJA&s=10",
       "description": "A hearty mutton dish cooked with aromatic spices for a rich, satisfying flavour—best enjoyed with rice or fresh roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "148"
     },
     {
       "id": 49,
@@ -663,7 +711,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRkG2KmVIxGdA9oif_CP46y-JXBgSlHuesiBuxDifs_rmHah52bP-MMPhMp&s=10",
       "description": "A flavourful seafood favourite seasoned with aromatic spices for a savoury, satisfying bite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "149"
     },
     {
       "id": 50,
@@ -675,7 +724,8 @@
       "image": "https://i0.wp.com/gomathirecipes.com/wp-content/uploads/2022/09/5-20.jpg?resize=500%2C500&ssl=1",
       "description": "A flavourful seafood favourite seasoned with aromatic spices for a savoury, satisfying bite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "150"
     },
     {
       "id": 51,
@@ -687,7 +737,8 @@
       "image": "https://mychickenexpress.in/wp-content/uploads/2024/02/Fried-Chicken.png",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "151"
     },
     {
       "id": 52,
@@ -699,7 +750,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcS5joH4e3phaIlYBpiUv0tL8Sx2JvbqeBbZ0jDV_BUsvGaxZDSkhMqsLR83&s=10",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "152"
     },
     {
       "id": 53,
@@ -711,7 +763,8 @@
       "image": "https://myfoodstory.com/wp-content/uploads/2021/10/Dragon-Chicken-2-2.jpg",
       "description": "A bold Indo-Chinese-style chicken dish with a punchy sauce and a satisfying balance of savoury and spicy flavours.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "153"
     },
     {
       "id": 54,
@@ -723,7 +776,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQrZ7u4kxcboe0DRtPHgFQ3EnwP2y6ajgUeym2ygmsLhfwy2xuGV3kAAohp&s=10",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "154"
     },
     {
       "id": 55,
@@ -735,7 +789,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2014/11/chilli-chicken-recipe-2.jpg",
       "description": "Chicken tossed with a lively chilli-seasoned sauce for a bold, savoury bite with a delicious kick.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "155"
     },
     {
       "id": 56,
@@ -747,7 +802,8 @@
       "image": "https://www.foodnetwork.com/content/dam/images/food/fullset/2011/9/1/2/MN0502H_roasted-garlic-clove-chicken_s4x3.jpg",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "156"
     },
     {
       "id": 57,
@@ -759,7 +815,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT5f7PG3ehxA6j60GLPnKcuN5M3olp8WbyuKF8g45DJFJFHtn0DwM5c00sc2E-g-HbdYM0Uw0chkjQlwLZRRMVBKwsjPr28rPxF0CeS5A&s=10",
       "description": "Chicken with a bright lemony finish and savoury seasoning for a zesty, flavourful bite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "157"
     },
     {
       "id": 58,
@@ -771,7 +828,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ9r4r9CPTLaNnRqFTFjGjPeUQ-8GWHFpfZdVlFZ_08_UzdJhQRr7xswKY&s=10",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "158"
     },
     {
       "id": 59,
@@ -783,7 +841,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2015/07/chicken-manchurian-1.jpg",
       "description": "Juicy chicken tossed in a savoury, tangy Manchurian-style sauce for a crowd-pleasing Indo-Chinese favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "159"
     },
     {
       "id": 60,
@@ -795,7 +854,8 @@
       "image": "https://i.pinimg.com/736x/81/d9/6b/81d96b2a92b65b59e49ece812c6a745f.jpg",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "160"
     },
     {
       "id": 61,
@@ -807,7 +867,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRfUZCAHuuKH1p_Xm64ePkYNKAPcQpaSa5arezj0xrSDcueTVt4Q7UAoCI&s=10",
       "description": "A flavourful seafood favourite seasoned with aromatic spices for a savoury, satisfying bite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "161"
     },
     {
       "id": 62,
@@ -819,7 +880,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2023/01/pepper-chicken-recipe.jpg",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "162"
     },
     {
       "id": 63,
@@ -831,7 +893,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2019/07/tangdi-kabab-recipe.jpg",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "163"
     },
     {
       "id": 64,
@@ -843,7 +906,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRmfn57p9n76aUilIflbeC2b6lSZFuRjx_k7fB3EROMQgdluYs4lyjBXfM&s=10",
       "description": "A flavourful chicken favourite seasoned with aromatic spices and cooked for a satisfying bite—perfect for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "164"
     },
     {
       "id": 65,
@@ -855,7 +919,8 @@
       "image": "https://static.toiimg.com/thumb/75550345.cms?width=1200&height=900",
       "description": "A hearty mutton dish cooked with aromatic spices for a rich, satisfying flavour—best enjoyed with rice or fresh roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "165"
     },
     {
       "id": 66,
@@ -867,7 +932,8 @@
       "image": "https://i0.wp.com/kitchenflavours.net/wp-content/uploads/2014/11/15582167510_bb8ff51d82_o.jpg?resize=600%2C800&ssl=1",
       "description": "A hearty mutton dish cooked with aromatic spices for a rich, satisfying flavour—best enjoyed with rice or fresh roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "166"
     },
     {
       "id": 67,
@@ -879,7 +945,8 @@
       "image": "https://www.licious.in/blog/wp-content/uploads/2020/12/Mutton-Masala-min.jpg",
       "description": "A hearty mutton dish cooked with aromatic spices for a rich, satisfying flavour—best enjoyed with rice or fresh roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "167"
     },
     {
       "id": 68,
@@ -891,7 +958,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2024/02/lamb-karahi-recipe.jpg",
       "description": "A hearty mutton dish cooked with aromatic spices for a rich, satisfying flavour—best enjoyed with rice or fresh roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "168"
     },
     {
       "id": 69,
@@ -903,7 +971,8 @@
       "image": "https://eastindianrecipes.net/wp-content/uploads/2022/11/Mutton-Curry-Country-Captain1.jpg",
       "description": "A hearty mutton dish cooked with aromatic spices for a rich, satisfying flavour—best enjoyed with rice or fresh roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "169"
     },
     {
       "id": 70,
@@ -915,7 +984,8 @@
       "image": "https://upload.wikimedia.org/wikipedia/commons/6/67/Rogan_Josh_Kashmiri.jpg?utm_source=en.wikipedia.org&utm_campaign=index&utm_content=original",
       "description": "A hearty mutton dish cooked with aromatic spices for a rich, satisfying flavour—best enjoyed with rice or fresh roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "170"
     },
     {
       "id": 71,
@@ -927,7 +997,8 @@
       "image": "https://static.toiimg.com/thumb/53192600.cms?width=1200&height=900",
       "description": "A hearty mutton dish cooked with aromatic spices for a rich, satisfying flavour—best enjoyed with rice or fresh roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "171"
     },
     {
       "id": 72,
@@ -939,7 +1010,8 @@
       "image": "https://img-cdn.publive.online/fit-in/1200x675/sanjeev-kapoor/media/post_banners/8c0c60aff6dd91a04e1939075ced615e6967ff3fee5cabfe9697b02ce7d63cb1.jpg",
       "description": "A hearty mutton dish cooked with aromatic spices for a rich, satisfying flavour—best enjoyed with rice or fresh roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "172"
     },
     {
       "id": 73,
@@ -951,7 +1023,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRc-8RElFhQmi9QByY4bZNIZua7_NbQaeSNOzo-Trq6Gk-_pQE8ebkGrkSd&s=10",
       "description": "A hearty mutton dish cooked with aromatic spices for a rich, satisfying flavour—best enjoyed with rice or fresh roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "173"
     },
     {
       "id": 74,
@@ -963,7 +1036,8 @@
       "image": "https://www.vegrecipesofindia.com/wp-content/uploads/2021/05/gobi-65-recipe-4.jpg",
       "description": "A delicious vegetarian favourite with a satisfying texture and aromatic seasoning—great for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "174"
     },
     {
       "id": 75,
@@ -975,7 +1049,8 @@
       "image": "https://c.ndtvimg.com/2024-07/9fe2b05g_paneer-tikka_625x300_01_July_24.jpg",
       "description": "A delicious vegetarian favourite with a satisfying texture and aromatic seasoning—great for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "175"
     },
     {
       "id": 76,
@@ -987,7 +1062,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTT-oFbP5_wi5igaEfoxzxCCJZo8RqNVjCgeszuZMezXD1OvAaqd5Cq60zW&s=10",
       "description": "A delicious vegetarian favourite with a satisfying texture and aromatic seasoning—great for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "176"
     },
     {
       "id": 77,
@@ -999,7 +1075,8 @@
       "image": "https://sinfullyspicy.com/wp-content/uploads/2024/11/1200-by-1200-images-2.jpg",
       "description": "A delicious vegetarian favourite with a satisfying texture and aromatic seasoning—great for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "177"
     },
     {
       "id": 78,
@@ -1011,7 +1088,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2022/02/chilli-paneer-recipe.jpg",
       "description": "A delicious vegetarian favourite with a satisfying texture and aromatic seasoning—great for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "178"
     },
     {
       "id": 79,
@@ -1023,7 +1101,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRnCLkaRCkLJZwi3MH_N9QpujcMg0MQ-CPemfsmgnsCzfDNeFA0C37QVnY&s=10",
       "description": "A delicious vegetarian favourite with a satisfying texture and aromatic seasoning—great for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "179"
     },
     {
       "id": 80,
@@ -1035,7 +1114,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2022/02/gobi-manchurian-cauliflower-manchurian.jpg",
       "description": "A delicious vegetarian favourite with a satisfying texture and aromatic seasoning—great for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "180"
     },
     {
       "id": 81,
@@ -1047,7 +1127,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2018/09/mushroom-manchurian.jpg",
       "description": "A delicious vegetarian favourite with a satisfying texture and aromatic seasoning—great for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "181"
     },
     {
       "id": 82,
@@ -1059,7 +1140,8 @@
       "image": "https://static.toiimg.com/thumb/84753069.cms?imgsize=263439&width=800&height=800",
       "description": "A delicious vegetarian favourite with a satisfying texture and aromatic seasoning—great for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "182"
     },
     {
       "id": 83,
@@ -1071,7 +1153,8 @@
       "image": "https://myfoodstory.com/wp-content/uploads/2021/12/Honey-Chilli-Potatoes-3.jpg",
       "description": "A delicious vegetarian favourite with a satisfying texture and aromatic seasoning—great for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "183"
     },
     {
       "id": 84,
@@ -1083,7 +1166,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRrn2Yd_DNTmElrg8pePIjOj0ZQgkGE2oy45GOzOl4t4FMrjEz2oVa6vf99&s=10",
       "description": "A delicious vegetarian favourite with a satisfying texture and aromatic seasoning—great for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "184"
     },
     {
       "id": 85,
@@ -1095,7 +1179,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2021/07/veg-manchurian.jpg",
       "description": "A delicious vegetarian favourite with a satisfying texture and aromatic seasoning—great for sharing.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "185"
     },
     {
       "id": 86,
@@ -1107,7 +1192,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSPcYNzaE0TlM3eB1OUQJNg8VfElzPys_yDr_WuVPobHHFH0UZxdw2sVuXI&s=10",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "186"
     },
     {
       "id": 87,
@@ -1119,7 +1205,8 @@
       "image": "https://www.cubesnjuliennes.com/wp-content/uploads/2019/11/Paneer-Butter-Masala-Recipe-1.jpg",
       "description": "Soft paneer in a rich, creamy tomato-style gravy with balanced spices—comfort food made for naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "187"
     },
     {
       "id": 88,
@@ -1131,7 +1218,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcStewrua3o4voFx-UyhZm4yrIUMvMe-8Z169JCtSKiRMPXyaUghcxYkpCM&s=10",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "188"
     },
     {
       "id": 89,
@@ -1143,7 +1231,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQsIIvdVZC0o8UZL42vbPQ0PCQpSW7_FVZ073_TlQ5_FPO4i7fvIszfW-s&s=10",
       "description": "Paneer served in a rich, royal-style gravy with gentle spices for a smooth and indulgent vegetarian favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "189"
     },
     {
       "id": 90,
@@ -1155,7 +1244,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSKKFekBoJQCyh0MONvDlKGLF33nxF7eutv3BhTkOTyIOV7hTK0pJhIo51j&s=10",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "190"
     },
     {
       "id": 91,
@@ -1167,7 +1257,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRam3Uo_j4IyOu7cvdcN3VX3tegNNjAb9yDugszpPRu9Cjubk4v7pIIuGTK&s=10",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "191"
     },
     {
       "id": 92,
@@ -1179,7 +1270,8 @@
       "image": "https://d17df4wezm00f0.cloudfront.net/recipe-images/b04e7a7c-3920-4956-bada-0cff3804e414/1765136999263.jpg",
       "description": "Soft paneer paired with a flavourful spinach gravy for a comforting, classic vegetarian dish.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "192"
     },
     {
       "id": 93,
@@ -1191,7 +1283,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR0wwXJFDmgrWDSPAsZ7Av3f-CjOZDQlLdOTgD9F2tNjnLOMEiVOQ-eV8rK&s=10",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "193"
     },
     {
       "id": 94,
@@ -1203,7 +1296,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR_ifisQd3g4boaAmTWIjHG2RRYv1jcvf1VDkAQTtbZfSsBY159oD1f0PQ&s=10",
       "description": "Comforting lentils finished with aromatic seasoning for a homestyle favourite that pairs beautifully with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "194"
     },
     {
       "id": 95,
@@ -1215,7 +1309,8 @@
       "image": "https://i0.wp.com/kitchensavouries.com/wp-content/uploads/2026/01/dal-tadka-27.jpg?resize=1024%2C768&ssl=1",
       "description": "Hearty lentils with a fragrant tadka-style seasoning for a warm, satisfying and flavourful meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "195"
     },
     {
       "id": 96,
@@ -1227,7 +1322,8 @@
       "image": "https://www.gohealthyeverafter.com/wp-content/uploads/2023/07/Kadai-vegetable-24.jpg",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "196"
     },
     {
       "id": 97,
@@ -1239,7 +1335,8 @@
       "image": "https://www.madhuseverydayindian.com/wp-content/uploads/2020/09/mushroom-curry-mushroom-masala.jpg",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "197"
     },
     {
       "id": 98,
@@ -1251,7 +1348,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRLaNod1xOgPH4qQbeJr3ntYLPFXlyB_O8VJ9ydcWIOjNFcfZfeD3qKaR4q&s=10",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "198"
     },
     {
       "id": 99,
@@ -1263,7 +1361,8 @@
       "image": "https://i.ytimg.com/vi/qATrPxYyGmw/sddefault.jpg",
       "description": "A flavourful vegetarian favourite prepared with aromatic seasoning for a satisfying meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "199"
     },
     {
       "id": 100,
@@ -1275,7 +1374,8 @@
       "image": "https://www.easycookingwithmolly.com/wp-content/uploads/2016/01/keema-masala.jpg",
       "description": "A flavourful vegetarian favourite prepared with aromatic seasoning for a satisfying meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "200"
     },
     {
       "id": 101,
@@ -1287,7 +1387,8 @@
       "image": "https://vismaifood.com/storage/app/uploads/public/d11/aad/b97/thumb__1200_0_0_0_auto.jpg",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "201"
     },
     {
       "id": 102,
@@ -1299,7 +1400,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRzqQaz1exW2Wo8YJFzk7EViOu79OXbe6LaaKuB9UTJSSljsx7SSMIA2cM3&s=10https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRzqQaz1exW2Wo8YJFzk7EViOu79OXbe6LaaKuB9UTJSSljsx7SSMIA2cM3&s=10",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "202"
     },
     {
       "id": 103,
@@ -1311,7 +1413,8 @@
       "image": "https://i.ytimg.com/vi/1JHPlYa3QN4/maxresdefault.jpg",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "203"
     },
     {
       "id": 104,
@@ -1323,7 +1426,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcT6ph4ER6ZwZB4w7iSe3tv1ARxyZi-c-W1Rx20ao59mFLarhTWt2syv-i2k&s=10",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "204"
     },
     {
       "id": 105,
@@ -1335,7 +1439,8 @@
       "image": "https://theyummydelights.com/wp-content/uploads/2018/07/Indian-butter-chicken-recipe.jpg",
       "description": "Tender chicken in a creamy, buttery tomato-style gravy with a mellow spice finish—perfect with naan or rice.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "205"
     },
     {
       "id": 106,
@@ -1347,7 +1452,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSrKnYUofVIcyui9gwn9zDjT640oQfDMR2wr2mZ7LP5JA&s=10",
       "description": "Tender chicken with a savoury, spice-forward flavour that makes a satisfying addition to your meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "206"
     },
     {
       "id": 107,
@@ -1359,7 +1465,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTdNbJKZ0-DPf9kCFHlbZNkILkzXU5dm6Q21OY14dt2AFBymgvF_0W2lYM&s=10",
       "description": "Tender chicken with a savoury, spice-forward flavour that makes a satisfying addition to your meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "207"
     },
     {
       "id": 108,
@@ -1371,7 +1478,8 @@
       "image": "https://www.whiskaffair.com/wp-content/uploads/2021/01/Chicken-Masala-2-3-1.jpg",
       "description": "Tender chicken in a richly seasoned gravy with aromatic spices, perfect with rice, roti or naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "208"
     },
     {
       "id": 109,
@@ -1383,7 +1491,8 @@
       "image": "https://www.yummyfoodrecipes.com/resources/picture/org/Kashmiri-Chicken.jpg",
       "description": "Tender chicken with a savoury, spice-forward flavour that makes a satisfying addition to your meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "209"
     },
     {
       "id": 110,
@@ -1395,7 +1504,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSvFAWQ0tMdy9Sjd3i66t_dIscx5lHHXFMKv81cYipgXpEUhf_166i3tlw&s=10",
       "description": "Tender chicken in a richly seasoned gravy with aromatic spices, perfect with rice, roti or naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "210"
     },
     {
       "id": 111,
@@ -1407,7 +1517,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcShkctACXizhhtKC38xv6KSOHAnhXMVSM8eIxEEWAB4AIBsQM3NFT_CqPo&s=10",
       "description": "Tender chicken in a richly seasoned gravy with aromatic spices, perfect with rice, roti or naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "211"
     },
     {
       "id": 112,
@@ -1419,7 +1530,8 @@
       "image": "https://i0.wp.com/www.princesstafadzwa.com/wp-content/uploads/2017/09/chickenlivermasala.jpg?resize=683%2C1024&ssl=1",
       "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "212"
     },
     {
       "id": 113,
@@ -1431,7 +1543,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRYxBEXzs02xvCU61LOfD0mIi3RCTJnLBNinqK8wJ03NWgiO5sxySpd4xA&s=10https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRYxBEXzs02xvCU61LOfD0mIi3RCTJnLBNinqK8wJ03NWgiO5sxySpd4xA&s=10",
       "description": "Tender chicken in a richly seasoned gravy with aromatic spices, perfect with rice, roti or naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "213"
     },
     {
       "id": 114,
@@ -1443,7 +1556,8 @@
       "image": "https://www.whiskaffair.com/wp-content/uploads/2020/09/Kadai-Chicken-2-3.jpg",
       "description": "Tender chicken in a richly seasoned gravy with aromatic spices, perfect with rice, roti or naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "214"
     },
     {
       "id": 115,
@@ -1455,7 +1569,8 @@
       "image": "https://cdn.grofers.com/assets/search/usecase/banner/chicken_kasha_01.png",
       "description": "Tender chicken in a richly seasoned gravy with aromatic spices, perfect with rice, roti or naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "215"
     },
     {
       "id": 116,
@@ -1467,7 +1582,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQ1Z37emUHsNyRX9s7Ph61k4zG4LedMYy5-40bCe1PnRqdfUu_zHtqLChbq&s=10",
       "description": "Tender chicken with a savoury, spice-forward flavour that makes a satisfying addition to your meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "216"
     },
     {
       "id": 117,
@@ -1479,7 +1595,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQJcDlgSfanac5Ab47nJxVNhQ9O51JQtmx5ts9c8tm_IvGy_WkbIryUepqr&s=10",
       "description": "Tender chicken with a savoury, spice-forward flavour that makes a satisfying addition to your meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "217"
     },
     {
       "id": 118,
@@ -1491,7 +1608,8 @@
       "image": "https://www.cubesnjuliennes.com/wp-content/uploads/2020/09/Palak-Chicken-Saag-Recipe.jpg",
       "description": "Tender chicken in a richly seasoned gravy with aromatic spices, perfect with rice, roti or naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "218"
     },
     {
       "id": 119,
@@ -1503,7 +1621,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRPgVvXFuD25-LQFXQp295DnZoFulWOP73xalf_4o6qW3u3bAeJwSOHWfvu&s=10",
       "description": "Tender chicken in a richly seasoned gravy with aromatic spices, perfect with rice, roti or naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "219"
     },
     {
       "id": 120,
@@ -1515,7 +1634,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSmof7UAyTJD-c503JCFcTQiiLtVcyMoRkM4ikmKDXaKMZFtAQWA5Io1kfV&s=10",
       "description": "Tender chicken with a savoury, spice-forward flavour that makes a satisfying addition to your meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "220"
     },
     {
       "id": 121,
@@ -1527,7 +1647,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2022/09/kolhapuri-chicken-recipe.jpg",
       "description": "Tender chicken in a richly seasoned gravy with aromatic spices, perfect with rice, roti or naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "221"
     },
     {
       "id": 122,
@@ -1539,7 +1660,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTaJxyGIeyL38Nv8J_0PaAmAoMykITvhbLddLO8LxYTZye5f1jtEsNGlVOE&s=10",
       "description": "Tender chicken with a savoury, spice-forward flavour that makes a satisfying addition to your meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "222"
     },
     {
       "id": 123,
@@ -1551,7 +1673,8 @@
       "image": "https://sinfullyspicy.com/wp-content/uploads/2023/05/1200-by-1200-images-1.jpg",
       "description": "Tender chicken with a savoury, spice-forward flavour that makes a satisfying addition to your meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "223"
     },
     {
       "id": 124,
@@ -1563,7 +1686,8 @@
       "image": "https://www.whiskaffair.com/wp-content/uploads/2022/10/Boneless-Chicken-Curry-2-3.jpg",
       "description": "Tender chicken in a richly seasoned gravy with aromatic spices, perfect with rice, roti or naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "224"
     },
     {
       "id": 125,
@@ -1575,7 +1699,8 @@
       "image": "https://www.indianhealthyrecipes.com/wp-content/uploads/2024/04/andhra-chicken-curry-recipe.jpg",
       "description": "Tender chicken in a richly seasoned gravy with aromatic spices, perfect with rice, roti or naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "225"
     },
     {
       "id": 126,
@@ -1587,7 +1712,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSQ0n0itgkR1BhGgGQ0xqY22E_3TrNKxwl1RTILz-PVjqz2TnVsG3yfoJP8&s=10",
       "description": "Tender chicken in a richly seasoned gravy with aromatic spices, perfect with rice, roti or naan.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "226"
     },
     {
       "id": 127,
@@ -1599,7 +1725,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRfGxtzXr2L5J3dgDACZG5JPABmk_dg2a18JYaIu7wBpEuo2wL-k-Vohkdg&s=10",
       "description": "A freshly prepared Indian bread, perfect for pairing with your favourite curry or gravy.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "227"
     },
     {
       "id": 128,
@@ -1611,7 +1738,8 @@
       "image": "https://vaya.in/recipes/wp-content/uploads/2018/03/Butter-Naan-1.jpg",
       "description": "A freshly prepared Indian bread, perfect for pairing with your favourite curry or gravy.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "228"
     },
     {
       "id": 129,
@@ -1623,7 +1751,8 @@
       "image": "https://www.pachakam.com/wp-content/uploads/2009/05/new-butter-naan-500x500.jpg",
       "description": "A freshly prepared Indian bread, perfect for pairing with your favourite curry or gravy.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "229"
     },
     {
       "id": 130,
@@ -1635,7 +1764,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcRpXi4iay27HgvYYFNik63J5i30PnHfT6AAIvG4vTy8Y_ZsplZI4PT-k2Mv&s=10",
       "description": "Soft naan with aromatic garlic flavour, a delicious match for creamy gravies and spicy curries.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "230"
     },
     {
       "id": 131,
@@ -1647,7 +1777,8 @@
       "image": "https://www.elmundoeats.com/wp-content/uploads/2018/06/Cheese-Stuffed-Naan-Bread-2.jpg",
       "description": "A freshly prepared Indian bread, perfect for pairing with your favourite curry or gravy.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "231"
     },
     {
       "id": 132,
@@ -1659,7 +1790,8 @@
       "image": "https://www.cookwithmanali.com/wp-content/uploads/2021/07/Tandoori-Roti-500x375.jpg",
       "description": "Freshly prepared tandoori-style roti with a satisfying bite, perfect for scooping up your favourite gravy.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "232"
     },
     {
       "id": 133,
@@ -1671,7 +1803,8 @@
       "image": "https://www.vegrecipesofindia.com/wp-content/uploads/2021/04/methi-paratha-4.jpg",
       "description": "A freshly prepared Indian bread, perfect for pairing with your favourite curry or gravy.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "233"
     },
     {
       "id": 134,
@@ -1683,7 +1816,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcR216Dywt5q2Vos9BoHn3btZ5tKwnK4HskVq-IkhAAFj32U3lnS2RrsP7We&s=10",
       "description": "A freshly prepared Indian bread, perfect for pairing with your favourite curry or gravy.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "234"
     },
     {
       "id": 135,
@@ -1695,7 +1829,8 @@
       "image": "https://static.toiimg.com/thumb/53338316.cms?width=1200&height=900",
       "description": "Soft, pillowy naan with a lightly toasted finish—made for pairing with rich curries.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "235"
     },
     {
       "id": 136,
@@ -1707,7 +1842,8 @@
       "image": "https://encrypted-tbn1.gstatic.com/images?q=tbn:ANd9GcSsh57ih78r_i3Ar74HSCbs1tLAjRFaWrlgIoCnNSgRT08t_SGJ",
       "description": "A freshly prepared Indian bread, perfect for pairing with your favourite curry or gravy.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "236"
     },
     {
       "id": 137,
@@ -1719,7 +1855,8 @@
       "image": "https://i.ytimg.com/vi/cilhclPnrws/maxresdefault.jpg",
       "description": "A freshly prepared Indian bread, perfect for pairing with your favourite curry or gravy.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "237"
     },
     {
       "id": 138,
@@ -1731,7 +1868,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcQgbhTI8iLmUnNOvuxuZB3YDRdJUk6QkojYLg8fKRni8P-fAKbTxu79ZPU&s=10",
       "description": "A comforting vegetarian dish prepared with aromatic spices and a rich, savoury flavour, perfect with rice or roti.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "238"
     },
     {
       "id": 139,
@@ -1743,7 +1881,8 @@
       "image": "https://holycowvegan.net/wp-content/uploads/2020/04/stuffed-kulcha-recipe.jpg",
       "description": "A freshly prepared Indian bread, perfect for pairing with your favourite curry or gravy.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "239"
     },
     {
       "id": 140,
@@ -1755,7 +1894,8 @@
       "image": "https://www.cubesnjuliennes.com/wp-content/uploads/2022/02/Mixed-Green-Salad-Recipe.jpg",
       "description": "A fresh, crisp mix to add a refreshing crunch and balance to your meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "240"
     },
     {
       "id": 141,
@@ -1767,7 +1907,8 @@
       "image": "https://www.bbassets.com/media/uploads/p/l/40087509_6-amul-masti-dahi.jpg",
       "description": "A simple serving of cool, creamy curd that pairs perfectly with a spicy meal.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "241"
     },
     {
       "id": 142,
@@ -1779,7 +1920,8 @@
       "image": "https://www.cookwithmanali.com/wp-content/uploads/2020/10/Cucumber-Raita.jpg",
       "description": "Cool, creamy yoghurt with refreshing cucumber—an ideal companion for biryani and spicy dishes.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "242"
     },
     {
       "id": 143,
@@ -1791,7 +1933,8 @@
       "image": "https://3tfoodrink.in/downloads/2024/11/Chicken-Biryani-Mini.png",
       "description": "A generous sharing portion of aromatic biryani, ideal for enjoying a flavour-packed meal with family and friends.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "243"
     },
     {
       "id": 144,
@@ -1803,7 +1946,8 @@
       "image": "https://media-assets.swiggy.com/swiggy/image/upload/fl_lossy,f_auto,q_auto,w_720,h_420,c_fill/RX_THUMBNAIL/IMAGES/VENDOR/2024/7/13/565c4b74-7365-4c90-bd91-e6032653cd1b_27447.jpg",
       "description": "A generous sharing portion of aromatic biryani, ideal for enjoying a flavour-packed meal with family and friends.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "244"
     },
     {
       "id": 145,
@@ -1815,7 +1959,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSigvypKY8hZofG7ChG0GhjByeWyhxg2jAuhTMpA8dABUNiqSCBEZ_hzXM&s=10",
       "description": "A generous sharing portion of aromatic biryani, ideal for enjoying a flavour-packed meal with family and friends.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "245"
     },
     {
       "id": 146,
@@ -1827,7 +1972,8 @@
       "image": "https://vismaifood.com/storage/app/uploads/public/e12/7b7/127/thumb__1200_0_0_0_auto.jpg",
       "description": "Aromatic biryani rice and tender chicken come together in a richly spiced, comforting dum-style favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "246"
     },
     {
       "id": 147,
@@ -1839,7 +1985,8 @@
       "image": "https://seemattyrestaurant.com/wp-content/uploads/2024/03/chick_65_biriyani.png",
       "description": "A flavour-packed biryani topped with spicy Chicken 65 for a delicious mix of fragrant rice and crispy bites.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "247"
     },
     {
       "id": 148,
@@ -1851,7 +1998,8 @@
       "image": "https://happietrio.com/wp-content/uploads/2023/10/MuttonBiryani1-500x500.jpg",
       "description": "A hearty biryani with fragrant rice, warming spices and rich mutton flavour in every satisfying spoonful.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "248"
     },
     {
       "id": 149,
@@ -1863,7 +2011,8 @@
       "image": "https://theartisticcook.com/wp-content/uploads/2024/01/Vegetablebiryani1-500x500.jpg",
       "description": "Fragrant rice cooked with a medley of vegetables and aromatic spices for a satisfying, flavourful rice favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "249"
     },
     {
       "id": 150,
@@ -1875,7 +2024,8 @@
       "image": "https://vismaifood.com/storage/app/uploads/public/e12/7b7/127/thumb__1200_0_0_0_auto.jpg",
       "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "250"
     },
     {
       "id": 151,
@@ -1887,7 +2037,8 @@
       "image": "https://seemattyrestaurant.com/wp-content/uploads/2024/03/chick_65_biriyani.png",
       "description": "A flavour-packed biryani topped with spicy Chicken 65 for a delicious mix of fragrant rice and crispy bites.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "251"
     },
     {
       "id": 152,
@@ -1899,7 +2050,8 @@
       "image": "https://happietrio.com/wp-content/uploads/2023/10/MuttonBiryani1-500x500.jpg",
       "description": "A hearty biryani with fragrant rice, warming spices and rich mutton flavour in every satisfying spoonful.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "252"
     },
     {
       "id": 153,
@@ -1911,7 +2063,8 @@
       "image": "https://theartisticcook.com/wp-content/uploads/2024/01/Vegetablebiryani1-500x500.jpg",
       "description": "Fragrant rice cooked with a medley of vegetables and aromatic spices for a satisfying, flavourful rice favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "253"
     },
     {
       "id": 154,
@@ -1923,7 +2076,8 @@
       "image": "https://vismaifood.com/storage/app/uploads/public/e12/7b7/127/thumb__1200_0_0_0_auto.jpg",
       "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "254"
     },
     {
       "id": 155,
@@ -1935,7 +2089,8 @@
       "image": "https://seemattyrestaurant.com/wp-content/uploads/2024/03/chick_65_biriyani.png",
       "description": "A flavour-packed biryani topped with spicy Chicken 65 for a delicious mix of fragrant rice and crispy bites.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "255"
     },
     {
       "id": 156,
@@ -1947,7 +2102,8 @@
       "image": "https://happietrio.com/wp-content/uploads/2023/10/MuttonBiryani1-500x500.jpg",
       "description": "A hearty biryani with fragrant rice, warming spices and rich mutton flavour in every satisfying spoonful.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "256"
     },
     {
       "id": 157,
@@ -1959,7 +2115,8 @@
       "image": "https://theartisticcook.com/wp-content/uploads/2024/01/Vegetablebiryani1-500x500.jpg",
       "description": "Fragrant rice cooked with a medley of vegetables and aromatic spices for a satisfying, flavourful rice favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "257"
     },
     {
       "id": 158,
@@ -1971,7 +2128,8 @@
       "image": "https://static.toiimg.com/thumb/54308405.cms?imgsize=510571&width=800&height=800",
       "description": "Fragrant rice layered with warming spices and savoury flavours for a satisfying biryani classic.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "258"
     },
     {
       "id": 159,
@@ -1983,7 +2141,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcTs7xNgUAJDNU5YmOmtlqnC2NepS1jyfvy81FaVUbZo1g&s=10",
       "description": "A flavour-packed biryani topped with spicy Chicken 65 for a delicious mix of fragrant rice and crispy bites.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "259"
     },
     {
       "id": 160,
@@ -1995,7 +2154,8 @@
       "image": "https://encrypted-tbn0.gstatic.com/images?q=tbn:ANd9GcSnA7lYhzq4jBFMuXnakEaOFWIcHeqW_1aj4sM7xfmWBbVsX7Mx2qRObFGh&s=10",
       "description": "A hearty biryani with fragrant rice, warming spices and rich mutton flavour in every satisfying spoonful.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "260"
     },
     {
       "id": 161,
@@ -2007,7 +2167,8 @@
       "image": "https://theartisticcook.com/wp-content/uploads/2024/01/Vegetablebiryani1-500x500.jpg",
       "description": "Fragrant rice cooked with a medley of vegetables and aromatic spices for a satisfying, flavourful rice favourite.",
       "isSpecial": false,
-      "isPopular": false
+      "isPopular": false,
+      "code": "261"
     }
   ],
   "settings": {
@@ -2020,7 +2181,7 @@
     "theme": "default",
     "frontPageImage": "/uploads/1790744935544-1b44525f_c385_488d_ad2c_440256f6ce2f_930803.avif",
     "mapUrl": "https://www.google.com/maps/dir//JPF8%2BGC5+Chennai+Thalappakattu,+Bhathu+Basti,+Sri+Vijaya+Puram,+Andaman+and+Nicobar+Islands/data=!4m6!4m5!1m1!4e2!1m2!1m1!1s0x308895000a7daf0f:0xb444fcace096ad02?sa=X&ved=1t:57443&ictx=111",
-    "visitors": 24,
+    "visitors": 26,
     "isMaintenanceMode": false,
     "loyalty": {
       "enabled": false,

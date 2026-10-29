@@ -900,7 +900,11 @@ export async function addItem(itemData: any) {
       .map((i: any) => Number(i.id))
       .filter((n: number) => !isNaN(n) && Number.isFinite(n));
     const newId = numericIds.length > 0 ? Math.max(...numericIds) + 1 : 1;
-    const newItem = { id: newId, ...itemData };
+    const numericCodes = db.items
+      .map((i: any) => parseInt(String(i.code || '').replace(/\D/g, ''), 10))
+      .filter((n: number) => !isNaN(n) && Number.isFinite(n));
+    const nextCode = itemData.code?.trim() || String(numericCodes.length > 0 ? Math.max(...numericCodes) + 1 : 100 + newId);
+    const newItem = { id: newId, code: nextCode, ...itemData };
     db.items.push(newItem);
     await saveDb(db);
   });
@@ -924,7 +928,7 @@ export async function updateMenuItem(id: number | string, itemData: any) {
           const isMatch = (hasValidNum && Number(i.id) === numId) || String(i.id) === String(id);
           if (isMatch) {
             found = true;
-            return { ...i, ...itemData, id: i.id };
+            return { ...i, ...itemData, id: i.id, code: itemData.code !== undefined ? (String(itemData.code).trim() || i.code) : i.code };
           }
           return i;
         });
@@ -935,7 +939,7 @@ export async function updateMenuItem(id: number | string, itemData: any) {
           db.items = db.items.map((i: any) => {
             if (String(i.name || '').trim().toLowerCase() === targetName) {
               found = true;
-              return { ...i, ...itemData, id: i.id };
+              return { ...i, ...itemData, id: i.id, code: itemData.code !== undefined ? (String(itemData.code).trim() || i.code) : i.code };
             }
             return i;
           });
@@ -1878,6 +1882,7 @@ export async function placeOrderCore(
     const newOrder = {
       id: orderId,
       invoiceNo: assignedInvoice,
+      tokenNumber: orderData.tokenNumber ? String(orderData.tokenNumber).trim() : undefined,
       isSettled: isCompletedSale,
       settledAt: isCompletedSale ? timestamp : undefined,
       paymentMode: isCompletedSale && orderData.paymentMode ? String(orderData.paymentMode).trim() : 'Pending',
@@ -1902,6 +1907,7 @@ export async function placeOrderCore(
           id: `${orderId}-b1`,
           orderId,
           tableNumber: cleanTable,
+          tokenNumber: orderData.tokenNumber ? String(orderData.tokenNumber).trim() : undefined,
           batchNumber: 1,
           timestamp,
           items: initialItemsWithBatch,
@@ -1930,6 +1936,7 @@ export async function placeOrderCore(
       trackingToken,
       order: {
         id: newOrder.id,
+        tokenNumber: newOrder.tokenNumber,
         tableNumber: newOrder.tableNumber,
         customerName: newOrder.customerName,
         status: newOrder.status,
@@ -3348,6 +3355,45 @@ export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
 }
 
 // ==========================================
+
+export async function getNextTakeawayTokenNumber(): Promise<string> {
+  try {
+    const orders = await getOrdersInternal();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const startOfTodayMs = today.getTime();
+
+    let maxTodayToken = 0;
+    for (const o of orders) {
+      if (!o) continue;
+      const orderTime = o.createdAt || 0;
+      if (orderTime >= startOfTodayMs) {
+        const isTk = String(o.orderType || '').toLowerCase().includes('takeaway') ||
+                     String(o.tableNumber || '').toLowerCase().includes('takeaway');
+        if (isTk) {
+          if (o.tokenNumber) {
+            const parsed = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
+            if (!isNaN(parsed) && parsed > maxTodayToken) {
+              maxTodayToken = parsed;
+            }
+          }
+          const match = String(o.tableNumber || '').match(/#(\d+)/);
+          if (match) {
+            const parsed = parseInt(match[1], 10);
+            if (!isNaN(parsed) && parsed > maxTodayToken) {
+              maxTodayToken = parsed;
+            }
+          }
+        }
+      }
+    }
+
+    return String(maxTodayToken + 1);
+  } catch {
+    return '1';
+  }
+}
+
 // 2:00 AM NIGHT SHIFT & 7-DAY Z-REPORT SYSTEM
 // ==========================================
 
