@@ -1665,7 +1665,7 @@ export async function placeOrderCore(
 
     const normalizeTable = (tbl: any): string => {
       if (!tbl) return '';
-      return String(tbl).trim().toLowerCase().replace(/^table\s*[-_:]*\s*/i, '').trim();
+      return String(tbl).trim().toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
     };
     const incomingNormTable = normalizeTable(cleanTable);
 
@@ -2056,7 +2056,7 @@ export async function mergeTableOrders(
   const cleanTable = String(tableNumber || '').trim();
   const normalizeTable = (tbl: any): string => {
     if (!tbl) return '';
-    return String(tbl).trim().toLowerCase().replace(/^table\s*[-_:]*\s*/i, '').trim();
+    return String(tbl).trim().toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
   };
   const targetNorm = normalizeTable(cleanTable);
   if (!targetNorm) {
@@ -2744,7 +2744,7 @@ export async function clearTableOrders(
   const cleanTable = String(tableNumber || '').trim();
   const normalizeTable = (tbl: any): string => {
     if (!tbl) return '';
-    return String(tbl).trim().toLowerCase().replace(/^table\s*[-_:]*\s*/i, '').trim();
+    return String(tbl).trim().toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
   };
   const targetNorm = normalizeTable(cleanTable);
   if (!targetNorm) {

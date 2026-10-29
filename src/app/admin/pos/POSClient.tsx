@@ -405,8 +405,8 @@ export default function POSClient({
     return true;
   };
 
-  const normalizeTableNumber = (val: string | number): string => {
-    return String(val || '').toLowerCase().replace(/^(table|t)\s*/i, '').trim();
+  const normalizeTableNumber = (val: string | number | null | undefined): string => {
+    return String(val || '').toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
   };
 
   // Group all active unsettled orders by table number to detect multiple bills on same table
@@ -963,7 +963,7 @@ export default function POSClient({
 
   // Multi-Client Seating & Table Management Handlers
   const handleStartNewClientOnTable = (targetTable: string, customName?: string) => {
-    const cleanT = targetTable.toLowerCase().replace(/^table\s*/, '').trim();
+    const cleanT = normalizeTableNumber(targetTable);
     const orders = activeOrdersByTable.get(cleanT) || [];
     const nextClientNum = orders.length + 1;
     const defaultName = customName || `Client ${nextClientNum}`;
@@ -1005,7 +1005,7 @@ export default function POSClient({
       return;
     }
 
-    const cleanT = t.toLowerCase().replace(/^table\s*/, '').trim();
+    const cleanT = normalizeTableNumber(t);
     const ordersOnT = activeOrdersByTable.get(cleanT) || [];
 
     setTableNumber(t);
@@ -1042,7 +1042,7 @@ export default function POSClient({
   };
 
   const handleClearTableInPOS = (targetTable: string) => {
-    const cleanT = targetTable.toLowerCase().replace(/^table\s*/, '').trim();
+    const cleanT = normalizeTableNumber(targetTable);
     const orders = activeOrdersByTable.get(cleanT) || [];
     if (orders.length === 0) {
       alert(`Table ${targetTable} has no active orders.`);
@@ -1111,11 +1111,11 @@ export default function POSClient({
       setLiveOrders(fresh);
 
       // Check if table still has remaining clients
-      const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+      const cleanT = normalizeTableNumber(tableNumber);
       const remaining = fresh.filter((o: any) =>
         isOrderActiveAndUnsettled(o) &&
         !orderIds.includes(o.id) &&
-        String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim() === cleanT
+        normalizeTableNumber(o.tableNumber) === cleanT
       );
       if (remaining.length > 0) {
         handleLoadClientOrder(remaining[0]);
@@ -1133,7 +1133,7 @@ export default function POSClient({
     if (!cancellingOrder) return;
     const targetOrder = cancellingOrder;
     const targetTableNum = String(targetOrder.tableNumber || tableNumber || '').trim();
-    const cleanT = targetTableNum.toLowerCase().replace(/^table\s*/i, '').trim();
+    const cleanT = normalizeTableNumber(targetTableNum);
 
     try {
       await updateOrderStatus(targetOrder.id, 'Cancelled', cleanReason);
@@ -1155,11 +1155,11 @@ export default function POSClient({
       const remaining = fresh.filter((o: any) =>
         isOrderActiveAndUnsettled(o) &&
         o.id !== targetOrder.id &&
-        String(o.tableNumber || '').toLowerCase().replace(/^table\s*/i, '').trim() === cleanT
+        normalizeTableNumber(o.tableNumber) === cleanT
       );
 
       const isCurrentLoaded = settlingOrderId === targetOrder.id;
-      const isCurrentTable = String(tableNumber || '').toLowerCase().replace(/^table\s*/i, '').trim() === cleanT;
+      const isCurrentTable = normalizeTableNumber(tableNumber) === cleanT;
 
       if (remaining.length > 0) {
         if (isCurrentLoaded) {
@@ -1554,7 +1554,7 @@ export default function POSClient({
         setSettlingOrderId(null);
         setIsNewClientMode(false);
         clearCart();
-        const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+        const cleanT = normalizeTableNumber(tableNumber);
         const fresh = await getOrders();
         setLiveOrders(fresh);
 
@@ -1564,7 +1564,7 @@ export default function POSClient({
           o.status !== 'Cancelled' &&
           !(o.status === 'Completed' && o.invoiceNo) &&
           o.id !== justSettledId &&
-          String(o.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim() === cleanT
+          normalizeTableNumber(o.tableNumber) === cleanT
         );
 
         if (remainingOnT.length > 0) {
@@ -2080,7 +2080,7 @@ export default function POSClient({
 
       {/* Table Clients & Separate Bills: Clean single-row management (Simplifies duplicate panels) */}
       {orderType === 'Dine-In' && (() => {
-        const cleanSelectedTable = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+        const cleanSelectedTable = normalizeTableNumber(tableNumber);
         const ordersOnTable = activeOrdersByTable.get(cleanSelectedTable) || [];
         if (ordersOnTable.length === 0) return null;
         const combinedTotal = ordersOnTable.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
@@ -2245,7 +2245,7 @@ export default function POSClient({
             type="button"
             onClick={() => {
               setIsNewClientMode(false);
-              const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+              const cleanT = normalizeTableNumber(tableNumber);
               const ordersOnT = activeOrdersByTable.get(cleanT) || [];
               if (ordersOnT.length > 0) {
                 handleLoadClientOrder(ordersOnT[0]);
@@ -2581,7 +2581,7 @@ export default function POSClient({
 
                 {/* Dine-In Available / Occupied status pill matching the exact table design */}
                 {orderType === 'Dine-In' && (() => {
-                  const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+                  const cleanT = normalizeTableNumber(tableNumber);
                   const ordersOnT = activeOrdersByTable.get(cleanT) || [];
                   const isOcc = ordersOnT.length > 0;
                   const tableTotal = ordersOnT.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
@@ -2623,7 +2623,7 @@ export default function POSClient({
                   </button>
                 </div>
               ) : orderType === 'Dine-In' && (() => {
-                const cleanT = tableNumber.toLowerCase().replace(/^table\s*/, '').trim();
+                const cleanT = normalizeTableNumber(tableNumber);
                 const ordersOnT = activeOrdersByTable.get(cleanT) || [];
                 if (ordersOnT.length > 0) {
                   return (
