@@ -281,9 +281,9 @@ export default function TableSeatingModal({
               <span>{count - totalOccupiedTables} Available</span>
             </div>
             <span className="text-muted-foreground/50">&bull;</span>
-            <div className="flex items-center gap-1.5 font-bold text-amber-600 dark:text-amber-400">
-              <span className="w-2 h-2 rounded-full bg-amber-500" />
-              <span>{totalOccupiedTables} Tables Occupied</span>
+            <div className="flex items-center gap-1.5 font-bold text-red-600 dark:text-red-400">
+              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+              <span>{totalOccupiedTables} Tables Booked</span>
             </div>
             <span className="text-muted-foreground/50">&bull;</span>
             <div className="flex items-center gap-1.5 font-bold text-blue-600 dark:text-blue-400">
@@ -386,12 +386,10 @@ export default function TableSeatingModal({
                             <span className="font-black text-sm text-foreground">Table {t}</span>
                             <span
                               className={`text-[11px] font-bold px-2 py-0.5 rounded-lg border shadow-2xs ${
-                                isOccupied ? 'bg-red-100 text-red-800 border-red-300 dark:bg-red-950/60 dark:text-red-300 dark:border-red-700' : 'bg-emerald-100 text-emerald-800 border-emerald-300 dark:bg-emerald-950/60 dark:text-emerald-300 dark:border-emerald-700'
+                                isOccupied ? 'bg-red-600 text-white border-red-700' : 'bg-emerald-600 text-white border-emerald-700'
                               }`}
                             >
-                              {isOccupied
-                                ? `Occupied ₹${tableTotal}`
-                                : 'Available'}
+                              {isOccupied ? `Booked ₹${tableTotal}` : 'Available'}
                             </span>
                           </div>
                           <span className="text-[11px] text-muted-foreground">

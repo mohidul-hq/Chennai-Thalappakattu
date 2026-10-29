@@ -593,10 +593,17 @@ export default function POSClient({
   }, [cart]);
 
   // Sync Takeaway table number
-  const handleOrderTypeChange = (type: 'Dine-In' | 'Takeaway') => {
+  const handleOrderTypeChange = async (type: 'Dine-In' | 'Takeaway') => {
     setOrderType(type);
     if (type === 'Takeaway') {
       setTableNumber('Takeaway');
+      try {
+        const { getNextTakeawayTokenNumber } = await import('@/app/actions');
+        const next = await getNextTakeawayTokenNumber();
+        if (next) {
+          setTakeawayToken(next);
+        }
+      } catch {}
     } else if (tableNumber === 'Takeaway') {
       setTableNumber('1');
     }
@@ -1946,8 +1953,8 @@ export default function POSClient({
 
               <div className="flex items-center gap-1.5 overflow-x-auto py-1 scrollbar-thin flex-1 min-w-0">
                 {tableList.map(t => {
-                  const isSelected = tableNumber === t;
                   const cleanT = t.toLowerCase();
+                  const isSelected = tableNumber.toLowerCase().replace(/^(table|t)\s*/i, '') === cleanT;
                   const ordersOnT = activeOrdersByTable.get(cleanT) || [];
                   const isOccupied = ordersOnT.length > 0;
                   const tableTotal = ordersOnT.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
@@ -1958,29 +1965,18 @@ export default function POSClient({
                       id={`table-btn-${t}`}
                       type="button"
                       onClick={() => handleSelectTable(t)}
-                      className={`px-2.5 py-1.5 rounded-xl text-xs transition-all shrink-0 flex items-center gap-1.5 border cursor-pointer select-none ${
+                      className={`min-w-[44px] h-9 px-3 rounded-xl text-xs font-black transition-all shrink-0 flex items-center justify-center border cursor-pointer select-none font-mono ${
                         isOccupied
                           ? isSelected
-                            ? 'bg-[#fff7ed] dark:bg-amber-950/40 border-amber-400 dark:border-amber-500 ring-2 ring-blue-600 ring-offset-1 dark:ring-offset-slate-900 shadow-xs'
-                            : 'bg-[#fff7ed] hover:bg-[#ffedd5] dark:bg-amber-950/30 dark:hover:bg-amber-950/50 border-amber-400/80 dark:border-amber-600/60 shadow-2xs'
+                            ? 'bg-red-600 text-white border-red-700 ring-2 ring-red-500 ring-offset-2 dark:ring-offset-slate-900 shadow-md scale-105'
+                            : 'bg-red-500 hover:bg-red-600 text-white border-red-600 shadow-xs'
                           : isSelected
-                          ? 'bg-white dark:bg-slate-900 border-blue-400 dark:border-blue-500 ring-2 ring-blue-600 ring-offset-1 dark:ring-offset-slate-900 shadow-xs'
-                          : 'bg-white hover:bg-slate-50 dark:bg-card dark:hover:bg-muted/70 border-slate-200 dark:border-slate-700 shadow-2xs'
+                          ? 'bg-emerald-600 text-white border-emerald-700 ring-2 ring-emerald-500 ring-offset-2 dark:ring-offset-slate-900 shadow-md scale-105'
+                          : 'bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-600 shadow-xs'
                       }`}
-                      title={`Table ${t} (${isOccupied ? `Occupied: ₹${tableTotal}` : 'Available'})`}
+                      title={`Table T${t} (${isOccupied ? `Occupied: ₹${tableTotal}` : 'Available'})`}
                     >
-                      <span className="font-bold text-slate-900 dark:text-slate-100">
-                        T{t}
-                      </span>
-                      <span
-                        className={`text-xs font-semibold ${
-                          isOccupied
-                            ? 'text-[#c2410c] dark:text-amber-300'
-                            : 'text-[#2563eb] dark:text-blue-400'
-                        }`}
-                      >
-                        {isOccupied ? `Occ ₹${tableTotal}` : 'Ava'}
-                      </span>
+                      <span>T{t}</span>
                     </button>
                   );
                 })}
@@ -1997,22 +1993,63 @@ export default function POSClient({
 
               {/* Custom T# Input */}
               <input
+                ref={tableInputRef}
                 type="text"
-                value={tableNumber}
-                onChange={e => setTableNumber(e.target.value)}
+                value={tableNumber.toUpperCase().startsWith('T') ? tableNumber.toUpperCase() : `T${tableNumber}`}
+                onChange={e => {
+                  const val = e.target.value.replace(/^t/i, '').trim();
+                  setTableNumber(val || e.target.value);
+                }}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    searchInputRef.current?.focus();
+                    searchInputRef.current?.select();
+                  }
+                }}
                 placeholder="T#"
-                className="w-14 bg-background border border-border rounded-lg px-2 py-1 text-xs font-bold text-center text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground shrink-0"
-                title="Custom Table Number"
+                className="w-16 bg-background border border-border rounded-lg px-2 py-1 text-xs font-bold text-center text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground shrink-0 font-mono"
+                title="Custom Table Number (e.g. T1, T2 - Alt+T)"
               />
             </div>
           ) : (
-            <div className="flex items-center gap-2 flex-1">
+            <div className="flex items-center gap-2 flex-1 flex-wrap">
+              {/* Auto-generated editable Token Number */}
+              <div className="flex items-center bg-card border border-primary/50 rounded-xl px-2.5 py-1 shadow-2xs gap-1.5 focus-within:ring-2 focus-within:ring-primary focus-within:border-primary transition-all">
+                <span className="text-[11px] font-black text-primary uppercase tracking-wider">Token #</span>
+                <input
+                  ref={tokenInputRef}
+                  type="text"
+                  value={takeawayToken}
+                  onChange={e => setTakeawayToken(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      searchInputRef.current?.focus();
+                      searchInputRef.current?.select();
+                    }
+                  }}
+                  placeholder="1"
+                  className="w-16 bg-background border border-border rounded-lg px-2 py-0.5 text-xs font-black font-mono text-center text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary shadow-inner"
+                  title="Takeaway Token Number (Auto-generated & Editable - Alt+N)"
+                />
+                <button
+                  type="button"
+                  onClick={handleRegenerateToken}
+                  className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                  title="Auto-generate / Refresh Next Token"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              {/* Customer Name */}
               <input
                 type="text"
                 value={customerName}
                 onChange={e => setCustomerName(e.target.value)}
-                placeholder="Customer Name / Token # (Optional)"
-                className="w-60 bg-background border border-border rounded-lg px-3 py-1.5 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground font-medium"
+                placeholder="Customer Name / Notes (Optional)"
+                className="w-48 sm:w-60 bg-background border border-border rounded-xl px-3 py-1.5 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground font-medium"
               />
             </div>
           )}
@@ -2023,11 +2060,20 @@ export default function POSClient({
           <button
             type="button"
             onClick={() => setIsTableSeatingModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-medium transition-all cursor-pointer shadow-2xs"
-            title="Open Table Seating & Multi-Client Manager"
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer shadow-2xs ${
+              totalOccupiedTablesCount > 0
+                ? 'bg-red-500/15 border-red-500/50 text-red-700 dark:text-red-300 ring-1 ring-red-500/30 shadow-xs hover:bg-red-500/25'
+                : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+            }`}
+            title="Open Table Seating & Multi-Client Manager (Alt+M)"
           >
-            <Users className="w-3.5 h-3.5 text-primary" />
-            <span>Seating ({totalOccupiedTablesCount} Occ)</span>
+            <Users className="w-3.5 h-3.5" />
+            <span className={`w-2 h-2 rounded-full ${totalOccupiedTablesCount > 0 ? 'bg-red-500 animate-pulse' : 'bg-emerald-500'}`} />
+            <span>
+              {totalOccupiedTablesCount > 0
+                ? `Seating (${totalOccupiedTablesCount} Booked)`
+                : 'Seating (All Available)'}
+            </span>
           </button>
         </div>
       </div>
