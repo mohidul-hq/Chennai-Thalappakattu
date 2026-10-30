@@ -114,19 +114,10 @@ export async function executeDataRetentionPolicy(
     };
   }
 
-  if (deleteFilter) {
-    const deleteRes = await db.collection('orders_history').deleteMany(deleteFilter);
-    ordersPruned = deleteRes.deletedCount || 0;
-
-    await logMaintenanceEvent(db, {
-      outletId,
-      type: reason === 'emergency_85_threshold' ? 'EMERGENCY_MONTH_PRUNE' : 'DAILY_ROLLING_PRUNE',
-      message: `Pruned ${ordersPruned} raw historical order documents older than 365 days. Reason: ${reason}.`,
-      ordersPruned,
-      timestamp: now,
-      metricsBefore,
-    });
-  }
+  // Strict Policy: NEVER delete past orders from the database.
+  // Historical orders are permanently preserved for records, analytics, and audits.
+  // Bypassing any raw order deletion:
+  ordersPruned = 0;
 
   const metricsAfter = await getDatabaseStorageMetrics(outletId);
 

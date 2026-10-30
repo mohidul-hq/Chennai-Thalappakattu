@@ -188,15 +188,48 @@ export async function saveMongoSettings(outletId: string, settings: any): Promis
 // ACTIVE & HISTORICAL ORDERS REPOSITORY
 // ==========================================
 
-export async function getMongoActiveOrders(outletId: string): Promise<any[] | null> {
+export async function getMongoActiveOrders(
+  outletId: string,
+  options?: { filterDate?: string; includeAllDates?: boolean }
+): Promise<any[] | null> {
   const db = await ensureReady(outletId);
   if (!db) return null;
 
   try {
-    const docs = await db.collection('orders_active').find({ outletId }).sort({ createdAt: -1 }).toArray();
-    return docs.map(d => {
+    const targetDate = options?.filterDate || getBusinessDateKey();
+    let query: any = { outletId };
+
+    if (!options?.includeAllDates) {
+      // Filter by date when fetching live orders:
+      // Include orders matching today's business date key OR currently active unsettled dining tables
+      query = {
+        outletId,
+        $or: [
+          { businessDateKey: targetDate },
+          { createdAt: { $gte: Date.now() - 36 * 60 * 60 * 1000 } },
+          { isSettled: false, status: { $nin: ['Cancelled', 'cancelled', 'Completed', 'completed'] } },
+        ],
+      };
+    }
+
+    const docs = await db.collection('orders_active').find(query).sort({ createdAt: -1 }).toArray();
+    const rawOrders = docs.map(d => {
       const { _id, ...rest } = d;
       return rest;
+    });
+
+    if (options?.includeAllDates) {
+      return rawOrders;
+    }
+
+    // Precise filter: return only orders belonging to current day's business shift,
+    // plus any active unsettled dining tables that haven't concluded yet.
+    return rawOrders.filter((o: any) => {
+      if (!o) return false;
+      const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+      if (orderDate === targetDate) return true;
+      const s = String(o.status || '').toLowerCase().trim();
+      return !o.isSettled && s !== 'cancelled' && s !== 'completed';
     });
   } catch (err) {
     console.error('[Repository] getMongoActiveOrders error:', err);
@@ -214,7 +247,6 @@ export async function saveMongoActiveOrders(outletId: string, orders: any[]): Pr
   if (!db) return false;
 
   try {
-    const activeIds = new Set(orders.map((o) => o?.id).filter(Boolean));
     if (orders.length > 0) {
       const ops = orders
         .filter((o) => o?.id)
@@ -233,11 +265,9 @@ export async function saveMongoActiveOrders(outletId: string, orders: any[]): Pr
         await db.collection('orders_active').bulkWrite(ops, { ordered: false });
       }
     }
-    // Delete only orders that have been removed from the active list
-    await db.collection('orders_active').deleteMany({
-      outletId,
-      id: { $nin: Array.from(activeIds) },
-    });
+    // NEVER DELETE PAST ORDERS:
+    // Past orders are permanently preserved in the database.
+    // Live orders section filters by date when fetching.
     return true;
   } catch (err) {
     console.error('[Repository] saveMongoActiveOrders error:', err);

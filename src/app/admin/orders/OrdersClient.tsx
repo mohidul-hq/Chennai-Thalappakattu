@@ -942,10 +942,19 @@ export default function OrdersClient({
   };
   const isCancelledStatus = (s?: string) => String(s || '').toLowerCase().trim() === 'cancelled';
 
-  // Filter orders by search query and type filters
+  // Filter orders by date (current day live orders only) and type filters
+  const currentBusinessDate = getBusinessDateKey();
   const filteredOrders = useMemo(() => {
     return orders.filter(o => {
       if (!o) return false;
+
+      // Strict UI Requirement: Show only current day's live orders in the Live Orders section
+      const orderDateKey = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+      const isToday = orderDateKey === currentBusinessDate;
+      const isUnsettledTable = !o.isSettled && !isCancelledStatus(o.status) && !isCompletedStatus(o.status);
+      if (!isToday && !isUnsettledTable) {
+        return false;
+      }
 
       // Filter tab
       if (orderFilter === 'running') {
@@ -1008,15 +1017,14 @@ export default function OrdersClient({
   }, [filteredOrders]);
 
   const runningOrdersCount = useMemo(() => {
-    return orders.filter(o => !isCompletedStatus(o.status) && !isCancelledStatus(o.status) && !o.isSettled).length;
-  }, [orders]);
+    return filteredOrders.filter(o => !isCompletedStatus(o.status) && !isCancelledStatus(o.status) && !o.isSettled).length;
+  }, [filteredOrders]);
 
   const totalCancelledCount = useMemo(() => {
-    return orders.filter(o => isCancelledStatus(o.status)).length;
-  }, [orders]);
+    return filteredOrders.filter(o => isCancelledStatus(o.status)).length;
+  }, [filteredOrders]);
 
   // Calculate orders completed in today's business shift (2:00 AM local rollover)
-  const currentBusinessDate = getBusinessDateKey();
   const completedTodayInSession = allCompletedOrders.filter(o => {
     const t = o.updatedAt || o.createdAt;
     if (!t) return true;
@@ -1718,7 +1726,7 @@ export default function OrdersClient({
                 : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
             }`}
           >
-            All ({orders.length})
+            All ({filteredOrders.length})
           </button>
           <button
             type="button"
@@ -1742,7 +1750,7 @@ export default function OrdersClient({
             }`}
             title="Settled Orders with Official Tax Invoice"
           >
-            Billed / Invoiced ({orders.filter(o => !isCancelledStatus(o.status) && (o.invoiceNo || o.isSettled)).length})
+            Billed / Invoiced ({filteredOrders.filter(o => !isCancelledStatus(o.status) && (o.invoiceNo || o.isSettled)).length})
           </button>
           <button
             type="button"

@@ -1203,6 +1203,8 @@ interface OrdersCache {
   ordersById: Map<string, any>;
   mtimeMs: number;
   badgeCounts: BadgeCounts;
+  businessDateKey?: string;
+  isFiltered?: boolean;
 }
 let ordersMemoryCache: OrdersCache | null = null;
 
@@ -1239,15 +1241,29 @@ async function maybeCheckAutoResetShift(): Promise<void> {
   }
 }
 
-async function getOrdersInternal(skipShiftCheck = false): Promise<any[]> {
+async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true): Promise<any[]> {
   if (!skipShiftCheck) {
     await maybeCheckAutoResetShift();
   }
 
+  const currentBusinessDate = getBusinessDateKey();
   const outletId = getActiveOutletId();
+
+  const isLiveOrderForToday = (o: any) => {
+    if (!o) return false;
+    const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+    if (orderDate === currentBusinessDate) return true;
+    // Also include any active unsettled dining tables currently seated
+    const s = String(o.status || '').toLowerCase().trim();
+    return !o.isSettled && s !== 'cancelled' && s !== 'completed';
+  };
+
   if (isMongoConfigured()) {
     try {
-      const mongoOrders = await getMongoActiveOrders(outletId);
+      const mongoOrders = await getMongoActiveOrders(outletId, {
+        filterDate: currentBusinessDate,
+        includeAllDates: !filterCurrentDay,
+      });
       if (mongoOrders !== null) {
         const ordersById = new Map<string, any>();
         mongoOrders.forEach((o) => {
@@ -1258,33 +1274,42 @@ async function getOrdersInternal(skipShiftCheck = false): Promise<any[]> {
           ordersById,
           mtimeMs: Date.now(),
           badgeCounts: computeBadgeCounts(mongoOrders),
+          businessDateKey: currentBusinessDate,
+          isFiltered: filterCurrentDay,
         };
         return mongoOrders;
       }
     } catch (err) {
       console.warn('[MongoDB] getOrders fallback to cache/local:', (err as Error)?.message);
-      if (ordersMemoryCache) return ordersMemoryCache.orders;
+      if (ordersMemoryCache) {
+        return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
+      }
     }
   }
 
   if (redis) {
     try {
       const ordersData = await redis.lrange(ordersKey(), 0, -1);
-      const orders = ordersData.map((o) => JSON.parse(o));
+      const allOrders = ordersData.map((o) => JSON.parse(o));
+      const filtered = filterCurrentDay ? allOrders.filter(isLiveOrderForToday) : allOrders;
       const ordersById = new Map<string, any>();
-      orders.forEach((o) => {
+      filtered.forEach((o) => {
         if (o?.id) ordersById.set(o.id, o);
       });
       ordersMemoryCache = {
-        orders,
+        orders: filtered,
         ordersById,
         mtimeMs: Date.now(),
-        badgeCounts: computeBadgeCounts(orders),
+        badgeCounts: computeBadgeCounts(filtered),
+        businessDateKey: currentBusinessDate,
+        isFiltered: filterCurrentDay,
       };
-      return orders;
+      return filtered;
     } catch (err) {
       console.error('Redis error in getOrders, falling back to cache:', err);
-      if (ordersMemoryCache) return ordersMemoryCache.orders;
+      if (ordersMemoryCache) {
+        return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
+      }
       return [];
     }
   } else {
@@ -1294,56 +1319,84 @@ async function getOrdersInternal(skipShiftCheck = false): Promise<any[]> {
         const fallbackPath = getEffectiveFilePath(path.join(process.cwd(), 'orders.json'));
         if (fsSync.existsSync(fallbackPath)) {
           const stats = await fs.stat(fallbackPath);
-          if (ordersMemoryCache && ordersMemoryCache.mtimeMs === stats.mtimeMs) {
+          if (
+            ordersMemoryCache &&
+            ordersMemoryCache.mtimeMs === stats.mtimeMs &&
+            ordersMemoryCache.businessDateKey === currentBusinessDate &&
+            ordersMemoryCache.isFiltered === filterCurrentDay
+          ) {
             return ordersMemoryCache.orders;
           }
           const data = await fs.readFile(fallbackPath, 'utf-8');
-          const orders: any[] = JSON.parse(data);
+          const rawOrders: any[] = JSON.parse(data);
+          const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
           const ordersById = new Map<string, any>();
-          orders.forEach((o) => {
+          filtered.forEach((o) => {
             if (o?.id) ordersById.set(o.id, o);
           });
           ordersMemoryCache = {
-            orders,
+            orders: filtered,
             ordersById,
             mtimeMs: stats.mtimeMs,
-            badgeCounts: computeBadgeCounts(orders),
+            badgeCounts: computeBadgeCounts(filtered),
+            businessDateKey: currentBusinessDate,
+            isFiltered: filterCurrentDay,
           };
-          return orders;
+          return filtered;
         }
         return ordersMemoryCache?.orders || [];
       }
       const stats = await fs.stat(/*turbopackIgnore: true*/ ordersPath);
-      if (ordersMemoryCache && ordersMemoryCache.mtimeMs === stats.mtimeMs) {
+      if (
+        ordersMemoryCache &&
+        ordersMemoryCache.mtimeMs === stats.mtimeMs &&
+        ordersMemoryCache.businessDateKey === currentBusinessDate &&
+        ordersMemoryCache.isFiltered === filterCurrentDay
+      ) {
         return ordersMemoryCache.orders;
       }
       const data = await fs.readFile(ordersPath, 'utf-8');
-      const orders: any[] = JSON.parse(data);
+      const rawOrders: any[] = JSON.parse(data);
+      const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
       const ordersById = new Map<string, any>();
-      orders.forEach((o) => {
+      filtered.forEach((o) => {
         if (o?.id) ordersById.set(o.id, o);
       });
       ordersMemoryCache = {
-        orders,
+        orders: filtered,
         ordersById,
         mtimeMs: stats.mtimeMs,
-        badgeCounts: computeBadgeCounts(orders),
+        badgeCounts: computeBadgeCounts(filtered),
+        businessDateKey: currentBusinessDate,
+        isFiltered: filterCurrentDay,
       };
-      return orders;
+      return filtered;
     } catch (e) {
-      if (ordersMemoryCache) return ordersMemoryCache.orders;
+      if (ordersMemoryCache) {
+        return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
+      }
       return [];
     }
   }
 }
 
 /**
- * Public Server Action for fetching active orders.
+ * Public Server Action for fetching active live orders.
  * Strictly requires verified admin session.
+ * Filters by current business date to show only current day's live orders in the UI.
  */
 export async function getOrders(skipShiftCheck = false): Promise<any[]> {
   await assertAdminSession();
-  return await getOrdersInternal(skipShiftCheck);
+  return await getOrdersInternal(skipShiftCheck, true);
+}
+
+/**
+ * Public Server Action for fetching all active orders across all dates.
+ * Strictly requires verified admin session.
+ */
+export async function getAllActiveOrders(skipShiftCheck = false): Promise<any[]> {
+  await assertAdminSession();
+  return await getOrdersInternal(skipShiftCheck, false);
 }
 
 export async function getOrderBadgeCount(): Promise<BadgeCounts> {
@@ -1392,7 +1445,7 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
     if (newItems.length > 0) {
       const merged = [...newItems, ...existingHistory];
       // Keep up to 10,000 historical orders permanently accessible on disk
-      const bounded = merged.slice(0, 10000);
+      const bounded = merged.slice(0, 50000);
       try {
         await atomicWriteFile(getOrdersHistoryPath(), JSON.stringify(bounded));
       } catch (err: any) {
@@ -3148,7 +3201,7 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
 export async function searchOrdersAcrossHistory(query: string, limit = 50): Promise<any[]> {
   await assertAdminSession();
   const cleanQ = String(query || '').trim().toLowerCase();
-  const activeOrders = await getOrdersInternal(true);
+  const activeOrders = await getOrdersInternal(true, false);
 
   if (!cleanQ) {
     return activeOrders.slice(0, limit);
@@ -3538,6 +3591,88 @@ async function checkAndAutoResetShiftCore(): Promise<boolean> {
  * Archives current totals into daily reports and clears completed orders from active view,
  * while strictly PRESERVING all active dining tables that haven't paid yet!
  */
+
+/**
+ * Secure Backend Cron Shift Reset:
+ * Automated daily reset triggered by the backend cron job.
+ * - Computes and finalizes the Z-Report for the concluding shift.
+ * - Saves report to MongoDB daily_sales_reports and daily_reports.json.
+ * - Archives completed/settled orders to permanent history (orders_history).
+ * - NEVER DELETES ANY PAST ORDERS FROM THE DATABASE.
+ * - Resets daily counters (takeaway tokens start fresh for the new day).
+ * - Revalidates all admin and POS cache paths.
+ */
+export async function executeDailyShiftResetCron(options?: {
+  targetDateKey?: string;
+  force?: boolean;
+}): Promise<{
+  success: boolean;
+  message: string;
+  shiftClosed: string;
+  newBusinessDate: string;
+  report: DailyReportSummary;
+  ordersArchivedCount: number;
+  timestamp: number;
+}> {
+  return await ordersLock.runExclusive(async () => {
+    const currentBusinessDate = getBusinessDateKey();
+    const store = await getDailyReportsStore(true);
+    const targetShift = options?.targetDateKey || store.lastResetBusinessDate || currentBusinessDate;
+
+    // Fetch all orders across active and history for the shift
+    const allActive = await getOrdersInternal(true, false);
+    const allHistory = await getArchivedOrdersInternal(5000);
+    const orderMap = new Map<string, any>();
+    allActive.forEach((o) => { if (o?.id) orderMap.set(o.id, o); });
+    allHistory.forEach((o) => { if (o?.id && !orderMap.has(o.id)) orderMap.set(o.id, o); });
+    const allOrders = Array.from(orderMap.values());
+
+    const shiftOrders = allOrders.filter((o) => {
+      if (!o) return false;
+      const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+      return orderDate === targetShift;
+    });
+
+    const report = computeZReportFromOrders(shiftOrders, targetShift, true);
+
+    // Update Daily Reports Store
+    store.reports = store.reports.filter((r) => r.dateKey !== targetShift);
+    store.reports.unshift(report);
+    if (store.reports.length > 365) {
+      store.reports = store.reports.slice(0, 365);
+    }
+    store.lastResetBusinessDate = currentBusinessDate;
+    await saveDailyReportsStore(store);
+
+    // Archive all settled/completed/cancelled orders to history (never deleting them from DB)
+    const completedOrSettled = shiftOrders.filter((o) => {
+      const s = String(o.status || '').toLowerCase().trim();
+      return Boolean(o.isSettled) || s === 'completed' || s === 'cancelled' || s === 'canceled';
+    });
+    if (completedOrSettled.length > 0) {
+      await appendToOrdersHistory(completedOrSettled);
+    }
+
+    // Invalidate Next.js cache paths
+    try {
+      revalidatePath('/admin');
+      revalidatePath('/admin/orders');
+      revalidatePath('/admin/pos');
+    } catch {}
+
+    const timestamp = Date.now();
+    return {
+      success: true,
+      message: `Shift ${targetShift} successfully closed and archived. Next active live shift: ${currentBusinessDate}.`,
+      shiftClosed: targetShift,
+      newBusinessDate: currentBusinessDate,
+      report,
+      ordersArchivedCount: completedOrSettled.length,
+      timestamp,
+    };
+  });
+}
+
 export async function resetDailyShift(): Promise<{ success: boolean; report: DailyReportSummary }> {
   await assertAdminSession();
   const currentBusinessDate = getBusinessDateKey();
