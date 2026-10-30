@@ -969,22 +969,22 @@ export default function POSClient({
     const defaultName = customName || `Client ${nextClientNum}`;
 
     setOrderType('Dine-In');
-    setTableNumber(targetTable);
+    setTableNumber(cleanT || targetTable);
     setCart([]);
     setSettlingOrderId(null);
     setIsNewClientMode(true);
     setCustomerName(defaultName);
     setCustomerPhone('');
     playAudioFeedback('add');
-    setSuccessToast(`Seating new client (${defaultName}) on Table ${targetTable}. Add items!`);
+    setSuccessToast(`Seating new client (${defaultName}) on Table ${cleanT || targetTable}. Add items!`);
     setTimeout(() => setSuccessToast(''), 4000);
   };
 
   const handleLoadClientOrder = (order: any) => {
     setOrderType('Dine-In');
     if (order.tableNumber) {
-      const cleanT = String(order.tableNumber).replace(/^table\s*/i, '').trim();
-      setTableNumber(cleanT || order.tableNumber);
+      const cleanT = normalizeTableNumber(order.tableNumber);
+      setTableNumber(cleanT || String(order.tableNumber));
     }
     setCart(consolidateOrderItems(order.items || []));
     if (order.customerName) setCustomerName(order.customerName);
@@ -1001,20 +1001,21 @@ export default function POSClient({
     if (orderType !== 'Dine-In') {
       setOrderType('Dine-In');
     }
-    if (t === tableNumber && settlingOrderId) {
+    const cleanT = normalizeTableNumber(t);
+    const currentClean = normalizeTableNumber(tableNumber);
+    if (cleanT && cleanT === currentClean && settlingOrderId) {
       return;
     }
 
-    const cleanT = normalizeTableNumber(t);
     const ordersOnT = activeOrdersByTable.get(cleanT) || [];
 
-    setTableNumber(t);
+    setTableNumber(cleanT || t);
     setIsNewClientMode(false);
 
     if (ordersOnT.length >= 1) {
       handleLoadClientOrder(ordersOnT[0]);
       if (ordersOnT.length > 1) {
-        setSuccessToast(`Table ${t} has ${ordersOnT.length} seated clients. Loaded ${ordersOnT[0].customerName || 'Client 1'}.`);
+        setSuccessToast(`Table ${cleanT || t} has ${ordersOnT.length} seated clients. Loaded ${ordersOnT[0].customerName || 'Client 1'}.`);
         setTimeout(() => setSuccessToast(''), 3000);
       }
     } else {
@@ -1624,11 +1625,12 @@ export default function POSClient({
       return;
     }
 
-    const currentIndex = tableList.indexOf(tableNumber);
+    const cleanCurrent = normalizeTableNumber(tableNumber);
+    const currentIndex = tableList.findIndex(t => normalizeTableNumber(t) === cleanCurrent);
     let nextIndex: number;
 
     if (currentIndex === -1) {
-      nextIndex = 0;
+      nextIndex = delta > 0 ? 0 : tableList.length - 1;
     } else {
       nextIndex = currentIndex + delta;
       if (nextIndex < 0) {
@@ -1953,8 +1955,8 @@ export default function POSClient({
 
               <div className="flex items-center gap-1.5 overflow-x-auto py-1 scrollbar-thin flex-1 min-w-0">
                 {tableList.map(t => {
-                  const cleanT = t.toLowerCase();
-                  const isSelected = tableNumber.toLowerCase().replace(/^(table|t)\s*/i, '') === cleanT;
+                  const cleanT = normalizeTableNumber(t);
+                  const isSelected = normalizeTableNumber(tableNumber) === cleanT;
                   const ordersOnT = activeOrdersByTable.get(cleanT) || [];
                   const isOccupied = ordersOnT.length > 0;
                   const tableTotal = ordersOnT.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
@@ -1997,7 +1999,7 @@ export default function POSClient({
                 type="text"
                 value={tableNumber.toUpperCase().startsWith('T') ? tableNumber.toUpperCase() : `T${tableNumber}`}
                 onChange={e => {
-                  const val = e.target.value.replace(/^t/i, '').trim();
+                  const val = normalizeTableNumber(e.target.value);
                   setTableNumber(val || e.target.value);
                 }}
                 onKeyDown={e => {
@@ -3603,9 +3605,10 @@ export default function POSClient({
             }}
             onSelectTableAndClient={(tbl, orderId, isNew, newName) => {
               setOrderType('Dine-In');
-              setTableNumber(tbl);
+              const cleanT = normalizeTableNumber(tbl) || tbl;
+              setTableNumber(cleanT);
               if (isNew) {
-                handleStartNewClientOnTable(tbl, newName);
+                handleStartNewClientOnTable(cleanT, newName);
               } else if (orderId) {
                 const matched = liveOrders.find((o) => o.id === orderId);
                 if (matched) {
