@@ -71,7 +71,7 @@ export class PrinterService {
         }
 
         const useWindows =
-          config.engine === 'windows-spooler' ||
+          config.engine === 'windows-spooler' &&
           Boolean(targetPrinter && targetPrinter.trim());
 
         if (useWindows) {
@@ -185,7 +185,7 @@ export class PrinterService {
         }
 
         const useWindows =
-          config.engine === 'windows-spooler' ||
+          config.engine === 'windows-spooler' &&
           Boolean(targetPrinter && targetPrinter.trim());
 
         if (useWindows) {
@@ -249,8 +249,10 @@ export class PrinterService {
           return { success };
         }
 
+        // Windows spooler is only used if explicitly selected AND no QR code is needed
         const useWindows =
-          config.engine === 'windows-spooler' ||
+          config.engine === 'windows-spooler' &&
+          !config.upiId &&
           Boolean(targetPrinter && targetPrinter.trim());
 
         if (useWindows) {

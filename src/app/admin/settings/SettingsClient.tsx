@@ -504,7 +504,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       gstin,
       fssai,
       footerMessage,
-      engine: 'windows-spooler',
+      engine: settings.printer?.engine || 'universal',
     });
     setSettings(payload);
     alert('Settings saved successfully!');

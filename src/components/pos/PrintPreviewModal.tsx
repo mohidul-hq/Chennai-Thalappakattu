@@ -381,7 +381,7 @@ export default function PrintPreviewModal({
                 config.paperWidth === '58mm' ? 'w-[260px]' : 'w-[340px]'
               }`}
               style={{
-                fontFamily: "'Courier New', Courier, monospace",
+                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, monospace',
                 lineHeight: '1.25',
               }}
               dangerouslySetInnerHTML={{ __html: previewHtml }}

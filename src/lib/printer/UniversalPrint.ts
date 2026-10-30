@@ -46,19 +46,32 @@ export class UniversalPrinter {
                 padding: 0 !important;
                 background: #ffffff !important;
                 color: #000000 !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                filter: contrast(150%) !important;
               }
-              .no-print {
-                display: none !important;
+              * {
+                color: #000000 !important;
+                border-color: #000000 !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
               }
               img {
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
+                image-rendering: -webkit-optimize-contrast !important;
+                image-rendering: crisp-edges !important;
+                image-rendering: pixelated !important;
+              }
+              .no-print {
+                display: none !important;
               }
             }
             body {
-              font-family: 'Courier New', Courier, monospace, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-              font-size: ${paperWidth === '58mm' ? '11px' : '12px'};
-              line-height: 1.25;
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, monospace;
+              font-size: ${paperWidth === '58mm' ? '12px' : '13px'};
+              font-weight: 700;
+              line-height: 1.28;
               color: #000000;
               background: #ffffff;
               width: ${printableMm};
@@ -67,6 +80,8 @@ export class UniversalPrinter {
               box-sizing: border-box;
               -webkit-print-color-adjust: exact;
               print-color-adjust: exact;
+              -webkit-font-smoothing: antialiased;
+              text-rendering: geometricPrecision;
             }
             * {
               box-sizing: border-box;
@@ -74,21 +89,21 @@ export class UniversalPrinter {
             .center { text-align: center; }
             .left { text-align: left; }
             .right { text-align: right; }
-            .bold { font-weight: 700; }
+            .bold { font-weight: 800; }
             .double-size {
-              font-size: ${paperWidth === '58mm' ? '15px' : '18px'};
-              font-weight: 800;
+              font-size: ${paperWidth === '58mm' ? '18px' : '22px'};
+              font-weight: 900;
               letter-spacing: 0.5px;
             }
             .divider-dash {
-              border-top: 1px dashed #000000;
-              margin: 3px 0;
+              border-top: 1.5px dashed #000000;
+              margin: 4px 0;
             }
             .divider-double {
-              border-top: 1px solid #000000;
-              border-bottom: 1px solid #000000;
-              height: 2px;
-              margin: 3px 0;
+              border-top: 2px solid #000000;
+              border-bottom: 2px solid #000000;
+              height: 3px;
+              margin: 4px 0;
             }
             table {
               width: 100%;
@@ -103,15 +118,17 @@ export class UniversalPrinter {
               flex-direction: column;
               align-items: center;
               justify-content: center;
-              margin: 6px 0;
+              margin: 6px auto;
               text-align: center;
             }
             .qr-container img {
+              image-rendering: -webkit-optimize-contrast;
+              image-rendering: crisp-edges;
               image-rendering: pixelated;
-              width: ${paperWidth === '58mm' ? '105px' : '125px'};
-              height: ${paperWidth === '58mm' ? '105px' : '125px'};
+              width: ${paperWidth === '58mm' ? '145px' : '185px'};
+              height: ${paperWidth === '58mm' ? '145px' : '185px'};
               display: block;
-              margin: 2px auto;
+              margin: 3px auto;
             }
           </style>
         </head>

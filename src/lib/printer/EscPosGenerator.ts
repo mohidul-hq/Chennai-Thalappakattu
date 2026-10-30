@@ -71,6 +71,27 @@ export class EscPosGenerator {
     return this;
   }
 
+  qrCode(data: string, size = 6): this {
+    if (!data) return this;
+    // Model 2: GS ( k 04 00 31 41 32 00
+    this.buffer.push(0x1d, 0x28, 0x6b, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00);
+    // Module size: GS ( k 03 00 31 43 size
+    this.buffer.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, Math.min(16, Math.max(1, size)));
+    // Error correction Level M: GS ( k 03 00 31 45 31
+    this.buffer.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, 0x31);
+    // Store data: GS ( k pL pH 31 50 30 d1...dk
+    const strLen = data.length + 3;
+    const pL = strLen % 256;
+    const pH = Math.floor(strLen / 256);
+    this.buffer.push(0x1d, 0x28, 0x6b, pL, pH, 0x31, 0x50, 0x30);
+    for (let i = 0; i < data.length; i++) {
+      this.buffer.push(data.charCodeAt(i));
+    }
+    // Print QR: GS ( k 03 00 31 51 30
+    this.buffer.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30);
+    return this;
+  }
+
   getBytes(): Uint8Array {
     return new Uint8Array(this.buffer);
   }
@@ -328,6 +349,34 @@ export class EscPosGenerator {
       this.line(`Payment: ${payModeStr} (${order.status === 'Completed' ? 'PAID' : 'DUE'})`);
     }
     this.bold(false);
+
+    // Dynamic UPI Payment QR Code for Bluetooth / USB ESC/POS
+    if (this.config.upiId) {
+      const isSplitPayment = order.paymentMode === 'Split' || Boolean(order.splitPayment && Number(order.splitPayment.upiAmount) > 0);
+      const splitUpiVal = isSplitPayment && order.splitPayment ? Number(order.splitPayment.upiAmount || 0) : null;
+      const targetUpiAmount = splitUpiVal !== null ? splitUpiVal : Number(order.totalAmount || 0);
+
+      if (targetUpiAmount > 0) {
+        const upiUrl = `upi://pay?pa=${encodeURIComponent(this.config.upiId)}&pn=${encodeURIComponent(
+          restaurantDetails.name || 'Hotel POS'
+        )}&am=${targetUpiAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Order-${order.id}`)}`;
+
+        this.line(this.formatter.divider('-'));
+        this.align('center');
+        this.bold(true);
+        this.line(isSplitPayment ? `UPI SHARE: Rs.${targetUpiAmount.toFixed(2)}` : 'SCAN & PAY VIA UPI');
+        this.bold(false);
+        this.line('(GPay, PhonePe, Paytm, BHIM & all UPI)');
+        this.feed(1);
+        this.qrCode(upiUrl, this.formatter.width === 32 ? 6 : 8);
+        this.feed(1);
+        this.bold(true);
+        this.line(`AMOUNT: Rs.${targetUpiAmount.toFixed(2)}`);
+        this.bold(false);
+        this.line(`UPI ID: ${this.config.upiId}`);
+        this.line(this.formatter.divider('-'));
+      }
+    }
 
     // Footer custom messages
     if (this.config.footerMessage) {
