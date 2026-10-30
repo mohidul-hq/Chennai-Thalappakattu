@@ -152,7 +152,16 @@ export default function TableSeatingModal({
       }
     } catch {}
 
+    // Keyboard shortcut to close on Escape
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !actionModalConfig && !cancellingOrderData) {
+        onClose();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+
     return () => {
+      window.removeEventListener('keydown', handleKeyDown);
       clearInterval(clockTimer);
       clearInterval(pollTimer);
       if (bc) {
@@ -161,7 +170,7 @@ export default function TableSeatingModal({
         } catch {}
       }
     };
-  }, [isOpen, onRefreshOrders]);
+  }, [isOpen, onRefreshOrders, actionModalConfig, cancellingOrderData, onClose]);
 
   const count = Math.max(1, Number(tableCount) || 10);
   const tableNumbers = useMemo(() => {
@@ -343,135 +352,144 @@ export default function TableSeatingModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5 overflow-y-auto animate-in fade-in duration-200">
-      <div className="bg-card border border-border w-full max-w-5xl rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-2 sm:p-3 overflow-hidden animate-in fade-in duration-200">
+      <div className="bg-card border border-border w-full max-w-[98vw] xl:max-w-[1560px] h-[94vh] max-h-[94vh] rounded-2xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col">
         
-        {/* Header Console */}
-        <div className="p-4 sm:p-5 border-b border-border bg-gradient-to-r from-card via-card/95 to-card flex flex-col sm:flex-row sm:items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-red-500/15 border border-red-500/30 text-red-600 dark:text-red-400 flex items-center justify-center shrink-0 shadow-xs">
-              <Users className="w-5 h-5" />
+        {/* Consolidated Command Header: Title + KPIs + Filter Tabs + Clock + Actions */}
+        <div className="px-3.5 sm:px-5 py-2.5 sm:py-3 border-b border-border bg-gradient-to-r from-card via-card/95 to-card flex flex-col md:flex-row md:items-center justify-between gap-2.5 shrink-0 shadow-2xs">
+          {/* Left: Title & Realtime Floor Indicator */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/25 text-blue-600 dark:text-blue-400 flex items-center justify-center shrink-0 shadow-2xs">
+              <Users className="w-4 h-4" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h2 className="text-base sm:text-lg font-black text-foreground tracking-tight">
-                  Table Seating & Client Manager
+                <h2 className="text-sm sm:text-base font-black text-foreground tracking-tight truncate">
+                  Table Seating & Floor Manager
                 </h2>
-                <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-                  Live Operations
+                <span className="text-[9px] font-black uppercase px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 flex items-center gap-1 shrink-0">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                  Live Floor
                 </span>
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Seat multiple clients per table, manage active dining tabs, and clear tables with 1 click
+              <p className="text-[11px] text-muted-foreground hidden sm:block truncate">
+                Full dining room floor plan &bull; Instant 1-click seating & separate bill settlement
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2 self-end sm:self-center">
-            {/* Live Status Pill with pulsing dot and ticking clock */}
-            <div className="flex items-center gap-1.5 px-3 py-1.5 bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 rounded-xl font-mono text-xs font-bold shadow-2xs">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-              <span className="tracking-tight font-black">LIVE {currentTime || 'SYNCING...'}</span>
+          {/* Center: Live KPI Summary Chips */}
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap text-xs">
+            {/* Available */}
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 font-bold text-[11px] shadow-2xs">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span>{count - totalOccupiedTables} Available</span>
             </div>
 
-            {/* Manual Refresh Button */}
+            {/* Booked / Occupied */}
+            <div className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border font-bold text-[11px] shadow-2xs transition-all ${
+              totalOccupiedTables > 0 
+                ? 'bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/30 ring-1 ring-red-500/20 font-extrabold' 
+                : 'bg-muted text-muted-foreground border-border'
+            }`}>
+              <span className={`w-2 h-2 rounded-full ${totalOccupiedTables > 0 ? 'bg-red-500 animate-pulse' : 'bg-muted-foreground/60'}`} />
+              <span>{totalOccupiedTables} {totalOccupiedTables === 1 ? 'Table' : 'Tables'} Booked</span>
+            </div>
+
+            {/* Seated Clients */}
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-500/10 text-blue-700 dark:text-blue-400 border border-blue-500/20 font-bold text-[11px] shadow-2xs">
+              <Users className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+              <span>{totalSeatedClients} Seated Client{totalSeatedClients === 1 ? '' : 's'}</span>
+            </div>
+
+            {/* Active Running Total */}
+            {totalOccupiedRevenue > 0 && (
+              <div className="flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-800 dark:text-amber-300 border border-amber-500/25 font-mono font-black text-[11px] shadow-2xs">
+                <span>Active: ₹{totalOccupiedRevenue}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Right: Filter tabs + Live Clock + Refresh + Close */}
+          <div className="flex items-center gap-1.5 sm:gap-2 self-end md:self-center shrink-0">
+            {/* Filter Tabs */}
+            <div className="flex items-center gap-0.5 bg-muted/80 p-0.5 rounded-lg border border-border text-[11px]">
+              <button
+                type="button"
+                onClick={() => setFilter('all')}
+                className={`px-2.5 py-1 rounded-md font-bold transition-all cursor-pointer ${
+                  filter === 'all'
+                    ? 'bg-card text-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                All ({count})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilter('occupied')}
+                className={`px-2.5 py-1 rounded-md font-bold transition-all cursor-pointer ${
+                  filter === 'occupied'
+                    ? 'bg-red-600 text-white shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Occupied ({totalOccupiedTables})
+              </button>
+              <button
+                type="button"
+                onClick={() => setFilter('available')}
+                className={`px-2.5 py-1 rounded-md font-bold transition-all cursor-pointer ${
+                  filter === 'available'
+                    ? 'bg-emerald-600 text-white shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Available ({count - totalOccupiedTables})
+              </button>
+            </div>
+
+            {/* Live Clock */}
+            <div className="hidden lg:flex items-center gap-1.5 px-2.5 py-1 bg-muted/60 border border-border text-foreground rounded-lg font-mono text-[11px] font-bold shadow-2xs">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              <span>{currentTime || 'LIVE'}</span>
+            </div>
+
+            {/* Manual Refresh */}
             <button
               type="button"
               disabled={isRefreshing}
               onClick={handleManualRefresh}
-              className="px-2.5 py-1.5 bg-muted/80 hover:bg-muted text-foreground border border-border rounded-xl text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer active:scale-95 disabled:opacity-50 shadow-2xs"
-              title="Force refresh live orders from database"
+              className="p-1.5 bg-muted hover:bg-muted/80 text-foreground border border-border rounded-lg transition-all cursor-pointer active:scale-95 disabled:opacity-50 shadow-2xs"
+              title="Force refresh live floor data"
             >
               <RotateCcw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`} />
-              <span className="hidden sm:inline">{isRefreshing ? 'Refreshing...' : 'Refresh'}</span>
             </button>
 
-            {/* Close Button */}
+            {/* Close Modal */}
             <button
+              type="button"
               onClick={onClose}
-              className="w-9 h-9 rounded-xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer shrink-0"
-              title="Close Manager"
+              className="p-1.5 bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground rounded-lg transition-colors cursor-pointer shadow-2xs"
+              title="Close (Esc)"
             >
-              <X className="w-5 h-5" />
+              <X className="w-4 h-4" />
             </button>
           </div>
         </div>
 
-        {/* Telemetry Stats Bar & Filter Controls */}
-        <div className="px-4 sm:px-6 py-2.5 bg-muted/30 border-b border-border/80 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          {/* Quick Metrics */}
-          <div className="flex items-center gap-2 sm:gap-4 flex-wrap text-xs">
-            <div className="flex items-center gap-1.5 font-bold text-emerald-600 dark:text-emerald-400">
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <span>{count - totalOccupiedTables} Available</span>
-            </div>
-            <span className="text-muted-foreground/50">&bull;</span>
-            <div className="flex items-center gap-1.5 font-bold text-red-600 dark:text-red-400">
-              <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
-              <span>{totalOccupiedTables} Tables Booked</span>
-            </div>
-            <span className="text-muted-foreground/50">&bull;</span>
-            <div className="flex items-center gap-1.5 font-bold text-blue-600 dark:text-blue-400">
-              <Users className="w-3.5 h-3.5" />
-              <span>{totalSeatedClients} Seated Client(s)</span>
-            </div>
-            {totalOccupiedRevenue > 0 && (
-              <>
-                <span className="text-muted-foreground/50">&bull;</span>
-                <span className="font-mono font-black text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
-                  Total Active: ₹{totalOccupiedRevenue}
-                </span>
-              </>
-            )}
-          </div>
-
-          {/* Filter Pills */}
-          <div className="flex items-center gap-1 bg-muted/80 p-0.5 rounded-xl border border-border">
-            <button
-              onClick={() => setFilter('all')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                filter === 'all'
-                  ? 'bg-card text-foreground shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              All ({count})
-            </button>
-            <button
-              onClick={() => setFilter('occupied')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                filter === 'occupied'
-                  ? 'bg-red-600 text-white shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Occupied ({totalOccupiedTables})
-            </button>
-            <button
-              onClick={() => setFilter('available')}
-              className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-                filter === 'available'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground'
-              }`}
-            >
-              Available ({count - totalOccupiedTables})
-            </button>
-          </div>
-        </div>
-
-        {/* Floating Toast inside modal */}
+        {/* Floating Toast Notification */}
         {toastMessage && (
-          <div className="mx-6 mt-3 px-4 py-2 bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-lg flex items-center justify-between animate-in slide-in-from-top-2 duration-150">
+          <div className="mx-4 mt-2 px-3.5 py-1.5 bg-emerald-600 text-white font-bold text-xs rounded-xl shadow-lg flex items-center justify-between animate-in slide-in-from-top-2 duration-150 shrink-0">
             <span>{toastMessage}</span>
-            <button onClick={() => setToastMessage('')} className="ml-2 opacity-80 hover:opacity-100">
+            <button onClick={() => setToastMessage('')} className="ml-2 opacity-80 hover:opacity-100 cursor-pointer">
               <X className="w-3.5 h-3.5" />
             </button>
           </div>
         )}
 
-        {/* Scrollable Tables Grid */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+        {/* Comprehensive Floor Grid: 6 Columns on Desktop Fits All 12 Tables in 2 Rows Without Scrolling */}
+        <div className="p-2.5 sm:p-4 overflow-y-auto flex-1 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-2 sm:gap-2.5">
           {tableNumbers
             .filter((t) => {
               const clean = normalizeTableNumber(t);
@@ -493,43 +511,39 @@ export default function TableSeatingModal({
               return (
                 <div
                   key={t}
-                  className={`rounded-2xl border p-4 flex flex-col justify-between transition-all ${
+                  className={`rounded-xl sm:rounded-2xl border p-2 sm:p-2.5 flex flex-col justify-between transition-all select-none ${
                     isOccupied
-                      ? 'bg-red-500/[0.05] border-red-500 shadow-sm dark:bg-red-950/25 dark:border-red-600 ring-1 ring-red-500/20'
-                      : 'bg-emerald-500/[0.03] border-emerald-500/30 shadow-2xs dark:bg-emerald-950/15 dark:border-emerald-700/30 hover:border-emerald-500/50'
+                      ? 'bg-red-500/[0.06] border-red-500/80 shadow-xs dark:bg-red-950/25 dark:border-red-600 ring-1 ring-red-500/30'
+                      : 'bg-emerald-500/[0.03] border-emerald-500/30 shadow-2xs dark:bg-emerald-950/15 dark:border-emerald-700/30 hover:border-emerald-500/60 hover:bg-emerald-500/[0.06]'
                   }`}
                 >
-                  {/* Top Table Card Bar */}
+                  {/* Top Header of Table Card */}
                   <div>
-                    <div className="flex items-center justify-between pb-3 border-b border-border/70">
-                      <div className="flex items-center gap-2.5">
+                    <div className="flex items-center justify-between pb-1.5 border-b border-border/70 gap-1">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        {/* Table Number Pill */}
                         <div
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center font-black font-mono text-base shadow-sm ${
+                          className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg flex items-center justify-center font-black font-mono text-xs shadow-2xs shrink-0 ${
                             isOccupied
-                              ? 'bg-red-600 text-white shadow-red-500/20'
-                              : 'bg-emerald-600 text-white shadow-emerald-500/20'
+                              ? 'bg-red-600 text-white shadow-red-500/30'
+                              : 'bg-emerald-600 text-white shadow-emerald-500/30'
                           }`}
                         >
                           T{clean}
                         </div>
-                        <div>
-                          <div className="flex items-center gap-1.5">
-                            <span className="font-black text-sm text-foreground">T{clean}</span>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1">
+                            <span className="font-black text-xs text-foreground truncate">T{clean}</span>
                             <span
-                              className={`text-[11px] font-extrabold px-2 py-0.5 rounded-lg border shadow-2xs ${
+                              className={`text-[9px] font-extrabold px-1.5 py-0.2 rounded border shadow-2xs shrink-0 ${
                                 isOccupied
                                   ? 'bg-red-600 text-white border-red-700'
                                   : 'bg-emerald-600 text-white border-emerald-700'
                               }`}
                             >
-                              {isOccupied ? `Booked (₹${tableTotal})` : 'Available'}
+                              {isOccupied ? 'Booked' : 'Available'}
                             </span>
                           </div>
-                          <span className="text-[11px] text-muted-foreground font-medium">
-                            {isOccupied
-                              ? `${orders.length} Active Client${orders.length > 1 ? 's' : ''} · ₹${tableTotal}`
-                              : 'Table Clean & Empty'}
-                          </span>
                         </div>
                       </div>
 
@@ -539,18 +553,19 @@ export default function TableSeatingModal({
                           type="button"
                           disabled={isTableClearing}
                           onClick={() => handleClearTable(clean, orders.length)}
-                          className="px-2.5 py-1 bg-red-600 hover:bg-red-700 text-white border border-red-700 rounded-lg text-[11px] font-bold transition-all cursor-pointer flex items-center gap-1 active:scale-95 disabled:opacity-50 shadow-2xs"
-                          title={`Vacate and clear entire T${clean}`}
+                          className="px-1.5 py-0.5 bg-red-600/10 hover:bg-red-600 text-red-600 hover:text-white border border-red-500/30 rounded text-[10px] font-bold transition-all cursor-pointer flex items-center gap-1 shrink-0"
+                          title={`Vacate and settle entire T${clean}`}
                         >
-                          <Trash2 className="w-3 h-3" />
-                          <span>{isTableClearing ? 'Clearing...' : 'Clear Table'}</span>
+                          <Trash2 className="w-2.5 h-2.5" />
+                          <span>{isTableClearing ? '...' : 'Clear'}</span>
                         </button>
                       )}
                     </div>
 
-                    {/* Client List on this table */}
+                    {/* Table Card Body */}
                     {isOccupied ? (
-                      <div className="mt-3 space-y-2">
+                      /* Occupied Clients / Dining Tabs */
+                      <div className="mt-1.5 space-y-1 max-h-[140px] overflow-y-auto scrollbar-thin pr-0.5">
                         {orders.map((ord, idx) => {
                           const clientName = ord.customerName || `Client ${idx + 1}`;
                           const isClientClearing = actionLoading === `clear-order-${ord.id}`;
@@ -558,31 +573,20 @@ export default function TableSeatingModal({
                           return (
                             <div
                               key={ord.id}
-                              className="p-2.5 rounded-xl border border-red-500/20 bg-background/90 hover:bg-background transition-all flex items-center justify-between gap-2 shadow-2xs"
+                              className="p-1.5 rounded-lg border border-red-500/20 bg-card/90 hover:bg-card transition-all flex items-center justify-between gap-1 shadow-2xs"
                             >
                               <div className="min-w-0 flex-1">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  <span className="font-extrabold text-xs text-foreground truncate">
+                                <div className="flex items-center gap-1">
+                                  <span className="font-extrabold text-[11px] text-foreground truncate">
                                     {clientName}
                                   </span>
-                                  <span
-                                    className="text-[10px] font-mono font-medium text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 px-1.5 py-0.5 rounded shadow-2xs"
-                                    title={`Order ID: ${ord.id}`}
-                                  >
-                                    ORD: {ord.id.length > 18 ? ord.id.slice(0, 16) + '…' : ord.id}
-                                  </span>
                                   {ord.invoiceNo && (
-                                    <span className="text-[10px] font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-800 px-1.5 py-0.5 rounded shadow-2xs">
-                                      Inv: #{ord.invoiceNo}
-                                    </span>
-                                  )}
-                                  {ord.status && (
-                                    <span className="text-[9px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/20">
-                                      {ord.status}
+                                    <span className="text-[9px] font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 px-1 rounded shrink-0">
+                                      #{ord.invoiceNo}
                                     </span>
                                   )}
                                 </div>
-                                <div className="flex items-center gap-2 mt-1 text-[11px] text-muted-foreground">
+                                <div className="flex items-center gap-1 mt-0.5 text-[10px] text-muted-foreground">
                                   <span>{ord.items?.length || 0} items</span>
                                   <span>&bull;</span>
                                   <span className="font-mono font-bold text-foreground">
@@ -591,38 +595,32 @@ export default function TableSeatingModal({
                                 </div>
                               </div>
 
-                              <div className="flex items-center gap-1 shrink-0">
-                                {/* Load in POS */}
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                {/* Load into POS Cart */}
                                 <button
                                   type="button"
                                   onClick={() => {
                                     onSelectTableAndClient?.(clean, ord.id, false);
                                     onClose();
                                   }}
-                                  className="px-2 py-1 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-[10px] font-bold shadow-2xs transition-all active:scale-95 cursor-pointer flex items-center gap-1"
+                                  className="px-1.5 py-0.5 bg-blue-600 hover:bg-blue-700 text-white rounded text-[10px] font-bold shadow-2xs transition-all active:scale-95 cursor-pointer"
                                   title="Load this client's cart in POS"
                                 >
-                                  <span>Load</span>
+                                  Load
                                 </button>
 
-                                {/* Rename this client */}
+                                {/* Settle Bill */}
                                 <button
                                   type="button"
-                                  onClick={() => {
-                                    setActionModalConfig({
-                                      type: 'rename',
-                                      tableNumber: clean,
-                                      orders: [ord],
-                                      title: `Rename Client (${clientName})`,
-                                    });
-                                  }}
-                                  className="p-1 bg-muted hover:bg-purple-500/20 text-muted-foreground hover:text-purple-600 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer"
-                                  title="Rename this client"
+                                  disabled={isClientClearing}
+                                  onClick={() => handleClearClient(ord, clean)}
+                                  className="px-1.5 py-0.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[10px] font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50 shadow-2xs"
+                                  title="Settle this client bill"
                                 >
-                                  <Edit3 className="w-3 h-3" />
+                                  {isClientClearing ? '...' : 'Settle'}
                                 </button>
 
-                                {/* Transfer this client */}
+                                {/* Transfer Table */}
                                 <button
                                   type="button"
                                   onClick={() => {
@@ -633,32 +631,38 @@ export default function TableSeatingModal({
                                       title: `Transfer ${clientName} to Another Table`,
                                     });
                                   }}
-                                  className="p-1 bg-muted hover:bg-blue-500/20 text-muted-foreground hover:text-blue-600 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer"
+                                  className="p-1 hover:bg-muted text-muted-foreground hover:text-blue-600 rounded transition-colors cursor-pointer"
                                   title="Transfer client to another table"
                                 >
-                                  <ArrowRightLeft className="w-3 h-3" />
+                                  <ArrowRightLeft className="w-2.5 h-2.5" />
                                 </button>
 
-                                {/* Clear / Settle this client */}
+                                {/* Rename Client */}
                                 <button
                                   type="button"
-                                  disabled={isClientClearing}
-                                  onClick={() => handleClearClient(ord, clean)}
-                                  className="px-2 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50 shadow-2xs"
-                                  title="Settle this client bill"
+                                  onClick={() => {
+                                    setActionModalConfig({
+                                      type: 'rename',
+                                      tableNumber: clean,
+                                      orders: [ord],
+                                      title: `Rename Client (${clientName})`,
+                                    });
+                                  }}
+                                  className="p-1 hover:bg-muted text-muted-foreground hover:text-purple-600 rounded transition-colors cursor-pointer"
+                                  title="Rename this client"
                                 >
-                                  {isClientClearing ? '...' : 'Settle'}
+                                  <Edit3 className="w-2.5 h-2.5" />
                                 </button>
 
-                                {/* Cancel / Void this client */}
+                                {/* Cancel / Void */}
                                 <button
                                   type="button"
                                   disabled={actionLoading === `cancel-client-${ord.id}`}
                                   onClick={() => handleCancelClient(ord, clean)}
-                                  className="p-1 bg-muted hover:bg-rose-500/20 text-muted-foreground hover:text-rose-600 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50"
-                                  title="Cancel client order (Sends VOID ticket to kitchen)"
+                                  className="p-1 hover:bg-rose-500/20 text-muted-foreground hover:text-rose-600 rounded transition-colors cursor-pointer"
+                                  title="Cancel client order"
                                 >
-                                  <X className="w-3 h-3 text-rose-500" />
+                                  <X className="w-2.5 h-2.5 text-rose-500" />
                                 </button>
                               </div>
                             </div>
@@ -666,16 +670,26 @@ export default function TableSeatingModal({
                         })}
                       </div>
                     ) : (
-                      <div className="py-6 flex flex-col items-center justify-center text-center text-muted-foreground">
-                        <UtensilsCrossed className="w-6 h-6 text-emerald-600/40 mb-1" />
-                        <span className="text-xs font-bold text-emerald-700 dark:text-emerald-400">T{clean} Available</span>
-                        <span className="text-[11px] text-muted-foreground">Clean & ready for new guests</span>
+                      /* Available Empty Table - Clean, Non-Repetitive, 1-Click Interactive */
+                      <div
+                        onClick={() => {
+                          onSelectTableAndClient?.(clean, undefined, true, 'Client 1');
+                          onClose();
+                        }}
+                        className="py-3 sm:py-4 flex flex-col items-center justify-center text-center cursor-pointer group"
+                        title={`Click to seat Client 1 at Table ${clean}`}
+                      >
+                        <div className="w-8 h-8 rounded-full bg-emerald-500/10 flex items-center justify-center mb-1 group-hover:scale-110 group-hover:bg-emerald-500/20 transition-all">
+                          <UtensilsCrossed className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
+                        </div>
+                        <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">Clean & Ready</span>
+                        <span className="text-[10px] text-muted-foreground">Click to seat guests</span>
                       </div>
                     )}
                   </div>
 
                   {/* Card Bottom Actions */}
-                  <div className="mt-4 pt-3 border-t border-border/70 flex items-center justify-between gap-2 flex-wrap">
+                  <div className="mt-1.5 pt-1.5 border-t border-border/70 flex items-center justify-between gap-1 flex-wrap">
                     {isOccupied ? (
                       <>
                         <button
@@ -685,11 +699,11 @@ export default function TableSeatingModal({
                             onSelectTableAndClient?.(clean, undefined, true, nextClientName);
                             onClose();
                           }}
-                          className="flex-1 py-1.5 px-2 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-2xs transition-all active:scale-95 cursor-pointer shrink-0"
+                          className="flex-1 py-1 px-1.5 bg-amber-600 hover:bg-amber-700 text-white rounded-lg text-[10px] font-bold flex items-center justify-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer shrink-0"
                           title={`Seat another client at T${clean}`}
                         >
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>+ Add Client {orders.length + 1}</span>
+                          <Plus className="w-3 h-3" />
+                          <span>+ Add Client</span>
                         </button>
 
                         {hasMultipleClients && (
@@ -703,10 +717,10 @@ export default function TableSeatingModal({
                                 title: `Settle T${clean} (${orders.length} Clients Together)`,
                               });
                             }}
-                            className="py-1.5 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold transition-all active:scale-95 cursor-pointer flex items-center gap-1 shadow-2xs shrink-0"
-                            title="Settle all client bills together with Cash/UPI/Card/Split"
+                            className="py-1 px-1.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer flex items-center gap-1 shadow-2xs shrink-0"
+                            title="Settle all client bills together"
                           >
-                            <Banknote className="w-3.5 h-3.5" />
+                            <Banknote className="w-3 h-3" />
                             <span>Settle All</span>
                           </button>
                         )}
@@ -716,10 +730,10 @@ export default function TableSeatingModal({
                             type="button"
                             disabled={isTableMerging}
                             onClick={() => handleMergeTable(clean)}
-                            className="py-1.5 px-2 bg-purple-600/15 hover:bg-purple-600/25 text-purple-700 dark:text-purple-300 border border-purple-500/30 rounded-xl text-xs font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50 shrink-0"
-                            title="Merge all client bills on this table into one"
+                            className="py-1 px-1.5 bg-purple-600/15 hover:bg-purple-600/25 text-purple-700 dark:text-purple-300 border border-purple-500/30 rounded-lg text-[10px] font-bold transition-all active:scale-95 cursor-pointer disabled:opacity-50 shrink-0"
+                            title="Merge all client bills into one"
                           >
-                            <Zap className="w-3.5 h-3.5" />
+                            <Zap className="w-3 h-3" />
                           </button>
                         )}
                       </>
@@ -730,10 +744,10 @@ export default function TableSeatingModal({
                           onSelectTableAndClient?.(clean, undefined, true, 'Client 1');
                           onClose();
                         }}
-                        className="w-full py-2 px-3 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs transition-all active:scale-95 cursor-pointer"
+                        className="w-full py-1 px-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-[11px] font-bold flex items-center justify-center gap-1 shadow-2xs transition-all active:scale-95 cursor-pointer"
                         title={`Seat client at T${clean}`}
                       >
-                        <Plus className="w-3.5 h-3.5" />
+                        <Plus className="w-3 h-3" />
                         <span>Seat Client at T{clean}</span>
                       </button>
                     )}
@@ -743,16 +757,16 @@ export default function TableSeatingModal({
             })}
         </div>
 
-        {/* Modal Footer */}
-        <div className="p-3 sm:p-4 border-t border-border bg-muted/20 flex items-center justify-between gap-3 shrink-0">
-          <span className="text-xs text-muted-foreground">
-            💡 <strong>Tip:</strong> Multiple clients can order separately on the same table. Settle them individually, transfer seats, rename tabs, or settle all together.
+        {/* Streamlined Modal Footer */}
+        <div className="px-4 py-2 border-t border-border bg-muted/20 flex items-center justify-between gap-3 shrink-0 text-xs">
+          <span className="text-[11px] text-muted-foreground truncate">
+            💡 <strong>Floor Controls:</strong> Click any available table to seat instantly &bull; Booked tables show active bills with 1-click Load, Settle, Transfer or Void.
           </span>
           <button
             onClick={onClose}
-            className="px-4 py-2 bg-card hover:bg-muted text-foreground border border-border rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 shadow-2xs"
+            className="px-3 py-1 bg-card hover:bg-muted text-foreground border border-border rounded-lg text-xs font-bold transition-all cursor-pointer shrink-0 shadow-2xs"
           >
-            Close
+            Close (Esc)
           </button>
         </div>
 
