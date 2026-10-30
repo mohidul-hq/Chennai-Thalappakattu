@@ -83,6 +83,16 @@ export class EscPosGenerator {
 
     // Header
     this.align('center');
+    if (kot.isCatchUp || (kot.elapsedMinutes && kot.elapsedMinutes >= 3)) {
+      const mins = kot.elapsedMinutes || Math.max(1, Math.round((Date.now() - kot.timestamp) / 60000));
+      this.bold(true).doubleHeight(true);
+      this.line('*** OFFLINE CATCH-UP TICKET ***');
+      this.doubleHeight(false);
+      this.line('*** ORDER PLACED ' + mins + 'M AGO ***');
+      this.line('*** VERIFY BEFORE COOKING ***');
+      this.line(this.formatter.divider('='));
+      this.bold(false);
+    }
     if (isDuplicate) {
       this.bold(true).line('*** DUPLICATE KOT ***').bold(false);
     }

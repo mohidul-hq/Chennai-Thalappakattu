@@ -76,6 +76,12 @@ export class ReceiptRenderer {
 
     return `
       <div class="kot-receipt">
+        ${kot.isCatchUp || (kot.elapsedMinutes && kot.elapsedMinutes >= 3) ? `
+        <div style="border: 2px dashed #000; padding: 4px; margin-bottom: 6px; font-weight: 900; background: #eee; text-align: center;">
+          *** OFFLINE CATCH-UP TICKET ***<br/>
+          PLACED: ${kot.elapsedMinutes || Math.max(1, Math.round((Date.now() - kot.timestamp) / 60000))}M AGO<br/>
+          VERIFY BEFORE COOKING
+        </div>` : ''}
         ${isDuplicate ? '<div class="center bold" style="font-size: 1.1em; margin-bottom: 4px;">*** DUPLICATE KOT ***</div>' : ''}
         
         <div class="center bold double-size" style="${isRunning ? 'background: #000; color: #fff; padding: 4px 6px; border-radius: 4px;' : ''}">

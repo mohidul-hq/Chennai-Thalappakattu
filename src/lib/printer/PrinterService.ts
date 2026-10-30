@@ -77,6 +77,14 @@ export class PrinterService {
         if (useWindows) {
           const formatter = new TextFormatter(config.paperWidth);
           const lines: string[] = [];
+          if (kot.isCatchUp || (kot.elapsedMinutes && kot.elapsedMinutes >= 3)) {
+            const mins = kot.elapsedMinutes || Math.max(1, Math.round((Date.now() - kot.timestamp) / 60000));
+            lines.push(formatter.divider('='));
+            lines.push(formatter.center('*** OFFLINE CATCH-UP TICKET ***'));
+            lines.push(formatter.center('*** ORDER PLACED ' + mins + 'M AGO ***'));
+            lines.push(formatter.center('*** VERIFY BEFORE COOKING ***'));
+            lines.push(formatter.divider('='));
+          }
           if (isDuplicate) lines.push(formatter.center('*** DUPLICATE KOT ***'));
           const isAddon = kot.type === 'RUNNING' || kot.batchNumber > 1 || Boolean(kot.isAddon);
           if (isAddon) {

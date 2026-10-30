@@ -59,6 +59,8 @@ export interface KOTBatch {
   items: KOTItem[];
   reprintCount?: number;
   isAddon?: boolean;
+  isCatchUp?: boolean;
+  elapsedMinutes?: number;
 }
 
 export interface POSOrderItem {
