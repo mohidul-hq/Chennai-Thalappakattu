@@ -19,6 +19,7 @@ import {
   AlertCircle,
   Receipt,
   UserCheck,
+  Search,
 } from 'lucide-react';
 import {
   clearClientOrder,
@@ -104,6 +105,7 @@ export default function TableSeatingModal({
   const [currentTime, setCurrentTime] = useState<string>('');
   const [, setLastUpdated] = useState<Date>(new Date());
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [tableSearch, setTableSearch] = useState('');
 
   // Track tables currently being cleaned/sanitized
   const [cleaningTables, setCleaningTables] = useState<Set<string>>(() => {
@@ -455,6 +457,7 @@ export default function TableSeatingModal({
 
   const filteredTables = tableNumbers.filter((t) => {
     const clean = normalizeTableNumber(t);
+    if (tableSearch.trim() && !clean.includes(normalizeTableNumber(tableSearch))) return false;
     const orders = activeOrdersByTable.get(clean) || [];
     const isOcc = orders.length > 0;
     const isCln = !isOcc && cleaningTables.has(clean);
@@ -468,40 +471,37 @@ export default function TableSeatingModal({
     <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-xs flex items-center justify-center p-1.5 sm:p-2.5 overflow-hidden animate-in fade-in duration-150 select-none">
       <div className="bg-card border border-border w-full max-w-[99vw] xl:max-w-[1720px] 2xl:max-w-[1880px] h-[96dvh] max-h-[96dvh] rounded-2xl shadow-2xl overflow-hidden flex flex-col">
         
-        {/* COMPACT TOP NAVIGATION BAR: Fits perfectly on 21" monitor with maximum floor canvas */}
-        <header className="h-13 px-3 sm:px-4 border-b border-border bg-card flex items-center justify-between gap-2 shrink-0 shadow-2xs">
+        <header className="border-b border-border bg-card px-4 py-3 shadow-2xs sm:px-6">
           
-          {/* Brand & Floor Title */}
-          <div className="flex items-center gap-2 min-w-0">
-            <div className="w-7 h-7 rounded-lg bg-primary/10 border border-primary/20 text-primary flex items-center justify-center shrink-0">
-              <LayoutGrid className="w-4 h-4" />
+          <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <LayoutGrid className="h-5 w-5" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h1 className="truncate text-base font-bold tracking-tight text-foreground sm:text-lg">Floor manager</h1>
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-emerald-500/25 bg-emerald-500/10 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-emerald-700 dark:text-emerald-400">
+                    <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-500" /> Live
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">Main dining floor <span className="mx-1">·</span> Seat guests, track active bills, and keep tables ready.</p>
+              </div>
             </div>
-            <div className="flex items-center gap-2 min-w-0">
-              <h1 className="text-sm sm:text-base font-extrabold text-foreground tracking-tight truncate">
-                Table Seating & Floor Manager
-              </h1>
-              <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/25 flex items-center gap-1.5 shrink-0">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                Live Floor
-              </span>
-            </div>
-          </div>
-
-          {/* Center: Realtime KPI Stat Chips */}
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
             {/* Total Tables */}
-            <div className="px-2 py-0.5 rounded-md bg-muted text-muted-foreground border border-border font-bold text-[11px]">
-              Total: <span className="text-foreground font-mono">{count}</span>
+            <div className="rounded-lg border border-border bg-muted/40 px-3 py-2 font-semibold text-muted-foreground">
+              <span className="font-mono text-foreground">{count}</span> Total
             </div>
 
             {/* Available */}
-            <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 font-bold text-[11px]">
+            <div className="flex items-center gap-1 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 font-semibold text-emerald-700 dark:text-emerald-400">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               <span>{totalAvailableTables} Available</span>
             </div>
 
             {/* Occupied */}
-            <div className={`flex items-center gap-1 px-2 py-0.5 rounded-md border font-bold text-[11px] ${
+            <div className={`flex items-center gap-1 rounded-lg border px-3 py-2 font-semibold ${
               totalOccupiedTables > 0
                 ? 'bg-red-500/15 text-red-700 dark:text-red-400 border-red-500/30'
                 : 'bg-muted text-muted-foreground border-border'
@@ -512,34 +512,45 @@ export default function TableSeatingModal({
 
             {/* Cleaning */}
             {totalCleaningTables > 0 && (
-              <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/30 font-bold text-[11px]">
+              <div className="flex items-center gap-1 rounded-lg border border-amber-500/30 bg-amber-500/15 px-3 py-2 font-semibold text-amber-700 dark:text-amber-400">
                 <Sparkles className="w-3 h-3 text-amber-500" />
                 <span>{totalCleaningTables} Cleaning</span>
               </div>
             )}
 
             {/* Seated Clients */}
-            <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/25 font-bold text-[11px]">
+            <div className="flex items-center gap-1 rounded-lg border border-indigo-500/25 bg-indigo-500/10 px-3 py-2 font-semibold text-indigo-700 dark:text-indigo-400">
               <Users className="w-3 h-3 text-indigo-600 dark:text-indigo-400" />
               <span>{totalSeatedClients} Seated Client{totalSeatedClients === 1 ? '' : 's'}</span>
             </div>
 
             {/* Total Active Balance */}
             {totalOccupiedRevenue > 0 && (
-              <div className="flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 font-mono font-black text-[11px]">
+              <div className="flex items-center gap-1 rounded-lg border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 font-mono text-xs font-black text-emerald-700 dark:text-emerald-400">
                 <span>Active: ₹{totalOccupiedRevenue}</span>
               </div>
             )}
+            </div>
           </div>
 
-          {/* Right Controls: Filters, Live Clock, Refresh & Close */}
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="mt-3 flex flex-col gap-2 border-t border-border/70 pt-3 sm:flex-row sm:items-center sm:justify-between">
+            <div className="relative min-w-0 sm:w-64">
+              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+              <input
+                value={tableSearch}
+                onChange={(event) => setTableSearch(event.target.value)}
+                placeholder="Find a table..."
+                aria-label="Find a table"
+                className="h-10 w-full rounded-lg border border-input bg-background pl-9 pr-3 text-sm outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/20"
+              />
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
             {/* Filter Toggle */}
-            <div className="flex items-center gap-0.5 bg-muted/80 p-0.5 rounded-lg border border-border text-[11px]">
+            <div className="flex items-center gap-0.5 overflow-x-auto rounded-lg border border-border bg-muted/80 p-1 text-xs">
               <button
                 type="button"
                 onClick={() => setFilter('all')}
-                className={`px-2 py-0.5 rounded-md font-bold transition-all cursor-pointer ${
+                className={`min-h-8 rounded-md px-3 font-semibold transition-all cursor-pointer ${
                   filter === 'all'
                     ? 'bg-card text-foreground shadow-2xs'
                     : 'text-muted-foreground hover:text-foreground'
@@ -550,7 +561,7 @@ export default function TableSeatingModal({
               <button
                 type="button"
                 onClick={() => setFilter('occupied')}
-                className={`px-2 py-0.5 rounded-md font-bold transition-all cursor-pointer ${
+                className={`min-h-8 rounded-md px-3 font-semibold transition-all cursor-pointer ${
                   filter === 'occupied'
                     ? 'bg-red-600 text-white shadow-2xs'
                     : 'text-muted-foreground hover:text-foreground'
@@ -561,7 +572,7 @@ export default function TableSeatingModal({
               <button
                 type="button"
                 onClick={() => setFilter('available')}
-                className={`px-2 py-0.5 rounded-md font-bold transition-all cursor-pointer ${
+                className={`min-h-8 rounded-md px-3 font-semibold transition-all cursor-pointer ${
                   filter === 'available'
                     ? 'bg-emerald-600 text-white shadow-2xs'
                     : 'text-muted-foreground hover:text-foreground'
@@ -573,7 +584,7 @@ export default function TableSeatingModal({
                 <button
                   type="button"
                   onClick={() => setFilter('cleaning')}
-                  className={`px-2 py-0.5 rounded-md font-bold transition-all cursor-pointer ${
+                  className={`min-h-8 rounded-md px-3 font-semibold transition-all cursor-pointer ${
                     filter === 'cleaning'
                       ? 'bg-amber-600 text-white shadow-2xs'
                       : 'text-muted-foreground hover:text-foreground'
@@ -585,7 +596,7 @@ export default function TableSeatingModal({
             </div>
 
             {/* Live Clock with AM/PM */}
-            <div className="hidden lg:flex items-center gap-1 px-2.5 py-1 bg-muted/50 border border-border text-foreground rounded-lg font-mono text-[11px] font-bold">
+            <div className="hidden items-center gap-1 rounded-lg border border-border bg-muted/50 px-3 py-2 font-mono text-xs font-bold text-foreground lg:flex">
               <Clock className="w-3 h-3 text-muted-foreground" />
               <span>{currentTime || 'LIVE'}</span>
             </div>
@@ -595,7 +606,8 @@ export default function TableSeatingModal({
               type="button"
               disabled={isRefreshing}
               onClick={handleManualRefresh}
-              className="p-1.5 bg-card hover:bg-muted text-foreground border border-border rounded-lg transition-all cursor-pointer active:scale-95 disabled:opacity-50 shadow-2xs"
+              aria-label="Refresh live floor"
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-card text-foreground shadow-2xs transition-all hover:bg-muted active:scale-95 disabled:opacity-50"
               title="Refresh live floor"
             >
               <RotateCcw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-primary' : ''}`} />
@@ -605,11 +617,13 @@ export default function TableSeatingModal({
             <button
               type="button"
               onClick={onClose}
-              className="p-1.5 bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border rounded-lg transition-colors cursor-pointer shadow-2xs"
+              aria-label="Close floor manager"
+              className="flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-card text-muted-foreground shadow-2xs transition-colors hover:bg-muted hover:text-foreground"
               title="Close (Esc)"
             >
               <X className="w-4 h-4" />
             </button>
+            </div>
           </div>
         </header>
 
@@ -623,14 +637,14 @@ export default function TableSeatingModal({
           </div>
         )}
 
-        {/* DYNAMIC ZERO-SCROLL FLOOR GRID: Sized to 100% fill the available height without overflow */}
+        {/* Floor grid */}
         <main
-          className={`flex-1 min-h-0 p-2 sm:p-2.5 grid gap-2 sm:gap-2.5 overflow-hidden ${
+          className={`flex-1 min-h-0 overflow-y-auto bg-muted/20 p-3 sm:p-5 grid content-start gap-3 sm:gap-4 ${
             filteredTables.length <= 6
-              ? 'grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 grid-rows-1'
+              ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6'
               : filteredTables.length <= 12
-              ? 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 lg:grid-rows-2 md:grid-rows-3'
-              : 'grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6'
+              ? 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6'
+              : 'grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6'
           }`}
         >
           {filteredTables.map((t) => {
@@ -647,7 +661,7 @@ export default function TableSeatingModal({
             return (
               <div
                 key={t}
-                className={`h-full min-h-0 rounded-xl border flex flex-col justify-between overflow-hidden transition-all duration-150 p-2 sm:p-2.5 ${
+                className={`min-h-[220px] rounded-xl border flex flex-col justify-between overflow-hidden transition-all duration-150 p-4 ${
                   isOccupied
                     ? 'bg-red-500/[0.04] border-red-500/60 ring-1 ring-red-500/20 shadow-2xs dark:bg-red-950/20 dark:border-red-600/70'
                     : isCleaning
@@ -977,7 +991,7 @@ export default function TableSeatingModal({
         {/* COMPACT BOTTOM STATUS BAR: Quick tips & keyboard ergonomics */}
         <footer className="h-8 px-4 border-t border-border bg-muted/20 flex items-center justify-between gap-2 shrink-0 text-xs">
           <span className="text-[11px] text-muted-foreground truncate">
-            💡 <strong>Floor Controls:</strong> Click any Available table to seat immediately &bull; Tables support multiple separate client tabs &bull; Press <kbd className="px-1 py-0.2 bg-muted border border-border rounded font-mono text-[10px]">ESC</kbd> to exit.
+            <strong>Floor controls:</strong> Select an available table to seat a guest &bull; Tables support multiple client bills &bull; Press <kbd className="px-1 py-0.2 bg-muted border border-border rounded font-mono text-[10px]">ESC</kbd> to exit.
           </span>
           <button
             onClick={onClose}
