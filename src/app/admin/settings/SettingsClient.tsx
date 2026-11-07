@@ -1,9 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
+import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, Flame, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword, getDatabaseMetricsAction, triggerDatabaseRetentionAction, resetInvoiceSequence } from '@/app/actions';
-import { saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import { saveStoredPrinterConfig, getStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import TableQrModal from '@/components/admin/TableQrModal';
@@ -121,6 +121,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [gstin, setGstin] = useState(settings.gstin || '');
   const [fssai, setFssai] = useState(settings.fssai || '');
   const [printerPaperWidth, setPrinterPaperWidth] = useState<'58mm' | '80mm'>(settings.printer?.paperWidth || '80mm');
+  const [kitchenPrinterEnabled, setKitchenPrinterEnabled] = useState<boolean>(settings.printer?.kitchenPrinterEnabled ?? true);
   const [kitchenAutoPrint, setKitchenAutoPrint] = useState<boolean>(settings.printer?.autoPrintKot ?? false);
   const [selectedKitchenPrinter, setSelectedKitchenPrinter] = useState<string>(
     settings.printer?.kitchenPrinterName !== undefined
@@ -128,6 +129,16 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       : (settings.printer?.windowsPrinterName || '')
   );
 
+  // Tandoor Kitchen Station
+  const [tandoorPrinterEnabled, setTandoorPrinterEnabled] = useState<boolean>(settings.printer?.tandoorPrinterEnabled ?? true);
+  const [tandoorAutoPrint, setTandoorAutoPrint] = useState<boolean>(settings.printer?.autoPrintTandoor ?? false);
+  const [selectedTandoorPrinter, setSelectedTandoorPrinter] = useState<string>(
+    settings.printer?.tandoorPrinterName || ''
+  );
+  const [isTestingTandoor, setIsTestingTandoor] = useState(false);
+
+  // Front Desk Station
+  const [frontDeskPrinterEnabled, setFrontDeskPrinterEnabled] = useState<boolean>(settings.printer?.frontDeskPrinterEnabled ?? true);
   const [frontDeskAutoPrint, setFrontDeskAutoPrint] = useState<boolean>(settings.printer?.autoPrintFrontDesk ?? true);
   const [frontDeskPrintMode, setFrontDeskPrintMode] = useState<'kot_and_bill' | 'bill_only'>(
     settings.printer?.frontDeskPrintMode || 'bill_only'
@@ -408,16 +419,41 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       const res = await PrinterService.printTestReceipt(restaurantName, {
         paperWidth: printerPaperWidth,
         windowsPrinterName: selectedKitchenPrinter,
-      }, 'KITCHEN');
+        kitchenPrinterName: selectedKitchenPrinter,
+        kitchenPrinterEnabled: true,
+        skipMultiKitchenSplit: true,
+      }, 'NORMAL KITCHEN');
       if (res.success) {
-        alert(`Kitchen test ticket sent to: ${selectedKitchenPrinter || 'Default Printer'}!`);
+        alert(`Normal Kitchen test ticket sent to: ${selectedKitchenPrinter || 'Default Printer'}!`);
       } else {
-        alert('Kitchen test print failed: ' + res.message);
+        alert('Normal Kitchen test print failed: ' + res.message);
       }
     } catch (err: any) {
-      alert('Error printing kitchen test ticket: ' + err.message);
+      alert('Error printing Normal Kitchen test ticket: ' + err.message);
     } finally {
       setIsTestingKitchen(false);
+    }
+  };
+
+  const handleTestPrintTandoor = async () => {
+    setIsTestingTandoor(true);
+    try {
+      const res = await PrinterService.printTestReceipt(restaurantName, {
+        paperWidth: printerPaperWidth,
+        windowsPrinterName: selectedTandoorPrinter,
+        tandoorPrinterName: selectedTandoorPrinter,
+        tandoorPrinterEnabled: true,
+        skipMultiKitchenSplit: true,
+      }, 'TANDOOR KITCHEN');
+      if (res.success) {
+        alert(`Tandoor Kitchen test ticket sent to: ${selectedTandoorPrinter || 'Default Printer'}!`);
+      } else {
+        alert('Tandoor Kitchen test print failed: ' + res.message);
+      }
+    } catch (err: any) {
+      alert('Error printing Tandoor Kitchen test ticket: ' + err.message);
+    } finally {
+      setIsTestingTandoor(false);
     }
   };
 
@@ -428,6 +464,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
         paperWidth: printerPaperWidth,
         upiId,
         footerMessage,
+        frontDeskPrinterEnabled: true,
         windowsPrinterName: selectedFrontDeskPrinter,
       }, 'FRONT DESK');
       if (res.success) {
@@ -465,12 +502,17 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       printer: {
         paperWidth: printerPaperWidth,
         autoPrintKot: kitchenAutoPrint,
+        autoPrintTandoor: tandoorAutoPrint,
         autoPrintFrontDesk: frontDeskAutoPrint,
         autoBillDelayMinutes,
         frontDeskPrintMode,
         kitchenPrinterName: selectedKitchenPrinter,
+        tandoorPrinterName: selectedTandoorPrinter,
         frontDeskPrinterName: selectedFrontDeskPrinter,
-        windowsPrinterName: selectedKitchenPrinter || selectedFrontDeskPrinter || '',
+        kitchenPrinterEnabled,
+        tandoorPrinterEnabled,
+        frontDeskPrinterEnabled,
+        windowsPrinterName: selectedKitchenPrinter || selectedTandoorPrinter || selectedFrontDeskPrinter || '',
         upiId,
         footerMessage,
       },
@@ -494,12 +536,17 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
     saveStoredPrinterConfig({
       paperWidth: printerPaperWidth,
       autoPrintKot: kitchenAutoPrint,
+      autoPrintTandoor: tandoorAutoPrint,
       autoPrintFrontDesk: frontDeskAutoPrint,
       autoBillDelayMinutes,
       frontDeskPrintMode,
       kitchenPrinterName: selectedKitchenPrinter,
+      tandoorPrinterName: selectedTandoorPrinter,
       frontDeskPrinterName: selectedFrontDeskPrinter,
-      windowsPrinterName: selectedKitchenPrinter || selectedFrontDeskPrinter || '',
+      kitchenPrinterEnabled,
+      tandoorPrinterEnabled,
+      frontDeskPrinterEnabled,
+      windowsPrinterName: selectedKitchenPrinter || selectedTandoorPrinter || selectedFrontDeskPrinter || '',
       upiId,
       gstin,
       fssai,
@@ -894,19 +941,29 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
 
           <div className="p-6 flex flex-col gap-6">
             {/* Visual Multi-Station Routing Banner */}
-            <div className="p-4 rounded-xl bg-gradient-to-r from-amber-500/10 via-blue-500/10 to-emerald-500/10 border border-blue-500/20 text-xs flex flex-col gap-2">
+            <div className="p-4 rounded-xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-blue-500/10 border border-blue-500/20 text-xs flex flex-col gap-2">
               <span className="font-bold text-foreground flex items-center gap-1.5">
                 <Zap className="w-4 h-4 text-amber-500" />
-                Automated Order Routing System
+                Multi-Kitchen Automated Order Routing System
               </span>
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-1">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-1">
                 <div className="flex items-center gap-2 p-2.5 rounded-lg bg-background/80 border border-border shadow-2xs">
                   <div className="p-1.5 rounded-md bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300">
                     <ChefHat className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="font-bold text-foreground">1. Kitchen Station</div>
-                    <div className="text-[11px] text-muted-foreground">Auto-prints Kitchen Order Ticket (KOT) for chefs</div>
+                    <div className="font-bold text-foreground">1. Normal Kitchen</div>
+                    <div className="text-[11px] text-muted-foreground">KOT for Curries, Rice, Starters, Chinese</div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-background/80 border border-border shadow-2xs">
+                  <div className="p-1.5 rounded-md bg-orange-100 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300">
+                    <Flame className="w-4 h-4" />
+                  </div>
+                  <div>
+                    <div className="font-bold text-foreground">2. Tandoor Kitchen</div>
+                    <div className="text-[11px] text-muted-foreground">KOT for Tandoori, Kebabs, Rotis, Naans</div>
                   </div>
                 </div>
 
@@ -915,217 +972,416 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                     <Building2 className="w-4 h-4" />
                   </div>
                   <div>
-                    <div className="font-bold text-foreground">2. Front Desk Station</div>
-                    <div className="text-[11px] text-muted-foreground">Auto-prints 1 copy of Customer Bill (Receipt)</div>
+                    <div className="font-bold text-foreground">3. Front Desk Station</div>
+                    <div className="text-[11px] text-muted-foreground">Auto-prints Customer Tax Bill & Receipts</div>
                   </div>
                 </div>
               </div>
             </div>
 
-            {/* Station 1 & Station 2 Cards Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-              {/* Station 1: Kitchen Printer Card */}
-              <div className="p-4 rounded-xl border border-amber-200 dark:border-amber-900/40 bg-amber-50/20 dark:bg-amber-950/10 flex flex-col gap-4">
-                <div className="flex items-center justify-between border-b border-amber-200/60 dark:border-amber-900/40 pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-md bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200">
-                      <ChefHat className="w-4 h-4" />
+            {/* Station 1, 2, 3 Cards Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4.5 sm:gap-5">
+              {/* Station 1: Normal Kitchen Printer Card */}
+              <div className={`p-4 sm:p-5 rounded-xl border flex flex-col justify-between transition-all duration-200 shadow-2xs ${
+                kitchenPrinterEnabled
+                  ? 'border-amber-200 dark:border-amber-900/40 bg-amber-50/25 dark:bg-amber-950/15'
+                  : 'border-border bg-muted/20 opacity-80'
+              }`}>
+                <div className="flex flex-col gap-4">
+                  {/* Card Header with Status & ON/OFF Toggle */}
+                  <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`p-2 rounded-lg shrink-0 ${
+                        kitchenPrinterEnabled
+                          ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200'
+                          : 'bg-muted text-muted-foreground'
+                      }`}>
+                        <ChefHat className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-sm text-foreground truncate">Normal Kitchen</h3>
+                        <p className="text-[11px] text-muted-foreground line-clamp-1">Main Cook Station (Curries, Rice, Starters)</p>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-foreground">Kitchen Printer</h3>
-                      <p className="text-[11px] text-muted-foreground">Dedicated Cook Station Printer</p>
+                    {/* Toggle and Status Pill */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                        kitchenPrinterEnabled
+                          ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
+                          : 'bg-muted text-muted-foreground border-border'
+                      }`}>
+                        {kitchenPrinterEnabled ? 'ON' : 'OFF'}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={kitchenPrinterEnabled}
+                        onClick={() => setKitchenPrinterEnabled(!kitchenPrinterEnabled)}
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 ${
+                          kitchenPrinterEnabled ? 'bg-amber-600' : 'bg-muted-foreground/30'
+                        }`}
+                        title={kitchenPrinterEnabled ? 'Click to turn Normal Kitchen printer OFF' : 'Click to turn Normal Kitchen printer ON'}
+                      >
+                        <span
+                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                            kitchenPrinterEnabled ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
                     </div>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800">
-                    KOT Station
-                  </span>
-                </div>
 
-                {/* Printer Selection */}
-                <div className="grid gap-1.5">
-                  <label className="text-xs font-semibold text-foreground">Select Kitchen Printer</label>
-                  <select
-                    value={selectedKitchenPrinter}
-                    onChange={e => setSelectedKitchenPrinter(e.target.value)}
-                    className="border border-border rounded-lg px-3 py-2 bg-background text-xs outline-none focus:border-amber-500 font-medium"
-                  >
-                    <option value="">Default Windows Printer</option>
-                    {availablePrinters.map(p => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="text-[11px] text-muted-foreground">
-                    Device for printing tickets directly into the kitchen
-                  </span>
-                </div>
-
-                {/* Kitchen Auto-Print Toggle */}
-                <div className="p-3 rounded-lg bg-background border border-border">
-                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={kitchenAutoPrint}
-                      onChange={e => setKitchenAutoPrint(e.target.checked)}
-                      className="mt-0.5 rounded border-border text-amber-600 h-4 w-4 shrink-0 focus:ring-amber-500"
-                    />
-                    <div>
-                      <span className="text-xs font-bold text-foreground block">Auto-Print Kitchen Ticket (KOT)</span>
-                      <span className="text-[11px] text-muted-foreground leading-relaxed block mt-0.5">
-                        Immediately print 1 KOT copy to Kitchen when customer places order
-                      </span>
+                  {!kitchenPrinterEnabled && (
+                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+                      <span>Printer turned OFF. KOTs will not be sent to this station.</span>
                     </div>
-                  </label>
+                  )}
+
+                  {/* Printer Selection */}
+                  <div className="grid gap-1.5">
+                    <label className="text-xs font-semibold text-foreground">Select Normal Kitchen Printer</label>
+                    <select
+                      value={selectedKitchenPrinter}
+                      onChange={e => setSelectedKitchenPrinter(e.target.value)}
+                      disabled={!kitchenPrinterEnabled}
+                      className="border border-border rounded-lg px-3 py-2 bg-background text-xs outline-none focus:border-amber-500 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <option value="">Default Windows Printer</option>
+                      {availablePrinters.map(p => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-[11px] text-muted-foreground">
+                      Device for main kitchen dishes
+                    </span>
+                  </div>
+
+                  {/* Kitchen Auto-Print Toggle */}
+                  <div className={`p-3 rounded-lg bg-background border border-border ${!kitchenPrinterEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
+                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={kitchenAutoPrint}
+                        disabled={!kitchenPrinterEnabled}
+                        onChange={e => setKitchenAutoPrint(e.target.checked)}
+                        className="mt-0.5 rounded border-border text-amber-600 h-4 w-4 shrink-0 focus:ring-amber-500"
+                      />
+                      <div>
+                        <span className="text-xs font-bold text-foreground block">Auto-Print Normal KOT</span>
+                        <span className="text-[11px] text-muted-foreground leading-relaxed block mt-0.5">
+                          Prints 1 copy of normal food items to kitchen
+                        </span>
+                      </div>
+                    </label>
+                  </div>
                 </div>
 
-                {/* Test Kitchen Printer Button */}
+                {/* Test Normal Kitchen Printer Button */}
                 <button
                   type="button"
                   onClick={handleTestPrintKitchen}
-                  disabled={isTestingKitchen}
-                  className="mt-auto flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-100/60 dark:bg-amber-900/30 hover:bg-amber-100 text-amber-900 dark:text-amber-200 text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-2xs"
+                  disabled={isTestingKitchen || !kitchenPrinterEnabled}
+                  className="mt-4 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-100/60 dark:bg-amber-900/30 hover:bg-amber-100 text-amber-900 dark:text-amber-200 text-xs font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                 >
                   <Printer className={`w-3.5 h-3.5 ${isTestingKitchen ? 'animate-spin' : ''}`} />
-                  <span>{isTestingKitchen ? 'Printing Test...' : 'Test Kitchen Printer'}</span>
+                  <span>{isTestingKitchen ? 'Printing Test...' : kitchenPrinterEnabled ? 'Test Normal Kitchen' : 'Printer Disabled'}</span>
                 </button>
               </div>
 
-              {/* Station 2: Front Desk / Cashier Printer Card */}
-              <div className="p-4 rounded-xl border border-blue-200 dark:border-blue-900/40 bg-blue-50/20 dark:bg-blue-950/10 flex flex-col gap-4">
-                <div className="flex items-center justify-between border-b border-blue-200/60 dark:border-blue-900/40 pb-3">
-                  <div className="flex items-center gap-2">
-                    <div className="p-1.5 rounded-md bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-200">
-                      <Building2 className="w-4 h-4" />
+              {/* Station 2: Tandoor Kitchen Printer Card */}
+              <div className={`p-4 sm:p-5 rounded-xl border flex flex-col justify-between transition-all duration-200 shadow-2xs ${
+                tandoorPrinterEnabled
+                  ? 'border-orange-200 dark:border-orange-900/40 bg-orange-50/25 dark:bg-orange-950/15'
+                  : 'border-border bg-muted/20 opacity-80'
+              }`}>
+                <div className="flex flex-col gap-4">
+                  {/* Card Header with Status & ON/OFF Toggle */}
+                  <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`p-2 rounded-lg shrink-0 ${
+                        tandoorPrinterEnabled
+                          ? 'bg-orange-100 dark:bg-orange-900/40 text-orange-800 dark:text-orange-200'
+                          : 'bg-muted text-muted-foreground'
+                      }`}>
+                        <Flame className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-sm text-foreground truncate">Tandoor Kitchen</h3>
+                        <p className="text-[11px] text-muted-foreground line-clamp-1">Tandoori, Kebabs, Rotis, Naans</p>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="font-bold text-sm text-foreground">Front Desk Printer</h3>
-                      <p className="text-[11px] text-muted-foreground">Cashier & Reception Counter</p>
+                    {/* Toggle and Status Pill */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                        tandoorPrinterEnabled
+                          ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
+                          : 'bg-muted text-muted-foreground border-border'
+                      }`}>
+                        {tandoorPrinterEnabled ? 'ON' : 'OFF'}
+                      </span>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={tandoorPrinterEnabled}
+                        onClick={() => setTandoorPrinterEnabled(!tandoorPrinterEnabled)}
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ${
+                          tandoorPrinterEnabled ? 'bg-orange-600' : 'bg-muted-foreground/30'
+                        }`}
+                        title={tandoorPrinterEnabled ? 'Click to turn Tandoor Kitchen printer OFF' : 'Click to turn Tandoor Kitchen printer ON'}
+                      >
+                        <span
+                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                            tandoorPrinterEnabled ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
+                      </button>
                     </div>
                   </div>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-800">
-                    Front Counter
-                  </span>
-                </div>
 
-                {/* Printer Selection */}
-                <div className="grid gap-1.5">
-                  <label className="text-xs font-semibold text-foreground">Select Front Desk Printer</label>
-                  <select
-                    value={selectedFrontDeskPrinter}
-                    onChange={e => setSelectedFrontDeskPrinter(e.target.value)}
-                    className="border border-border rounded-lg px-3 py-2 bg-background text-xs outline-none focus:border-blue-500 font-medium"
-                  >
-                    <option value="">Default Windows Printer</option>
-                    {availablePrinters.map(p => (
-                      <option key={p} value={p}>
-                        {p}
-                      </option>
-                    ))}
-                  </select>
-                  <span className="text-[11px] text-muted-foreground">
-                    Device for front desk receipts, customer bills & duplicate tickets
-                  </span>
-                </div>
-
-                {/* Front Desk Auto-Print Toggle */}
-                <div className="p-3 rounded-lg bg-background border border-border">
-                  <label className="flex items-start gap-2.5 cursor-pointer select-none">
-                    <input
-                      type="checkbox"
-                      checked={frontDeskAutoPrint}
-                      onChange={e => setFrontDeskAutoPrint(e.target.checked)}
-                      className="mt-0.5 rounded border-border text-blue-600 h-4 w-4 shrink-0 focus:ring-blue-500"
-                    />
-                    <div>
-                      <span className="text-xs font-bold text-foreground block">Auto-Print to Front Desk</span>
-                      <span className="text-[11px] text-muted-foreground leading-relaxed block mt-0.5">
-                        Immediately print 1 copy of Customer Bill automatically when any order is received
-                      </span>
+                  {!tandoorPrinterEnabled && (
+                    <div className="p-2.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-[11px] text-orange-800 dark:text-orange-200 flex items-center gap-2">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-orange-500" />
+                      <span>Printer turned OFF. Tandoor items automatically route to Normal Kitchen.</span>
                     </div>
-                  </label>
-                </div>
+                  )}
 
-                {/* Front Desk Print Behavior: KOT + Bill vs Bill Only */}
-                <div className="grid gap-1.5">
-                  <label className="text-xs font-semibold text-foreground">Front Desk Print Mode</label>
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setFrontDeskPrintMode('kot_and_bill')}
-                      className={`p-2.5 rounded-lg border text-left flex flex-col gap-1 transition-all cursor-pointer ${
-                        frontDeskPrintMode === 'kot_and_bill'
-                          ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 shadow-xs'
-                          : 'border-border bg-background hover:bg-muted/50 text-muted-foreground'
-                      }`}
+                  {/* Printer Selection */}
+                  <div className="grid gap-1.5">
+                    <label className="text-xs font-semibold text-foreground">Select Tandoor Printer</label>
+                    <select
+                      value={selectedTandoorPrinter}
+                      onChange={e => setSelectedTandoorPrinter(e.target.value)}
+                      disabled={!tandoorPrinterEnabled}
+                      className="border border-border rounded-lg px-3 py-2 bg-background text-xs outline-none focus:border-orange-500 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
                     >
-                      <div className="flex items-center justify-between">
-                        <span className={`text-xs font-bold ${frontDeskPrintMode === 'kot_and_bill' ? 'text-blue-700 dark:text-blue-300' : 'text-foreground'}`}>
-                          KOT + Bill
-                        </span>
-                        {frontDeskPrintMode === 'kot_and_bill' && (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
-                        )}
-                      </div>
-                      <span className="text-[10px] text-muted-foreground leading-tight">
-                        Prints 1 Kitchen ticket + 1 Customer Bill
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setFrontDeskPrintMode('bill_only')}
-                      className={`p-2.5 rounded-lg border text-left flex flex-col gap-1 transition-all cursor-pointer ${
-                        frontDeskPrintMode === 'bill_only'
-                          ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 shadow-xs'
-                          : 'border-border bg-background hover:bg-muted/50 text-muted-foreground'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between">
-                        <span className={`text-xs font-bold ${frontDeskPrintMode === 'bill_only' ? 'text-blue-700 dark:text-blue-300' : 'text-foreground'}`}>
-                          Bill Only (1 Copy)
-                        </span>
-                        {frontDeskPrintMode === 'bill_only' && (
-                          <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
-                        )}
-                      </div>
-                      <span className="text-[10px] text-muted-foreground leading-tight">
-                        Prints exactly 1 Customer Bill copy automatically
-                      </span>
-                    </button>
-                  </div>
-                </div>
-
-                {/* Auto Bill Timing Setting (Insta, 1, 3, 5, 7, 10, 15, 20, 25, 30m) */}
-                <div className="grid gap-1.5 p-3 rounded-lg bg-background border border-border">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5">
-                      <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                      <label className="text-xs font-bold text-foreground">Auto Bill Print Delay Timing</label>
-                    </div>
-                    <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded-full border border-blue-200 dark:border-blue-800">
-                      {autoBillDelayMinutes === 0 ? 'Insta (0m)' : `${autoBillDelayMinutes} min delay`}
+                      <option value="">(None / Same as Normal Kitchen)</option>
+                      {availablePrinters.map(p => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-[11px] text-muted-foreground">
+                      Device for tandoori dishes, rotis and breads
                     </span>
                   </div>
-                  <p className="text-[11px] text-muted-foreground leading-tight">
-                    Select how long to wait before printing the customer bill: Instant prints immediately on new order arrival, while timed delays give kitchen prep and customer seating time.
-                  </p>
-                  <div className="grid grid-cols-5 gap-1.5 mt-1.5">
-                    {(AUTO_BILL_TIMING_OPTIONS || []).map((opt) => (
+
+                  {/* Tandoor Auto-Print Toggle */}
+                  <div className={`p-3 rounded-lg bg-background border border-border ${!tandoorPrinterEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
+                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={tandoorAutoPrint}
+                        disabled={!tandoorPrinterEnabled}
+                        onChange={e => setTandoorAutoPrint(e.target.checked)}
+                        className="mt-0.5 rounded border-border text-orange-600 h-4 w-4 shrink-0 focus:ring-orange-500"
+                      />
+                      <div>
+                        <span className="text-xs font-bold text-foreground block">Auto-Print Tandoor KOT</span>
+                        <span className="text-[11px] text-muted-foreground leading-relaxed block mt-0.5">
+                          Immediately print tandoor items when order is placed
+                        </span>
+                      </div>
+                    </label>
+                  </div>
+                </div>
+
+                {/* Test Tandoor Printer Button */}
+                <button
+                  type="button"
+                  onClick={handleTestPrintTandoor}
+                  disabled={isTestingTandoor || !tandoorPrinterEnabled}
+                  className="mt-4 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-orange-300 dark:border-orange-800 bg-orange-100/60 dark:bg-orange-900/30 hover:bg-orange-100 text-orange-900 dark:text-orange-200 text-xs font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+                >
+                  <Printer className={`w-3.5 h-3.5 ${isTestingTandoor ? 'animate-spin' : ''}`} />
+                  <span>{isTestingTandoor ? 'Printing Test...' : tandoorPrinterEnabled ? 'Test Tandoor Printer' : 'Printer Disabled'}</span>
+                </button>
+              </div>
+
+              {/* Station 3: Front Desk / Cashier Printer Card */}
+              <div className={`p-4 sm:p-5 rounded-xl border flex flex-col justify-between transition-all duration-200 shadow-2xs md:col-span-2 xl:col-span-1 ${
+                frontDeskPrinterEnabled
+                  ? 'border-blue-200 dark:border-blue-900/40 bg-blue-50/25 dark:bg-blue-950/15'
+                  : 'border-border bg-muted/20 opacity-80'
+              }`}>
+                <div className="flex flex-col gap-4">
+                  {/* Card Header with Status & ON/OFF Toggle */}
+                  <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className={`p-2 rounded-lg shrink-0 ${
+                        frontDeskPrinterEnabled
+                          ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-200'
+                          : 'bg-muted text-muted-foreground'
+                      }`}>
+                        <Building2 className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="font-bold text-sm text-foreground truncate">Front Desk Printer</h3>
+                        <p className="text-[11px] text-muted-foreground line-clamp-1">Cashier & Reception Counter</p>
+                      </div>
+                    </div>
+                    {/* Toggle and Status Pill */}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+                        frontDeskPrinterEnabled
+                          ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
+                          : 'bg-muted text-muted-foreground border-border'
+                      }`}>
+                        {frontDeskPrinterEnabled ? 'ON' : 'OFF'}
+                      </span>
                       <button
-                        key={opt.value}
                         type="button"
-                        onClick={() => setAutoBillDelayMinutes(opt.value)}
-                        className={`py-1.5 px-1 rounded-md border text-center font-bold text-xs transition-all cursor-pointer ${
-                          autoBillDelayMinutes === opt.value
-                            ? 'border-blue-600 bg-blue-600 text-white shadow-xs ring-2 ring-blue-500/20'
-                            : 'border-border bg-muted/30 hover:bg-muted/70 text-foreground'
+                        role="switch"
+                        aria-checked={frontDeskPrinterEnabled}
+                        onClick={() => setFrontDeskPrinterEnabled(!frontDeskPrinterEnabled)}
+                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
+                          frontDeskPrinterEnabled ? 'bg-blue-600' : 'bg-muted-foreground/30'
                         }`}
-                        title={opt.desc}
+                        title={frontDeskPrinterEnabled ? 'Click to turn Front Desk printer OFF' : 'Click to turn Front Desk printer ON'}
                       >
-                        {opt.label}
+                        <span
+                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
+                            frontDeskPrinterEnabled ? 'translate-x-5' : 'translate-x-0'
+                          }`}
+                        />
                       </button>
-                    ))}
+                    </div>
+                  </div>
+
+                  {!frontDeskPrinterEnabled && (
+                    <div className="p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-[11px] text-blue-800 dark:text-blue-200 flex items-center gap-2">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-blue-500" />
+                      <span>Printer turned OFF. Customer bills and front desk receipts will not print.</span>
+                    </div>
+                  )}
+
+                  {/* Printer Selection */}
+                  <div className="grid gap-1.5">
+                    <label className="text-xs font-semibold text-foreground">Select Front Desk Printer</label>
+                    <select
+                      value={selectedFrontDeskPrinter}
+                      onChange={e => setSelectedFrontDeskPrinter(e.target.value)}
+                      disabled={!frontDeskPrinterEnabled}
+                      className="border border-border rounded-lg px-3 py-2 bg-background text-xs outline-none focus:border-blue-500 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                    >
+                      <option value="">Default Windows Printer</option>
+                      {availablePrinters.map(p => (
+                        <option key={p} value={p}>
+                          {p}
+                        </option>
+                      ))}
+                    </select>
+                    <span className="text-[11px] text-muted-foreground">
+                      Device for customer bills & receipts
+                    </span>
+                  </div>
+
+                  {/* Front Desk Auto-Print Toggle */}
+                  <div className={`p-3 rounded-lg bg-background border border-border ${!frontDeskPrinterEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
+                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        checked={frontDeskAutoPrint}
+                        disabled={!frontDeskPrinterEnabled}
+                        onChange={e => setFrontDeskAutoPrint(e.target.checked)}
+                        className="mt-0.5 rounded border-border text-blue-600 h-4 w-4 shrink-0 focus:ring-blue-500"
+                      />
+                      <div>
+                        <span className="text-xs font-bold text-foreground block">Auto-Print to Front Desk</span>
+                        <span className="text-[11px] text-muted-foreground leading-relaxed block mt-0.5">
+                          Immediately print customer bill when any order is received
+                        </span>
+                      </div>
+                    </label>
+                  </div>
+
+                  {/* Front Desk Print Behavior: KOT + Bill vs Bill Only */}
+                  <div className={`grid gap-1.5 ${!frontDeskPrinterEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
+                    <label className="text-xs font-semibold text-foreground">Front Desk Print Mode</label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        disabled={!frontDeskPrinterEnabled}
+                        onClick={() => setFrontDeskPrintMode('kot_and_bill')}
+                        className={`p-2.5 rounded-lg border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+                          frontDeskPrintMode === 'kot_and_bill'
+                            ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 shadow-xs'
+                            : 'border-border bg-background hover:bg-muted/50 text-muted-foreground'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className={`text-xs font-bold ${frontDeskPrintMode === 'kot_and_bill' ? 'text-blue-700 dark:text-blue-300' : 'text-foreground'}`}>
+                            KOT + Bill
+                          </span>
+                          {frontDeskPrintMode === 'kot_and_bill' && (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
+                          )}
+                        </div>
+                        <span className="text-[10px] text-muted-foreground leading-tight">
+                          Prints 1 Kitchen ticket + 1 Customer Bill
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={!frontDeskPrinterEnabled}
+                        onClick={() => setFrontDeskPrintMode('bill_only')}
+                        className={`p-2.5 rounded-lg border text-left flex flex-col gap-1 transition-all cursor-pointer ${
+                          frontDeskPrintMode === 'bill_only'
+                            ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 shadow-xs'
+                            : 'border-border bg-background hover:bg-muted/50 text-muted-foreground'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between">
+                          <span className={`text-xs font-bold ${frontDeskPrintMode === 'bill_only' ? 'text-blue-700 dark:text-blue-300' : 'text-foreground'}`}>
+                            Bill Only (1 Copy)
+                          </span>
+                          {frontDeskPrintMode === 'bill_only' && (
+                            <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
+                          )}
+                        </div>
+                        <span className="text-[10px] text-muted-foreground leading-tight">
+                          Prints exactly 1 Customer Bill copy automatically
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Auto Bill Timing Setting (Insta, 1, 3, 5, 7, 10, 15, 20, 25, 30m) */}
+                  <div className={`grid gap-1.5 p-3 rounded-lg bg-background border border-border ${!frontDeskPrinterEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
+                    <div className="flex flex-wrap items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5">
+                        <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                        <label className="text-xs font-bold text-foreground">Auto Bill Delay Timing</label>
+                      </div>
+                      <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded-full border border-blue-200 dark:border-blue-800">
+                        {autoBillDelayMinutes === 0 ? 'Insta (0m)' : `${autoBillDelayMinutes} min delay`}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground leading-tight">
+                      Instant prints immediately on order arrival, while timed delays give kitchen prep time.
+                    </p>
+                    <div className="grid grid-cols-5 gap-1.5 mt-1.5">
+                      {(AUTO_BILL_TIMING_OPTIONS || []).map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          disabled={!frontDeskPrinterEnabled}
+                          onClick={() => setAutoBillDelayMinutes(opt.value)}
+                          className={`py-1.5 px-1 rounded-md border text-center font-bold text-xs transition-all cursor-pointer ${
+                            autoBillDelayMinutes === opt.value
+                              ? 'border-blue-600 bg-blue-600 text-white shadow-xs ring-2 ring-blue-500/20'
+                              : 'border-border bg-muted/30 hover:bg-muted/70 text-foreground'
+                          }`}
+                          title={opt.desc}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
 
@@ -1133,11 +1389,11 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                 <button
                   type="button"
                   onClick={handleTestPrintFrontDesk}
-                  disabled={isTestingFrontDesk}
-                  className="mt-auto flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-100/60 dark:bg-blue-900/30 hover:bg-blue-100 text-blue-900 dark:text-blue-200 text-xs font-bold transition-all disabled:opacity-50 cursor-pointer shadow-2xs"
+                  disabled={isTestingFrontDesk || !frontDeskPrinterEnabled}
+                  className="mt-4 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-100/60 dark:bg-blue-900/30 hover:bg-blue-100 text-blue-900 dark:text-blue-200 text-xs font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                 >
                   <Printer className={`w-3.5 h-3.5 ${isTestingFrontDesk ? 'animate-spin' : ''}`} />
-                  <span>{isTestingFrontDesk ? 'Printing Test...' : 'Test Front Desk Printer'}</span>
+                  <span>{isTestingFrontDesk ? 'Printing Test...' : frontDeskPrinterEnabled ? 'Test Front Desk Printer' : 'Printer Disabled'}</span>
                 </button>
               </div>
             </div>

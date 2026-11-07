@@ -248,8 +248,10 @@ export default function AdminBackgroundPrinter() {
         }
 
         const cfg = getStoredPrinterConfig();
-        const isFrontDeskAuto = Boolean(cfg.autoPrintFrontDesk);
-        const isKotAuto = Boolean(cfg.autoPrintKot);
+        const isFrontDeskAuto = Boolean(cfg.autoPrintFrontDesk) && cfg.frontDeskPrinterEnabled !== false;
+        const isKotAuto =
+          (Boolean(cfg.autoPrintKot) && cfg.kitchenPrinterEnabled !== false) ||
+          (Boolean(cfg.autoPrintTandoor) && cfg.tandoorPrinterEnabled !== false);
         const autoBillDelayMinutes = Math.max(0, Number(cfg.autoBillDelayMinutes ?? 0));
         const isAnyAuto = isFrontDeskAuto || isKotAuto;
 

@@ -23,11 +23,17 @@ export interface PrinterConfig {
   paperWidth: PaperWidth;
   engine: PrintEngine;
   windowsPrinterName?: string;
-  kitchenPrinterName?: string;
+  kitchenPrinterName?: string; // Normal / Main Kitchen Printer
+  tandoorPrinterName?: string; // Dedicated Tandoor Station Printer
   frontDeskPrinterName?: string;
+  kitchenPrinterEnabled?: boolean; // Normal Kitchen station ON/OFF
+  tandoorPrinterEnabled?: boolean; // Tandoor Kitchen station ON/OFF
+  frontDeskPrinterEnabled?: boolean; // Front Desk printer station ON/OFF
   autoCut: boolean;
   openCashDrawer: boolean;
-  autoPrintKot: boolean;
+  autoPrintKot: boolean; // Auto-print Normal Kitchen KOT
+  autoPrintTandoor?: boolean; // Auto-print Tandoor Kitchen KOT
+  skipMultiKitchenSplit?: boolean;
   autoPrintFrontDesk?: boolean;
   frontDeskPrintMode?: FrontDeskPrintMode;
   autoBillDelayMinutes?: number; // 0 = Insta (immediate), 1, 3, 5, 7, 10, 15, 20, 25, 30
@@ -44,6 +50,7 @@ export interface KOTItem {
   quantity: number;
   notes?: string;
   dietary?: string;
+  kitchen?: 'Normal' | 'Tandoor' | string;
   isVoided?: boolean;
   voidReason?: string;
 }
@@ -61,6 +68,7 @@ export interface KOTBatch {
   isAddon?: boolean;
   isCatchUp?: boolean;
   elapsedMinutes?: number;
+  kitchenStation?: 'Normal' | 'Tandoor' | 'All';
 }
 
 export interface POSOrderItem {
@@ -69,6 +77,7 @@ export interface POSOrderItem {
   price: number;
   quantity: number;
   dietary?: string;
+  kitchen?: 'Normal' | 'Tandoor' | string;
   notes?: string;
   kotPrintedQuantity?: number; // How many already sent to kitchen
   batchNumber?: number;

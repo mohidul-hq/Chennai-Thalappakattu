@@ -5,6 +5,7 @@ import { Plus, Search, Trash2, UtensilsCrossed, Flame, Edit, X, Upload, Image as
 import Image from 'next/image';
 import { addItem, updateMenuItem, deleteItem, uploadImage } from '@/app/actions';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
+import { isTandoorItem } from '@/lib/printer/kitchenRouting';
 
 const shimmer = (w: number, h: number) => `
 <svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
@@ -56,6 +57,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   const [code, setCode] = useState('');
   const [categoryId, setCategoryId] = useState(categories[0]?.id || 1);
   const [price, setPrice] = useState('');
+  const [kitchen, setKitchen] = useState('');
   const [dietary, setDietary] = useState('Veg');
   const [status, setStatus] = useState('Available');
   const [image, setImage] = useState('');
@@ -83,6 +85,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     setCode(nextCode);
     setCategoryId(categories[0]?.id || 1);
     setPrice('');
+    setKitchen('');
     setDietary('Veg');
     setStatus('Available');
     setImage('');
@@ -103,6 +106,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     setCode(item.code ? String(item.code) : String(item.id || ''));
     setCategoryId(item.categoryId || categories[0]?.id || 1);
     setPrice(item.price ? item.price.toString() : '');
+    setKitchen(item.kitchen || '');
     setDietary(item.dietary || 'Veg');
     setStatus(item.status || 'Available');
     setImage(item.image || '');
@@ -134,6 +138,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
         description,
         isSpecial,
         isPopular,
+        kitchen: kitchen || undefined,
       };
 
       if (editingItem) {
@@ -306,6 +311,16 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                 <span className="bg-muted text-muted-foreground text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider border border-border/60">
                   {getCategoryName(item.categoryId)}
                 </span>
+                {isTandoorItem({ ...item, categoryName: getCategoryName(item.categoryId) }) ? (
+                  <span className="bg-orange-500/10 text-orange-600 dark:text-orange-400 text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider border border-orange-500/20 flex items-center gap-1">
+                    <Flame className="w-2.5 h-2.5 fill-current" />
+                    Tandoor
+                  </span>
+                ) : (
+                  <span className="bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider border border-amber-500/20">
+                    Normal
+                  </span>
+                )}
                 {item.description && (
                   <p className="text-[11px] text-muted-foreground truncate max-w-[150px]">
                     {item.description}
@@ -393,6 +408,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                     <label className="grid gap-1.5"><span className="text-xs font-semibold">Dish code</span><input value={code} onChange={e => setCode(e.target.value)} className="rounded-md border border-input bg-background px-3 py-2.5 font-mono text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary" /></label>
                     <label className="grid gap-1.5"><span className="text-xs font-semibold">Price</span><div className="flex items-center rounded-md border border-input bg-background"><span className="border-r border-input px-3 text-sm text-muted-foreground">₹</span><input required type="number" min="0" value={price} onChange={e => setPrice(e.target.value)} className="w-full bg-transparent px-3 py-2.5 text-sm outline-none" /></div></label>
                     <label className="grid gap-1.5"><span className="text-xs font-semibold">Category</span><select value={categoryId} onChange={e => setCategoryId(Number(e.target.value))} className="rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none">{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+                    <label className="grid gap-1.5"><span className="text-xs font-semibold">Kitchen Station</span><select value={kitchen} onChange={e => setKitchen(e.target.value)} className="rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none"><option value="">Auto-Detect (Normal / Tandoor)</option><option value="Normal">Normal Kitchen (Curry, Rice, Chinese)</option><option value="Tandoor">Tandoor Kitchen (Tandoori, Breads, Kebab)</option></select></label>
                     <label className="grid gap-1.5"><span className="text-xs font-semibold">Dietary</span><select value={dietary} onChange={e => setDietary(e.target.value)} className="rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none"><option>Veg</option><option>Non-Veg</option></select></label>
                     <label className="grid gap-1.5"><span className="text-xs font-semibold">Status</span><select value={status} onChange={e => setStatus(e.target.value)} className="rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none"><option>Available</option><option>Unavailable</option></select></label>
                     <label className="grid gap-1.5 sm:col-span-2"><span className="text-xs font-semibold">Description</span><textarea value={description} onChange={e => setDescription(e.target.value)} rows={4} className="resize-none rounded-md border border-input bg-background px-3 py-2.5 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary" /></label>

@@ -7,6 +7,7 @@ import { ReceiptRenderer } from './ReceiptRenderer';
 import { WebBluetoothDriver } from './WebBluetoothDriver';
 import { WebUsbDriver } from './WebUsbDriver';
 import { printSilentViaWindows } from '@/app/actions';
+import { splitKOTItemsByStation } from './kitchenRouting';
 
 export class PrinterService {
   // Global print FIFO queue to guarantee print jobs are strictly serialized
@@ -55,11 +56,103 @@ export class PrinterService {
     isDuplicate = false,
     overrideConfig?: Partial<PrinterConfig>
   ): Promise<{ success: boolean; message?: string }> {
+    const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
+
+    const normalEnabled = overrideConfig?.kitchenPrinterEnabled !== undefined
+      ? Boolean(overrideConfig.kitchenPrinterEnabled)
+      : config.kitchenPrinterEnabled !== false;
+
+    const tandoorEnabled = overrideConfig?.tandoorPrinterEnabled !== undefined
+      ? Boolean(overrideConfig.tandoorPrinterEnabled)
+      : config.tandoorPrinterEnabled !== false;
+
+    if (kot.kitchenStation === 'Normal' && !normalEnabled) {
+      return { success: false, message: 'Normal Kitchen printer is toggled OFF in settings.' };
+    }
+
+    if (kot.kitchenStation === 'Tandoor' && !tandoorEnabled) {
+      return { success: false, message: 'Tandoor Kitchen printer is toggled OFF in settings.' };
+    }
+
+    if (!normalEnabled && !tandoorEnabled) {
+      return { success: false, message: 'All kitchen printers are currently toggled OFF in settings.' };
+    }
+
+    const hasTandoorPrinter = Boolean(
+      tandoorEnabled &&
+      config.tandoorPrinterName &&
+      config.tandoorPrinterName.trim() &&
+      config.tandoorPrinterName !== config.kitchenPrinterName
+    );
+
+    // Multi-Kitchen Split: If Tandoor printer is configured and station not explicitly tagged
+    if (hasTandoorPrinter && !kot.kitchenStation && !overrideConfig?.skipMultiKitchenSplit) {
+      const { normalItems, tandoorItems } = splitKOTItemsByStation(kot.items || []);
+
+      if (normalItems.length > 0 && tandoorItems.length > 0) {
+        // 1. Normal Kitchen Ticket (if enabled)
+        let normalRes: { success: boolean; message?: string } = { success: true, message: '' };
+        if (normalEnabled) {
+          normalRes = await this.printKOT(
+            { ...kot, items: normalItems, kitchenStation: 'Normal' },
+            isDuplicate,
+            {
+              ...config,
+              windowsPrinterName: config.kitchenPrinterName || config.windowsPrinterName,
+              skipMultiKitchenSplit: true,
+            }
+          );
+          // Hardware pacing
+          await new Promise((r) => setTimeout(r, 600));
+        }
+
+        // 2. Tandoor Kitchen Ticket (if enabled)
+        let tandoorRes: { success: boolean; message?: string } = { success: true, message: '' };
+        if (tandoorEnabled) {
+          tandoorRes = await this.printKOT(
+            { ...kot, items: tandoorItems, kitchenStation: 'Tandoor' },
+            isDuplicate,
+            {
+              ...config,
+              windowsPrinterName: config.tandoorPrinterName,
+              skipMultiKitchenSplit: true,
+            }
+          );
+        }
+
+        return {
+          success: normalRes.success || tandoorRes.success,
+          message: normalEnabled ? 'KOT printed to Normal & Tandoor kitchens' : 'Tandoor KOT printed (Normal Kitchen OFF)',
+        };
+      } else if (tandoorItems.length > 0 && tandoorEnabled) {
+        return this.printKOT(
+          { ...kot, items: tandoorItems, kitchenStation: 'Tandoor' },
+          isDuplicate,
+          {
+            ...config,
+            windowsPrinterName: config.tandoorPrinterName,
+            skipMultiKitchenSplit: true,
+          }
+        );
+      } else if (normalItems.length > 0 && normalEnabled) {
+        return this.printKOT(
+          { ...kot, items: normalItems, kitchenStation: 'Normal' },
+          isDuplicate,
+          {
+            ...config,
+            windowsPrinterName: config.kitchenPrinterName || config.windowsPrinterName,
+            skipMultiKitchenSplit: true,
+          }
+        );
+      }
+    }
+
     return this.enqueuePrint(async () => {
-      const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
       const targetPrinter = overrideConfig?.windowsPrinterName !== undefined
         ? overrideConfig.windowsPrinterName
-        : (config.kitchenPrinterName || config.windowsPrinterName || '');
+        : (kot.kitchenStation === 'Tandoor'
+            ? (config.tandoorPrinterName || config.kitchenPrinterName || config.windowsPrinterName || '')
+            : (config.kitchenPrinterName || config.windowsPrinterName || ''));
 
       try {
         // 1. If running in Electron desktop client (.exe), use native silent printing (zero popups)
@@ -86,6 +179,15 @@ export class PrinterService {
             lines.push(formatter.divider('='));
           }
           if (isDuplicate) lines.push(formatter.center('*** DUPLICATE KOT ***'));
+          if (kot.kitchenStation === 'Tandoor') {
+            lines.push(formatter.divider('='));
+            lines.push(formatter.center('*** TANDOOR KITCHEN ***'));
+            lines.push(formatter.divider('='));
+          } else if (kot.kitchenStation === 'Normal') {
+            lines.push(formatter.divider('='));
+            lines.push(formatter.center('*** NORMAL KITCHEN ***'));
+            lines.push(formatter.divider('='));
+          }
           const isAddon = kot.type === 'RUNNING' || kot.batchNumber > 1 || Boolean(kot.isAddon);
           if (isAddon) {
             lines.push(formatter.center(`*** ADD-ON KOT (ROUND #${kot.batchNumber}) ***`));
@@ -231,6 +333,14 @@ export class PrinterService {
   ): Promise<{ success: boolean; message?: string }> {
     return this.enqueuePrint(async () => {
       const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
+      const frontDeskEnabled = overrideConfig?.frontDeskPrinterEnabled !== undefined
+        ? Boolean(overrideConfig.frontDeskPrinterEnabled)
+        : config.frontDeskPrinterEnabled !== false;
+
+      if (!frontDeskEnabled) {
+        return { success: false, message: 'Front Desk printer is toggled OFF in settings.' };
+      }
+
       const targetPrinter = overrideConfig?.windowsPrinterName !== undefined
         ? overrideConfig.windowsPrinterName
         : (config.frontDeskPrinterName || config.windowsPrinterName || '');
@@ -540,6 +650,10 @@ export class PrinterService {
     overrideConfig?: Partial<PrinterConfig>,
     stationTitle = 'TEST'
   ): Promise<{ success: boolean; message?: string }> {
+    const isTandoor = stationTitle.toUpperCase().includes('TANDOOR');
+    const isNormal = stationTitle.toUpperCase().includes('NORMAL') || stationTitle.toUpperCase().includes('KITCHEN');
+    const stationTag = isTandoor ? 'Tandoor' : isNormal ? 'Normal' : 'All';
+
     const sampleKot: KOTBatch = {
       id: 'TEST-' + Date.now(),
       batchNumber: 1,
@@ -547,13 +661,17 @@ export class PrinterService {
       orderId: 'TEST-001',
       tableNumber: stationTitle,
       type: 'NEW',
+      kitchenStation: stationTag as any,
       items: [
         { name: `${stationTitle} Printer OK`, quantity: 1, notes: `${restaurantName} Alignment Test` },
         { name: 'Paper Cutter Test', quantity: 1, notes: 'Auto-cut check' },
       ],
     };
 
-    return this.printKOT(sampleKot, false, overrideConfig);
+    return this.printKOT(sampleKot, false, {
+      ...overrideConfig,
+      skipMultiKitchenSplit: true,
+    });
   }
 
   /**

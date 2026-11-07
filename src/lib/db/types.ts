@@ -31,6 +31,7 @@ export interface MenuItemDocument {
   isSpecial?: boolean;
   sortOrder?: number;
   code?: string;
+  kitchen?: 'Normal' | 'Tandoor' | string;
 }
 
 export interface OrderItem {
@@ -39,6 +40,7 @@ export interface OrderItem {
   price: number;
   quantity: number;
   dietary?: string;
+  kitchen?: 'Normal' | 'Tandoor' | string;
   notes?: string;
   batchNumber?: number;
   isAddon?: boolean;

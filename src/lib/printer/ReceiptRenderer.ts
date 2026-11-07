@@ -83,7 +83,15 @@ export class ReceiptRenderer {
           VERIFY BEFORE COOKING
         </div>` : ''}
         ${isDuplicate ? '<div class="center bold" style="font-size: 1.1em; margin-bottom: 4px;">*** DUPLICATE KOT ***</div>' : ''}
-        
+        ${kot.kitchenStation === 'Tandoor' ? `
+        <div class="center bold" style="background: #000; color: #fff; padding: 4px 6px; border-radius: 4px; margin-bottom: 6px; font-size: 1.15em; letter-spacing: 1.5px;">
+          *** TANDOOR KITCHEN ***
+        </div>
+        ` : kot.kitchenStation === 'Normal' ? `
+        <div class="center bold" style="background: #000; color: #fff; padding: 4px 6px; border-radius: 4px; margin-bottom: 6px; font-size: 1.15em; letter-spacing: 1.5px;">
+          *** NORMAL KITCHEN ***
+        </div>
+        ` : ''}
         <div class="center bold double-size" style="${isRunning ? 'background: #000; color: #fff; padding: 4px 6px; border-radius: 4px;' : ''}">
           ${isCancel ? '*** CANCELLED KOT ***' : isRunning ? `*** ADD-ON KOT (ROUND #${escapeHtml(kot.batchNumber)}) ***` : `KITCHEN TICKET #${escapeHtml(kot.batchNumber)}`}
         </div>
