@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
 import {
   LayoutDashboard,
+  LayoutGrid,
   UtensilsCrossed,
   Tags,
   Settings2,
@@ -101,6 +102,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const navItems = [
     { label: 'Dashboard', href: '/admin', icon: LayoutDashboard },
+    { label: 'Floor Plan', href: '/admin/floor', icon: LayoutGrid },
     { label: 'POS Billing', href: '/admin/pos', icon: Calculator },
     { label: 'Live Orders', href: '/admin/orders', icon: Bell, badge: pendingOrderCount },
     { label: 'Menu Items', href: '/admin/menu-items', icon: UtensilsCrossed },
@@ -115,6 +117,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const getPageTitle = () => {
     switch (pathname) {
       case '/admin': return { title: 'Operations Dashboard', icon: LayoutDashboard };
+      case '/admin/floor': return { title: 'Floor Manager', icon: LayoutGrid };
       case '/admin/pos': return { title: 'POS Billing Terminal', icon: Receipt };
       case '/admin/orders': return { title: 'Live Kitchen Orders', icon: Bell };
       case '/admin/menu-items': return { title: 'Menu Items Catalog', icon: UtensilsCrossed };

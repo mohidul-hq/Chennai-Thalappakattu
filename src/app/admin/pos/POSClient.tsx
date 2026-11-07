@@ -3589,6 +3589,7 @@ export default function POSClient({
             onClose={() => setIsTableSeatingModalOpen(false)}
             tableCount={configuredTableCount}
             liveOrders={liveOrders}
+            settings={settings}
             onRefreshOrders={async () => {
               try {
                 const fresh = await getOrders();

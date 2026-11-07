@@ -415,6 +415,11 @@ export default function AdminDashboardClient({
         isOpen={isTableSeatingOpen}
         onClose={() => setIsTableSeatingOpen(false)}
         liveOrders={orders}
+        tableCount={settings?.pos?.tableCount}
+        settings={settings}
+        onSelectTableAndClient={(tbl) => {
+          router.push('/admin/pos');
+        }}
       />
 
       {/* Page Header: Overview + Date + Quick Actions */}
