@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Search,
   Plus,
@@ -37,6 +37,7 @@ import {
   Tag,
   PlusCircle,
   Sparkles,
+  LayoutGrid,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import {
@@ -1031,6 +1032,34 @@ export default function POSClient({
     }
     playAudioFeedback('add');
   };
+
+  // URL search params sync (from Floor Manager / Table jump)
+  const searchParams = useSearchParams();
+  const urlTable = searchParams?.get('table');
+  const urlOrderId = searchParams?.get('orderId');
+  const urlIsNew = searchParams?.get('isNew') === 'true';
+  const urlGuestName = searchParams?.get('guestName');
+  const hasProcessedUrlRef = useRef(false);
+
+  useEffect(() => {
+    if (hasProcessedUrlRef.current || !urlTable) return;
+    const cleanT = normalizeTableNumber(urlTable);
+    if (!cleanT) return;
+
+    if (urlIsNew) {
+      hasProcessedUrlRef.current = true;
+      handleStartNewClientOnTable(cleanT, urlGuestName || undefined);
+    } else if (urlOrderId && liveOrders.length > 0) {
+      const targetOrder = liveOrders.find((o: any) => o.id === urlOrderId);
+      if (targetOrder) {
+        hasProcessedUrlRef.current = true;
+        handleLoadClientOrder(targetOrder);
+      }
+    } else if (liveOrders.length > 0) {
+      hasProcessedUrlRef.current = true;
+      handleSelectTable(cleanT);
+    }
+  }, [urlTable, urlOrderId, urlIsNew, urlGuestName, liveOrders]);
 
   const handleClearClientInPOS = (order: any) => {
     const label = order.customerName ? `${order.customerName} (Order: ${order.id})` : `Order ${order.id}`;
@@ -2064,17 +2093,17 @@ export default function POSClient({
             onClick={() => setIsTableSeatingModalOpen(true)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer shadow-2xs ${
               totalOccupiedTablesCount > 0
-                ? 'bg-red-500/15 border-red-500/50 text-red-700 dark:text-red-300 ring-1 ring-red-500/30 shadow-xs hover:bg-red-500/25'
-                : 'bg-emerald-500/10 border-emerald-500/40 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+                ? 'bg-rose-50 border-rose-300 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300 ring-1 ring-rose-500/30 shadow-xs hover:bg-rose-100'
+                : 'bg-emerald-50 border-emerald-300 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300 hover:bg-emerald-100'
             }`}
-            title="Open Table Seating & Multi-Client Manager (Alt+M)"
+            title="Open Floor Plan Manager (Alt+M)"
           >
-            <Users className="w-3.5 h-3.5" />
+            <LayoutGrid className="w-3.5 h-3.5" />
             <span className={`w-2 h-2 rounded-full ${totalOccupiedTablesCount > 0 ? 'bg-red-500 animate-pulse' : 'bg-emerald-500'}`} />
             <span>
               {totalOccupiedTablesCount > 0
-                ? `Seating (${totalOccupiedTablesCount} Booked)`
-                : 'Seating (All Available)'}
+                ? `Floor Plan (${totalOccupiedTablesCount} Occupied)`
+                : `Floor Plan (${configuredTableCount} Ready)`}
             </span>
           </button>
         </div>

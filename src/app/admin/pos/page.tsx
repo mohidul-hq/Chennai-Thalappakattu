@@ -1,3 +1,4 @@
+import { Suspense } from 'react';
 import { getCategories, getItems, getSettings, getNextInvoiceNumber, getNextTakeawayTokenNumber } from '@/app/actions';
 import POSClient from '@/app/admin/pos/POSClient';
 
@@ -20,12 +21,14 @@ export default async function POSPage() {
   ]);
 
   return (
-    <POSClient
-      categories={categories || []}
-      initialItems={items || []}
-      settings={settings || {}}
-      nextInvoiceNo={nextInvoiceNo || 'INV-001'}
-      initialTakeawayToken={nextTakeawayToken || '1'}
-    />
+    <Suspense fallback={<div className="h-screen flex items-center justify-center text-sm font-medium text-muted-foreground">Loading POS Billing Terminal...</div>}>
+      <POSClient
+        categories={categories || []}
+        initialItems={items || []}
+        settings={settings || {}}
+        nextInvoiceNo={nextInvoiceNo || 'INV-001'}
+        initialTakeawayToken={nextTakeawayToken || '1'}
+      />
+    </Suspense>
   );
 }

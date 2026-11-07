@@ -32,7 +32,12 @@ export default function FloorClient({
         settings={settings}
         onRefreshOrders={handleRefresh}
         onSelectTableAndClient={(tbl, orderId, isNew, newName) => {
-          router.push('/admin/pos');
+          const params = new URLSearchParams();
+          if (tbl) params.set('table', tbl);
+          if (orderId) params.set('orderId', orderId);
+          if (isNew) params.set('isNew', 'true');
+          if (newName) params.set('guestName', newName);
+          router.push(`/admin/pos?${params.toString()}`);
         }}
       />
     </div>

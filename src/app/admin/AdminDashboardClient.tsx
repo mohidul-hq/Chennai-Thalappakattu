@@ -13,6 +13,26 @@ import {
   Receipt,
   UtensilsCrossed,
   RefreshCw,
+  LayoutGrid,
+  CheckCircle2,
+  Clock,
+  CreditCard,
+  Banknote,
+  Smartphone,
+  Percent,
+  Plus,
+  Sparkles,
+  ShoppingBag,
+  ArrowUpRight,
+  Search,
+  Calendar,
+  RotateCcw,
+  User,
+  UserPlus,
+  Printer,
+  ChevronDown,
+  X,
+  Utensils,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import TableQrModal from '@/components/admin/TableQrModal';
@@ -20,6 +40,16 @@ import ZReportModal from '@/components/admin/ZReportModal';
 import TableSeatingModal from '@/components/admin/TableSeatingModal';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { getOrders, getDailySalesSummary } from '@/app/actions';
+import { PrinterService } from '@/lib/printer/PrinterService';
+
+const normalizeTableNumber = (val: string | number | null | undefined): string => {
+  if (val === null || val === undefined) return '';
+  return String(val)
+    .trim()
+    .toLowerCase()
+    .replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '')
+    .trim();
+};
 
 interface AdminDashboardClientProps {
   items: any[];
@@ -58,6 +88,53 @@ export default function AdminDashboardClient({
   const [salesSummary, setSalesSummary] = useState<any>(initialSalesSummary || null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [lastUpdatedTime, setLastUpdatedTime] = useState<string>('');
+
+  // Table Status Quick Overview & Selected Table state
+  const [selectedDashboardTable, setSelectedDashboardTable] = useState<string>('1');
+  const [tableSearchQuery, setTableSearchQuery] = useState<string>('');
+  const [tableStatusFilter, setTableStatusFilter] = useState<'all' | 'available' | 'occupied' | 'cleaning'>('all');
+  const [liveClockTime, setLiveClockTime] = useState<string>('');
+  const [liveClockDate, setLiveClockDate] = useState<string>('');
+  const [tableActionLoading, setTableActionLoading] = useState<string | null>(null);
+  const [dashboardToast, setDashboardToast] = useState<string>('');
+
+  const [cleaningTables, setCleaningTables] = useState<Set<string>>(() => {
+    try {
+      const saved = typeof window !== 'undefined' ? localStorage.getItem('hotel_pos_cleaning_tables') : null;
+      return saved ? new Set(JSON.parse(saved)) : new Set<string>();
+    } catch {
+      return new Set<string>();
+    }
+  });
+
+  const showDashboardToast = (msg: string) => {
+    setDashboardToast(msg);
+    setTimeout(() => setDashboardToast(''), 3500);
+  };
+
+  // Live ticking clock for top bar
+  useEffect(() => {
+    const updateLiveClock = () => {
+      const now = new Date();
+      setLiveClockTime(
+        now.toLocaleTimeString('en-US', {
+          hour: '2-digit',
+          minute: '2-digit',
+          second: '2-digit',
+          hour12: true,
+        })
+      );
+      setLiveClockDate(
+        now.toLocaleDateString('en-US', {
+          month: 'short',
+          day: 'numeric',
+        })
+      );
+    };
+    updateLiveClock();
+    const clockInterval = setInterval(updateLiveClock, 1000);
+    return () => clearInterval(clockInterval);
+  }, []);
 
   useEffect(() => {
     if (Array.isArray(initialItems) && initialItems.length > 0) {
@@ -262,6 +339,223 @@ export default function AdminDashboardClient({
       }, 0);
   }, [salesSummary, orders]);
 
+  // Configured table count from settings
+  const configuredTableCount = Math.max(1, Number(settings?.pos?.tableCount) || 12);
+
+  // Active Occupied Tables Map
+  const activeTablesMap = useMemo(() => {
+    const map = new Map<string, any[]>();
+    orders.forEach((o) => {
+      if (!isCancelledOrder(o) && !o.isSettled && !(o.status === 'Completed' && o.invoiceNo)) {
+        const t = String(o.tableNumber || '').toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
+        if (t && !t.includes('takeaway')) {
+          const list = map.get(t) || [];
+          list.push(o);
+          map.set(t, list);
+        }
+      }
+    });
+    return map;
+  }, [orders]);
+
+  const dynamicTableNumbers = useMemo(() => {
+    return Array.from({ length: configuredTableCount }, (_, i) => (i + 1).toString());
+  }, [configuredTableCount]);
+
+  const totalOccupiedTables = activeTablesMap.size;
+
+  const totalCleaningTablesCount = useMemo(() => {
+    let count = 0;
+    cleaningTables.forEach((t) => {
+      const clean = normalizeTableNumber(t);
+      const orders = activeTablesMap.get(clean) || [];
+      if (orders.length === 0) {
+        count++;
+      }
+    });
+    return count;
+  }, [cleaningTables, activeTablesMap]);
+
+  const totalAvailableTables = Math.max(0, configuredTableCount - totalOccupiedTables - totalCleaningTablesCount);
+  const occupancyPercentage = Math.round((totalOccupiedTables / configuredTableCount) * 100);
+
+  const filteredQuickTables = useMemo(() => {
+    return dynamicTableNumbers.filter((t) => {
+      const clean = normalizeTableNumber(t);
+      const ordersOnT = activeTablesMap.get(clean) || [];
+      const isOcc = ordersOnT.length > 0;
+      const isCln = !isOcc && cleaningTables.has(clean);
+
+      if (tableStatusFilter === 'occupied' && !isOcc) return false;
+      if (tableStatusFilter === 'available' && (isOcc || isCln)) return false;
+      if (tableStatusFilter === 'cleaning' && !isCln) return false;
+
+      if (tableSearchQuery.trim()) {
+        const q = tableSearchQuery.trim().toLowerCase();
+        const matchTable = clean.includes(normalizeTableNumber(q)) || `table ${clean}`.includes(q) || `t${clean}`.includes(q);
+        const matchOrder = ordersOnT.some((o) =>
+          String(o.invoiceNo || o.id || '').toLowerCase().includes(q) ||
+          String(o.customerName || '').toLowerCase().includes(q)
+        );
+        if (!matchTable && !matchOrder) return false;
+      }
+
+      return true;
+    });
+  }, [dynamicTableNumbers, activeTablesMap, cleaningTables, tableStatusFilter, tableSearchQuery]);
+
+  const selectedCleanT = normalizeTableNumber(selectedDashboardTable) || (dynamicTableNumbers[0] || '1');
+  const selectedTableOrders = activeTablesMap.get(selectedCleanT) || [];
+  const isSelectedOccupied = selectedTableOrders.length > 0;
+  const isSelectedCleaning = !isSelectedOccupied && cleaningTables.has(selectedCleanT);
+  const selectedPrimaryOrder = selectedTableOrders[0];
+  const selectedTableTotal = selectedTableOrders.reduce((sum, o) => sum + (Number(o.totalAmount || o.finalAmount || 0)), 0);
+  const selectedTableGuests = selectedTableOrders.reduce((sum, o) => sum + (Number(o.guestCount || o.guests || 1)), 0);
+  const selectedSeatedTs = selectedPrimaryOrder?.createdAt || selectedPrimaryOrder?.timestamp;
+  const selectedSeatedMinutes = selectedSeatedTs ? Math.floor((Date.now() - new Date(selectedSeatedTs).getTime()) / 60000) : 0;
+
+  const handleSeatSelectedTable = (t: string) => {
+    const clean = normalizeTableNumber(t);
+    router.push(`/admin/pos?table=${clean}&isNew=true&guestName=Guest 1`);
+  };
+
+  const handleOpenSelectedOrder = (t: string, orderId?: string) => {
+    const clean = normalizeTableNumber(t);
+    const params = new URLSearchParams();
+    if (clean) params.set('table', clean);
+    if (orderId) params.set('orderId', orderId);
+    router.push(`/admin/pos?${params.toString()}`);
+  };
+
+  const handleToggleCleaning = (t: string) => {
+    const clean = normalizeTableNumber(t);
+    setCleaningTables((prev) => {
+      const next = new Set(prev);
+      if (next.has(clean)) {
+        next.delete(clean);
+        showDashboardToast(`Table T${clean} marked Clean & Ready`);
+      } else {
+        next.add(clean);
+        showDashboardToast(`Table T${clean} marked for Cleaning`);
+      }
+      try {
+        localStorage.setItem('hotel_pos_cleaning_tables', JSON.stringify(Array.from(next)));
+      } catch {}
+      return next;
+    });
+  };
+
+  const handlePrintBill = async (order: any, tableNum: string) => {
+    if (!order) return;
+    setTableActionLoading(`print-${order.id}`);
+    try {
+      showDashboardToast(`Printing bill for Table T${tableNum}...`);
+      const restaurantDetails = {
+        name: restaurantName,
+        address: settings?.address,
+        phone: settings?.phone,
+        gstin: settings?.gstin,
+        fssai: settings?.fssai,
+      };
+      const printConfig = {
+        ...settings?.printer,
+        windowsPrinterName: settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '',
+      };
+      const res = await PrinterService.printCustomerBill(order, restaurantDetails, false, printConfig);
+      if (res && res.success) {
+        showDashboardToast(`Customer bill printed for Table T${tableNum}!`);
+      } else {
+        showDashboardToast(res?.message || 'Bill printed');
+      }
+    } catch (err: any) {
+      showDashboardToast(err?.message || 'Print triggered');
+    } finally {
+      setTableActionLoading(null);
+    }
+  };
+
+  const activeFloorTabRevenue = useMemo(() => {
+    let rev = 0;
+    activeTablesMap.forEach((ordersList) => {
+      ordersList.forEach((o) => {
+        rev += Number(o.totalAmount || o.finalAmount || 0);
+      });
+    });
+    return rev;
+  }, [activeTablesMap]);
+
+  const totalSeatedGuests = useMemo(() => {
+    let guests = 0;
+    activeTablesMap.forEach((ordersList) => {
+      ordersList.forEach((o) => {
+        guests += Number(o.guestCount || o.guests || 1);
+      });
+    });
+    return guests;
+  }, [activeTablesMap]);
+
+  const occupiedTablesSummaryList = useMemo(() => {
+    const list: Array<{
+      table: string;
+      guestName: string;
+      amount: number;
+      ordersCount: number;
+      durationMinutes: number;
+    }> = [];
+    activeTablesMap.forEach((ordersList, tableKey) => {
+      const primary = ordersList[0];
+      const totalAmt = ordersList.reduce((acc, o) => acc + (Number(o.totalAmount || o.finalAmount || 0)), 0);
+      const seatedTs = primary?.createdAt || primary?.timestamp;
+      const duration = seatedTs ? Math.floor((Date.now() - new Date(seatedTs).getTime()) / 60000) : 0;
+      list.push({
+        table: tableKey,
+        guestName: primary?.customerName || (ordersList.length > 1 ? `${ordersList.length} Clients` : 'Guest'),
+        amount: totalAmt,
+        ordersCount: ordersList.length,
+        durationMinutes: duration,
+      });
+    });
+    return list.sort((a, b) => Number(a.table) - Number(b.table));
+  }, [activeTablesMap]);
+
+  // Tax (GST 5%) & Discount Totals
+  const totalTaxCollected = useMemo(() => {
+    return orders
+      .filter((o) => !isCancelledOrder(o))
+      .reduce((acc, o) => acc + (Number(o.taxAmount) || 0), 0);
+  }, [orders]);
+
+  const totalDiscountGiven = useMemo(() => {
+    return orders
+      .filter((o) => !isCancelledOrder(o))
+      .reduce((acc, o) => acc + (Number(o.discountAmount) || 0), 0);
+  }, [orders]);
+
+  const totalNetSales = Math.max(0, todayRevenue - totalTaxCollected);
+
+  // Payment method totals & visual percentage shares
+  const totalRecordedPayments = cashRev + upiRev + cardRev;
+  const cashPct = totalRecordedPayments > 0 ? Math.round((cashRev / totalRecordedPayments) * 100) : 0;
+  const upiPct = totalRecordedPayments > 0 ? Math.round((upiRev / totalRecordedPayments) * 100) : 0;
+  const cardPct = totalRecordedPayments > 0 ? Math.round((cardRev / totalRecordedPayments) * 100) : 0;
+
+  // Order types revenue breakdown
+  const dineInRevenue = useMemo(() => {
+    return orders
+      .filter((o) => !isCancelledOrder(o) && (o.orderType === 'Dine-In' || (o.tableNumber && !String(o.tableNumber).toLowerCase().includes('takeaway'))))
+      .reduce((acc, o) => acc + Number(o.totalAmount || o.finalAmount || 0), 0);
+  }, [orders]);
+
+  const takeawayRevenue = useMemo(() => {
+    return orders
+      .filter((o) => !isCancelledOrder(o) && (o.orderType === 'Takeaway' || String(o.tableNumber || '').toLowerCase().includes('takeaway')))
+      .reduce((acc, o) => acc + Number(o.totalAmount || o.finalAmount || 0), 0);
+  }, [orders]);
+
+  const qrOrdersCount = useMemo(() => {
+    return orders.filter((o) => !isCancelledOrder(o) && (Boolean(o.deviceId) || Boolean(o.trackingToken))).length;
+  }, [orders]);
+
   // Real Recent Orders from today's orders
   const recentOrders = useMemo(() => {
     const validOrders = orders.filter((o) => !isCancelledOrder(o));
@@ -422,6 +716,455 @@ export default function AdminDashboardClient({
         }}
       />
 
+      {/* Toast Notification */}
+      {dashboardToast && (
+        <div className="fixed top-5 right-5 z-50 bg-slate-900 text-white dark:bg-white dark:text-slate-900 px-4 py-2.5 rounded-xl shadow-lg text-xs font-medium flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
+          <CheckCircle2 className="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0" />
+          <span>{dashboardToast}</span>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* DYNAMIC TABLE STATUS QUICK OVERVIEW & SELECTED TABLE (FIRST ACCESS VIEW)  */}
+      {/* ========================================================================= */}
+      <section className="bg-card border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 shadow-xs space-y-4">
+        {/* Top Control Bar (Search, Live Date, Live Time, Status Filters, Floor Layout, Refresh) */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          {/* Left: Search input */}
+          <div className="relative flex-1 min-w-[240px] max-w-md">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+            <input
+              type="text"
+              placeholder="Find table, guest, or order ID"
+              value={tableSearchQuery}
+              onChange={(e) => setTableSearchQuery(e.target.value)}
+              className="w-full pl-9 pr-8 py-2 text-xs bg-background border border-slate-200 dark:border-slate-800 rounded-xl placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-foreground"
+            />
+            {tableSearchQuery && (
+              <button
+                onClick={() => setTableSearchQuery('')}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+
+          {/* Right: Date, Time, Status Filters, Floor Layout, Refresh */}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {/* Live Date Pill */}
+            <div className="flex items-center gap-1.5 px-3 py-2 bg-background border border-slate-200 dark:border-slate-800 rounded-xl font-medium text-slate-700 dark:text-slate-300 shadow-2xs select-none">
+              <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
+              <span>Today &bull; {liveClockDate || formattedDate || 'Today'}</span>
+              <ChevronDown className="w-3 h-3 text-muted-foreground ml-0.5" />
+            </div>
+
+            {/* Live Time Pill */}
+            <div className="flex items-center gap-1.5 px-3 py-2 bg-background border border-slate-200 dark:border-slate-800 rounded-xl font-medium text-slate-700 dark:text-slate-300 shadow-2xs select-none">
+              <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span className="font-mono">{liveClockTime || 'Live Clock'}</span>
+              <ChevronDown className="w-3 h-3 text-muted-foreground ml-0.5" />
+            </div>
+
+            {/* Segmented Filter Control */}
+            <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs">
+              <button
+                onClick={() => setTableStatusFilter('all')}
+                className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                  tableStatusFilter === 'all'
+                    ? 'bg-background text-foreground font-bold shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                All <span className="font-mono ml-0.5 text-[11px]">{configuredTableCount}</span>
+              </button>
+              <button
+                onClick={() => setTableStatusFilter('available')}
+                className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                  tableStatusFilter === 'available'
+                    ? 'bg-emerald-600 text-white font-bold shadow-2xs'
+                    : 'text-emerald-700 dark:text-emerald-400 hover:text-emerald-800'
+                }`}
+              >
+                Available <span className="font-mono ml-0.5 text-[11px]">{totalAvailableTables}</span>
+              </button>
+              <button
+                onClick={() => setTableStatusFilter('occupied')}
+                className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                  tableStatusFilter === 'occupied'
+                    ? 'bg-red-600 text-white font-bold shadow-2xs'
+                    : 'text-red-700 dark:text-red-400 hover:text-red-800'
+                }`}
+              >
+                Occupied <span className="font-mono ml-0.5 text-[11px]">{totalOccupiedTables}</span>
+              </button>
+              {totalCleaningTablesCount > 0 && (
+                <button
+                  onClick={() => setTableStatusFilter('cleaning')}
+                  className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
+                    tableStatusFilter === 'cleaning'
+                      ? 'bg-amber-500 text-white font-bold shadow-2xs'
+                      : 'text-amber-700 dark:text-amber-400 hover:text-amber-800'
+                  }`}
+                >
+                  Cleaning <span className="font-mono ml-0.5 text-[11px]">{totalCleaningTablesCount}</span>
+                </button>
+              )}
+            </div>
+
+            {/* Floor Layout Button */}
+            <button
+              onClick={() => setIsTableSeatingOpen(true)}
+              title="Open Floor Plan &amp; Seating"
+              className="p-2 bg-background border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl text-slate-700 dark:text-slate-300 transition-colors shadow-2xs cursor-pointer active:scale-95"
+            >
+              <LayoutGrid className="w-4 h-4" />
+            </button>
+
+            {/* Refresh Sync Button */}
+            <button
+              onClick={() => fetchFreshData(true)}
+              disabled={isRefreshing}
+              title="Refresh Live Data"
+              className="p-2 bg-background border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl text-slate-700 dark:text-slate-300 transition-colors shadow-2xs cursor-pointer active:scale-95 disabled:opacity-50"
+            >
+              <RotateCcw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Dynamic Table Status Strip Header */}
+        <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80">
+          <div className="flex items-center justify-between mb-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <span>Quick Status:</span>
+              </span>
+              <span className="text-[11px] text-muted-foreground hidden md:inline">
+                Clicking any table box auto-selects that table below
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3 text-xs text-muted-foreground">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                <span>Available: <strong className="text-foreground">{totalAvailableTables}</strong></span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-2 h-2 rounded-full bg-red-500" />
+                <span>Occupied: <strong className="text-foreground">{totalOccupiedTables}</strong></span>
+              </div>
+              {totalCleaningTablesCount > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-amber-500" />
+                  <span>Cleaning: <strong className="text-foreground">{totalCleaningTablesCount}</strong></span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Dynamic Table Cards Strip (T1 to Tn) */}
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-12 gap-2">
+            {filteredQuickTables.map((t) => {
+              const clean = normalizeTableNumber(t);
+              const ordersOnT = activeTablesMap.get(clean) || [];
+              const isOcc = ordersOnT.length > 0;
+              const isCln = !isOcc && cleaningTables.has(clean);
+              const isSelected = selectedCleanT === clean;
+              const primaryOrder = ordersOnT[0];
+              const tableTotal = ordersOnT.reduce((sum, o) => sum + (Number(o.totalAmount || o.finalAmount || 0)), 0);
+              const guestName = primaryOrder?.customerName || (ordersOnT.length > 1 ? `${ordersOnT.length} Orders` : 'Guest');
+
+              return (
+                <div
+                  key={clean}
+                  onClick={() => setSelectedDashboardTable(clean)}
+                  className={`p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between select-none min-h-[66px] ${
+                    isSelected
+                      ? isOcc
+                        ? 'bg-red-50 dark:bg-red-950/70 border-red-500 ring-2 ring-red-600 shadow-sm scale-[1.03]'
+                        : isCln
+                        ? 'bg-amber-50 dark:bg-amber-950/70 border-amber-500 ring-2 ring-amber-500 shadow-sm scale-[1.03]'
+                        : 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-500 ring-2 ring-emerald-600 shadow-sm scale-[1.03]'
+                      : isOcc
+                      ? 'bg-red-50/70 dark:bg-red-950/30 border-red-200 dark:border-red-900/60 hover:border-red-400 hover:bg-red-100/60 text-red-900 dark:text-red-200'
+                      : isCln
+                      ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60 hover:border-amber-400 hover:bg-amber-100/60 text-amber-900 dark:text-amber-200'
+                      : 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/60 hover:border-emerald-400 hover:bg-emerald-100/60 text-emerald-900 dark:text-emerald-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="font-bold text-xs">
+                      T{clean}: {isOcc ? 'Occ' : isCln ? 'Clean' : 'Avail'}
+                    </span>
+                    <span
+                      className={`w-2 h-2 rounded-full shrink-0 ${
+                        isOcc
+                          ? 'bg-red-600 animate-pulse'
+                          : isCln
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                      }`}
+                    />
+                  </div>
+
+                  <div className="mt-1 flex items-center justify-between text-[10px]">
+                    {isOcc ? (
+                      <>
+                        <span className="font-mono font-bold text-red-700 dark:text-red-300">
+                          ₹{Math.round(tableTotal)}
+                        </span>
+                        <span className="text-muted-foreground truncate max-w-[50px]">
+                          {guestName}
+                        </span>
+                      </>
+                    ) : isCln ? (
+                      <span className="text-amber-700 dark:text-amber-400 font-medium">Sanitizing</span>
+                    ) : (
+                      <span className="text-emerald-700 dark:text-emerald-400 font-medium">Available</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* ========================================================= */}
+        {/* MAIN CONTENT / SELECTED TABLE DETAILS AREA                */}
+        {/* ========================================================= */}
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-background/80 dark:bg-slate-900/40 p-4 sm:p-5 shadow-xs transition-all">
+          {/* Header row of selected table */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800/80">
+            <div className="flex items-center gap-3">
+              <div
+                className={`w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-lg shadow-xs shrink-0 ${
+                  isSelectedOccupied
+                    ? 'bg-red-600 text-white shadow-red-500/20'
+                    : isSelectedCleaning
+                    ? 'bg-amber-500 text-white shadow-amber-500/20'
+                    : 'bg-emerald-600 text-white shadow-emerald-500/20'
+                }`}
+              >
+                T{selectedCleanT}
+              </div>
+
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="text-base sm:text-lg font-bold text-foreground">
+                    Table T{selectedCleanT}
+                  </h2>
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${
+                      isSelectedOccupied
+                        ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300 border border-red-200 dark:border-red-800'
+                        : isSelectedCleaning
+                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                        : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                    }`}
+                  >
+                    <span
+                      className={`w-2 h-2 rounded-full ${
+                        isSelectedOccupied
+                          ? 'bg-red-600 animate-pulse'
+                          : isSelectedCleaning
+                          ? 'bg-amber-500'
+                          : 'bg-emerald-500'
+                      }`}
+                    />
+                    {isSelectedOccupied
+                      ? 'Occupied · Active Order'
+                      : isSelectedCleaning
+                      ? 'Cleaning in Progress'
+                      : 'Available · Clean & Ready'}
+                  </span>
+                </div>
+
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {isSelectedOccupied ? (
+                    <span>
+                      Customer: <strong className="text-foreground font-semibold">{selectedPrimaryOrder?.customerName || 'Guest'}</strong>
+                      {selectedSeatedMinutes > 0 && ` · Seated for ${selectedSeatedMinutes} minutes`}
+                      {selectedTableGuests > 1 && ` · ${selectedTableGuests} Guests`}
+                    </span>
+                  ) : isSelectedCleaning ? (
+                    'Table is being cleaned and sanitized before seating new guests.'
+                  ) : (
+                    'Table is vacant, sanitized, and ready for guests to be seated.'
+                  )}
+                </p>
+              </div>
+            </div>
+
+            {/* Action buttons */}
+            <div className="flex items-center gap-2 flex-wrap sm:flex-nowrap shrink-0">
+              {isSelectedOccupied ? (
+                <>
+                  <button
+                    onClick={() => handlePrintBill(selectedPrimaryOrder, selectedCleanT)}
+                    disabled={tableActionLoading === `print-${selectedPrimaryOrder?.id}`}
+                    className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-800 bg-background hover:bg-slate-100 dark:hover:bg-slate-800 text-foreground transition-all flex items-center gap-1.5 shadow-2xs active:scale-95 cursor-pointer disabled:opacity-50"
+                  >
+                    <Printer className={`w-3.5 h-3.5 ${tableActionLoading === `print-${selectedPrimaryOrder?.id}` ? 'animate-spin' : ''}`} />
+                    <span>Print Bill</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleOpenSelectedOrder(selectedCleanT, selectedPrimaryOrder?.id)}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition-all flex items-center gap-1.5 shadow-xs active:scale-95 cursor-pointer"
+                  >
+                    <Zap className="w-3.5 h-3.5 fill-current" />
+                    <span>Open in POS / Bill</span>
+                  </button>
+                </>
+              ) : isSelectedCleaning ? (
+                <button
+                  onClick={() => handleToggleCleaning(selectedCleanT)}
+                  className="px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition-all flex items-center gap-1.5 shadow-xs active:scale-95 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>Mark Clean &amp; Ready</span>
+                </button>
+              ) : (
+                <>
+                  <button
+                    onClick={() => handleToggleCleaning(selectedCleanT)}
+                    className="px-3 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-800 bg-background hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-all flex items-center gap-1.5 shadow-2xs active:scale-95 cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Mark Cleaning</span>
+                  </button>
+
+                  <button
+                    onClick={() => handleSeatSelectedTable(selectedCleanT)}
+                    className="px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition-all flex items-center gap-1.5 shadow-xs active:scale-95 cursor-pointer"
+                  >
+                    <UserPlus className="w-3.5 h-3.5" />
+                    <span>Seat Guests at T{selectedCleanT}</span>
+                  </button>
+                </>
+              )}
+            </div>
+          </div>
+
+          {/* Details Body */}
+          {isSelectedOccupied ? (
+            <div className="mt-4 space-y-4">
+              {/* 3 Metric Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="bg-slate-50 dark:bg-slate-900/50 p-3 rounded-xl border border-slate-100 dark:border-slate-800/80">
+                  <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+                    <User className="w-3 h-3 text-blue-600" />
+                    <span>Guest Information</span>
+                  </div>
+                  <div className="text-sm font-bold text-foreground mt-1 truncate">
+                    {selectedPrimaryOrder?.customerName || 'Walk-in Guest'}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground mt-0.5">
+                    {selectedSeatedMinutes > 0 ? `${selectedSeatedMinutes}m seated` : 'Just seated'} &bull; {selectedTableGuests} Guest(s)
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 dark:bg-slate-900/50 p-3 rounded-xl border border-slate-100 dark:border-slate-800/80">
+                  <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+                    <Receipt className="w-3 h-3 text-emerald-600" />
+                    <span>Running Bill Total</span>
+                  </div>
+                  <div className="text-base font-bold text-foreground font-mono mt-1 text-emerald-600 dark:text-emerald-400">
+                    ₹{Math.round(selectedTableTotal).toLocaleString('en-IN')}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground mt-0.5">
+                    {selectedTableOrders.length} active order ticket(s)
+                  </div>
+                </div>
+
+                <div className="bg-slate-50 dark:bg-slate-900/50 p-3 rounded-xl border border-slate-100 dark:border-slate-800/80">
+                  <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+                    <Clock className="w-3 h-3 text-amber-600" />
+                    <span>Active Order ID</span>
+                  </div>
+                  <div className="text-sm font-bold text-foreground font-mono mt-1 truncate">
+                    #{selectedPrimaryOrder?.invoiceNo || selectedPrimaryOrder?.orderId || selectedPrimaryOrder?.id || 'ORD-ACTIVE'}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                    <span>Payment: Pending Settlement</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Ordered Items Preview */}
+              <div className="pt-1">
+                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 flex items-center justify-between">
+                  <span>Active Dishes on Table T{selectedCleanT}:</span>
+                  <span className="text-[11px] font-mono text-muted-foreground">
+                    {selectedTableOrders.reduce((acc, o) => acc + (Array.isArray(o.items) ? o.items.length : 0), 0)} items
+                  </span>
+                </div>
+                <div className="flex flex-wrap gap-2 max-h-32 overflow-y-auto scrollbar-thin">
+                  {selectedTableOrders.flatMap((o) => (Array.isArray(o.items) ? o.items : [])).map((it: any, idx: number) => (
+                    <div
+                      key={idx}
+                      className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-background text-xs shadow-2xs"
+                    >
+                      <Utensils className="w-3 h-3 text-muted-foreground" />
+                      <span className="font-semibold text-foreground">{it.name}</span>
+                      <span className="px-1.5 py-0.2 rounded-md bg-slate-100 dark:bg-slate-800 font-mono font-bold text-[11px]">
+                        x{it.quantity}
+                      </span>
+                      <span className="font-mono text-muted-foreground text-[11px]">
+                        ₹{Number(it.price || 0) * Number(it.quantity || 1)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : isSelectedCleaning ? (
+            <div className="mt-4 p-4 rounded-xl border border-dashed border-amber-200 dark:border-amber-800/60 bg-amber-50/40 dark:bg-amber-950/20 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <RotateCcw className="w-5 h-5 text-amber-600 shrink-0" />
+                <div>
+                  <div className="text-xs font-bold text-amber-900 dark:text-amber-200">
+                    Table T{selectedCleanT} is currently marked for Cleaning
+                  </div>
+                  <div className="text-[11px] text-amber-700 dark:text-amber-300 mt-0.5">
+                    Sanitization in progress. Once staff has finished wiping and setting up the table, mark it clean and ready.
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => handleToggleCleaning(selectedCleanT)}
+                className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-amber-600 hover:bg-amber-700 text-white shrink-0 cursor-pointer shadow-xs"
+              >
+                Done Cleaning
+              </button>
+            </div>
+          ) : (
+            <div className="mt-4 p-4 rounded-xl border border-dashed border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/30 dark:bg-emerald-950/10 flex items-center justify-between gap-4">
+              <div className="flex items-center gap-3">
+                <Sparkles className="w-5 h-5 text-emerald-600 shrink-0" />
+                <div>
+                  <div className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
+                    Table T{selectedCleanT} is Clean &amp; Available
+                  </div>
+                  <div className="text-[11px] text-emerald-700 dark:text-emerald-300 mt-0.5">
+                    Ready for incoming guests. Click &quot;Seat Guests&quot; to begin taking orders on POS.
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => handleSeatSelectedTable(selectedCleanT)}
+                className="px-3.5 py-1.5 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white shrink-0 cursor-pointer shadow-xs flex items-center gap-1.5"
+              >
+                <UserPlus className="w-3.5 h-3.5" />
+                <span>Seat Guests</span>
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* Page Header: Overview + Date + Quick Actions */}
       <div className="flex items-center justify-between">
         <div>
@@ -558,6 +1301,215 @@ export default function AdminDashboardClient({
           </div>
           <div className="text-xs text-muted-foreground mt-1">
             {todayOrdersCount > 0 ? `Across ${todayOrdersCount} orders` : 'No orders yet today'}
+          </div>
+        </div>
+      </section>
+
+
+
+      {/* ========================================================= */}
+      {/* DETAILED RESTAURANT REPORTS: Financials, Payment & Channels */}
+      {/* ========================================================= */}
+      <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        {/* Report Card 1: Detailed Financial & Tax Breakdown */}
+        <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <Receipt className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Financial Summary</span>
+              </span>
+              <span className="text-[10px] font-mono text-muted-foreground bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">
+                Today
+              </span>
+            </div>
+
+            <div className="space-y-2.5 mt-3 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Gross Sales:</span>
+                <span className="font-mono font-semibold text-foreground">
+                  ₹{Math.round(todayRevenue + totalDiscountGiven).toLocaleString('en-IN')}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">Net Sales:</span>
+                <span className="font-mono font-bold text-foreground">
+                  ₹{Math.round(totalNetSales).toLocaleString('en-IN')}
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-muted-foreground">GST Tax (5%):</span>
+                <span className="font-mono font-medium text-emerald-600 dark:text-emerald-400">
+                  +₹{Math.round(totalTaxCollected).toLocaleString('en-IN')}
+                </span>
+              </div>
+              {totalDiscountGiven > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-muted-foreground">Discounts Granted:</span>
+                  <span className="font-mono font-medium text-rose-600 dark:text-rose-400">
+                    -₹{Math.round(totalDiscountGiven).toLocaleString('en-IN')}
+                  </span>
+                </div>
+              )}
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                <span className="font-bold text-foreground">Total Revenue Today:</span>
+                <span className="font-mono font-black text-sm text-blue-600 dark:text-blue-400">
+                  ₹{Math.round(todayRevenue).toLocaleString('en-IN')}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-muted-foreground">
+            <span>Avg Spend / Order:</span>
+            <span className="font-mono font-semibold text-foreground">₹{avgOrderValue.toLocaleString('en-IN')}</span>
+          </div>
+        </div>
+
+        {/* Report Card 2: Payment Modes Split & Share */}
+        <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <CreditCard className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Payment Channels</span>
+              </span>
+              <span className="text-[10px] font-mono text-muted-foreground bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">
+                {totalRecordedPayments > 0 ? `₹${Math.round(totalRecordedPayments).toLocaleString('en-IN')}` : 'Live'}
+              </span>
+            </div>
+
+            {/* Visual segmented share bar */}
+            <div className="w-full bg-slate-100 dark:bg-slate-800/60 rounded-full h-2.5 overflow-hidden flex my-3">
+              <div
+                className="bg-emerald-500 h-full transition-all duration-300"
+                style={{ width: `${upiPct}%` }}
+                title={`UPI: ${upiPct}%`}
+              />
+              <div
+                className="bg-blue-600 h-full transition-all duration-300"
+                style={{ width: `${cashPct}%` }}
+                title={`Cash: ${cashPct}%`}
+              />
+              <div
+                className="bg-amber-500 h-full transition-all duration-300"
+                style={{ width: `${cardPct}%` }}
+                title={`Card: ${cardPct}%`}
+              />
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <div className="flex items-center justify-between p-1.5 rounded-lg bg-slate-50/60 dark:bg-slate-900/40">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+                  <span className="font-medium text-foreground">UPI / QR Payment</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-bold text-foreground">₹{Math.round(upiRev).toLocaleString('en-IN')}</span>
+                  <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400 font-mono">({upiPct}%)</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between p-1.5 rounded-lg bg-slate-50/60 dark:bg-slate-900/40">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
+                  <span className="font-medium text-foreground">Cash Register</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-bold text-foreground">₹{Math.round(cashRev).toLocaleString('en-IN')}</span>
+                  <span className="text-[10px] font-bold text-blue-600 dark:text-blue-400 font-mono">({cashPct}%)</span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between p-1.5 rounded-lg bg-slate-50/60 dark:bg-slate-900/40">
+                <div className="flex items-center gap-2">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+                  <span className="font-medium text-foreground">Card Terminal</span>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="font-mono font-bold text-foreground">₹{Math.round(cardRev).toLocaleString('en-IN')}</span>
+                  <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400 font-mono">({cardPct}%)</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-muted-foreground">
+            <span>Primary Collection:</span>
+            <span className="font-semibold text-foreground">
+              {upiRev >= cashRev && upiRev >= cardRev ? 'UPI Digital' : cashRev >= cardRev ? 'Cash' : 'Card'}
+            </span>
+          </div>
+        </div>
+
+        {/* Report Card 3: Order Channels & Kitchen Velocity */}
+        <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+          <div>
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
+              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <UtensilsCrossed className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                <span>Service Channels</span>
+              </span>
+              <span className="text-[10px] font-mono text-muted-foreground bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">
+                {todayOrdersCount} Orders
+              </span>
+            </div>
+
+            <div className="space-y-2.5 mt-3 text-xs">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  <span className="text-muted-foreground">Dine-In Service:</span>
+                </div>
+                <div className="text-right">
+                  <span className="font-mono font-semibold text-foreground">
+                    {dineInCount} orders
+                  </span>
+                  <span className="text-[11px] text-muted-foreground font-mono ml-1.5">
+                    (₹{Math.round(dineInRevenue).toLocaleString('en-IN')})
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-blue-500" />
+                  <span className="text-muted-foreground">Takeaway (Parcel):</span>
+                </div>
+                <div className="text-right">
+                  <span className="font-mono font-semibold text-foreground">
+                    {takeawayCount} orders
+                  </span>
+                  <span className="text-[11px] text-muted-foreground font-mono ml-1.5">
+                    (₹{Math.round(takeawayRevenue).toLocaleString('en-IN')})
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <QrCode className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
+                  <span className="text-muted-foreground">Table QR Customer Orders:</span>
+                </div>
+                <span className="font-mono font-bold text-purple-600 dark:text-purple-400">
+                  {qrOrdersCount} placed
+                </span>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                <span className="text-muted-foreground">Active Kitchen Queue:</span>
+                <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
+                  {kitchenQueueCount} tickets cooking
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-muted-foreground">
+            <span>Kitchen Workload:</span>
+            <span className={`font-semibold ${kitchenQueueCount > 5 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
+              {kitchenQueueCount > 5 ? 'Heavy Queue' : 'Normal Flow'}
+            </span>
           </div>
         </div>
       </section>

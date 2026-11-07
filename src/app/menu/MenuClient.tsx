@@ -333,8 +333,22 @@ export default function MenuClient({
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [tableNumber, setTableNumber] = useState(_urlTable);
   const [customerName, setCustomerName] = useState('');
+  const [nameError, setNameError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
+
+  // Front security sanitizer: strictly allow letters, digits, spaces, dots, hyphens, and apostrophes
+  const sanitizeCustomerName = (val: string) => {
+    return val.replace(/[^a-zA-Z0-9\s.'-]/g, '').slice(0, 30);
+  };
+
+  const handleCustomerNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const sanitized = sanitizeCustomerName(e.target.value);
+    setCustomerName(sanitized);
+    if (nameError && sanitized.trim().length >= 2) {
+      setNameError('');
+    }
+  };
 
   // Live Order Tracking state
   const [activeOrderId, setActiveOrderId] = useState<string>('');
@@ -408,6 +422,16 @@ export default function MenuClient({
         if (Array.isArray(parsed) && parsed.length > 0) {
           setCart(parsed);
         }
+      }
+    } catch {
+      // ignore
+    }
+
+    // Restore persistent customer name if previously entered
+    try {
+      const savedName = localStorage.getItem('shifa_customer_name');
+      if (savedName) {
+        setCustomerName(sanitizeCustomerName(savedName));
       }
     } catch {
       // ignore
@@ -571,9 +595,21 @@ export default function MenuClient({
   const handlePlaceOrder = async () => {
     if (isSubmitting || isSubmittingRef.current) return;
     if (!tableNumber.trim()) {
-      alert('Please enter your Table Number or Your Name.');
+      alert('Please enter your Table Number.');
       return;
     }
+
+    const cleanCustomerName = sanitizeCustomerName(customerName).trim();
+    if (!cleanCustomerName || cleanCustomerName.length < 2) {
+      setNameError('Please enter your name (minimum 2 characters) so our staff can identify your table and bill.');
+      setIsCheckoutOpen(true);
+      return;
+    }
+    setNameError('');
+    try {
+      localStorage.setItem('shifa_customer_name', cleanCustomerName);
+    } catch {}
+
     if (cart.length === 0) {
       return;
     }
@@ -586,7 +622,7 @@ export default function MenuClient({
     const effectiveOrderId = isCancelled ? undefined : (activeOrderId || undefined);
     const orderData = {
       tableNumber: finalTable,
-      customerName: customerName.trim() || undefined,
+      customerName: cleanCustomerName,
       existingOrderId: effectiveOrderId,
       activeOrderId: effectiveOrderId,
       deviceId,
@@ -1956,16 +1992,34 @@ export default function MenuClient({
 
                   {/* Guest Name / Seat for shared tables */}
                   <div className="mt-3">
-                    <label className="text-[11px] font-bold text-muted-foreground block mb-1">
-                      Your Name or Seat <span className="font-normal">(Optional &bull; For bill splitting)</span>
-                    </label>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold text-foreground flex items-center gap-1">
+                        <span>Your Name</span>
+                        <span className="text-red-500 font-bold">*</span>
+                        <span className="text-[10px] text-muted-foreground font-normal">(Required for table bill &amp; staff identification)</span>
+                      </label>
+                      <span className={`text-[10px] font-mono ${customerName.length >= 28 ? 'text-amber-500 font-bold' : 'text-muted-foreground'}`}>
+                        {customerName.length}/30
+                      </span>
+                    </div>
                     <input
                       type="text"
+                      maxLength={30}
                       value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="e.g. Rahul, Seat 2"
-                      className="w-full bg-[#f9fafb] dark:bg-[#09090b] border border-border focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/20 rounded-xl px-4 py-2.5 outline-none transition-all font-semibold text-sm text-foreground placeholder:font-normal placeholder:text-muted-foreground/60"
+                      onChange={handleCustomerNameChange}
+                      placeholder="e.g. Rahul Sharma"
+                      className={`w-full bg-[#f9fafb] dark:bg-[#09090b] border rounded-xl px-4 py-2.5 outline-none transition-all font-semibold text-sm text-foreground placeholder:font-normal placeholder:text-muted-foreground/60 ${
+                        nameError
+                          ? 'border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
+                          : 'border-border focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/20'
+                      }`}
                     />
+                    {nameError && (
+                      <p className="text-xs text-red-500 font-semibold mt-1 flex items-center gap-1 animate-in fade-in">
+                        <span>&bull;</span>
+                        <span>{nameError}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
 

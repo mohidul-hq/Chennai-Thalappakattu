@@ -44,6 +44,7 @@ import {
   Timer,
   Maximize2,
   Minimize2,
+  LayoutGrid,
 } from 'lucide-react';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import {
@@ -1113,10 +1114,10 @@ export default function OrdersClient({
         >
           <div className="flex items-center gap-2 flex-wrap">
             {/* Table / Parcel Identifier */}
-            <span className={`px-2 py-0.5 rounded-lg text-xs font-bold font-mono shadow-2xs flex items-center gap-1.5 ${
+            <span className={`px-2.5 py-1 rounded-lg text-xs font-bold font-mono shadow-xs flex items-center gap-1.5 ${
               order.tableNumber?.toLowerCase().includes('takeaway')
                 ? 'bg-blue-600 text-white'
-                : 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                : 'bg-red-600 text-white ring-1 ring-red-500/30'
             }`}>
               {order.tableNumber?.toLowerCase().includes('takeaway') ? (
                 <>
@@ -1125,7 +1126,7 @@ export default function OrdersClient({
                 </>
               ) : (
                 <>
-                  <UtensilsCrossed className="w-3.5 h-3.5" />
+                  <LayoutGrid className="w-3.5 h-3.5" />
                   <span>T{order.tableNumber}{order.customerName && order.customerName !== 'Guest' ? ` • ${order.customerName}` : ''}</span>
                 </>
               )}

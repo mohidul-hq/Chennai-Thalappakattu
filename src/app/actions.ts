@@ -1681,7 +1681,7 @@ export async function placeOrderCore(
   const initialStatus = isAdmin && orderData.status === 'Completed' ? 'Completed' : 'New';
 
   const cleanTable = String(orderData.tableNumber || 'Takeaway').trim().slice(0, 50);
-  const cleanCustomerName = String(orderData.customerName || 'Guest').trim().slice(0, 60);
+  const cleanCustomerName = String(orderData.customerName || '').replace(/[^a-zA-Z0-9\s.'-]/g, '').trim().slice(0, 30) || (isAdmin ? 'Guest' : 'Customer');
   const safeIdempotencyKey = String(idempotencyKey || crypto.randomUUID()).trim();
   const cleanDeviceId = String(incomingDeviceId || orderData.deviceId || '').trim();
   const isPosOrder = Boolean(isAdmin || orderData.source === 'pos');
@@ -1786,6 +1786,7 @@ export async function placeOrderCore(
               id: `${activeOrderToMerge.id}-b1`,
               orderId: activeOrderToMerge.id,
               tableNumber: activeOrderToMerge.tableNumber || cleanTable,
+        customerName: activeOrderToMerge.customerName || cleanCustomerName,
               batchNumber: 1,
               timestamp: activeOrderToMerge.createdAt || timestamp,
               items: existingItemsWithBatch,
@@ -1800,6 +1801,7 @@ export async function placeOrderCore(
         id: `${activeOrderToMerge.id}-b${nextBatchNumber}`,
         orderId: activeOrderToMerge.id,
         tableNumber: activeOrderToMerge.tableNumber || cleanTable,
+        customerName: activeOrderToMerge.customerName || cleanCustomerName,
         batchNumber: nextBatchNumber,
         timestamp,
         items: sanitizedItems.map((it: any) => ({ ...it, batchNumber: nextBatchNumber, isAddon: true })),
@@ -1960,6 +1962,7 @@ export async function placeOrderCore(
           id: `${orderId}-b1`,
           orderId,
           tableNumber: cleanTable,
+          customerName: resolvedCustomerName,
           tokenNumber: orderData.tokenNumber ? String(orderData.tokenNumber).trim() : undefined,
           batchNumber: 1,
           timestamp,

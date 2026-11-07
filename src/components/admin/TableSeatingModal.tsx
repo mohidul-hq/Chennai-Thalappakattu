@@ -347,6 +347,46 @@ export default function TableSeatingModal({
     return `${currencySymbol}${val.toFixed(2)}`;
   };
 
+  const occupiedTablesList = useMemo(() => {
+    return tableNumbers
+      .map((t) => {
+        const clean = normalizeTableNumber(t);
+        const orders = activeOrdersByTable.get(clean) || [];
+        if (orders.length === 0) return null;
+        const totalAmount = orders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+        const primaryOrder = orders[0];
+        const seatedTime = primaryOrder?.createdAt || primaryOrder?.timestamp;
+        const minutesSeated = seatedTime ? Math.floor((Date.now() - new Date(seatedTime).getTime()) / 60000) : 0;
+        const guestName = primaryOrder?.customerName || (orders.length > 1 ? `${orders.length} Clients` : 'Guest');
+        return {
+          tableNumber: clean,
+          ordersCount: orders.length,
+          totalAmount,
+          guestName,
+          minutesSeated,
+          isLongDuration: minutesSeated >= 45,
+          primaryOrder,
+        };
+      })
+      .filter(Boolean) as Array<{
+        tableNumber: string;
+        ordersCount: number;
+        totalAmount: number;
+        guestName: string;
+        minutesSeated: number;
+        isLongDuration: boolean;
+        primaryOrder: any;
+      }>;
+  }, [tableNumbers, activeOrdersByTable]);
+
+  const firstAvailableCleanTable = useMemo(() => {
+    return tableNumbers.find((t) => {
+      const clean = normalizeTableNumber(t);
+      const orders = activeOrdersByTable.get(clean) || [];
+      return orders.length === 0 && !cleaningTables.has(clean);
+    }) || null;
+  }, [tableNumbers, activeOrdersByTable, cleaningTables]);
+
   // Seated time helper
   const formatSeatedTime = (timestamp?: number | string | Date): string => {
     if (!timestamp) return 'Just now';
@@ -758,6 +798,172 @@ export default function TableSeatingModal({
         {/* MAIN SCROLLABLE CONTENT: Grid & Bottom Selected Panel     */}
         {/* ========================================================= */}
         <main className="flex-1 min-h-0 overflow-y-auto bg-[#f8fafc] p-3 sm:p-6 space-y-6">
+          
+          {/* ========================================================= */}
+          {/* QUICK FLOOR UPDATE & LIVE STATUS SUMMARY BAR (TOP OF FLOOR) */}
+          {/* ========================================================= */}
+          <section className="bg-white border border-slate-200/90 rounded-2xl p-4 sm:p-5 shadow-xs space-y-4">
+            {/* Header row: Status Bar & Key Metrics */}
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-3 border-b border-slate-100">
+              <div className="flex items-center gap-3">
+                <div className={`w-11 h-11 rounded-xl flex items-center justify-center font-bold shadow-xs shrink-0 ${
+                  totalOccupiedTables > 0 ? 'bg-red-50 text-red-600 border border-red-200' : 'bg-emerald-50 text-emerald-600 border border-emerald-200'
+                }`}>
+                  <LayoutGrid className="w-5 h-5" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-sm sm:text-base font-bold text-slate-900 tracking-tight">
+                      Floor Quick Status
+                    </h2>
+                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                      totalOccupiedTables >= count * 0.75
+                        ? 'bg-red-100 text-red-700 border border-red-200'
+                        : totalOccupiedTables > 0
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                        : 'bg-slate-100 text-slate-700 border border-slate-200'
+                    }`}>
+                      {totalOccupiedTables >= count * 0.75 ? 'Peak Service' : totalOccupiedTables > 0 ? 'Active Service' : 'Quiet Service'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    {totalOccupiedTables} of {count} tables occupied ({Math.round((totalOccupiedTables / count) * 100)}% capacity) &bull; {totalAvailableTables} ready to seat
+                  </p>
+                </div>
+              </div>
+
+              {/* Quick Key Stat Badges */}
+              <div className="flex flex-wrap items-center gap-2 text-xs">
+                <div className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  <span className="text-slate-500 font-medium">Available:</span>
+                  <strong className="text-slate-900 font-bold">{totalAvailableTables}</strong>
+                </div>
+                <div className="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50/70 text-rose-900 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-red-500" />
+                  <span className="text-rose-700 font-medium">Occupied:</span>
+                  <strong className="text-rose-900 font-bold">{totalOccupiedTables}</strong>
+                </div>
+                {totalCleaningTables > 0 && (
+                  <div className="px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50/70 text-amber-900 flex items-center gap-2">
+                    <span className="w-2 h-2 rounded-full bg-amber-500" />
+                    <span className="text-amber-700 font-medium">Cleaning:</span>
+                    <strong className="text-amber-900 font-bold">{totalCleaningTables}</strong>
+                  </div>
+                )}
+                <div className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/70 flex items-center gap-2">
+                  <Users className="w-3.5 h-3.5 text-slate-500" />
+                  <span className="text-slate-500 font-medium">Guests:</span>
+                  <strong className="text-slate-900 font-bold">{totalSeatedClients}</strong>
+                </div>
+                <div className="px-3 py-1.5 rounded-xl border border-emerald-200 bg-emerald-50/80 text-emerald-900 flex items-center gap-2">
+                  <Receipt className="w-3.5 h-3.5 text-emerald-600" />
+                  <span className="text-emerald-700 font-medium">Running Total:</span>
+                  <strong className="text-emerald-900 font-bold font-mono">{formatCurrency(totalOccupiedRevenue)}</strong>
+                </div>
+
+                {firstAvailableCleanTable && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectTableAndClient?.(firstAvailableCleanTable, undefined, true, 'Guest 1');
+                      onClose();
+                    }}
+                    className="px-3 py-1.5 bg-[#059669] hover:bg-[#047857] text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ml-auto"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Quick Seat T{firstAvailableCleanTable}</span>
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Progress occupancy bar */}
+            <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden flex">
+              <div
+                className="bg-red-500 h-full transition-all duration-300"
+                style={{ width: `${(totalOccupiedTables / count) * 100}%` }}
+                title={`Occupied: ${totalOccupiedTables}`}
+              />
+              <div
+                className="bg-amber-400 h-full transition-all duration-300"
+                style={{ width: `${(totalCleaningTables / count) * 100}%` }}
+                title={`Cleaning: ${totalCleaningTables}`}
+              />
+              <div
+                className="bg-emerald-500 h-full transition-all duration-300"
+                style={{ width: `${(totalAvailableTables / count) * 100}%` }}
+                title={`Available: ${totalAvailableTables}`}
+              />
+            </div>
+
+            {/* Live Occupied Tables Status & Quick Navigation Ticker */}
+            <div>
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-slate-400" />
+                  <span>Live Occupied Tables Status:</span>
+                </span>
+                {totalCleaningTables > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCleaningTables(new Set());
+                      localStorage.setItem('hotel_pos_cleaning_tables', JSON.stringify([]));
+                      showToast('All tables marked Clean & Ready');
+                    }}
+                    className="text-[11px] font-semibold text-emerald-700 hover:underline cursor-pointer flex items-center gap-1"
+                  >
+                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                    <span>Mark all cleaning tables ready</span>
+                  </button>
+                )}
+              </div>
+
+              {occupiedTablesList.length === 0 ? (
+                <div className="px-4 py-3 rounded-xl border border-dashed border-emerald-200 bg-emerald-50/40 text-emerald-800 text-xs flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <span>All {count} tables are currently clean and available for incoming guests.</span>
+                </div>
+              ) : (
+                <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin">
+                  {occupiedTablesList.map((occ) => {
+                    const isSelected = displayedSelectedTable === occ.tableNumber;
+                    return (
+                      <div
+                        key={occ.tableNumber}
+                        onClick={() => setSelectedTable(occ.tableNumber)}
+                        className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border transition-all cursor-pointer shrink-0 select-none ${
+                          isSelected
+                            ? 'border-emerald-500 bg-emerald-50/80 ring-2 ring-emerald-500/20 shadow-xs'
+                            : 'border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50 shadow-2xs'
+                        }`}
+                      >
+                        <span className="w-6 h-6 rounded-lg bg-red-600 text-white font-bold text-[11px] flex items-center justify-center shrink-0">
+                          T{occ.tableNumber}
+                        </span>
+                        <div className="text-left min-w-0">
+                          <div className="flex items-center gap-1">
+                            <span className="text-xs font-bold text-slate-900 truncate max-w-[120px]">
+                              {occ.guestName}
+                            </span>
+                            {occ.isLongDuration && (
+                              <span className="text-[9px] px-1 py-0.2 rounded bg-amber-100 text-amber-800 font-bold" title="Seated > 45 minutes">
+                                {occ.minutesSeated}m
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[10px] text-slate-500 font-mono">
+                            {formatCurrency(occ.totalAmount)} &bull; {occ.minutesSeated}m seated
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </section>
           
           {/* Section Title Bar & Status Legend */}
           <div className="flex flex-wrap items-center justify-between gap-3">
