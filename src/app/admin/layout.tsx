@@ -130,6 +130,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const isPOSPage = Boolean(pathname && pathname.startsWith('/admin/pos'));
   const isSwiggyPage = Boolean(pathname && pathname.startsWith('/admin/swiggy'));
+  const isOrdersPage = Boolean(pathname && pathname.startsWith('/admin/orders'));
   const isFullscreenTerminal = isPOSPage || isSwiggyPage;
 
   if (isLoginPage) {
@@ -519,6 +520,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <div className={`w-full ${
             isFullscreenTerminal
               ? 'w-full flex-1 flex flex-col h-full min-h-0 overflow-hidden'
+              : isOrdersPage
+              ? 'w-full max-w-none flex-1'
               : 'max-w-[1400px] mx-auto overflow-x-hidden flex-1'
           }`}>
             {children}

@@ -42,6 +42,8 @@ import {
   Filter,
   ChevronDown,
   Timer,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import {
@@ -114,6 +116,37 @@ export default function OrdersClient({
   const [voidReason, setVoidReason] = useState<string>('Kitchen Out of Stock');
   const [isVoiding, setIsVoiding] = useState<boolean>(false);
   const [cancellingOrder, setCancellingOrder] = useState<any | null>(null);
+  const [isKdsFullscreen, setIsKdsFullscreen] = useState<boolean>(false);
+
+  const toggleKdsFullscreen = () => {
+    if (typeof document === 'undefined') return;
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().then(() => {
+        setIsKdsFullscreen(true);
+      }).catch(() => {
+        setIsKdsFullscreen(prev => !prev);
+      });
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().then(() => {
+          setIsKdsFullscreen(false);
+        }).catch(() => {
+          setIsKdsFullscreen(false);
+        });
+      } else {
+        setIsKdsFullscreen(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleFsChange = () => {
+      setIsKdsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
 
   // Subscribe to offline sync state updates
   useEffect(() => {
@@ -1411,19 +1444,59 @@ export default function OrdersClient({
   };
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1440px] pb-12">
-      {/* Top Operations Header */}
-      <div className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-2xs flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-            Live Orders & Kitchen Queue
-          </h1>
-          <p className="text-muted-foreground mt-1 text-xs sm:text-sm">
-            Automated cooking pipeline with direct thermal receipt & KOT spooler
-          </p>
+    <div className={`flex flex-col gap-4 sm:gap-5 w-full transition-all ${
+      isKdsFullscreen
+        ? 'fixed inset-0 z-[100] bg-background p-4 sm:p-6 overflow-y-auto min-h-screen'
+        : 'pb-10'
+    }`}>
+      {/* Top Operations Bar */}
+      <div className="rounded-2xl border border-border/80 bg-card p-3 sm:p-4 shadow-xs flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3">
+        {/* Left: Clean Live Indicator & Quick Counts */}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-blue-500/10 dark:bg-blue-950/40 border border-blue-500/20 text-blue-700 dark:text-blue-300">
+            <span className="relative flex h-2.5 w-2.5">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-blue-500"></span>
+            </span>
+            <span className="text-xs font-black tracking-wider uppercase">Live Orders</span>
+          </div>
+
+          <div className="h-5 w-[1px] bg-border hidden sm:block" />
+
+          {/* Active Orders Summary Pill */}
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="font-semibold text-foreground">
+              {newOrders.length + preparingOrders.length} in kitchen
+            </span>
+            <span>&bull;</span>
+            <span>{totalDoneTodayCount} completed</span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Full Screen Toggle */}
+          <button
+            type="button"
+            onClick={toggleKdsFullscreen}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all shadow-xs cursor-pointer ${
+              isKdsFullscreen
+                ? 'border-blue-500 bg-blue-600 text-white shadow-blue-500/20'
+                : 'border-border bg-card hover:bg-muted text-foreground'
+            }`}
+            title={isKdsFullscreen ? 'Exit Full Screen Mode' : 'Enter Full Screen KDS Mode'}
+          >
+            {isKdsFullscreen ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>Exit Fullscreen</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+                <span>Full Screen</span>
+              </>
+            )}
+          </button>
           {/* Offline / Online Network Indicator Pill & Sync Action */}
           {syncState.status === 'syncing' ? (
             <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 text-xs font-bold shadow-xs">
@@ -1632,48 +1705,48 @@ export default function OrdersClient({
       </div>
 
       {/* KPI Stats Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4">
         {/* New Orders */}
-        <div className="relative overflow-hidden bg-card border border-border/90 hover:border-blue-500/50 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shadow-xs transition-all">
+        <div className="relative overflow-hidden bg-card border border-border/80 hover:border-blue-500/50 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3.5 shadow-xs transition-all">
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 to-indigo-500" />
-          <div className="bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs">
-            <Bell className="w-6 h-6" />
+          <div className="bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 w-11 h-11 rounded-xl flex items-center justify-center shrink-0 shadow-2xs">
+            <Bell className="w-5 h-5" />
           </div>
-          <div>
-            <p className="text-3xl font-black font-mono text-blue-600 dark:text-blue-400 tracking-tight">
+          <div className="min-w-0">
+            <p className="text-2xl sm:text-3xl font-black font-mono text-blue-600 dark:text-blue-400 tracking-tight leading-none">
               {newOrders.length}
             </p>
-            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mt-0.5">
-              New Incoming Orders
+            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mt-1">
+              New Orders
             </p>
           </div>
         </div>
 
         {/* In Kitchen */}
-        <div className="relative overflow-hidden bg-card border border-border/90 hover:border-amber-500/50 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shadow-xs transition-all">
+        <div className="relative overflow-hidden bg-card border border-border/80 hover:border-amber-500/50 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3.5 shadow-xs transition-all">
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 to-orange-500" />
-          <div className="bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs">
-            <ChefHat className="w-6 h-6" />
+          <div className="bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 w-11 h-11 rounded-xl flex items-center justify-center shrink-0 shadow-2xs">
+            <ChefHat className="w-5 h-5" />
           </div>
-          <div>
-            <p className="text-3xl font-black font-mono text-amber-600 dark:text-amber-400 tracking-tight">
+          <div className="min-w-0">
+            <p className="text-2xl sm:text-3xl font-black font-mono text-amber-600 dark:text-amber-400 tracking-tight leading-none">
               {preparingOrders.length}
             </p>
-            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mt-0.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mt-1">
               In Kitchen Queue
             </p>
           </div>
         </div>
 
         {/* Done Today */}
-        <div className="relative overflow-hidden bg-card border border-border/90 hover:border-emerald-500/50 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shadow-xs transition-all">
+        <div className="relative overflow-hidden bg-card border border-border/80 hover:border-emerald-500/50 rounded-2xl p-3.5 sm:p-4 flex items-center gap-3.5 shadow-xs transition-all">
           <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-500" />
-          <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs">
-            <CheckCircle className="w-6 h-6" />
+          <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 w-11 h-11 rounded-xl flex items-center justify-center shrink-0 shadow-2xs">
+            <CheckCircle className="w-5 h-5" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-baseline gap-2">
-              <p className="text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400 tracking-tight">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <p className="text-2xl sm:text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400 tracking-tight leading-none">
                 {totalDoneTodayCount}
               </p>
               {totalDoneTodayRevenue > 0 && (
@@ -1682,7 +1755,7 @@ export default function OrdersClient({
                 </span>
               )}
             </div>
-            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mt-0.5">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mt-1">
               Completed Today
             </p>
           </div>

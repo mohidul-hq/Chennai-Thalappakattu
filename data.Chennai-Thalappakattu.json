@@ -99,7 +99,7 @@
       "status": "Available",
       "image": "https://static.vecteezy.com/system/resources/previews/053/467/458/non_2x/chicken-leg-piece-background-free-png.png",
       "description": "A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal.",
-      "isSpecial": false,
+      "isSpecial": true,
       "isPopular": false,
       "code": "102"
     },
@@ -2202,8 +2202,8 @@
     "fssai": "1020045504879",
     "printer": {
       "paperWidth": "80mm",
-      "autoPrintKot": false,
-      "autoPrintFrontDesk": false,
+      "autoPrintKot": true,
+      "autoPrintFrontDesk": true,
       "autoBillDelayMinutes": 3,
       "frontDeskPrintMode": "bill_only",
       "kitchenPrinterName": "",
