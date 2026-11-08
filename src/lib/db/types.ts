@@ -76,6 +76,7 @@ export interface OrderDocument {
   deviceId?: string;
   trackingToken?: string;
   customerName?: string;
+  waiterName?: string;
   idempotencyKey?: string;
   idempotencyKeys?: string[];
   kotBatches?: any[];

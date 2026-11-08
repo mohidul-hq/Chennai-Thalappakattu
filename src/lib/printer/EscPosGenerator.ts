@@ -136,6 +136,9 @@ export class EscPosGenerator {
     // Order Info
     this.align('left');
     this.line(this.formatter.leftRight(`Order ID: ${kot.orderId}${isAddon ? ` (R#${kot.batchNumber})` : ''}`, new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
+    if (kot.waiterName) {
+      this.line(`Waiter: ${kot.waiterName}`);
+    }
     
     // Large Table Number
     this.align('center');
@@ -241,15 +244,17 @@ export class EscPosGenerator {
       this.line(this.formatter.leftRight(`Invoice: #${order.invoiceNo}`, dateLabel));
       this.line(this.formatter.leftRight(`Order ID: ${order.id}`, timeLabel));
     } else {
-      this.line(this.formatter.leftRight(`Order ID: ${order.id}`, dateLabel));
-      this.line(this.formatter.leftRight('Status: Unsettled Bill', timeLabel));
+      this.line(this.formatter.leftRight(`Order ID: ${order.id}`, `${dateLabel} ${timeLabel}`));
     }
     
     const tableLabel = order.tableNumber.toLowerCase().includes('takeaway') 
-      ? 'Type: Takeaway' 
+      ? (order.tokenNumber ? `Type: Takeaway (#${order.tokenNumber})` : 'Type: Takeaway') 
       : `Table: ${order.tableNumber}`;
-    const customerLabel = order.customerName ? `Cust: ${order.customerName}` : '';
-    this.line(this.formatter.leftRight(tableLabel, customerLabel));
+    const waiterLabel = order.waiterName ? `Waiter: ${order.waiterName}` : '';
+    this.line(this.formatter.leftRight(tableLabel, waiterLabel));
+    if (order.customerName && order.customerName.toLowerCase() !== 'guest') {
+      this.line(`Cust: ${order.customerName}`);
+    }
 
     const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
     for (const item of activeBillItems) {
@@ -338,17 +343,7 @@ export class EscPosGenerator {
 
     this.line(this.formatter.divider('-'));
 
-    // Payment Info
-    this.align('center');
-    this.bold(true);
-    if (order.paymentMode === 'Split' && order.splitPayment) {
-      this.line(`Payment: SPLIT (Cash: Rs.${order.splitPayment.cashAmount} + UPI: Rs.${order.splitPayment.upiAmount})`);
-      this.line(`Status: ${order.status === 'Completed' ? 'PAID' : 'DUE'}`);
-    } else {
-      const payModeStr = String(order.paymentMode || 'Pending').toUpperCase();
-      this.line(`Payment: ${payModeStr} (${order.status === 'Completed' ? 'PAID' : 'DUE'})`);
-    }
-    this.bold(false);
+
 
     // Dynamic UPI Payment QR Code for Bluetooth / USB ESC/POS
     if (this.config.upiId) {

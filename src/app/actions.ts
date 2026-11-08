@@ -1682,6 +1682,7 @@ export async function placeOrderCore(
 
   const cleanTable = String(orderData.tableNumber || 'Takeaway').trim().slice(0, 50);
   const cleanCustomerName = String(orderData.customerName || '').replace(/[^a-zA-Z0-9\s.'-]/g, '').trim().slice(0, 30) || (isAdmin ? 'Guest' : 'Customer');
+  const cleanWaiterName = orderData.waiterName ? String(orderData.waiterName).replace(/[^a-zA-Z0-9\s.'-]/g, '').trim().slice(0, 40) : undefined;
   const safeIdempotencyKey = String(idempotencyKey || crypto.randomUUID()).trim();
   const cleanDeviceId = String(incomingDeviceId || orderData.deviceId || '').trim();
   const isPosOrder = Boolean(isAdmin || orderData.source === 'pos');
@@ -1787,6 +1788,7 @@ export async function placeOrderCore(
               orderId: activeOrderToMerge.id,
               tableNumber: activeOrderToMerge.tableNumber || cleanTable,
         customerName: activeOrderToMerge.customerName || cleanCustomerName,
+        waiterName: cleanWaiterName || activeOrderToMerge.waiterName || undefined,
               batchNumber: 1,
               timestamp: activeOrderToMerge.createdAt || timestamp,
               items: existingItemsWithBatch,
@@ -1802,6 +1804,7 @@ export async function placeOrderCore(
         orderId: activeOrderToMerge.id,
         tableNumber: activeOrderToMerge.tableNumber || cleanTable,
         customerName: activeOrderToMerge.customerName || cleanCustomerName,
+        waiterName: cleanWaiterName || activeOrderToMerge.waiterName || undefined,
         batchNumber: nextBatchNumber,
         timestamp,
         items: sanitizedItems.map((it: any) => ({ ...it, batchNumber: nextBatchNumber, isAddon: true })),
@@ -1855,6 +1858,9 @@ export async function placeOrderCore(
       // Keep device ID attached
       if (!activeOrderToMerge.deviceId && cleanDeviceId) {
         activeOrderToMerge.deviceId = cleanDeviceId;
+      }
+      if (cleanWaiterName) {
+        activeOrderToMerge.waiterName = cleanWaiterName;
       }
 
       // Reactivate order to Preparing so kitchen staff is notified to cook the new items
@@ -1951,6 +1957,7 @@ export async function placeOrderCore(
       totalAmount,
       tableNumber: cleanTable,
       customerName: resolvedCustomerName,
+      waiterName: cleanWaiterName,
       customerPhone: orderData.customerPhone ? String(orderData.customerPhone).slice(0, 20).trim() : undefined,
       notes: orderData.notes ? String(orderData.notes).slice(0, 300).trim() : undefined,
       status: initialStatus,
@@ -1963,6 +1970,7 @@ export async function placeOrderCore(
           orderId,
           tableNumber: cleanTable,
           customerName: resolvedCustomerName,
+          waiterName: cleanWaiterName,
           tokenNumber: orderData.tokenNumber ? String(orderData.tokenNumber).trim() : undefined,
           batchNumber: 1,
           timestamp,
@@ -2389,6 +2397,8 @@ export async function settleOrderPayment(
     taxAmount?: number;
     roundOff?: number;
     totalAmount?: number;
+    waiterName?: string;
+    customerName?: string;
   }
 ) {
   await assertAdminSession();
@@ -2428,6 +2438,12 @@ export async function settleOrderPayment(
       }
       if (typeof updatedData.totalAmount === 'number' && Number.isFinite(updatedData.totalAmount)) {
         order.totalAmount = Math.max(0, Math.round(updatedData.totalAmount));
+      }
+      if (updatedData.waiterName !== undefined) {
+        order.waiterName = String(updatedData.waiterName).trim() || undefined;
+      }
+      if (updatedData.customerName !== undefined) {
+        order.customerName = String(updatedData.customerName).trim() || order.customerName;
       }
     }
 
@@ -2497,6 +2513,8 @@ export async function updateRunningOrder(
     taxAmount?: number;
     roundOff?: number;
     totalAmount?: number;
+    waiterName?: string;
+    customerName?: string;
   }
 ): Promise<UpdateRunningOrderResult> {
   await assertAdminSession();
@@ -2559,6 +2577,8 @@ export async function updateRunningOrder(
         id: `${order.id}-b${nextBatchNumber}`,
         orderId: order.id,
         tableNumber: order.tableNumber || 'Table',
+        customerName: order.customerName,
+        waiterName: order.waiterName,
         batchNumber: nextBatchNumber,
         timestamp,
         items: newItemsForKot,
@@ -2578,6 +2598,8 @@ export async function updateRunningOrder(
     if (typeof updatedData.taxAmount === 'number') order.taxAmount = updatedData.taxAmount;
     if (typeof updatedData.roundOff === 'number') order.roundOff = updatedData.roundOff;
     if (typeof updatedData.totalAmount === 'number') order.totalAmount = updatedData.totalAmount;
+    if (updatedData.waiterName !== undefined) order.waiterName = String(updatedData.waiterName).trim() || undefined;
+    if (updatedData.customerName !== undefined) order.customerName = String(updatedData.customerName).trim() || order.customerName;
 
     order.updatedAt = timestamp;
     if (order.status !== 'Ready') {
@@ -2668,7 +2690,8 @@ export type UpdateCustomerInfoResult =
 export async function updateOrderCustomerInfo(
   orderId: string,
   customerName: string,
-  customerPhone?: string
+  customerPhone?: string,
+  waiterName?: string
 ): Promise<UpdateCustomerInfoResult> {
   await assertAdminSession();
   const cleanOrderId = String(orderId || '').trim();
@@ -2693,6 +2716,9 @@ export async function updateOrderCustomerInfo(
     order.customerName = cleanName || 'Guest';
     if (customerPhone !== undefined) {
       order.customerPhone = String(customerPhone).trim();
+    }
+    if (waiterName !== undefined) {
+      order.waiterName = String(waiterName).trim() || undefined;
     }
     order.updatedAt = Date.now();
 

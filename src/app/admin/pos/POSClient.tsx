@@ -38,6 +38,8 @@ import {
   PlusCircle,
   Sparkles,
   LayoutGrid,
+  User,
+  UserCheck,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import {
@@ -67,6 +69,7 @@ import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 import { OfflineOrder } from '@/lib/offline/types';
 import PrintPreviewModal from '@/components/pos/PrintPreviewModal';
+import { WaiterCombobox, WaiterComboboxHandle } from '@/components/pos/WaiterCombobox';
 import PrinterSelectionModal from '@/components/pos/PrinterSelectionModal';
 import TableQrModal from '@/components/admin/TableQrModal';
 import TableSeatingModal from '@/components/admin/TableSeatingModal';
@@ -270,10 +273,19 @@ export default function POSClient({
   const [tableNumber, setTableNumber] = useState<string>('1');
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
+  const [waiterName, setWaiterName] = useState<string>('');
+
+  const configuredWaiters: string[] = useMemo(() => {
+    if (Array.isArray(settings?.pos?.waiters)) {
+      return settings.pos.waiters.map((w: any) => String(w).trim()).filter(Boolean);
+    }
+    return [];
+  }, [settings?.pos?.waiters]);
   const [invoiceNo, setInvoiceNo] = useState<string>(initialInvoiceNo);
   const [takeawayToken, setTakeawayToken] = useState<string>(initialTakeawayToken || '1');
   const tokenInputRef = useRef<HTMLInputElement>(null);
   const tableInputRef = useRef<HTMLInputElement>(null);
+  const waiterComboboxRef = useRef<WaiterComboboxHandle>(null);
   const [lastAddedItemId, setLastAddedItemId] = useState<number | string | null>(null);
 
   // Catalog state
@@ -864,6 +876,7 @@ export default function POSClient({
     setSplitUpiAmount('');
     setSettlingOrderId(null);
     setIsNewClientMode(false);
+    setWaiterName('');
     localStorage.removeItem('hotel_pos_draft_cart');
     localStorage.removeItem('shifa_pos_draft_cart');
   };
@@ -990,6 +1003,7 @@ export default function POSClient({
     setCart(consolidateOrderItems(order.items || []));
     if (order.customerName) setCustomerName(order.customerName);
     if (order.customerPhone) setCustomerPhone(order.customerPhone);
+    setWaiterName(order.waiterName || '');
     setSettlingOrderId(order.id);
     setIsNewClientMode(false);
     playAudioFeedback('add');
@@ -1020,6 +1034,7 @@ export default function POSClient({
         setTimeout(() => setSuccessToast(''), 3000);
       }
     } else {
+      setWaiterName('');
       // Switching to an Available table:
       // If cashier was viewing a loaded settled/existing order, reset it
       if (settlingOrderId) {
@@ -1385,6 +1400,7 @@ export default function POSClient({
         orderType,
         customerName: customerName.trim() || undefined,
         customerPhone: customerPhone.trim() || undefined,
+        waiterName: waiterName.trim() || undefined,
         items: cart,
         subtotal,
         discountAmount,
@@ -1418,6 +1434,8 @@ export default function POSClient({
                 taxAmount,
                 roundOff,
                 totalAmount: grandTotal,
+                waiterName: waiterName.trim() || undefined,
+                customerName: customerName.trim() || undefined,
               });
               if (settleRes && settleRes.success && settleRes.order) {
                 placedOrder = {
@@ -1443,6 +1461,8 @@ export default function POSClient({
                 taxAmount,
                 roundOff,
                 totalAmount: grandTotal,
+                waiterName: waiterName.trim() || undefined,
+                customerName: customerName.trim() || undefined,
               });
               if (updateRes && updateRes.success && updateRes.order) {
                 placedOrder = {
@@ -1698,6 +1718,13 @@ export default function POSClient({
       if (e.altKey && (e.key === '2' || e.key === '@')) {
         e.preventDefault();
         handleOrderTypeChange('Takeaway');
+        return;
+      }
+
+      // 2b. Focus Waiter Selector (Alt+W)
+      if (e.altKey && (e.key === 'w' || e.key === 'W')) {
+        e.preventDefault();
+        waiterComboboxRef.current?.focus();
         return;
       }
 
@@ -2042,6 +2069,20 @@ export default function POSClient({
                 className="w-16 bg-background border border-border rounded-lg px-2 py-1 text-xs font-bold text-center text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground shrink-0 font-mono"
                 title="Custom Table Number (e.g. T1, T2 - Alt+T)"
               />
+
+              {/* Dine-In Waiter Selector */}
+              <WaiterCombobox
+                ref={waiterComboboxRef}
+                value={waiterName}
+                onChange={setWaiterName}
+                waiters={configuredWaiters}
+                placeholder="Waiter (Alt+W)"
+                onCommit={() => {
+                  searchInputRef.current?.focus();
+                  searchInputRef.current?.select();
+                }}
+                showShortcutBadge={true}
+              />
             </div>
           ) : (
             <div className="flex items-center gap-2 flex-1 flex-wrap">
@@ -2081,6 +2122,19 @@ export default function POSClient({
                 onChange={e => setCustomerName(e.target.value)}
                 placeholder="Customer Name / Notes (Optional)"
                 className="w-48 sm:w-60 bg-background border border-border rounded-xl px-3 py-1.5 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground font-medium"
+              />
+
+              {/* Takeaway Waiter / Staff Selector */}
+              <WaiterCombobox
+                value={waiterName}
+                onChange={setWaiterName}
+                waiters={configuredWaiters}
+                placeholder="Staff / Waiter (Alt+W)"
+                onCommit={() => {
+                  searchInputRef.current?.focus();
+                  searchInputRef.current?.select();
+                }}
+                showShortcutBadge={true}
               />
             </div>
           )}
@@ -2638,11 +2692,41 @@ export default function POSClient({
                 )}
               </div>
 
+              {/* Quick Waiter & Customer inputs directly in Cart Header */}
+              <div className="flex items-center gap-2 mt-2 pt-2 border-t border-border/60">
+                <div className="flex-1 min-w-0">
+                  <WaiterCombobox
+                    value={waiterName}
+                    onChange={setWaiterName}
+                    waiters={configuredWaiters}
+                    placeholder="Waiter Name"
+                    compact={true}
+                    showShortcutBadge={false}
+                    className="w-full"
+                    onCommit={() => {
+                      searchInputRef.current?.focus();
+                    }}
+                  />
+                </div>
+                <div className="flex items-center gap-1.5 flex-1 min-w-0 bg-muted/30 border border-border/80 rounded-lg px-2 py-1 shadow-2xs">
+                  <User className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
+                  <input
+                    type="text"
+                    value={customerName}
+                    onChange={e => setCustomerName(e.target.value)}
+                    placeholder="Customer Name"
+                    className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground outline-hidden font-medium"
+                    title="Customer Name"
+                  />
+                </div>
+              </div>
+
               {settlingOrderId ? (
                 <div className="flex items-center gap-2 mt-1 flex-wrap">
                   <span className="text-[11px] text-muted-foreground font-medium">
                     Order: <strong className="font-mono text-foreground">{settlingOrderId}</strong>
                     {customerName ? ` • ${customerName}` : ''}
+                    {waiterName ? ` • Waiter: ${waiterName}` : ''}
                   </span>
                   <button
                     type="button"
@@ -3154,6 +3238,16 @@ export default function POSClient({
           )}
           <button
             type="button"
+            onClick={() => waiterComboboxRef.current?.focus()}
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
+              waiterName ? 'bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+            }`}
+            title="Assign Waiter / Server (Alt+W)"
+          >
+            <span className="text-primary font-black">Alt+W</span> {waiterName ? `Waiter: ${waiterName}` : 'Waiter'}
+          </button>
+          <button
+            type="button"
             onClick={() => setPaymentMode('Cash')}
             className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
               paymentMode === 'Cash' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
@@ -3274,6 +3368,10 @@ export default function POSClient({
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-muted-foreground">Switch Table Number</span>
                 <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">← / → Arrows</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-muted-foreground">Assign Waiter / Server</span>
+                <kbd className="px-2 py-0.5 bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 rounded font-mono font-bold text-[11px]">Alt + W</kbd>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-muted-foreground">Focus Food Search</span>

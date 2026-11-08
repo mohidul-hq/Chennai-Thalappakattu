@@ -1010,6 +1010,7 @@ export default function OrdersClient({
         const inv = String(o.invoiceNo || '').toLowerCase();
         const table = String(o.tableNumber || '').toLowerCase();
         const cust = String(o.customerName || '').toLowerCase();
+        const waiter = String(o.waiterName || '').toLowerCase();
         const items = Array.isArray(o.items) ? o.items.map((i: any) => String(i.name || '').toLowerCase()).join(' ') : '';
 
         const matchesOid = oid.includes(q) || oid.replace(/^ord-/, '').includes(q.replace(/^ord-/, ''));
@@ -1018,7 +1019,7 @@ export default function OrdersClient({
         const matchesCust = cust.includes(q);
         const matchesItems = items.includes(q);
 
-        return matchesOid || matchesInv || matchesTable || matchesCust || matchesItems;
+        return matchesOid || matchesInv || matchesTable || matchesCust || matchesItems || waiter.includes(q);
       }
 
       return true;
@@ -1127,7 +1128,7 @@ export default function OrdersClient({
               ) : (
                 <>
                   <LayoutGrid className="w-3.5 h-3.5" />
-                  <span>T{order.tableNumber}{order.customerName && order.customerName !== 'Guest' ? ` • ${order.customerName}` : ''}</span>
+                  <span>T{order.tableNumber}{order.customerName && order.customerName !== 'Guest' ? ` • ${order.customerName}` : ''}{order.waiterName ? ` • Waiter: ${order.waiterName}` : ''}</span>
                 </>
               )}
             </span>

@@ -111,6 +111,11 @@ export class ReceiptRenderer {
           <span>Order ID: <strong>${escapeHtml(kot.orderId || kot.id || 'N/A')}</strong> ${isRunning ? `(Round #${escapeHtml(kot.batchNumber)})` : ''}</span>
           <span>${timeStr} | ${dateStr}</span>
         </div>
+        ${kot.waiterName ? `
+        <div style="font-size: 0.9em; font-weight: 800; margin-top: 2px; text-transform: uppercase;">
+          Waiter: <strong>${escapeHtml(kot.waiterName)}</strong>
+        </div>
+        ` : ''}
 
         <div class="center" style="margin: 8px 0;">
           <div style="font-size: 0.85em; text-transform: uppercase; letter-spacing: 1px;">TABLE NUMBER</div>
@@ -280,12 +285,11 @@ export class ReceiptRenderer {
           </div>
           <div style="display: flex; justify-content: space-between; margin-top: 1px;">
             <span class="bold">${isTakeaway ? (order.tokenNumber ? `TYPE: TAKEAWAY (TOKEN #${escapeHtml(String(order.tokenNumber))})` : (order.tableNumber && order.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(order.tableNumber).toUpperCase() : 'TYPE: TAKEAWAY')) : `TABLE: ${escapeHtml(order.tableNumber)}`}</span>
-            <span>Pay: <strong>${escapeHtml(paymentLabel)}</strong></span>
+            ${order.waiterName ? `<span>Waiter: <strong>${escapeHtml(order.waiterName)}</strong></span>` : ''}
           </div>
           ${order.customerName && order.customerName.toLowerCase() !== 'guest' ? `
-          <div style="display: flex; justify-content: space-between; margin-top: 1px; font-size: 0.85em; color: #000000;">
+          <div style="display: flex; justify-content: space-between; margin-top: 1px; font-size: 0.88em; color: #000000;">
             <span>Customer: ${escapeHtml(order.customerName)}</span>
-            <span>Status: ${isPaid ? 'PAID' : 'DUE'}</span>
           </div>
           ` : ''}
         </div>

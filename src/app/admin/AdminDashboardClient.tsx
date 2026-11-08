@@ -395,7 +395,8 @@ export default function AdminDashboardClient({
         const matchTable = clean.includes(normalizeTableNumber(q)) || `table ${clean}`.includes(q) || `t${clean}`.includes(q);
         const matchOrder = ordersOnT.some((o) =>
           String(o.invoiceNo || o.id || '').toLowerCase().includes(q) ||
-          String(o.customerName || '').toLowerCase().includes(q)
+          String(o.customerName || '').toLowerCase().includes(q) ||
+          String(o.waiterName || '').toLowerCase().includes(q)
         );
         if (!matchTable && !matchOrder) return false;
       }
@@ -984,6 +985,7 @@ export default function AdminDashboardClient({
                   {isSelectedOccupied ? (
                     <span>
                       Customer: <strong className="text-foreground font-semibold">{selectedPrimaryOrder?.customerName || 'Guest'}</strong>
+                      {selectedPrimaryOrder?.waiterName && ` · Waiter: ${selectedPrimaryOrder.waiterName}`}
                       {selectedSeatedMinutes > 0 && ` · Seated for ${selectedSeatedMinutes} minutes`}
                       {selectedTableGuests > 1 && ` · ${selectedTableGuests} Guests`}
                     </span>
@@ -1059,6 +1061,7 @@ export default function AdminDashboardClient({
                   </div>
                   <div className="text-sm font-bold text-foreground mt-1 truncate">
                     {selectedPrimaryOrder?.customerName || 'Walk-in Guest'}
+                    {selectedPrimaryOrder?.waiterName && ` · Waiter: ${selectedPrimaryOrder.waiterName}`}
                   </div>
                   <div className="text-[11px] text-muted-foreground mt-0.5">
                     {selectedSeatedMinutes > 0 ? `${selectedSeatedMinutes}m seated` : 'Just seated'} &bull; {selectedTableGuests} Guest(s)

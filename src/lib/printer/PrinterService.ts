@@ -401,12 +401,14 @@ export class PrinterService {
             lines.push(formatter.leftRight(`Invoice: #${order.invoiceNo}`, dateStr));
             lines.push(formatter.leftRight(`Order ID: ${order.id}`, timeStr));
           } else {
-            lines.push(formatter.leftRight(`Order ID: ${order.id}`, dateStr));
-            lines.push(formatter.leftRight('Status: Unsettled Bill', timeStr));
+            lines.push(formatter.leftRight(`Order ID: ${order.id}`, `${dateStr} ${timeStr}`));
           }
-          const tableLabel = order.tableNumber.toLowerCase().includes('takeaway') ? 'Type: Takeaway' : `Table: ${order.tableNumber}`;
-          const customerLabel = order.customerName ? `Cust: ${order.customerName}` : '';
-          lines.push(formatter.leftRight(tableLabel, customerLabel));
+          const tableLabel = order.tableNumber.toLowerCase().includes('takeaway') ? (order.tokenNumber ? `Type: Takeaway (#${order.tokenNumber})` : 'Type: Takeaway') : `Table: ${order.tableNumber}`;
+          const waiterLabel = order.waiterName ? `Waiter: ${order.waiterName}` : '';
+          lines.push(formatter.leftRight(tableLabel, waiterLabel));
+          if (order.customerName && order.customerName.toLowerCase() !== 'guest') {
+            lines.push(formatter.leftRight(`Customer: ${order.customerName}`, ''));
+          }
           const activeItems = (order.items || []).filter(item => !item.isVoided);
           const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
           for (const item of activeItems) {
@@ -464,8 +466,7 @@ export class PrinterService {
           lines.push(formatter.divider('='));
           lines.push(formatter.leftRight('NET TOTAL:', `Rs.${finalGrandTotal.toFixed(2)}`));
           lines.push(formatter.divider('-'));
-          lines.push(formatter.center(`Payment: ${String(order.paymentMode || 'Pending').toUpperCase()}`));
-          if (config.upiId) {
+                    if (config.upiId) {
             lines.push(formatter.center(`UPI ID: ${config.upiId}`));
           }
           lines.push(formatter.center(config.footerMessage || 'Thank you! Visit us again!'));

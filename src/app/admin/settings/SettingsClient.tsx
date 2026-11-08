@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Store, MapPin, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, Flame, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
+import { Save, Store, MapPin, Users, User, UserCheck, X, Plus, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, Flame, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword, getDatabaseMetricsAction, triggerDatabaseRetentionAction, resetInvoiceSequence } from '@/app/actions';
 import { saveStoredPrinterConfig, getStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
@@ -163,6 +163,30 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [defaultPaymentMode, setDefaultPaymentMode] = useState<'Cash' | 'UPI' | 'Card'>(settings.pos?.defaultPaymentMode || 'Cash');
   const [defaultTaxEnabled, setDefaultTaxEnabled] = useState<boolean>(settings.pos?.defaultTaxEnabled ?? false);
   const [taxRate, setTaxRate] = useState<number>(settings.pos?.taxRate ?? 5);
+
+  // Waiters / Staff State
+  const [waiters, setWaiters] = useState<string[]>(() => {
+    if (Array.isArray(settings.pos?.waiters)) {
+      return settings.pos.waiters.filter(Boolean);
+    }
+    return [];
+  });
+  const [newWaiterInput, setNewWaiterInput] = useState<string>('');
+
+  const handleAddWaiter = () => {
+    const trimmed = newWaiterInput.trim();
+    if (!trimmed) return;
+    if (waiters.some(w => w.toLowerCase() === trimmed.toLowerCase())) {
+      alert(`Waiter "${trimmed}" is already added.`);
+      return;
+    }
+    setWaiters(prev => [...prev, trimmed]);
+    setNewWaiterInput('');
+  };
+
+  const handleRemoveWaiter = (nameToRemove: string) => {
+    setWaiters(prev => prev.filter(w => w !== nameToRemove));
+  };
 
   const [isScanningPrinters, setIsScanningPrinters] = useState<boolean>(false);
 
@@ -498,6 +522,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
         defaultPaymentMode,
         defaultTaxEnabled,
         taxRate: Number(taxRate) || 5,
+        waiters: waiters.map(w => w.trim()).filter(Boolean),
       },
       printer: {
         paperWidth: printerPaperWidth,
@@ -906,6 +931,75 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                   <span className="text-sm text-muted-foreground">%</span>
                 </div>
               </div>
+            </div>
+
+            {/* Waiters & Service Staff Configuration */}
+            <div className="pt-4 border-t border-border flex flex-col gap-3">
+              <div>
+                <label className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                  <Users className="w-4 h-4 text-blue-600" />
+                  <span>Waiters &amp; Service Staff</span>
+                </label>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Add waiter names to assign them to tables during POS billing and display their name on printed receipts.
+                </p>
+              </div>
+
+              {/* Add Waiter Input */}
+              <div className="flex items-center gap-2 max-w-md">
+                <input
+                  type="text"
+                  placeholder="Enter waiter name (e.g. Rahul, Suresh)"
+                  value={newWaiterInput}
+                  onChange={e => setNewWaiterInput(e.target.value)}
+                  onKeyDown={e => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddWaiter();
+                    }
+                  }}
+                  className="flex-1 border border-border rounded-lg px-3 py-2 bg-background text-foreground text-xs outline-none focus:border-primary font-medium"
+                />
+                <button
+                  type="button"
+                  onClick={handleAddWaiter}
+                  disabled={!newWaiterInput.trim()}
+                  className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-xs shrink-0 cursor-pointer"
+                >
+                  + Add Waiter
+                </button>
+              </div>
+
+              {/* Waiters Badges List */}
+              {waiters.length === 0 ? (
+                <div className="text-xs text-muted-foreground bg-muted/30 border border-dashed border-border rounded-xl p-3 flex items-center gap-2">
+                  <UserCheck className="w-4 h-4 text-muted-foreground/60 shrink-0" />
+                  <span>No waiters added yet. Add staff members above to quickly assign them at the POS counter.</span>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2 pt-1">
+                  {waiters.map(waiter => (
+                    <span
+                      key={waiter}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 text-xs font-bold shadow-2xs"
+                    >
+                      <User className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+                      <span>{waiter}</span>
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveWaiter(waiter)}
+                        className="text-blue-500 hover:text-red-600 p-0.5 rounded-full hover:bg-blue-100 dark:hover:bg-blue-900 transition-colors cursor-pointer"
+                        title={`Remove ${waiter}`}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </span>
+                  ))}
+                  <span className="text-[11px] text-muted-foreground font-mono ml-1">
+                    ({waiters.length} staff member{waiters.length === 1 ? '' : 's'})
+                  </span>
+                </div>
+              )}
             </div>
           </div>
         </section>
