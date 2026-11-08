@@ -13,7 +13,6 @@ import {
   X,
   Bell,
   Receipt,
-  Download,
   Clock,
   Printer,
   Zap,
@@ -23,40 +22,69 @@ import {
   Wifi,
   WifiOff,
   RefreshCw,
+  PanelLeftClose,
+  PanelLeft,
+  Keyboard,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
+import ZReportModal from '@/components/admin/ZReportModal';
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const isLoginPage = pathname === '/admin/login';
-  const [restaurantName, setRestaurantName] = useState('FlowPOS');
+  const [restaurantName, setRestaurantName] = useState('Chennai Thalappakattu');
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [isSidebarCollapsed, setIsSidebarCollapsed] = useState<boolean>(() => {
+    if (typeof window !== 'undefined') {
+      return localStorage.getItem('flowpos_sidebar_collapsed') === 'true';
+    }
+    return false;
+  });
   const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
   const [timeString, setTimeString] = useState<string>('');
   const [dateString, setDateString] = useState<string>('');
   const [syncState, setSyncState] = useState<OfflineSyncState>(() => offlineSyncEngine.getState());
   const [isSyncingManual, setIsSyncingManual] = useState(false);
+  const [isZReportOpen, setIsZReportOpen] = useState(false);
+  const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+
+  const toggleSidebar = useCallback(() => {
+    setIsSidebarCollapsed((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('flowpos_sidebar_collapsed', String(next));
+      }
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     const unsub = offlineSyncEngine.subscribe((st) => {
       setSyncState(st);
     });
 
-    getSettings().then((settings) => {
-      setRestaurantName(settings?.restaurantName?.trim() || 'FlowPOS');
-    }).catch(() => {});
+    getSettings()
+      .then((settings) => {
+        setRestaurantName(settings?.restaurantName?.trim() || 'Chennai Thalappakattu');
+      })
+      .catch(() => {});
 
     if (isLoginPage) return;
 
-    // Live clock update
+    // Live digital clock with monospace typography
     const updateTime = () => {
       const now = new Date();
-      setTimeString(now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-      setDateString(now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }));
+      setTimeString(
+        now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })
+      );
+      setDateString(
+        now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+      );
     };
     updateTime();
     const timeInterval = setInterval(updateTime, 1000);
@@ -65,7 +93,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       if (typeof document !== 'undefined' && document.hidden) return;
       try {
         const stats = await getOrderBadgeCount();
-        setPendingOrderCount(stats.pendingCount > 0 ? stats.pendingCount : (stats.newCount > 0 ? stats.newCount : (stats.totalCount > 0 ? stats.totalCount : 0)));
+        setPendingOrderCount(
+          stats.pendingCount > 0
+            ? stats.pendingCount
+            : stats.newCount > 0
+            ? stats.newCount
+            : stats.totalCount > 0
+            ? stats.totalCount
+            : 0
+        );
       } catch {
         // ignore
       }
@@ -86,6 +122,87 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
   }, [isLoginPage]);
 
+  // Global Keyboard Navigation Shortcuts Handler
+  useEffect(() => {
+    const handleGlobalShortcuts = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isInput =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      // Escape always closes any open modals
+      if (e.key === 'Escape') {
+        if (isShortcutsModalOpen) {
+          setIsShortcutsModalOpen(false);
+          e.preventDefault();
+          return;
+        }
+        if (isZReportOpen) {
+          setIsZReportOpen(false);
+          e.preventDefault();
+          return;
+        }
+        if (isMobileMenuOpen) {
+          setIsMobileMenuOpen(false);
+          e.preventDefault();
+          return;
+        }
+      }
+
+      // Sidebar collapse toggle: Ctrl+B or [ (when not in text input)
+      if ((e.ctrlKey && (e.key === 'b' || e.key === 'B')) || (!isInput && e.key === '[')) {
+        e.preventDefault();
+        toggleSidebar();
+        return;
+      }
+
+      // Help/Keyboard shortcuts modal: ? or Shift+/ (when not typing in an input)
+      if (!isInput && (e.key === '?' || (e.shiftKey && e.key === '/'))) {
+        e.preventDefault();
+        setIsShortcutsModalOpen((prev) => !prev);
+        return;
+      }
+
+      // F8: Z-Report modal trigger across entire admin
+      if (e.key === 'F8') {
+        e.preventDefault();
+        setIsZReportOpen((prev) => !prev);
+        return;
+      }
+
+      // Core view navigation: F1 / Alt+1, F2 / Alt+2, F3 / Alt+3, F4 / Alt+4
+      if (e.key === 'F1' || (e.altKey && (e.key === '1' || e.key === '!'))) {
+        e.preventDefault();
+        router.push('/admin');
+        return;
+      }
+
+      if (e.key === 'F2' || (e.altKey && (e.key === '2' || e.key === '@'))) {
+        e.preventDefault();
+        router.push('/admin/pos');
+        return;
+      }
+
+      if (e.key === 'F3' || (e.altKey && (e.key === '3' || e.key === '#'))) {
+        e.preventDefault();
+        router.push('/admin/orders');
+        return;
+      }
+
+      if (e.key === 'F4' || (e.altKey && (e.key === '4' || e.key === '$'))) {
+        e.preventDefault();
+        router.push('/admin/floor');
+        return;
+      }
+    };
+
+    window.addEventListener('keydown', handleGlobalShortcuts);
+    return () => window.removeEventListener('keydown', handleGlobalShortcuts);
+  }, [router, toggleSidebar, isShortcutsModalOpen, isZReportOpen, isMobileMenuOpen]);
+
   const handleManualSync = async () => {
     setIsSyncingManual(true);
     try {
@@ -101,10 +218,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   }, [pathname]);
 
   const navItems = [
-    { label: 'Dashboard', href: '/admin', icon: LayoutDashboard },
-    { label: 'Floor Plan', href: '/admin/floor', icon: LayoutGrid },
-    { label: 'POS Billing', href: '/admin/pos', icon: Calculator },
-    { label: 'Live Orders', href: '/admin/orders', icon: Bell, badge: pendingOrderCount },
+    { label: 'Dashboard', href: '/admin', icon: LayoutDashboard, shortcut: 'F1' },
+    { label: 'POS Billing', href: '/admin/pos', icon: Calculator, shortcut: 'F2' },
+    { label: 'Live Orders', href: '/admin/orders', icon: Bell, badge: pendingOrderCount, shortcut: 'F3' },
+    { label: 'Floor Plan', href: '/admin/floor', icon: LayoutGrid, shortcut: 'F4' },
     { label: 'Menu Items', href: '/admin/menu-items', icon: UtensilsCrossed },
     { label: 'Categories', href: '/admin/categories', icon: Tags },
     { label: 'Settings', href: '/admin/settings', icon: Settings2 },
@@ -116,15 +233,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   const getPageTitle = () => {
     switch (pathname) {
-      case '/admin': return { title: 'Operations Dashboard', icon: LayoutDashboard };
-      case '/admin/floor': return { title: 'Floor Manager', icon: LayoutGrid };
-      case '/admin/pos': return { title: 'POS Billing Terminal', icon: Receipt };
-      case '/admin/orders': return { title: 'Live Kitchen Orders', icon: Bell };
-      case '/admin/menu-items': return { title: 'Menu Items Catalog', icon: UtensilsCrossed };
-      case '/admin/categories': return { title: 'Menu Categories', icon: Tags };
-      case '/admin/settings': return { title: 'System & Hardware Settings', icon: Settings2 };
-      case '/admin/swiggy': return { title: 'Swiggy Restaurant Partner', icon: Receipt };
-      default: return { title: 'Console', icon: ShieldCheck };
+      case '/admin':
+        return { title: 'Operations Dashboard', icon: LayoutDashboard };
+      case '/admin/floor':
+        return { title: 'Floor Plan & Table Manager', icon: LayoutGrid };
+      case '/admin/pos':
+        return { title: 'POS Billing Terminal', icon: Receipt };
+      case '/admin/orders':
+        return { title: 'Live Kitchen Orders Queue', icon: Bell };
+      case '/admin/menu-items':
+        return { title: 'Menu Items Catalog', icon: UtensilsCrossed };
+      case '/admin/categories':
+        return { title: 'Menu Categories', icon: Tags };
+      case '/admin/settings':
+        return { title: 'System & Hardware Settings', icon: Settings2 };
+      case '/admin/swiggy':
+        return { title: 'Swiggy Restaurant Partner', icon: Receipt };
+      default:
+        return { title: 'Console', icon: ShieldCheck };
     }
   };
 
@@ -135,7 +261,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
   if (isLoginPage) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950">
+      <div className="min-h-screen bg-slate-900 text-slate-100 flex items-center justify-center p-4">
         {children}
       </div>
     );
@@ -146,27 +272,31 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     if (words.length >= 2) {
       return (words[0][0] + words[1][0]).toUpperCase();
     }
-    return name.substring(0, 2).toUpperCase() || 'MT';
+    return name.substring(0, 2).toUpperCase() || 'CT';
   };
 
   const pageInfo = getPageTitle();
   const PageIcon = pageInfo.icon;
 
   return (
-    <div className={`admin-theme flex bg-slate-50 dark:bg-slate-950 text-foreground selection:bg-blue-500/20 ${isFullscreenTerminal ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'}`}>
+    <div
+      className={`admin-theme flex bg-[#f8fafc] dark:bg-[#0b0f19] text-foreground font-sans selection:bg-[#c59b27]/30 selection:text-foreground ${
+        isFullscreenTerminal ? 'h-[100dvh] max-h-[100dvh] overflow-hidden' : 'min-h-screen'
+      }`}
+    >
       <AdminBackgroundPrinter />
 
-      {/* Top Mobile Header */}
-      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-card/90 backdrop-blur-md text-foreground border-b border-slate-200 dark:border-slate-800 z-40 flex items-center justify-between px-3 sm:px-4 shadow-xs">
+      {/* Top Mobile Header (Dark Slate/Navy Theme) */}
+      <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-[#0b132b] text-white border-b border-slate-800 z-40 flex items-center justify-between px-3 sm:px-4 shadow-sm">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-blue-600 text-white font-bold text-xs shadow-xs">
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#c59b27] text-slate-950 font-bold text-xs shadow-xs">
             {getInitials(restaurantName)}
           </div>
           <div className="min-w-0">
-            <span className="font-semibold text-xs sm:text-sm text-foreground truncate max-w-[130px] sm:max-w-[180px] block leading-tight">
+            <span className="font-semibold text-xs sm:text-sm text-white truncate max-w-[140px] sm:max-w-[200px] block leading-tight">
               {restaurantName}
             </span>
-            <span className="text-[10px] text-muted-foreground font-medium">FLOWPOS &bull; V2.0</span>
+            <span className="text-[10px] text-[#c59b27] font-semibold tracking-wider">FLOWPOS 3.0</span>
           </div>
         </div>
 
@@ -175,22 +305,22 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           {/* Mobile Network Pill */}
           <button
             onClick={handleManualSync}
-            className={`flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold border transition-all cursor-pointer ${
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold border transition-all cursor-pointer ${
               syncState.status === 'offline'
-                ? 'bg-amber-500/15 border-amber-500/30 text-amber-600 dark:text-amber-400'
+                ? 'bg-amber-500/20 border-amber-500/40 text-amber-300'
                 : syncState.pendingCount > 0
-                ? 'bg-blue-500/15 border-blue-500/30 text-blue-600 dark:text-blue-400'
-                : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400'
+                ? 'bg-blue-500/20 border-blue-500/40 text-blue-300'
+                : 'bg-emerald-500/15 border-emerald-500/30 text-emerald-300'
             }`}
-            title={syncState.status === 'offline' ? 'Offline Mode active. Tap to sync.' : 'Online'}
+            title={syncState.status === 'offline' ? 'Offline Mode active. Tap to sync.' : 'Cloud Synced'}
           >
             <span
               className={`w-1.5 h-1.5 rounded-full ${
                 syncState.status === 'offline'
-                  ? 'bg-amber-500 animate-pulse'
+                  ? 'bg-amber-400 animate-pulse'
                   : syncState.pendingCount > 0
-                  ? 'bg-blue-500 animate-pulse'
-                  : 'bg-emerald-500'
+                  ? 'bg-blue-400 animate-pulse'
+                  : 'bg-emerald-400'
               }`}
             />
             <span>{syncState.status === 'offline' ? 'Offline' : 'Online'}</span>
@@ -200,8 +330,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           {!isPOSPage && (
             <Link
               href="/admin/pos"
-              className="flex items-center gap-1 px-2.5 py-1.5 bg-blue-600 hover:bg-blue-700 text-white rounded-lg text-xs font-semibold shadow-xs active:scale-95 transition-all"
-              title="Open Counter POS"
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 rounded-lg text-xs font-semibold shadow-xs active:scale-95 transition-all"
+              title="Open POS Terminal (F2)"
             >
               <Zap className="w-3.5 h-3.5 fill-current" />
               <span className="text-[11px]">POS</span>
@@ -211,8 +341,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           {pendingOrderCount > 0 && (
             <Link
               href="/admin/orders"
-              className="flex items-center gap-1 px-2.5 py-1.5 bg-blue-50 text-blue-700 dark:bg-blue-950 dark:text-blue-300 border border-blue-200 dark:border-blue-800 rounded-lg text-xs font-bold active:scale-95 transition-all"
-              title="View Kitchen Queue"
+              className="flex items-center gap-1 px-2.5 py-1.5 bg-slate-800 text-amber-300 border border-slate-700 rounded-lg text-xs font-bold active:scale-95 transition-all"
+              title="View Kitchen Queue (F3)"
             >
               <Bell className="w-3.5 h-3.5" />
               <span className="font-mono text-[11px]">{pendingOrderCount}</span>
@@ -221,7 +351,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           <button
             onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-            className="p-2 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition-all cursor-pointer relative"
+            className="p-2 text-slate-300 hover:text-white hover:bg-slate-800 rounded-lg transition-all cursor-pointer relative"
             aria-label="Toggle navigation menu"
           >
             {isMobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -232,41 +362,79 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* Mobile Sidebar Overlay */}
       {isMobileMenuOpen && (
         <div
-          className="lg:hidden fixed inset-0 bg-black/40 backdrop-blur-xs z-40 transition-all duration-300"
+          className="lg:hidden fixed inset-0 bg-black/60 backdrop-blur-xs z-40 transition-all duration-300"
           onClick={() => setIsMobileMenuOpen(false)}
         />
       )}
 
-      {/* Modern FlowPOS Sidebar (240px) */}
-      <aside className={`
-        fixed inset-y-0 left-0 w-[240px] flex flex-col bg-card border-r border-slate-200 dark:border-slate-800 p-4 shadow-sm z-50
-        transition-transform duration-300 ease-in-out
-        ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
-      `}>
+      {/* Responsive Collapsible Sidebar Menu (60% Dark Slate & Navy Blue) */}
+      <aside
+        className={`
+          fixed inset-y-0 left-0 flex flex-col bg-[#0b132b] dark:bg-[#070d1e] text-slate-100 border-r border-slate-800/80 shadow-md z-50
+          transition-all duration-300 ease-in-out
+          ${isSidebarCollapsed ? 'w-[70px] p-2.5' : 'w-[245px] p-4'}
+          ${isMobileMenuOpen ? 'translate-x-0 w-[245px] p-4' : '-translate-x-full lg:translate-x-0'}
+        `}
+      >
         {/* Brand Header */}
-        <div className="flex items-center gap-3 pb-5 border-b border-slate-200 dark:border-slate-800">
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-blue-600 text-white font-bold text-sm shadow-xs">
-            {getInitials(restaurantName)}
-          </div>
-          <div className="min-w-0 flex-1">
-            <h1 className="text-sm font-semibold tracking-tight text-foreground truncate leading-tight">
-              {restaurantName}
-            </h1>
-            <p className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider mt-0.5">
-              FLOWPOS &bull; V2.0
-            </p>
-          </div>
+        <div className="flex items-center justify-between pb-4 border-b border-slate-800/80">
+          <Link
+            href="/admin"
+            className="flex items-center gap-3 min-w-0 group"
+            title="Chennai Thalappakattu - FlowPOS 3.0"
+          >
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#c59b27] text-slate-950 font-bold text-sm shadow-xs group-hover:scale-105 transition-transform">
+              {getInitials(restaurantName)}
+            </div>
+            {(!isSidebarCollapsed || isMobileMenuOpen) && (
+              <div className="min-w-0 flex-1">
+                <h1 className="text-sm font-semibold tracking-tight text-white truncate leading-tight">
+                  {restaurantName}
+                </h1>
+                <div className="flex items-center gap-1.5 mt-0.5">
+                  <span className="text-[10px] font-bold text-[#c59b27] tracking-wider uppercase">
+                    FLOWPOS 3.0
+                  </span>
+                  <span className="w-1 h-1 rounded-full bg-slate-600" />
+                  <span className="text-[10px] text-slate-400 font-medium">Enterprise</span>
+                </div>
+              </div>
+            )}
+          </Link>
+
+          {/* Desktop Sidebar Collapse Toggle Trigger */}
+          <button
+            onClick={toggleSidebar}
+            className="hidden lg:flex p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+            title={isSidebarCollapsed ? 'Expand sidebar ([ or Ctrl+B)' : 'Collapse sidebar ([ or Ctrl+B)'}
+            aria-label="Toggle sidebar collapse"
+          >
+            {isSidebarCollapsed ? (
+              <PanelLeft className="w-4 h-4 text-slate-300" />
+            ) : (
+              <PanelLeftClose className="w-4 h-4 text-slate-400" />
+            )}
+          </button>
         </div>
 
-        {/* Section Label: Operations & Menu */}
-        <div className="pt-6 pb-2 px-1">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-            Operations &amp; Menu
-          </span>
-        </div>
+        {/* Section Label: Operations */}
+        {(!isSidebarCollapsed || isMobileMenuOpen) ? (
+          <div className="pt-4 pb-2 px-1 flex items-center justify-between">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+              Operations &amp; Floor
+            </span>
+            <span className="text-[10px] text-slate-500 font-mono">v3.0</span>
+          </div>
+        ) : (
+          <div className="pt-3 pb-1 text-center">
+            <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
+              OPS
+            </span>
+          </div>
+        )}
 
         {/* Navigation Items */}
-        <nav className="flex flex-col gap-1 overflow-y-auto pb-4 flex-1">
+        <nav className="flex flex-col gap-1 overflow-y-auto pb-3 flex-1 no-scrollbar">
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = pathname === item.href;
@@ -274,31 +442,86 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Link
                 key={item.label}
                 href={item.href}
-                className={`group flex items-center justify-between px-3 py-2.5 rounded-lg text-sm transition-all cursor-pointer ${
+                title={`${item.label} ${item.shortcut ? `(${item.shortcut})` : ''}`}
+                className={`group flex items-center rounded-lg text-sm transition-all cursor-pointer relative ${
+                  isSidebarCollapsed && !isMobileMenuOpen
+                    ? 'justify-center p-2.5'
+                    : 'justify-between px-3 py-2.5'
+                } ${
                   isActive
-                    ? 'bg-blue-50 text-blue-600 dark:bg-blue-950/50 dark:text-blue-400 font-semibold'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-slate-900/60 font-normal'
+                    ? 'bg-[#172554] text-white font-semibold border-l-2 border-[#c59b27] shadow-xs'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/70 font-medium'
                 }`}
               >
-                <div className="flex items-center gap-3 min-w-0">
-                  <Icon className={`w-4 h-4 shrink-0 ${isActive ? 'text-blue-600 dark:text-blue-400' : 'text-slate-400 dark:text-slate-500 group-hover:text-slate-700 dark:group-hover:text-slate-300'}`} />
-                  <span className="truncate">{item.label}</span>
+                <div className={`flex items-center min-w-0 ${isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-3'}`}>
+                  <Icon
+                    className={`w-4 h-4 shrink-0 transition-colors ${
+                      isActive
+                        ? 'text-[#c59b27]'
+                        : 'text-slate-400 group-hover:text-slate-200'
+                    }`}
+                  />
+                  {(!isSidebarCollapsed || isMobileMenuOpen) && (
+                    <span className="truncate">{item.label}</span>
+                  )}
                 </div>
-                {item.badge !== undefined && item.badge > 0 && (
-                  <span className="flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-blue-600 text-white font-bold text-[10px] leading-none shrink-0 shadow-2xs">
-                    {item.badge}
-                  </span>
+
+                {/* Right side shortcut badge or notification count */}
+                {(!isSidebarCollapsed || isMobileMenuOpen) ? (
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {item.badge !== undefined && item.badge > 0 && (
+                      <span className="flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-[#c59b27] text-slate-950 font-bold text-[10px] leading-none shrink-0 shadow-xs">
+                        {item.badge}
+                      </span>
+                    )}
+                    {item.shortcut && (
+                      <span className="hidden group-hover:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400 bg-slate-800/80 border border-slate-700">
+                        {item.shortcut}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  item.badge !== undefined && item.badge > 0 && (
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#c59b27] ring-2 ring-[#0b132b]" />
+                  )
                 )}
               </Link>
             );
           })}
 
+          {/* Quick Z-Report Trigger in Sidebar */}
+          <button
+            onClick={() => setIsZReportOpen(true)}
+            title="Open Z-Reports (F8)"
+            className={`group flex items-center rounded-lg text-sm transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800/70 font-medium ${
+              isSidebarCollapsed && !isMobileMenuOpen
+                ? 'justify-center p-2.5'
+                : 'justify-between px-3 py-2.5'
+            }`}
+          >
+            <div className={`flex items-center min-w-0 ${isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-3'}`}>
+              <FileSpreadsheet className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-slate-200" />
+              {(!isSidebarCollapsed || isMobileMenuOpen) && (
+                <span className="truncate">Z-Reports</span>
+              )}
+            </div>
+            {(!isSidebarCollapsed || isMobileMenuOpen) && (
+              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400 bg-slate-800/80 border border-slate-700">
+                F8
+              </span>
+            )}
+          </button>
+
           {/* Online Aggregators Section */}
-          <div className="pt-5 pb-1 px-1">
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              Online Aggregators
-            </span>
-          </div>
+          {(!isSidebarCollapsed || isMobileMenuOpen) ? (
+            <div className="pt-4 pb-1 px-1">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
+                Delivery Channels
+              </span>
+            </div>
+          ) : (
+            <div className="pt-2 border-t border-slate-800/60 my-1" />
+          )}
 
           {aggregatorNavItems.map((item) => {
             const isActive = pathname === item.href;
@@ -306,68 +529,113 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Link
                 key={item.label}
                 href={item.href}
-                className={`group flex items-center justify-between px-3 py-2 rounded-lg text-sm transition-all cursor-pointer ${
+                title={item.label}
+                className={`group flex items-center rounded-lg text-sm transition-all cursor-pointer ${
+                  isSidebarCollapsed && !isMobileMenuOpen
+                    ? 'justify-center p-2.5'
+                    : 'justify-between px-3 py-2'
+                } ${
                   isActive
-                    ? 'bg-orange-500/15 text-orange-600 dark:text-orange-400 font-semibold border border-orange-500/30 shadow-xs'
-                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-100 hover:bg-slate-100/80 dark:hover:bg-slate-900/60'
+                    ? 'bg-amber-500/15 text-amber-300 font-semibold border border-amber-500/40 shadow-xs'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
                 }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0">
-                  <div className={`w-7 h-7 rounded-md font-bold text-xs flex items-center justify-center text-white shrink-0 transition-transform group-hover:scale-105 ${
-                    isActive ? 'bg-orange-600 shadow-sm' : 'bg-orange-500 shadow-2xs'
-                  }`}>
+                <div className={`flex items-center min-w-0 ${isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-2.5'}`}>
+                  <div
+                    className={`w-7 h-7 rounded-md font-bold text-xs flex items-center justify-center text-white shrink-0 ${
+                      isActive ? 'bg-amber-600 shadow-sm' : 'bg-amber-700/80 shadow-2xs'
+                    }`}
+                  >
                     S
                   </div>
-                  <div className="truncate min-w-0">
-                    <span className="block text-xs font-semibold leading-tight text-foreground">{item.label}</span>
-                    <span className="text-[10px] text-muted-foreground font-normal leading-tight block truncate">
-                      {item.desc}
-                    </span>
-                  </div>
+                  {(!isSidebarCollapsed || isMobileMenuOpen) && (
+                    <div className="truncate min-w-0">
+                      <span className="block text-xs font-semibold leading-tight text-white">
+                        {item.label}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-normal leading-tight block truncate">
+                        {item.desc}
+                      </span>
+                    </div>
+                  )}
                 </div>
-                <span className={`w-2 h-2 rounded-full shrink-0 ${isActive ? 'bg-orange-500 animate-pulse' : 'bg-orange-500/70'}`} />
+                {(!isSidebarCollapsed || isMobileMenuOpen) && (
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${
+                      isActive ? 'bg-amber-400 animate-pulse' : 'bg-amber-500/60'
+                    }`}
+                  />
+                )}
               </Link>
             );
           })}
         </nav>
 
         {/* Bottom Status & Utilities */}
-        <div className="mt-auto pt-4 flex flex-col gap-2.5 border-t border-slate-200 dark:border-slate-800">
-          {/* Print Spooler Status */}
-          <div className="px-3 py-2 rounded-lg bg-slate-100/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs text-muted-foreground">
-            <span className="flex items-center gap-1.5 font-medium">
-              <Printer className="w-3.5 h-3.5 text-slate-500" />
-              <span>Print Spooler</span>
-            </span>
-            <span className="font-semibold text-emerald-600 dark:text-emerald-400 text-xs">
-              &bull; Active
-            </span>
-          </div>
+        <div className="mt-auto pt-3 flex flex-col gap-2 border-t border-slate-800/80">
+          {(!isSidebarCollapsed || isMobileMenuOpen) && (
+            <>
+              {/* Print Spooler Status */}
+              <div className="px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-slate-800 flex items-center justify-between text-xs text-slate-300">
+                <span className="flex items-center gap-1.5 font-medium text-slate-300">
+                  <Printer className="w-3.5 h-3.5 text-slate-400" />
+                  <span className="text-[11px]">Print Spooler</span>
+                </span>
+                <span className="font-semibold text-emerald-400 text-[11px] flex items-center gap-1">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
+                  Active
+                </span>
+              </div>
 
-          {/* Storage & Sync Status Indicator */}
-          <div className="px-3 py-2 rounded-lg bg-slate-100/70 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
-            <span className="flex items-center gap-1.5 font-medium text-muted-foreground">
-              {syncState.status === 'offline' ? (
-                <WifiOff className="w-3.5 h-3.5 text-amber-500" />
-              ) : (
-                <Wifi className="w-3.5 h-3.5 text-emerald-500" />
-              )}
-              <span>{syncState.status === 'offline' ? 'Offline Store' : 'Cloud Sync'}</span>
-            </span>
-            {syncState.pendingCount > 0 ? (
-              <button
-                onClick={handleManualSync}
-                className="text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 hover:bg-amber-500/20 px-1.5 py-0.5 rounded cursor-pointer transition-all"
-                title="Pending offline queue. Click to sync."
-              >
-                {syncState.pendingCount} queued
-              </button>
-            ) : (
-              <span className="font-semibold text-emerald-600 dark:text-emerald-400 text-[11px]">
-                Ready
-              </span>
+              {/* Cloud Storage & Sync Indicator */}
+              <div className="px-2.5 py-1.5 rounded-lg bg-slate-900/80 border border-slate-800 flex items-center justify-between text-xs">
+                <span className="flex items-center gap-1.5 font-medium text-slate-300">
+                  {syncState.status === 'offline' ? (
+                    <WifiOff className="w-3.5 h-3.5 text-amber-400" />
+                  ) : (
+                    <Wifi className="w-3.5 h-3.5 text-emerald-400" />
+                  )}
+                  <span className="text-[11px]">
+                    {syncState.status === 'offline' ? 'Offline Local' : 'Cloud Sync'}
+                  </span>
+                </span>
+                {syncState.pendingCount > 0 ? (
+                  <button
+                    onClick={handleManualSync}
+                    className="text-[10px] font-bold text-amber-300 bg-amber-500/20 hover:bg-amber-500/30 px-1.5 py-0.5 rounded cursor-pointer transition-all"
+                    title="Click to sync queue"
+                  >
+                    {syncState.pendingCount} queued
+                  </button>
+                ) : (
+                  <span className="font-semibold text-emerald-400 text-[11px]">
+                    Ready
+                  </span>
+                )}
+              </div>
+            </>
+          )}
+
+          {/* Keyboard Shortcuts Trigger Button */}
+          <button
+            onClick={() => setIsShortcutsModalOpen(true)}
+            className={`w-full flex items-center rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition-all cursor-pointer ${
+              isSidebarCollapsed && !isMobileMenuOpen
+                ? 'justify-center p-2'
+                : 'gap-2 px-2.5 py-1.5 text-left'
+            }`}
+            title="Keyboard Shortcuts (?)"
+          >
+            <Keyboard className="w-3.5 h-3.5 shrink-0 text-[#c59b27]" />
+            {(!isSidebarCollapsed || isMobileMenuOpen) && (
+              <div className="flex items-center justify-between w-full">
+                <span>Shortcuts</span>
+                <span className="px-1.5 py-0.2 rounded text-[10px] font-mono text-slate-400 bg-slate-800">
+                  ?
+                </span>
+              </div>
             )}
-          </div>
+          </button>
 
           {/* Sign Out Session Button */}
           <button
@@ -376,77 +644,114 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               router.push('/admin/login');
               router.refresh();
             }}
-            className="w-full flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30 transition-all text-left cursor-pointer"
+            className={`w-full flex items-center rounded-lg text-xs font-medium text-slate-400 hover:text-red-400 hover:bg-red-950/30 transition-all cursor-pointer ${
+              isSidebarCollapsed && !isMobileMenuOpen
+                ? 'justify-center p-2'
+                : 'gap-2 px-2.5 py-1.5 text-left'
+            }`}
+            title="Sign Out Session"
           >
             <LogOut className="w-3.5 h-3.5 shrink-0" />
-            <span>Sign Out Session</span>
+            {(!isSidebarCollapsed || isMobileMenuOpen) && <span>Sign Out</span>}
           </button>
 
-          {/* Attribution */}
-          <div className="pt-2 text-center border-t border-slate-100 dark:border-slate-800/80">
-            <p className="text-[11px] text-muted-foreground">
-              Designed &amp; Developed by{' '}
-              <a
-                href="https://mohidul-hq.me/"
-                target="_blank"
-                rel="noopener noreferrer"
-                className="font-medium text-foreground hover:text-blue-600 transition-colors underline underline-offset-2"
-              >
-                Mohidul
-              </a>
-            </p>
-          </div>
+          {/* Footer Branding */}
+          {(!isSidebarCollapsed || isMobileMenuOpen) && (
+            <div className="pt-2 text-center border-t border-slate-800/60">
+              <p className="text-[10px] text-slate-500">
+                FlowPOS 3.0 &bull; Chennai Thalappakattu
+              </p>
+            </div>
+          )}
         </div>
       </aside>
 
-      {/* Main Wrapper */}
-      <div className={`flex-1 lg:ml-[240px] flex flex-col ${
-        isFullscreenTerminal
-          ? 'h-[100dvh] max-h-[100dvh] overflow-hidden min-h-0'
-          : 'min-h-screen'
-      }`}>
-        {/* Desktop Header */}
+      {/* Main Content Shell with Dynamic Responsive Margin */}
+      <div
+        className={`flex-1 flex flex-col transition-all duration-300 ${
+          isSidebarCollapsed ? 'lg:ml-[70px]' : 'lg:ml-[245px]'
+        } ${
+          isFullscreenTerminal
+            ? 'h-[100dvh] max-h-[100dvh] overflow-hidden min-h-0'
+            : 'min-h-screen'
+        }`}
+      >
+        {/* Desktop Header Bar (60-30-10 Enterprise Aesthetic) */}
         {!isFullscreenTerminal && (
-          <header className="hidden lg:flex sticky top-0 z-30 h-16 bg-card border-b border-slate-200 dark:border-slate-800 px-8 items-center justify-between shadow-2xs transition-all">
+          <header className="hidden lg:flex sticky top-0 z-30 h-16 bg-white dark:bg-[#0b132b] border-b border-slate-200 dark:border-slate-800 px-6 items-center justify-between shadow-xs transition-colors">
+            {/* Left: Breadcrumbs & Page Icon */}
             <div className="flex items-center gap-3">
-              <div className="p-2 rounded-lg bg-muted text-foreground">
-                <PageIcon className="w-4 h-4 text-muted-foreground" />
+              <button
+                onClick={toggleSidebar}
+                className="p-2 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                title={isSidebarCollapsed ? 'Expand sidebar ([ or Ctrl+B)' : 'Collapse sidebar ([ or Ctrl+B)'}
+              >
+                {isSidebarCollapsed ? (
+                  <PanelLeft className="w-4 h-4" />
+                ) : (
+                  <PanelLeftClose className="w-4 h-4" />
+                )}
+              </button>
+
+              <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300">
+                <PageIcon className="w-4 h-4 text-[#c59b27]" />
               </div>
+
               <div className="flex items-center gap-2 text-sm">
-                <span className="text-muted-foreground font-normal">{restaurantName}</span>
-                <ChevronRight className="w-3.5 h-3.5 text-muted-foreground" />
-                <span className="font-semibold text-foreground">{pageInfo.title}</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">
+                  {restaurantName}
+                </span>
+                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
+                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                  {pageInfo.title}
+                </span>
               </div>
             </div>
 
-            <div className="flex items-center gap-3">
-              {/* Swiggy Status Pill */}
+            {/* Right: Controls & CTAs */}
+            <div className="flex items-center gap-2.5">
+              {/* Keyboard Shortcuts Trigger Button */}
               <button
-                type="button"
-                onClick={() => router.push('/admin/swiggy')}
-                className="flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium text-orange-600 dark:text-orange-400 border border-orange-200 dark:border-orange-800/60 hover:bg-orange-50 dark:hover:bg-orange-950/40 transition-all cursor-pointer"
-                title="Switch to Swiggy Partner"
+                onClick={() => setIsShortcutsModalOpen(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="View All Keyboard Shortcuts (?)"
               >
-                <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
-                <span>Swiggy</span>
+                <Keyboard className="w-3.5 h-3.5 text-[#c59b27]" />
+                <span className="hidden xl:inline">Shortcuts</span>
+                <span className="font-mono text-[10px] bg-slate-200 dark:bg-slate-800 px-1 py-0.2 rounded text-slate-600 dark:text-slate-400">
+                  ?
+                </span>
+              </button>
+
+              {/* Z-Report Quick Trigger */}
+              <button
+                onClick={() => setIsZReportOpen(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="Open Daily Z-Reports (F8)"
+              >
+                <FileSpreadsheet className="w-3.5 h-3.5 text-slate-500" />
+                <span>Z-Report</span>
+                <span className="font-mono text-[10px] bg-slate-200 dark:bg-slate-800 px-1 py-0.2 rounded text-slate-600 dark:text-slate-400">
+                  F8
+                </span>
               </button>
 
               {/* Real-time Network & Offline Status Indicator */}
               <button
                 onClick={handleManualSync}
-                className={`flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium border transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
                   syncState.status === 'offline'
-                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/20'
+                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20'
                     : syncState.pendingCount > 0
-                    ? 'bg-blue-500/10 border-blue-500/30 text-blue-600 dark:text-blue-400 hover:bg-blue-500/20'
-                    : 'bg-emerald-500/10 border-emerald-500/20 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20'
+                    ? 'bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-400 hover:bg-blue-500/20'
+                    : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/20'
                 }`}
                 title={
                   syncState.status === 'offline'
-                    ? 'Operating Offline. Click to test connection and sync pending queue.'
+                    ? 'Operating Offline. Click to sync pending queue.'
                     : syncState.pendingCount > 0
-                    ? 'Syncing offline orders to server...'
-                    : 'Connected to server • Cloud synchronization active'
+                    ? 'Syncing offline orders...'
+                    : 'Cloud sync active & connected'
                 }
               >
                 {isSyncingManual ? (
@@ -464,30 +769,36 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 )}
                 <span className="font-medium text-[11px]">
                   {syncState.status === 'offline'
-                    ? `Offline${syncState.pendingCount > 0 ? ` (${syncState.pendingCount} queued)` : ''}`
+                    ? `Offline${syncState.pendingCount > 0 ? ` (${syncState.pendingCount})` : ''}`
                     : syncState.pendingCount > 0
                     ? `Syncing (${syncState.pendingCount})`
                     : 'Online'}
                 </span>
               </button>
 
-              {/* Live Clock Badge */}
+              {/* Live Digital Clock Badge */}
               {timeString && (
-                <div className="flex items-center gap-1.5 px-3 py-1 rounded-md border border-slate-200 dark:border-slate-800 text-xs font-normal text-muted-foreground">
-                  <Clock className="w-3.5 h-3.5 text-muted-foreground" />
-                  <span className="font-mono text-foreground font-medium">{timeString}</span>
+                <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-normal text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/60">
+                  <Clock className="w-3.5 h-3.5 text-slate-400" />
+                  <span className="font-mono text-slate-800 dark:text-slate-200 font-semibold">
+                    {timeString}
+                  </span>
                   <span>&bull;</span>
                   <span>{dateString}</span>
                 </div>
               )}
 
-              {/* Quick POS Button */}
+              {/* Primary Reserved Muted Gold CTA: Counter POS (F2) */}
               <Link
                 href="/admin/pos"
-                className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium px-3.5 py-1.5 rounded-lg text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
+                className="flex items-center gap-1.5 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 font-bold px-3.5 py-1.5 rounded-lg text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
+                title="Open POS Billing Terminal (F2)"
               >
                 <Zap className="w-3.5 h-3.5 fill-current" />
-                <span>Counter POS</span>
+                <span>POS Billing</span>
+                <span className="font-mono text-[10px] bg-slate-950/20 px-1 py-0.2 rounded">
+                  F2
+                </span>
               </Link>
             </div>
           </header>
@@ -499,7 +810,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <div className="flex items-center gap-2">
               <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>
-                <strong>Offline Mode Active:</strong> FlowPOS is storing all orders and actions safely in local memory. Everything will auto-sync once connection returns.
+                <strong>Offline Mode Active:</strong> FlowPOS is storing orders safely in local memory. Orders will auto-sync upon reconnection.
               </span>
             </div>
             <button
@@ -511,31 +822,123 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
         )}
 
-        {/* Page Content Area */}
-        <main className={`flex-1 transition-all box-border flex flex-col ${
-          isFullscreenTerminal
-            ? 'h-[calc(100dvh-4rem)] lg:h-full mt-16 lg:mt-0 p-0 overflow-hidden min-h-0'
-            : 'p-4 sm:p-6 lg:p-6 pt-20 lg:pt-6 justify-between'
-        }`}>
-          <div className={`w-full ${
+        {/* Page Content Area (30% Clean Grey/White Cards Layout) */}
+        <main
+          className={`flex-1 transition-all box-border flex flex-col ${
             isFullscreenTerminal
-              ? 'w-full flex-1 flex flex-col h-full min-h-0 overflow-hidden'
-              : isOrdersPage
-              ? 'w-full max-w-none flex-1'
-              : 'max-w-[1400px] mx-auto overflow-x-hidden flex-1'
-          }`}>
+              ? 'h-[calc(100dvh-4rem)] lg:h-full mt-16 lg:mt-0 p-0 overflow-hidden min-h-0'
+              : 'p-4 sm:p-6 lg:p-6 pt-20 lg:pt-6 justify-between'
+          }`}
+        >
+          <div
+            className={`w-full ${
+              isFullscreenTerminal
+                ? 'w-full flex-1 flex flex-col h-full min-h-0 overflow-hidden'
+                : isOrdersPage
+                ? 'w-full max-w-none flex-1'
+                : 'max-w-[1440px] mx-auto overflow-x-hidden flex-1'
+            }`}
+          >
             {children}
           </div>
 
           {!isFullscreenTerminal && (
-            <footer className="mt-8 pt-4 pb-2 border-t border-slate-200/60 dark:border-slate-800/60 text-center">
-              <p className="text-xs text-muted-foreground">
-                FlowPOS for {restaurantName} &bull; v2.0
+            <footer className="mt-8 pt-4 pb-2 border-t border-slate-200/80 dark:border-slate-800/80 text-center">
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                FlowPOS 3.0 &bull; {restaurantName} &bull; Enterprise Restaurant Management
               </p>
             </footer>
           )}
         </main>
       </div>
+
+      {/* Global Z-Report Modal */}
+      <ZReportModal
+        isOpen={isZReportOpen}
+        onClose={() => setIsZReportOpen(false)}
+        restaurantName={restaurantName}
+      />
+
+      {/* Global Keyboard Shortcuts Cheatsheet Modal */}
+      {isShortcutsModalOpen && (
+        <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white dark:bg-[#131b2e] border border-slate-200 dark:border-slate-800 rounded-xl max-w-xl w-full p-5 shadow-xl animate-in fade-in zoom-in-95 duration-150">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-[#c59b27]/15 text-[#c59b27]">
+                  <Keyboard className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
+                    Keyboard Navigation Shortcuts
+                  </h3>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Execute core restaurant operations without touching the mouse
+                  </p>
+                </div>
+              </div>
+              <button
+                onClick={() => setIsShortcutsModalOpen(false)}
+                className="p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="py-3 grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-[60vh] overflow-y-auto text-xs">
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <span className="font-medium text-slate-700 dark:text-slate-300">Operations Dashboard</span>
+                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">F1 / Alt+1</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <span className="font-medium text-slate-700 dark:text-slate-300">POS Billing Screen</span>
+                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-[#c59b27] text-slate-950">F2 / Alt+2</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <span className="font-medium text-slate-700 dark:text-slate-300">Kitchen Orders Queue</span>
+                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">F3 / Alt+3</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <span className="font-medium text-slate-700 dark:text-slate-300">Floor Plan &amp; Tables</span>
+                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">F4 / Alt+4</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <span className="font-medium text-slate-700 dark:text-slate-300">Search Menu Items</span>
+                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">/ or F3</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <span className="font-medium text-slate-700 dark:text-slate-300">Complete &amp; Print Bill</span>
+                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-[#c59b27] text-slate-950">F9 / Enter</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <span className="font-medium text-slate-700 dark:text-slate-300">Daily Z-Report</span>
+                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">F8</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <span className="font-medium text-slate-700 dark:text-slate-300">Toggle Sidebar Menu</span>
+                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">[ or Ctrl+B</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <span className="font-medium text-slate-700 dark:text-slate-300">Send KOT to Kitchen</span>
+                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">F4</span>
+              </div>
+              <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                <span className="font-medium text-slate-700 dark:text-slate-300">Close Modal / Dismiss</span>
+                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">Esc</span>
+              </div>
+            </div>
+
+            <div className="pt-3 border-t border-slate-200 dark:border-slate-800 flex justify-end">
+              <button
+                onClick={() => setIsShortcutsModalOpen(false)}
+                className="px-4 py-1.5 rounded-lg bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 font-bold text-xs cursor-pointer"
+              >
+                Got It
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

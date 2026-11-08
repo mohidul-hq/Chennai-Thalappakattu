@@ -199,9 +199,9 @@ export default function TableQrModal({
     // Direct WhatsApp share fallback with download link and menu ordering link
     const posterDownloadUrl = `${origin}/api/admin/table-qr-poster?table=${item.tableNum}&download=1`;
     const message =
-      `🍽️ *${restaurantName} - Table ${item.formattedTable}*\n\n` +
-      `⚡ *Scan to Order Customer Link:*\n${item.url}\n\n` +
-      `🖼️ *Download Printable Standee Poster (HD):*\n${posterDownloadUrl}`;
+      `*${restaurantName} - Table ${item.formattedTable}*\n\n` +
+      `*Scan to Order Customer Link:*\n${item.url}\n\n` +
+      `*Download Printable Standee Poster (HD):*\n${posterDownloadUrl}`;
 
     window.open(`https://api.whatsapp.com/send?text=${encodeURIComponent(message)}`, '_blank');
   };

@@ -9,14 +9,13 @@ import {
   RotateCcw,
   Clock,
   Calendar,
-  IndianRupee,
-  Receipt,
-  CheckCircle2,
   AlertTriangle,
   ChevronDown,
   ChevronUp,
   Banknote,
   QrCode,
+  CreditCard,
+  FileText,
 } from 'lucide-react';
 import { get7DayZReports, resetDailyShift } from '@/app/actions';
 import { type DailyReportSummary } from '@/lib/reports';
@@ -33,7 +32,7 @@ interface ZReportModalProps {
 export default function ZReportModal({
   isOpen,
   onClose,
-  restaurantName = 'Hotel POS',
+  restaurantName = 'Chennai Thalappakattu',
   onShiftReset,
   onToast,
 }: ZReportModalProps) {
@@ -122,48 +121,101 @@ export default function ZReportModal({
     }
   };
 
-  const todayReport = reports[0];
   const total7DayRevenue = reports.reduce((acc, r) => acc + (r.totalRevenue || 0), 0);
   const total7DayOrders = reports.reduce((acc, r) => acc + (r.totalOrders || 0), 0);
+  const total7DayCash = reports.reduce((acc, r) => acc + (r.cashRevenue || 0), 0);
+  const total7DayUPI = reports.reduce((acc, r) => acc + (r.upiRevenue || 0), 0);
+  const total7DayCard = reports.reduce((acc, r) => acc + (r.cardRevenue || 0), 0);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-background/80 backdrop-blur-md animate-[fadeIn_0.2s_ease-out]">
-      <div className="w-full max-w-[800px] max-h-[92vh] bg-card border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden">
-        
-        {/* Header */}
-        <div className="px-5 py-4 border-b border-border flex items-center justify-between bg-muted/30">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-xs font-sans">
+      <div className="w-full max-w-5xl max-h-[92vh] bg-white dark:bg-[#131b2e] border border-slate-200 dark:border-slate-800 rounded-xl shadow-2xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150">
+        {/* Header (60% Dark Slate & Navy Theme) */}
+        <div className="px-6 py-4 bg-[#0b132b] text-white flex items-center justify-between border-b border-slate-800">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center border border-emerald-500/20">
+            <div className="w-10 h-10 rounded-lg bg-[#c59b27] text-slate-950 flex items-center justify-center font-bold shadow-xs">
               <FileSpreadsheet className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
-                <span>Z-Reports & Daily Shift Audit</span>
-                <span className="text-[10px] font-bold uppercase tracking-wider bg-primary/10 text-primary px-2 py-0.5 rounded-full border border-primary/20">
-                  Last 7 Days
+              <div className="flex items-center gap-2">
+                <h2 className="text-base sm:text-lg font-bold tracking-tight text-white">
+                  Z-Reports &amp; Daily Shift Audit
+                </h2>
+                <span className="text-[10px] font-bold uppercase tracking-wider bg-[#c59b27]/20 text-[#c59b27] border border-[#c59b27]/40 px-2 py-0.5 rounded-md">
+                  7-Day Cycle
                 </span>
-              </h2>
-              <p className="text-xs text-muted-foreground flex items-center gap-1.5 mt-0.5">
-                <Clock className="w-3.5 h-3.5" />
-                <span>Auto-rolls at <strong>2:00 AM nightly</strong> • Stored permanently in server DB</span>
+              </div>
+              <p className="text-xs text-slate-400 flex items-center gap-1.5 mt-0.5">
+                <Clock className="w-3.5 h-3.5 text-slate-500" />
+                <span>
+                  {restaurantName} &bull; Auto-rolls daily at 2:00 AM &bull; Archived permanently
+                </span>
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
-            className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            title="Close (Esc)"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
-        {/* Action Bar */}
-        <div className="px-5 py-3 border-b border-border/70 bg-background flex items-center justify-between gap-3 flex-wrap">
+        {/* Top Summary KPI Cards (30% Clean Grey/White Cards with 10% Muted Gold) */}
+        <div className="p-4 sm:p-5 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="bg-white dark:bg-[#18233a] p-3 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs">
+            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">
+              7-Day Net Revenue
+            </span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-[#c59b27] mt-1 block">
+              ₹{Math.round(total7DayRevenue).toLocaleString('en-IN')}
+            </span>
+            <span className="text-[10px] text-slate-400 mt-0.5 block">Across all shifts</span>
+          </div>
+
+          <div className="bg-white dark:bg-[#18233a] p-3 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs">
+            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">
+              Audited Orders
+            </span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
+              {total7DayOrders}
+            </span>
+            <span className="text-[10px] text-slate-400 mt-0.5 block">Completed &amp; Settled</span>
+          </div>
+
+          <div className="bg-white dark:bg-[#18233a] p-3 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs">
+            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">
+              Cash vs UPI Split
+            </span>
+            <div className="text-sm font-bold font-mono text-slate-900 dark:text-slate-100 mt-1">
+              ₹{Math.round(total7DayCash).toLocaleString('en-IN')}{' '}
+              <span className="text-xs text-slate-400 font-normal">/</span>{' '}
+              ₹{Math.round(total7DayUPI).toLocaleString('en-IN')}
+            </div>
+            <span className="text-[10px] text-slate-400 mt-0.5 block">Cash / UPI Total</span>
+          </div>
+
+          <div className="bg-white dark:bg-[#18233a] p-3 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">
+              Card Terminal Total
+            </span>
+            <span className="text-xl sm:text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
+              ₹{Math.round(total7DayCard).toLocaleString('en-IN')}
+            </span>
+            <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium block">
+              Reconciled
+            </span>
+          </div>
+        </div>
+
+        {/* Global Action Bar with Triggers */}
+        <div className="px-5 py-3 border-b border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2e] flex items-center justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-2">
             <a
               href="/api/admin/reports/download?date=7days"
               download
-              className="inline-flex items-center gap-2 px-3.5 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-bold shadow-sm transition-all active:scale-95 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 rounded-lg text-xs font-bold shadow-xs transition-all active:scale-95 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>Download 7-Day Audit (.CSV)</span>
@@ -172,37 +224,37 @@ export default function ZReportModal({
             <button
               onClick={() => setShowConfirmReset(true)}
               disabled={isResetting}
-              className="inline-flex items-center gap-1.5 px-3 py-2 bg-muted hover:bg-muted/80 text-foreground border border-border rounded-xl text-xs font-semibold transition-all active:scale-95 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 rounded-lg text-xs font-semibold transition-all active:scale-95 cursor-pointer"
               title="Manually close day shift and roll to new day"
             >
               <RotateCcw className={`w-3.5 h-3.5 text-amber-500 ${isResetting ? 'animate-spin' : ''}`} />
-              <span>Reset & Close Shift Now</span>
+              <span>Reset &amp; Close Shift Now</span>
             </button>
           </div>
 
-          <div className="text-right text-xs">
-            <span className="text-muted-foreground">7-Day Total: </span>
-            <strong className="text-foreground text-sm font-bold">₹{total7DayRevenue.toLocaleString('en-IN')}</strong>
-            <span className="text-muted-foreground font-mono text-[11px] ml-1">({total7DayOrders} orders)</span>
+          <div className="text-xs text-slate-500 dark:text-slate-400">
+            Click any row to expand dish-level item sales breakdown
           </div>
         </div>
 
-        {/* Confirmation Modal Overlay */}
+        {/* Shift Reset Confirmation Banner */}
         {showConfirmReset && (
-          <div className="p-4 bg-amber-500/10 border-b border-amber-500/20 flex items-center justify-between gap-4">
+          <div className="p-4 bg-amber-500/10 border-b border-amber-500/30 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <AlertTriangle className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0" />
               <div className="text-xs">
-                <strong className="text-foreground block">Are you sure you want to close and reset today's shift?</strong>
-                <span className="text-muted-foreground">
-                  Today's totals will be permanently archived into daily reports, and the operational dashboard will start fresh for the next shift.
+                <strong className="text-slate-900 dark:text-slate-100 block">
+                  Close and archive current daily shift?
+                </strong>
+                <span className="text-slate-600 dark:text-slate-400">
+                  Current shift totals will be permanently archived into daily reports, and operational counters will reset fresh for the next shift.
                 </span>
               </div>
             </div>
             <div className="flex items-center gap-2 shrink-0">
               <button
                 onClick={() => setShowConfirmReset(false)}
-                className="px-3 py-1.5 rounded-lg border border-border text-xs font-semibold hover:bg-muted cursor-pointer"
+                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
                 Cancel
               </button>
@@ -210,170 +262,184 @@ export default function ZReportModal({
                 onClick={handleManualReset}
                 className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs cursor-pointer"
               >
-                Yes, Reset Now
+                Yes, Close Shift
               </button>
             </div>
           </div>
         )}
 
-        {/* Scrollable List of Last 7 Days */}
-        <div className="flex-1 overflow-y-auto p-5 space-y-3">
+        {/* Clean Enterprise Data Table */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
           {isLoading ? (
-            <div className="py-12 flex flex-col items-center justify-center gap-3 text-muted-foreground">
-              <div className="w-8 h-8 border-3 border-primary/20 border-t-primary rounded-full animate-spin" />
-              <span className="text-xs">Generating 7-day financial audit...</span>
+            <div className="py-16 flex flex-col items-center justify-center gap-3 text-slate-400">
+              <div className="w-8 h-8 border-2 border-[#c59b27]/30 border-t-[#c59b27] rounded-full animate-spin" />
+              <span className="text-xs font-medium">Loading shift audit data...</span>
             </div>
           ) : reports.length === 0 ? (
-            <div className="py-12 text-center text-muted-foreground text-xs">
+            <div className="py-16 text-center text-slate-400 text-xs">
               No historical reports found yet.
             </div>
           ) : (
-            reports.map((report, idx) => {
-              const isToday = idx === 0;
-              const isExpanded = expandedDate === report.dateKey;
+            <div className="border border-slate-200 dark:border-slate-800 rounded-lg overflow-hidden bg-white dark:bg-[#18233a] shadow-xs">
+              <table className="w-full text-left text-xs border-collapse">
+                <thead>
+                  <tr className="bg-[#0b132b] text-white border-b border-slate-800 font-semibold uppercase text-[11px] tracking-wider">
+                    <th className="py-3 px-3.5">Date &amp; Shift</th>
+                    <th className="py-3 px-3">Orders</th>
+                    <th className="py-3 px-3">Gross Sales</th>
+                    <th className="py-3 px-3">Cash</th>
+                    <th className="py-3 px-3">UPI</th>
+                    <th className="py-3 px-3">Card</th>
+                    <th className="py-3 px-3">GST Tax</th>
+                    <th className="py-3 px-3 text-right">Download &amp; Print</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-800/80">
+                  {reports.map((report, idx) => {
+                    const isToday = idx === 0;
+                    const isExpanded = expandedDate === report.dateKey;
 
-              return (
-                <div
-                  key={report.dateKey}
-                  className={`border rounded-xl overflow-hidden transition-all ${
-                    isToday
-                      ? 'border-emerald-500/40 bg-emerald-50/20 dark:bg-emerald-950/10'
-                      : 'border-border bg-card'
-                  }`}
-                >
-                  {/* Row Header */}
-                  <div
-                    onClick={() => setExpandedDate(isExpanded ? null : report.dateKey)}
-                    className="p-3.5 flex items-center justify-between gap-3 cursor-pointer select-none hover:bg-muted/40 transition-colors"
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className="flex flex-col text-left">
-                        <div className="flex items-center gap-2">
-                          <span className="font-bold text-sm text-foreground">{report.formattedDate}</span>
-                          {isToday && (
-                            <span className="text-[10px] font-extrabold uppercase tracking-wider bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 px-2 py-0.2 rounded-full">
-                              Live Shift
+                    return (
+                      <tr
+                        key={report.dateKey}
+                        className={`transition-colors ${
+                          isToday
+                            ? 'bg-amber-500/[0.04] dark:bg-[#c59b27]/[0.05]'
+                            : 'hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                        }`}
+                      >
+                        <td className="py-3 px-3.5 font-medium">
+                          <button
+                            type="button"
+                            onClick={() => setExpandedDate(isExpanded ? null : report.dateKey)}
+                            className="flex items-center gap-2 text-left cursor-pointer group"
+                          >
+                            <span className="font-bold text-slate-900 dark:text-slate-100 group-hover:text-[#c59b27]">
+                              {report.formattedDate}
                             </span>
-                          )}
-                          {report.isAutoClosed && (
-                            <span className="text-[10px] text-muted-foreground font-mono">
-                              2:00 AM Auto-Closed
-                            </span>
-                          )}
-                        </div>
-                        <span className="text-[11px] text-muted-foreground">
-                          {report.totalOrders} Orders ({report.dineInOrders} Dine-in, {report.takeawayOrders} Takeaway)
-                        </span>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3">
-                      {/* Financial Badges */}
-                      <div className="flex items-center gap-2 text-xs">
-                        <span className="font-extrabold text-sm text-foreground">
-                          ₹{report.totalRevenue.toLocaleString('en-IN')}
-                        </span>
-                        <div className="hidden sm:flex items-center gap-1.5 text-[11px]">
-                          <span className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-2 py-0.5 rounded font-mono inline-flex items-center gap-1">
-                            <Banknote className="w-3 h-3" /> ₹{report.cashRevenue}
+                            {isToday && (
+                              <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-1.5 py-0.2 rounded">
+                                Active Shift
+                              </span>
+                            )}
+                            {report.isAutoClosed && (
+                              <span className="text-[10px] text-slate-400 font-mono">
+                                (Auto)
+                              </span>
+                            )}
+                            <div className="text-slate-400 group-hover:text-slate-600 dark:group-hover:text-slate-200">
+                              {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+                            </div>
+                          </button>
+                        </td>
+                        <td className="py-3 px-3 text-slate-700 dark:text-slate-300 font-mono">
+                          <span className="font-bold">{report.totalOrders}</span>
+                          <span className="text-[10px] text-slate-400 block">
+                            {report.dineInOrders} Dine &bull; {report.takeawayOrders} Take
                           </span>
-                          <span className="bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/30 px-2 py-0.5 rounded font-mono inline-flex items-center gap-1">
-                            <QrCode className="w-3 h-3" /> ₹{report.upiRevenue}
-                          </span>
-                        </div>
-                      </div>
+                        </td>
+                        <td className="py-3 px-3 font-mono font-bold text-slate-900 dark:text-slate-100">
+                          ₹{Math.round(report.totalRevenue).toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-slate-700 dark:text-slate-300">
+                          ₹{Math.round(report.cashRevenue).toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-slate-700 dark:text-slate-300">
+                          ₹{Math.round(report.upiRevenue).toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-slate-700 dark:text-slate-300">
+                          ₹{Math.round(report.cardRevenue).toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 px-3 font-mono text-slate-600 dark:text-slate-400">
+                          ₹{Math.round(report.totalTax).toLocaleString('en-IN')}
+                        </td>
+                        <td className="py-3 px-3 text-right">
+                          <div className="flex items-center justify-end gap-1.5">
+                            {/* Clear Download Trigger */}
+                            <a
+                              href={`/api/admin/reports/download?date=${report.dateKey}`}
+                              download
+                              className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 transition-colors cursor-pointer"
+                              title="Download Daily CSV Trigger"
+                            >
+                              <Download className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                            </a>
 
-                      {/* Expand Chevron */}
-                      <div className="p-1 text-muted-foreground">
-                        {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Expanded Details */}
-                  {isExpanded && (
-                    <div className="p-4 border-t border-border/70 bg-muted/10 space-y-4 text-xs">
-                      {/* Metrics Grid */}
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                        <div className="p-2.5 bg-background rounded-lg border border-border">
-                          <span className="text-muted-foreground text-[11px] block">Cash Collected</span>
-                          <strong className="text-foreground text-sm font-bold">₹{report.cashRevenue.toFixed(2)}</strong>
-                        </div>
-                        <div className="p-2.5 bg-background rounded-lg border border-border">
-                          <span className="text-muted-foreground text-[11px] block">UPI / QR Payment</span>
-                          <strong className="text-foreground text-sm font-bold">₹{report.upiRevenue.toFixed(2)}</strong>
-                        </div>
-                        <div className="p-2.5 bg-background rounded-lg border border-border">
-                          <span className="text-muted-foreground text-[11px] block">Card Payment</span>
-                          <strong className="text-foreground text-sm font-bold">₹{report.cardRevenue.toFixed(2)}</strong>
-                        </div>
-                        <div className="p-2.5 bg-background rounded-lg border border-border">
-                          <span className="text-muted-foreground text-[11px] block">Taxes & Discounts</span>
-                          <span className="text-foreground font-medium block">
-                            Tax: ₹{report.totalTax.toFixed(2)} | Disc: ₹{report.totalDiscount.toFixed(2)}
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Items Sold */}
-                      {report.itemsSold.length > 0 && (
-                        <div>
-                          <span className="font-bold text-[11px] uppercase tracking-wider text-muted-foreground block mb-1.5">
-                            Items Sold Breakdown
-                          </span>
-                          <div className="max-h-36 overflow-y-auto rounded-lg border border-border bg-background divide-y divide-border/60">
-                            {report.itemsSold.map((it, idx) => (
-                              <div key={idx} className="px-3 py-1.5 flex justify-between items-center text-xs">
-                                <span className="flex items-center gap-2">
-                                  <span className="font-mono text-muted-foreground">{it.quantity}x</span>
-                                  <span className="font-medium">{it.name}</span>
-                                </span>
-                                <span className="font-bold text-foreground">₹{it.totalAmount}</span>
-                              </div>
-                            ))}
+                            {/* Clear Print Trigger */}
+                            <button
+                              onClick={() => handlePrintReport(report)}
+                              disabled={isPrintingDate === report.dateKey}
+                              className="flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-[11px] font-semibold transition-colors cursor-pointer"
+                              title="Print Thermal Z-Report Slip"
+                            >
+                              <Printer className={`w-3.5 h-3.5 text-[#c59b27] ${isPrintingDate === report.dateKey ? 'animate-spin' : ''}`} />
+                              <span>Print Slip</span>
+                            </button>
                           </div>
-                        </div>
-                      )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
 
-                      {/* Row Actions */}
-                      <div className="flex items-center justify-end gap-2 pt-1 border-t border-border/50">
-                        <a
-                          href={`/api/admin/reports/download?date=${report.dateKey}`}
-                          download
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-semibold transition-colors cursor-pointer"
-                        >
-                          <Download className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>Export Day CSV</span>
-                        </a>
-
-                        <button
-                          onClick={() => handlePrintReport(report)}
-                          disabled={isPrintingDate === report.dateKey}
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-semibold transition-colors cursor-pointer"
-                        >
-                          <Printer className={`w-3.5 h-3.5 text-blue-600 ${isPrintingDate === report.dateKey ? 'animate-spin' : ''}`} />
-                          <span>Print Thermal Z-Report</span>
-                        </button>
-                      </div>
+              {/* Sub-table / Expanded details for selected date */}
+              {expandedDate && (() => {
+                const selectedReport = reports.find((r) => r.dateKey === expandedDate);
+                if (!selectedReport) return null;
+                return (
+                  <div className="p-4 bg-slate-50 dark:bg-slate-900/60 border-t border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-200 dark:border-slate-800">
+                      <span className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
+                        <FileText className="w-3.5 h-3.5 text-[#c59b27]" />
+                        <span>Item-Level Sales Breakdown &bull; {selectedReport.formattedDate}</span>
+                      </span>
+                      <span className="text-[11px] text-slate-500 font-mono">
+                        {selectedReport.itemsSold.length} unique dishes sold
+                      </span>
                     </div>
-                  )}
-                </div>
-              );
-            })
+
+                    {selectedReport.itemsSold.length === 0 ? (
+                      <p className="text-xs text-slate-400 italic">No dish sales recorded for this shift.</p>
+                    ) : (
+                      <div className="max-h-48 overflow-y-auto rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2e]">
+                        <table className="w-full text-xs">
+                          <thead>
+                            <tr className="bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 font-semibold border-b border-slate-200 dark:border-slate-800 text-[11px]">
+                              <th className="py-1.5 px-3">Item Name</th>
+                              <th className="py-1.5 px-3 text-center">Qty Sold</th>
+                              <th className="py-1.5 px-3 text-right">Total Revenue</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                            {selectedReport.itemsSold.map((it, idx) => (
+                              <tr key={idx} className="hover:bg-slate-50 dark:hover:bg-slate-800/40">
+                                <td className="py-1.5 px-3 font-medium text-slate-800 dark:text-slate-200">{it.name}</td>
+                                <td className="py-1.5 px-3 text-center font-mono font-bold text-slate-700 dark:text-slate-300">{it.quantity}</td>
+                                <td className="py-1.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-slate-100">₹{it.totalAmount}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+            </div>
           )}
         </div>
 
         {/* Footer */}
-        <div className="px-5 py-3 border-t border-border bg-muted/20 flex items-center justify-between text-xs text-muted-foreground">
-          <span>File Location: <code className="bg-muted px-1.5 py-0.5 rounded font-mono text-[11px]">daily_reports.json</code></span>
+        <div className="px-6 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-[#0b132b] flex items-center justify-between text-xs text-slate-500">
+          <span>FlowPOS 3.0 &bull; Daily Shift Audit Log</span>
           <button
             onClick={onClose}
-            className="px-4 py-1.5 rounded-xl bg-primary text-primary-foreground font-bold hover:opacity-90 cursor-pointer"
+            className="px-4 py-1.5 rounded-lg bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 font-bold cursor-pointer transition-colors"
           >
             Done
           </button>
         </div>
-
       </div>
     </div>
   );

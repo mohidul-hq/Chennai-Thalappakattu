@@ -2,8 +2,10 @@
 
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *, .dark, .dark *));
 
+/* Dedicated FlowPOS 3.0 Enterprise Scope (Chennai Thalappakattu) */
+/* 60-30-10 Color System: 60% Dark Slate & Navy Blue, 30% Clean Grey/White Cards, 10% Reserved Muted Gold (No Neon) */
 :root {
-  --background: #f9fafb;
+  --background: #f8fafc;
   --foreground: #0f172a;
   
   --card: #ffffff;
@@ -12,8 +14,9 @@
   --popover: #ffffff;
   --popover-foreground: #0f172a;
 
-  --primary: #ff5722;
-  --primary-foreground: #ffffff;
+  /* 10% Reserved Muted Gold (Refined Antique Brass / Regal Gold) */
+  --primary: #c59b27;
+  --primary-foreground: #0b1120;
 
   --secondary: #f1f5f9;
   --secondary-foreground: #0f172a;
@@ -21,94 +24,95 @@
   --muted: #f1f5f9;
   --muted-foreground: #64748b;
 
-  --accent: #fff7ed;
-  --accent-foreground: #c2410c;
+  --accent: #f8f4e9;
+  --accent-foreground: #8a6713;
 
-  --destructive: #ef4444;
+  --destructive: #dc2626;
   --destructive-foreground: #fafafa;
 
   --border: #e2e8f0;
   --input: #e2e8f0;
-  --ring: #ff5722;
+  --ring: #c59b27;
 
-  --sidebar: #ffffff;
-  --sidebar-foreground: #0f172a;
-  --sidebar-border: #e2e8f0;
-  --sidebar-accent: #f1f5f9;
-  --sidebar-accent-foreground: #0f172a;
-  --sidebar-primary: #2563eb;
-  --sidebar-primary-foreground: #ffffff;
+  /* 60% Navy Blue & Dark Slate Shell */
+  --sidebar: #0b132b;
+  --sidebar-foreground: #f8fafc;
+  --sidebar-border: #1e293b;
+  --sidebar-accent: #172554;
+  --sidebar-accent-foreground: #f8fafc;
+  --sidebar-primary: #c59b27;
+  --sidebar-primary-foreground: #0b1120;
 
-  --chart1: #2563eb;
-  --chart2: #10b981;
-  --chart3: #f59e0b;
-  --chart4: #8b5cf6;
-  --chart5: #ec4899;
+  --chart1: #c59b27;
+  --chart2: #0284c7;
+  --chart3: #059669;
+  --chart4: #d97706;
+  --chart5: #64748b;
 
   --radius: 0.75rem;
 }
 
 :root[data-theme="dark"] {
-  --background: #09090b;
+  --background: #0b0f19;
   --foreground: #f8fafc;
-  --card: #141416;
+  --card: #131b2e;
   --card-foreground: #f8fafc;
-  --popover: #141416;
+  --popover: #131b2e;
   --popover-foreground: #f8fafc;
-  --primary: #ff5722;
-  --primary-foreground: #ffffff;
-  --secondary: #27272a;
+  --primary: #c59b27;
+  --primary-foreground: #0b1120;
+  --secondary: #1e293b;
   --secondary-foreground: #f8fafc;
-  --muted: #27272a;
+  --muted: #1e293b;
   --muted-foreground: #94a3b8;
-  --accent: #27272a;
-  --accent-foreground: #ff5722;
-  --border: #27272a;
-  --input: #27272a;
-  --ring: #ff5722;
+  --accent: #232219;
+  --accent-foreground: #eab308;
+  --border: #1e293b;
+  --input: #1e293b;
+  --ring: #c59b27;
 
-  --sidebar: #09090b;
+  --sidebar: #070d1e;
   --sidebar-foreground: #f8fafc;
-  --sidebar-border: #27272a;
-  --sidebar-accent: #1e293b;
+  --sidebar-border: #152238;
+  --sidebar-accent: #172554;
   --sidebar-accent-foreground: #f8fafc;
-  --sidebar-primary: #2563eb;
-  --sidebar-primary-foreground: #ffffff;
+  --sidebar-primary: #c59b27;
+  --sidebar-primary-foreground: #0b1120;
 }
 
-/* Dedicated Modern FlowPOS Admin Scope */
+/* Dedicated FlowPOS 3.0 Admin Scope */
 .admin-theme {
-  --primary: #2563eb;
-  --primary-foreground: #ffffff;
-  --ring: #2563eb;
-  --sidebar: #ffffff;
-  --sidebar-foreground: #0f172a;
-  --sidebar-border: #e2e8f0;
-  --sidebar-accent: #eff6ff;
-  --sidebar-accent-foreground: #1d4ed8;
-  --sidebar-primary: #2563eb;
-  --sidebar-primary-foreground: #ffffff;
+  --primary: #c59b27;
+  --primary-foreground: #0b1120;
+  --ring: #c59b27;
+  --sidebar: #0b132b;
+  --sidebar-foreground: #f8fafc;
+  --sidebar-border: #1e293b;
+  --sidebar-accent: #172554;
+  --sidebar-accent-foreground: #f8fafc;
+  --sidebar-primary: #c59b27;
+  --sidebar-primary-foreground: #0b1120;
   --border: #e2e8f0;
-  --chart1: #2563eb;
-  --chart2: #10b981;
-  --chart3: #f59e0b;
+  --chart1: #c59b27;
+  --chart2: #0284c7;
+  --chart3: #059669;
 }
 
 .admin-theme[data-theme="dark"],
 .dark .admin-theme,
 [data-theme="dark"] .admin-theme {
-  --primary: #3b82f6;
-  --primary-foreground: #ffffff;
-  --ring: #3b82f6;
-  --sidebar: #09090b;
+  --primary: #c59b27;
+  --primary-foreground: #0b1120;
+  --ring: #c59b27;
+  --sidebar: #070d1e;
   --sidebar-foreground: #f8fafc;
-  --sidebar-border: #1e293b;
-  --sidebar-accent: #1e293b;
-  --sidebar-accent-foreground: #60a5fa;
-  --sidebar-primary: #3b82f6;
-  --sidebar-primary-foreground: #ffffff;
+  --sidebar-border: #152238;
+  --sidebar-accent: #172554;
+  --sidebar-accent-foreground: #f8fafc;
+  --sidebar-primary: #c59b27;
+  --sidebar-primary-foreground: #0b1120;
   --border: #1e293b;
-  --card: #141416;
+  --card: #131b2e;
   --card-foreground: #f8fafc;
 }
 

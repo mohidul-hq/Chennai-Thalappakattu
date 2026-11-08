@@ -839,10 +839,10 @@ export default function TableSeatingModal({
                   <span className="text-slate-500 font-medium">Available:</span>
                   <strong className="text-slate-900 font-bold">{totalAvailableTables}</strong>
                 </div>
-                <div className="px-3 py-1.5 rounded-xl border border-rose-200 bg-rose-50/70 text-rose-900 flex items-center gap-2">
-                  <span className="w-2 h-2 rounded-full bg-red-500" />
-                  <span className="text-rose-700 font-medium">Occupied:</span>
-                  <strong className="text-rose-900 font-bold">{totalOccupiedTables}</strong>
+                <div className="px-3 py-1.5 rounded-xl border border-[#c59b27]/40 bg-[#c59b27]/10 text-slate-900 flex items-center gap-2">
+                  <span className="w-2 h-2 rounded-full bg-[#c59b27]" />
+                  <span className="text-slate-600 font-medium">Occupied:</span>
+                  <strong className="text-[#c59b27] font-bold">{totalOccupiedTables}</strong>
                 </div>
                 {totalCleaningTables > 0 && (
                   <div className="px-3 py-1.5 rounded-xl border border-amber-200 bg-amber-50/70 text-amber-900 flex items-center gap-2">
@@ -869,7 +869,7 @@ export default function TableSeatingModal({
                       onSelectTableAndClient?.(firstAvailableCleanTable, undefined, true, 'Guest 1');
                       onClose();
                     }}
-                    className="px-3 py-1.5 bg-[#059669] hover:bg-[#047857] text-white rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ml-auto"
+                    className="px-3 py-1.5 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 rounded-xl text-xs font-bold transition-all shadow-xs flex items-center gap-1.5 cursor-pointer ml-auto"
                   >
                     <Plus className="w-3.5 h-3.5" />
                     <span>Quick Seat T{firstAvailableCleanTable}</span>
@@ -881,7 +881,7 @@ export default function TableSeatingModal({
             {/* Progress occupancy bar */}
             <div className="w-full bg-slate-100 rounded-full h-2 overflow-hidden flex">
               <div
-                className="bg-red-500 h-full transition-all duration-300"
+                className="bg-[#c59b27] h-full transition-all duration-300"
                 style={{ width: `${(totalOccupiedTables / count) * 100}%` }}
                 title={`Occupied: ${totalOccupiedTables}`}
               />
@@ -986,7 +986,7 @@ export default function TableSeatingModal({
                 Available
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-[#dc2626]" />
+                <span className="h-2 w-2 rounded-full bg-[#c59b27]" />
                 Occupied
               </span>
               {totalCleaningTables > 0 && (
@@ -1038,7 +1038,7 @@ export default function TableSeatingModal({
                   <div
                     className={`px-4 py-3 flex items-center justify-between border-b ${
                       isOccupied
-                        ? 'bg-[#fff5f5] border-rose-100/90'
+                        ? 'bg-[#c59b27]/10 border-[#c59b27]/25'
                         : isCleaning
                         ? 'bg-amber-50/60 border-amber-100'
                         : 'bg-white border-slate-100'
@@ -1049,7 +1049,7 @@ export default function TableSeatingModal({
                       <div
                         className={`h-10 w-10 rounded-lg flex items-center justify-center font-bold text-base shadow-2xs shrink-0 ${
                           isOccupied
-                            ? 'bg-[#dc2626] text-white'
+                            ? 'bg-[#0b132b] text-[#c59b27] border border-[#c59b27]/40'
                             : isCleaning
                             ? 'bg-amber-500 text-white'
                             : 'bg-[#059669] text-white'
@@ -1081,7 +1081,7 @@ export default function TableSeatingModal({
                     {/* Right: Status Pill Badge */}
                     <div>
                       {isOccupied ? (
-                        <span className="rounded-md bg-[#dc2626] px-2.5 py-0.5 text-xs font-semibold text-white shadow-2xs">
+                        <span className="rounded-md bg-[#c59b27] px-2.5 py-0.5 text-xs font-bold text-slate-950 shadow-2xs">
                           Occupied
                         </span>
                       ) : isCleaning ? (

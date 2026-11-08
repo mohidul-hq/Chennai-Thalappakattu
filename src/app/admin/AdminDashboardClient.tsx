@@ -725,10 +725,167 @@ export default function AdminDashboardClient({
         </div>
       )}
 
-      {/* ========================================================================= */}
+            {/* Page Header: Overview + Date + Quick Actions */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <div className="flex items-center gap-2">
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+              Operations Dashboard
+            </h1>
+            <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+              Live Sync
+            </span>
+          </div>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {formattedDate || 'Today'}
+            {lastUpdatedTime && (
+              <span className="text-xs text-muted-foreground/70 ml-2">
+                &bull; Updated at {lastUpdatedTime}
+              </span>
+            )}
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap">
+          {/* Manual Refresh Button */}
+          <button
+            onClick={() => fetchFreshData(true)}
+            disabled={isRefreshing}
+            title="Refresh Live Data"
+            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-2xs"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#c59b27]' : ''}`} />
+            <span className="hidden sm:inline">Refresh</span>
+          </button>
+
+          {/* Quick Tools Pills */}
+          <div className="hidden md:flex items-center gap-1.5 mr-1">
+            <button
+              onClick={() => setIsTableSeatingOpen(true)}
+              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+            >
+              <Users className="w-3.5 h-3.5 text-slate-500" />
+              <span>Tables</span>
+            </button>
+            <button
+              onClick={() => setIsZReportOpen(true)}
+              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5 text-slate-500" />
+              <span>Z-Report</span>
+            </button>
+            <button
+              onClick={() => setIsTableQrOpen(true)}
+              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+            >
+              <QrCode className="w-3.5 h-3.5 text-slate-500" />
+              <span>Table QRs</span>
+            </button>
+          </div>
+
+          {/* Small Open POS Button in Muted Gold */}
+          <Link
+            href="/admin/pos"
+            className="flex items-center gap-1.5 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 font-bold px-3.5 py-2 rounded-lg text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
+          >
+            <Zap className="w-3.5 h-3.5 fill-current" />
+            <span>Open POS (F2)</span>
+          </Link>
+        </div>
+      </div>
+
+      {/* Distinct, Top-Level KPI Cards (Row 1) - 60-30-10 System */}
+      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* KPI 1: Today's Net Sales */}
+        <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+            <span>Today’s Net Sales</span>
+            <span className="text-[10px] font-bold text-[#c59b27] bg-[#c59b27]/10 px-2 py-0.5 rounded-md font-mono">Live</span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono">
+            ₹{Math.round(todayRevenue).toLocaleString('en-IN')}
+          </div>
+          <div
+            className={`text-xs font-medium mt-2 flex items-center gap-1.5 ${
+              revenueComparison.isPositive
+                ? 'text-emerald-600 dark:text-emerald-400'
+                : 'text-amber-600 dark:text-amber-400'
+            }`}
+          >
+            {revenueComparison.isPositive ? (
+              <TrendingUp className="w-3.5 h-3.5" />
+            ) : (
+              <TrendingDown className="w-3.5 h-3.5" />
+            )}
+            <span>{revenueComparison.text}</span>
+          </div>
+        </div>
+
+        {/* KPI 2: Total Orders */}
+        <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+            <span>Total Orders</span>
+            <span className="text-[10px] font-mono text-muted-foreground bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">Today</span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono">
+            {todayOrdersCount}
+          </div>
+          <div className="text-xs text-muted-foreground mt-2 flex items-center gap-2">
+            <span className="font-medium text-foreground">{dineInCount} Dine-In</span>
+            <span>&bull;</span>
+            <span className="font-medium text-foreground">{takeawayCount} Takeaway</span>
+          </div>
+        </div>
+
+        {/* KPI 3: Floor & Table Occupancy */}
+        <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+            <span>Floor Occupancy</span>
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+              occupancyPercentage > 75
+                ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
+                : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+            }`}>
+              {occupancyPercentage}% Occupied
+            </span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono">
+            {totalOccupiedTables} <span className="text-base text-muted-foreground font-normal">/ {configuredTableCount} Tables</span>
+          </div>
+          <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden mt-2">
+            <div
+              className="bg-[#c59b27] h-full transition-all duration-300"
+              style={{ width: `${Math.min(100, occupancyPercentage)}%` }}
+            />
+          </div>
+          <div className="text-[11px] text-muted-foreground mt-1 flex items-center justify-between">
+            <span>{totalAvailableTables} Available</span>
+            {totalCleaningTablesCount > 0 && <span>{totalCleaningTablesCount} Cleaning</span>}
+          </div>
+        </div>
+
+        {/* KPI 4: Kitchen Queue & Avg Order */}
+        <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
+            <span>Kitchen Queue</span>
+            <span className="text-[10px] text-muted-foreground font-mono">Real-Time</span>
+          </div>
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono flex items-baseline gap-2">
+            <span>{kitchenQueueCount}</span>
+            <span className="text-xs font-normal text-muted-foreground">KOT tickets</span>
+          </div>
+          <div className="text-xs text-muted-foreground mt-2 flex items-center justify-between">
+            <span className="text-[#c59b27] font-semibold">{newOrdersCount} New Orders</span>
+            <span className="font-mono">Avg: ₹{avgOrderValue.toLocaleString('en-IN')}</span>
+          </div>
+        </div>
+      </section>
+
+{/* ========================================================================= */}
       {/* DYNAMIC TABLE STATUS QUICK OVERVIEW & SELECTED TABLE (FIRST ACCESS VIEW)  */}
       {/* ========================================================================= */}
-      <section className="bg-card border border-slate-200 dark:border-slate-800 rounded-2xl p-3.5 sm:p-5 shadow-xs space-y-4">
+      <section className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-5 shadow-xs space-y-4">
         {/* Top Control Bar (Search, Live Date, Live Time, Status Filters, Floor Layout, Refresh) */}
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           {/* Left: Search input */}
@@ -739,7 +896,7 @@ export default function AdminDashboardClient({
               placeholder="Find table, guest, or order ID"
               value={tableSearchQuery}
               onChange={(e) => setTableSearchQuery(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 text-xs bg-background border border-slate-200 dark:border-slate-800 rounded-xl placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition-all text-foreground"
+              className="w-full pl-9 pr-8 py-2 text-xs bg-background border border-slate-200 dark:border-slate-800 rounded-lg placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-[#c59b27] focus:border-[#c59b27] transition-all text-foreground shadow-2xs font-medium"
             />
             {tableSearchQuery && (
               <button
@@ -754,15 +911,15 @@ export default function AdminDashboardClient({
           {/* Right: Date, Time, Status Filters, Floor Layout, Refresh */}
           <div className="flex flex-wrap items-center gap-2 text-xs">
             {/* Live Date Pill */}
-            <div className="flex items-center gap-1.5 px-3 py-2 bg-background border border-slate-200 dark:border-slate-800 rounded-xl font-medium text-slate-700 dark:text-slate-300 shadow-2xs select-none">
+            <div className="flex items-center gap-1.5 px-3 py-2 bg-background border border-slate-200 dark:border-slate-800 rounded-lg font-medium text-slate-700 dark:text-slate-300 shadow-2xs select-none">
               <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
               <span>Today &bull; {liveClockDate || formattedDate || 'Today'}</span>
               <ChevronDown className="w-3 h-3 text-muted-foreground ml-0.5" />
             </div>
 
             {/* Live Time Pill */}
-            <div className="flex items-center gap-1.5 px-3 py-2 bg-background border border-slate-200 dark:border-slate-800 rounded-xl font-medium text-slate-700 dark:text-slate-300 shadow-2xs select-none">
-              <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+            <div className="flex items-center gap-1.5 px-3 py-2 bg-background border border-slate-200 dark:border-slate-800 rounded-lg font-medium text-slate-700 dark:text-slate-300 shadow-2xs select-none">
+              <Clock className="w-3.5 h-3.5 text-[#c59b27]" />
               <span className="font-mono">{liveClockTime || 'Live Clock'}</span>
               <ChevronDown className="w-3 h-3 text-muted-foreground ml-0.5" />
             </div>
@@ -793,8 +950,8 @@ export default function AdminDashboardClient({
                 onClick={() => setTableStatusFilter('occupied')}
                 className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
                   tableStatusFilter === 'occupied'
-                    ? 'bg-red-600 text-white font-bold shadow-2xs'
-                    : 'text-red-700 dark:text-red-400 hover:text-red-800'
+                    ? 'bg-[#c59b27] text-slate-950 font-bold shadow-2xs'
+                    : 'text-amber-700 dark:text-[#c59b27] hover:text-[#c59b27]'
                 }`}
               >
                 Occupied <span className="font-mono ml-0.5 text-[11px]">{totalOccupiedTables}</span>
@@ -804,8 +961,8 @@ export default function AdminDashboardClient({
                   onClick={() => setTableStatusFilter('cleaning')}
                   className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
                     tableStatusFilter === 'cleaning'
-                      ? 'bg-amber-500 text-white font-bold shadow-2xs'
-                      : 'text-amber-700 dark:text-amber-400 hover:text-amber-800'
+                      ? 'bg-slate-700 text-white font-bold shadow-2xs'
+                      : 'text-slate-600 dark:text-slate-400 hover:text-slate-700'
                   }`}
                 >
                   Cleaning <span className="font-mono ml-0.5 text-[11px]">{totalCleaningTablesCount}</span>
@@ -852,7 +1009,7 @@ export default function AdminDashboardClient({
                 <span>Available: <strong className="text-foreground">{totalAvailableTables}</strong></span>
               </div>
               <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-red-500" />
+                <span className="w-2 h-2 rounded-full bg-[#c59b27]" />
                 <span>Occupied: <strong className="text-foreground">{totalOccupiedTables}</strong></span>
               </div>
               {totalCleaningTablesCount > 0 && (
@@ -883,14 +1040,14 @@ export default function AdminDashboardClient({
                   className={`p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between select-none min-h-[66px] ${
                     isSelected
                       ? isOcc
-                        ? 'bg-red-50 dark:bg-red-950/70 border-red-500 ring-2 ring-red-600 shadow-sm scale-[1.03]'
+                        ? 'bg-[#c59b27]/15 dark:bg-[#c59b27]/25 border-[#c59b27] ring-2 ring-[#c59b27] shadow-sm scale-[1.03]'
                         : isCln
-                        ? 'bg-amber-50 dark:bg-amber-950/70 border-amber-500 ring-2 ring-amber-500 shadow-sm scale-[1.03]'
+                        ? 'bg-slate-100 dark:bg-slate-800 border-slate-500 ring-2 ring-slate-500 shadow-sm scale-[1.03]'
                         : 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-500 ring-2 ring-emerald-600 shadow-sm scale-[1.03]'
                       : isOcc
-                      ? 'bg-red-50/70 dark:bg-red-950/30 border-red-200 dark:border-red-900/60 hover:border-red-400 hover:bg-red-100/60 text-red-900 dark:text-red-200'
+                      ? 'bg-[#c59b27]/10 dark:bg-[#c59b27]/15 border-[#c59b27]/30 hover:border-[#c59b27]/60 hover:bg-[#c59b27]/20 text-amber-900 dark:text-[#e0b73c]'
                       : isCln
-                      ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60 hover:border-amber-400 hover:bg-amber-100/60 text-amber-900 dark:text-amber-200'
+                      ? 'bg-slate-100/70 dark:bg-slate-800/40 border-slate-300 dark:border-slate-700 hover:border-slate-400 text-slate-700 dark:text-slate-300'
                       : 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/60 hover:border-emerald-400 hover:bg-emerald-100/60 text-emerald-900 dark:text-emerald-200'
                   }`}
                 >
@@ -901,9 +1058,9 @@ export default function AdminDashboardClient({
                     <span
                       className={`w-2 h-2 rounded-full shrink-0 ${
                         isOcc
-                          ? 'bg-red-600 animate-pulse'
+                          ? 'bg-[#c59b27] animate-pulse'
                           : isCln
-                          ? 'bg-amber-500'
+                          ? 'bg-slate-400'
                           : 'bg-emerald-500'
                       }`}
                     />
@@ -912,7 +1069,7 @@ export default function AdminDashboardClient({
                   <div className="mt-1 flex items-center justify-between text-[10px]">
                     {isOcc ? (
                       <>
-                        <span className="font-mono font-bold text-red-700 dark:text-red-300">
+                        <span className="font-mono font-bold text-[#c59b27]">
                           ₹{Math.round(tableTotal)}
                         </span>
                         <span className="text-muted-foreground truncate max-w-[50px]">
@@ -934,16 +1091,16 @@ export default function AdminDashboardClient({
         {/* ========================================================= */}
         {/* MAIN CONTENT / SELECTED TABLE DETAILS AREA                */}
         {/* ========================================================= */}
-        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-background/80 dark:bg-slate-900/40 p-4 sm:p-5 shadow-xs transition-all">
+        <div className="rounded-xl border border-slate-200 dark:border-slate-800 bg-background/80 dark:bg-slate-900/40 p-4 sm:p-5 shadow-xs transition-all">
           {/* Header row of selected table */}
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800/80">
             <div className="flex items-center gap-3">
               <div
-                className={`w-12 h-12 rounded-2xl flex items-center justify-center font-bold text-lg shadow-xs shrink-0 ${
+                className={`w-12 h-12 rounded-xl flex items-center justify-center font-bold text-lg shadow-xs shrink-0 ${
                   isSelectedOccupied
-                    ? 'bg-red-600 text-white shadow-red-500/20'
+                    ? 'bg-slate-900 text-[#c59b27] dark:bg-slate-800 border border-[#c59b27]/40 shadow-xs'
                     : isSelectedCleaning
-                    ? 'bg-amber-500 text-white shadow-amber-500/20'
+                    ? 'bg-slate-800 text-slate-300 dark:bg-slate-800 border border-slate-700 shadow-xs'
                     : 'bg-emerald-600 text-white shadow-emerald-500/20'
                 }`}
               >
@@ -958,18 +1115,18 @@ export default function AdminDashboardClient({
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${
                       isSelectedOccupied
-                        ? 'bg-red-100 text-red-700 dark:bg-red-950/60 dark:text-red-300 border border-red-200 dark:border-red-800'
+                        ? 'bg-[#c59b27]/15 text-[#c59b27] dark:text-[#e0b73c] border border-[#c59b27]/30'
                         : isSelectedCleaning
-                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-800'
+                        ? 'bg-slate-100 text-slate-700 dark:bg-slate-800/80 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                         : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
                     }`}
                   >
                     <span
                       className={`w-2 h-2 rounded-full ${
                         isSelectedOccupied
-                          ? 'bg-red-600 animate-pulse'
+                          ? 'bg-[#c59b27] animate-pulse'
                           : isSelectedCleaning
-                          ? 'bg-amber-500'
+                          ? 'bg-slate-400'
                           : 'bg-emerald-500'
                       }`}
                     />
@@ -1005,7 +1162,7 @@ export default function AdminDashboardClient({
                   <button
                     onClick={() => handlePrintBill(selectedPrimaryOrder, selectedCleanT)}
                     disabled={tableActionLoading === `print-${selectedPrimaryOrder?.id}`}
-                    className="px-3.5 py-2 text-xs font-semibold rounded-xl border border-slate-200 dark:border-slate-800 bg-background hover:bg-slate-100 dark:hover:bg-slate-800 text-foreground transition-all flex items-center gap-1.5 shadow-2xs active:scale-95 cursor-pointer disabled:opacity-50"
+                    className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-200 dark:border-slate-800 bg-background hover:bg-slate-100 dark:hover:bg-slate-800 text-foreground transition-all flex items-center gap-1.5 shadow-2xs active:scale-95 cursor-pointer disabled:opacity-50"
                   >
                     <Printer className={`w-3.5 h-3.5 ${tableActionLoading === `print-${selectedPrimaryOrder?.id}` ? 'animate-spin' : ''}`} />
                     <span>Print Bill</span>
@@ -1013,7 +1170,7 @@ export default function AdminDashboardClient({
 
                   <button
                     onClick={() => handleOpenSelectedOrder(selectedCleanT, selectedPrimaryOrder?.id)}
-                    className="px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition-all flex items-center gap-1.5 shadow-xs active:scale-95 cursor-pointer"
+                    className="px-4 py-2 text-xs font-bold rounded-lg bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 transition-all flex items-center gap-1.5 shadow-xs active:scale-95 cursor-pointer"
                   >
                     <Zap className="w-3.5 h-3.5 fill-current" />
                     <span>Open in POS / Bill</span>
@@ -1022,7 +1179,7 @@ export default function AdminDashboardClient({
               ) : isSelectedCleaning ? (
                 <button
                   onClick={() => handleToggleCleaning(selectedCleanT)}
-                  className="px-4 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white transition-all flex items-center gap-1.5 shadow-xs active:scale-95 cursor-pointer"
+                  className="px-4 py-2 text-xs font-bold rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white transition-all flex items-center gap-1.5 shadow-xs active:scale-95 cursor-pointer"
                 >
                   <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Mark Clean &amp; Ready</span>
@@ -1031,7 +1188,7 @@ export default function AdminDashboardClient({
                 <>
                   <button
                     onClick={() => handleToggleCleaning(selectedCleanT)}
-                    className="px-3 py-2 text-xs font-medium rounded-xl border border-slate-200 dark:border-slate-800 bg-background hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-all flex items-center gap-1.5 shadow-2xs active:scale-95 cursor-pointer"
+                    className="px-3 py-2 text-xs font-medium rounded-lg border border-slate-200 dark:border-slate-800 bg-background hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-600 dark:text-slate-300 transition-all flex items-center gap-1.5 shadow-2xs active:scale-95 cursor-pointer"
                   >
                     <RotateCcw className="w-3.5 h-3.5 text-amber-500" />
                     <span>Mark Cleaning</span>
@@ -1039,7 +1196,7 @@ export default function AdminDashboardClient({
 
                   <button
                     onClick={() => handleSeatSelectedTable(selectedCleanT)}
-                    className="px-4 py-2 text-xs font-semibold rounded-xl bg-blue-600 hover:bg-blue-700 text-white transition-all flex items-center gap-1.5 shadow-xs active:scale-95 cursor-pointer"
+                    className="px-4 py-2 text-xs font-bold rounded-lg bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 transition-all flex items-center gap-1.5 shadow-xs active:scale-95 cursor-pointer"
                   >
                     <UserPlus className="w-3.5 h-3.5" />
                     <span>Seat Guests at T{selectedCleanT}</span>
@@ -1168,149 +1325,7 @@ export default function AdminDashboardClient({
         </div>
       </section>
 
-      {/* Page Header: Overview + Date + Quick Actions */}
-      <div className="flex items-center justify-between">
-        <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-              Overview
-            </h1>
-            <span className="flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-              Live Sync
-            </span>
-          </div>
-          <p className="text-sm text-muted-foreground mt-0.5">
-            {formattedDate || 'Today'}
-            {lastUpdatedTime && (
-              <span className="text-xs text-muted-foreground/70 ml-2">
-                &bull; Updated at {lastUpdatedTime}
-              </span>
-            )}
-          </p>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Manual Refresh Button */}
-          <button
-            onClick={() => fetchFreshData(true)}
-            disabled={isRefreshing}
-            title="Refresh Live Data"
-            className="px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
-          </button>
-
-          {/* Quick Tools Pills */}
-          <div className="hidden md:flex items-center gap-1.5 mr-1">
-            <button
-              onClick={() => setIsTableSeatingOpen(true)}
-              className="px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <Users className="w-3.5 h-3.5" />
-              <span>Tables</span>
-            </button>
-            <button
-              onClick={() => setIsZReportOpen(true)}
-              className="px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Z-Report</span>
-            </button>
-            <button
-              onClick={() => setIsTableQrOpen(true)}
-              className="px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-900 rounded-lg border border-slate-200 dark:border-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer"
-            >
-              <QrCode className="w-3.5 h-3.5" />
-              <span>Table QRs</span>
-            </button>
-          </div>
-
-          {/* Small Open POS Button */}
-          <Link
-            href="/admin/pos"
-            className="flex items-center gap-1.5 bg-blue-600 hover:bg-blue-700 text-white font-medium px-3.5 py-2 rounded-lg text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
-          >
-            <Zap className="w-3.5 h-3.5 fill-current" />
-            <span>Open POS</span>
-          </Link>
-        </div>
-      </div>
-
-      {/* 4-Card KPI Row - 100% Real Live Restaurant Data */}
-      <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* KPI 1: Today's sales */}
-        <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs flex flex-col justify-between">
-          <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Today’s sales</span>
-            <span className="text-[10px] text-muted-foreground font-mono">Live</span>
-          </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground mt-3 font-mono">
-            ₹{Math.round(todayRevenue).toLocaleString('en-IN')}
-          </div>
-          <div
-            className={`text-xs font-medium mt-1 flex items-center gap-1 ${
-              revenueComparison.isPositive
-                ? 'text-emerald-600 dark:text-emerald-400'
-                : 'text-amber-600 dark:text-amber-400'
-            }`}
-          >
-            {revenueComparison.isPositive ? (
-              <TrendingUp className="w-3.5 h-3.5" />
-            ) : (
-              <TrendingDown className="w-3.5 h-3.5" />
-            )}
-            <span>{revenueComparison.text}</span>
-          </div>
-        </div>
-
-        {/* KPI 2: Orders */}
-        <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs flex flex-col justify-between">
-          <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Orders</span>
-            <span className="text-[10px] text-muted-foreground font-mono">Today</span>
-          </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground mt-3 font-mono">
-            {todayOrdersCount}
-          </div>
-          <div className="text-xs text-muted-foreground mt-1">
-            {dineInCount} dine-in &bull; {takeawayCount} takeaway
-          </div>
-        </div>
-
-        {/* KPI 3: Kitchen queue */}
-        <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs flex flex-col justify-between">
-          <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Kitchen queue</span>
-            <span className="text-[10px] text-muted-foreground font-mono">Live</span>
-          </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground mt-3 font-mono">
-            {kitchenQueueCount}
-          </div>
-          <div className="text-xs text-blue-600 dark:text-blue-400 font-medium mt-1">
-            {newOrdersCount} new &bull; {Math.max(0, kitchenQueueCount - newOrdersCount)} preparing
-          </div>
-        </div>
-
-        {/* KPI 4: Average order */}
-        <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 shadow-xs flex flex-col justify-between">
-          <div className="text-xs font-medium uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Average order</span>
-            <span className="text-[10px] text-muted-foreground font-mono">Today</span>
-          </div>
-          <div className="text-2xl font-bold tracking-tight text-foreground mt-3 font-mono">
-            ₹{avgOrderValue.toLocaleString('en-IN')}
-          </div>
-          <div className="text-xs text-muted-foreground mt-1">
-            {todayOrdersCount > 0 ? `Across ${todayOrdersCount} orders` : 'No orders yet today'}
-          </div>
-        </div>
-      </section>
-
-
-
-      {/* ========================================================= */}
+{/* ========================================================= */}
       {/* DETAILED RESTAURANT REPORTS: Financials, Payment & Channels */}
       {/* ========================================================= */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">

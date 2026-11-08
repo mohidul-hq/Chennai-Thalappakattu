@@ -280,7 +280,7 @@ export default function POSClient({
       return settings.pos.waiters.map((w: any) => String(w).trim()).filter(Boolean);
     }
     return [];
-  }, [settings?.pos?.waiters]);
+  }, [settings]);
   const [invoiceNo, setInvoiceNo] = useState<string>(initialInvoiceNo);
   const [takeawayToken, setTakeawayToken] = useState<string>(initialTakeawayToken || '1');
   const tokenInputRef = useRef<HTMLInputElement>(null);
@@ -571,7 +571,7 @@ export default function POSClient({
         setSuccessToast(`Takeaway Token #${next} ready`);
         setTimeout(() => setSuccessToast(''), 3000);
       }
-    } catch {}
+    } catch { }
   };
 
   // Restore draft cart from localStorage on mount and set dynamic page title
@@ -581,7 +581,7 @@ export default function POSClient({
       document.title = `${hotelName} - POS Billing`;
     }
     if (typeof window !== 'undefined' && 'serviceWorker' in navigator) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      navigator.serviceWorker.register('/sw.js').catch(() => { });
     }
     try {
       const savedDraft = localStorage.getItem('hotel_pos_draft_cart') || localStorage.getItem('shifa_pos_draft_cart');
@@ -616,7 +616,7 @@ export default function POSClient({
         if (next) {
           setTakeawayToken(next);
         }
-      } catch {}
+      } catch { }
     } else if (tableNumber === 'Takeaway') {
       setTableNumber('1');
     }
@@ -956,7 +956,7 @@ export default function POSClient({
     setCart(prev => {
       const existing = prev.find(
         i => (i.id === newCustomItem.id) ||
-             (i.name.toLowerCase().trim() === name.toLowerCase() && Number(i.price) === priceNum)
+          (i.name.toLowerCase().trim() === name.toLowerCase() && Number(i.price) === priceNum)
       );
       if (existing) {
         return prev.map(i =>
@@ -1381,9 +1381,9 @@ export default function POSClient({
 
     const splitData = selectedPayMode === 'Split'
       ? {
-          cashAmount: Number(splitCashAmount || 0),
-          upiAmount: Number(splitUpiAmount || 0),
-        }
+        cashAmount: Number(splitCashAmount || 0),
+        upiAmount: Number(splitUpiAmount || 0),
+      }
       : undefined;
 
     setIsSubmitting(true);
@@ -1549,20 +1549,20 @@ export default function POSClient({
           ...settings?.printer,
           windowsPrinterName: kitchenPrinter,
         });
-        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => {});
+        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => { });
       } else if (printType === 'bill') {
         PrinterService.printCustomerBill(placedOrder, restaurantDetails, false, {
           ...settings?.printer,
           windowsPrinterName: frontDeskPrinter,
         });
-        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'bill').catch(() => {});
+        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'bill').catch(() => { });
       } else if (printType === 'both') {
         // 1. Send KOT to Kitchen Printer
         PrinterService.printKOT(kotData, false, {
           ...settings?.printer,
           windowsPrinterName: kitchenPrinter,
         });
-        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => {});
+        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => { });
 
         // 2. Send tickets to Front Desk Printer according to Front Desk print mode
         if (settings?.printer?.frontDeskPrintMode === 'kot_and_bill') {
@@ -1576,7 +1576,7 @@ export default function POSClient({
             windowsPrinterName: frontDeskPrinter,
           });
         }
-        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'bill').catch(() => {});
+        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'bill').catch(() => { });
       }
 
       const invTag = placedOrder.invoiceNo ? ` [Inv #${placedOrder.invoiceNo}]` : '';
@@ -1629,7 +1629,7 @@ export default function POSClient({
           setSettlingOrderId(placedOrder.id);
           setIsNewClientMode(false);
         }
-        getOrders().then(setLiveOrders).catch(() => {});
+        getOrders().then(setLiveOrders).catch(() => { });
       }
 
       if (isPlacedOffline) {
@@ -1701,7 +1701,7 @@ export default function POSClient({
     }, 30);
   };
 
-    // Comprehensive keyboard-only navigation for zero-mouse operations
+  // Comprehensive keyboard-only navigation for zero-mouse operations
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
@@ -1975,22 +1975,20 @@ export default function POSClient({
           <div className="flex bg-muted p-1 rounded-lg border border-border/60 shrink-0">
             <button
               onClick={() => handleOrderTypeChange('Dine-In')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                orderType === 'Dine-In'
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${orderType === 'Dine-In'
                   ? 'bg-card text-foreground shadow-xs font-bold'
                   : 'text-muted-foreground hover:text-foreground'
-              }`}
+                }`}
             >
               <UtensilsCrossed className="w-3.5 h-3.5 text-primary" />
               <span>Dine-In</span>
             </button>
             <button
               onClick={() => handleOrderTypeChange('Takeaway')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                orderType === 'Takeaway'
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${orderType === 'Takeaway'
                   ? 'bg-card text-foreground shadow-xs font-bold'
                   : 'text-muted-foreground hover:text-foreground'
-              }`}
+                }`}
             >
               <ShoppingBag className="w-3.5 h-3.5 text-amber-600" />
               <span>Takeaway</span>
@@ -2023,15 +2021,14 @@ export default function POSClient({
                       id={`table-btn-${t}`}
                       type="button"
                       onClick={() => handleSelectTable(t)}
-                      className={`min-w-[44px] h-9 px-3 rounded-xl text-xs font-black transition-all shrink-0 flex items-center justify-center border cursor-pointer select-none font-mono ${
-                        isOccupied
+                      className={`min-w-[44px] h-9 px-3 rounded-xl text-xs font-black transition-all shrink-0 flex items-center justify-center border cursor-pointer select-none font-mono ${isOccupied
                           ? isSelected
                             ? 'bg-red-600 text-white border-red-700 ring-2 ring-red-500 ring-offset-2 dark:ring-offset-slate-900 shadow-md scale-105'
                             : 'bg-red-500 hover:bg-red-600 text-white border-red-600 shadow-xs'
                           : isSelected
-                          ? 'bg-emerald-600 text-white border-emerald-700 ring-2 ring-emerald-500 ring-offset-2 dark:ring-offset-slate-900 shadow-md scale-105'
-                          : 'bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-600 shadow-xs'
-                      }`}
+                            ? 'bg-emerald-600 text-white border-emerald-700 ring-2 ring-emerald-500 ring-offset-2 dark:ring-offset-slate-900 shadow-md scale-105'
+                            : 'bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        }`}
                       title={`Table T${t} (${isOccupied ? `Occupied: ₹${tableTotal}` : 'Available'})`}
                     >
                       <span>T{t}</span>
@@ -2145,15 +2142,14 @@ export default function POSClient({
           <button
             type="button"
             onClick={() => setIsTableSeatingModalOpen(true)}
-            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer shadow-2xs ${
-              totalOccupiedTablesCount > 0
-                ? 'bg-rose-50 border-rose-300 text-rose-700 dark:bg-rose-950/40 dark:border-rose-800 dark:text-rose-300 ring-1 ring-rose-500/30 shadow-xs hover:bg-rose-100'
-                : 'bg-emerald-50 border-emerald-300 text-emerald-700 dark:bg-emerald-950/40 dark:border-emerald-800 dark:text-emerald-300 hover:bg-emerald-100'
-            }`}
+            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer shadow-2xs ${totalOccupiedTablesCount > 0
+                ? 'bg-[#c59b27]/15 border-[#c59b27]/40 text-[#c59b27] dark:text-[#e0b73c] hover:bg-[#c59b27]/25'
+                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+              }`}
             title="Open Floor Plan Manager (Alt+M)"
           >
             <LayoutGrid className="w-3.5 h-3.5" />
-            <span className={`w-2 h-2 rounded-full ${totalOccupiedTablesCount > 0 ? 'bg-red-500 animate-pulse' : 'bg-emerald-500'}`} />
+            <span className={`w-2 h-2 rounded-full ${totalOccupiedTablesCount > 0 ? 'bg-[#c59b27] animate-pulse' : 'bg-emerald-500'}`} />
             <span>
               {totalOccupiedTablesCount > 0
                 ? `Floor Plan (${totalOccupiedTablesCount} Occupied)`
@@ -2193,11 +2189,10 @@ export default function POSClient({
                   return (
                     <div
                       key={clientOrd.id}
-                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-all shrink-0 ${
-                        isLoaded
+                      className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-all shrink-0 ${isLoaded
                           ? 'bg-primary text-primary-foreground border-primary font-bold shadow-2xs'
                           : 'bg-muted hover:bg-muted/80 text-foreground border-border'
-                      }`}
+                        }`}
                     >
                       <button
                         type="button"
@@ -2207,9 +2202,8 @@ export default function POSClient({
                       >
                         {isLoaded && <Check className="w-3 h-3 text-primary-foreground shrink-0" />}
                         <span>{clientLabel}</span>
-                        <span className={`text-[11px] font-mono px-1 py-0.2 rounded ${
-                          isLoaded ? 'bg-primary-foreground/20 text-primary-foreground font-bold' : 'text-muted-foreground font-semibold'
-                        }`}>
+                        <span className={`text-[11px] font-mono px-1 py-0.2 rounded ${isLoaded ? 'bg-primary-foreground/20 text-primary-foreground font-bold' : 'text-muted-foreground font-semibold'
+                          }`}>
                           ₹{clientOrd.totalAmount}
                         </span>
                       </button>
@@ -2224,9 +2218,8 @@ export default function POSClient({
                             title: `Rename Client (${clientLabel})`,
                           });
                         }}
-                        className={`p-0.5 rounded transition-colors cursor-pointer ${
-                          isLoaded ? 'text-primary-foreground/80 hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                        }`}
+                        className={`p-0.5 rounded transition-colors cursor-pointer ${isLoaded ? 'text-primary-foreground/80 hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                          }`}
                         title="Rename client"
                       >
                         <Edit3 className="w-3 h-3" />
@@ -2242,9 +2235,8 @@ export default function POSClient({
                             title: `Transfer ${clientLabel} to Another Table`,
                           });
                         }}
-                        className={`p-0.5 rounded transition-colors cursor-pointer ${
-                          isLoaded ? 'text-primary-foreground/80 hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                        }`}
+                        className={`p-0.5 rounded transition-colors cursor-pointer ${isLoaded ? 'text-primary-foreground/80 hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                          }`}
                         title="Transfer bill"
                       >
                         <ArrowRightLeft className="w-3 h-3" />
@@ -2256,9 +2248,8 @@ export default function POSClient({
                           e.stopPropagation();
                           setCancellingOrder(clientOrd);
                         }}
-                        className={`p-0.5 rounded transition-colors cursor-pointer ${
-                          isLoaded ? 'text-primary-foreground/80 hover:text-rose-200' : 'text-muted-foreground hover:text-rose-500'
-                        }`}
+                        className={`p-0.5 rounded transition-colors cursor-pointer ${isLoaded ? 'text-primary-foreground/80 hover:text-rose-200' : 'text-muted-foreground hover:text-rose-500'
+                          }`}
                         title="Cancel order"
                       >
                         <X className="w-3 h-3 text-rose-500" />
@@ -2287,7 +2278,7 @@ export default function POSClient({
                     type="button"
                     disabled={isMergingTable}
                     onClick={() => handleMergeCurrentTable(cleanSelectedTable)}
-                    className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-purple-600 hover:bg-purple-700 text-white transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50 shadow-2xs"
+                    className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50 shadow-2xs"
                     title="Merge all separate bills into 1 unified bill"
                   >
                     <Zap className="w-3.5 h-3.5" />
@@ -2304,7 +2295,7 @@ export default function POSClient({
                         title: `Settle All ${ordersOnTable.length} Bills on Table ${tableNumber} Together`,
                       });
                     }}
-                    className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
+                    className="px-2.5 py-1 rounded-lg text-xs font-bold bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
                     title="Settle all separate bills on this table in one go"
                   >
                     <Banknote className="w-3.5 h-3.5" />
@@ -2350,23 +2341,21 @@ export default function POSClient({
         <button
           type="button"
           onClick={() => setMobileTab('catalog')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
-            mobileTab === 'catalog'
+          className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${mobileTab === 'catalog'
               ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
               : 'text-muted-foreground hover:text-foreground'
-          }`}
+            }`}
         >
-          <UtensilsCrossed className="w-4 h-4 text-blue-500" />
+          <UtensilsCrossed className="w-4 h-4 text-[#c59b27]" />
           <span>Menu Catalog</span>
         </button>
         <button
           type="button"
           onClick={() => setMobileTab('cart')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 relative cursor-pointer ${
-            mobileTab === 'cart'
+          className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 relative cursor-pointer ${mobileTab === 'cart'
               ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
               : 'text-muted-foreground hover:text-foreground'
-          }`}
+            }`}
         >
           <ShoppingBag className="w-4 h-4 text-emerald-500" />
           <span>Cart & Settle</span>
@@ -2449,11 +2438,10 @@ export default function POSClient({
                 <button
                   type="button"
                   onClick={() => setDietaryFilter(dietaryFilter === 'Veg' ? 'all' : 'Veg')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                    dietaryFilter === 'Veg'
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${dietaryFilter === 'Veg'
                       ? 'bg-emerald-600 text-white font-bold shadow-xs'
                       : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10'
-                  }`}
+                    }`}
                   title={dietaryFilter === 'Veg' ? 'Veg filter active (click to reset)' : 'Filter Veg only'}
                 >
                   <span className={`w-2 h-2 rounded-full ${dietaryFilter === 'Veg' ? 'bg-white' : 'bg-emerald-600'}`} />
@@ -2463,11 +2451,10 @@ export default function POSClient({
                 <button
                   type="button"
                   onClick={() => setDietaryFilter(dietaryFilter === 'Non-Veg' ? 'all' : 'Non-Veg')}
-                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
-                    dietaryFilter === 'Non-Veg'
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${dietaryFilter === 'Non-Veg'
                       ? 'bg-red-600 text-white font-bold shadow-xs'
                       : 'text-red-700 dark:text-red-400 hover:bg-red-500/10'
-                  }`}
+                    }`}
                   title={dietaryFilter === 'Non-Veg' ? 'Non-Veg filter active (click to reset)' : 'Filter Non-Veg only'}
                 >
                   <span className={`w-2 h-2 rounded-full ${dietaryFilter === 'Non-Veg' ? 'bg-white' : 'bg-red-600'}`} />
@@ -2487,11 +2474,10 @@ export default function POSClient({
                     setSelectedCategory('all');
                     setDietaryFilter('all');
                   }}
-                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer ${
-                    selectedCategory === 'all' && dietaryFilter === 'all'
+                  className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer ${selectedCategory === 'all' && dietaryFilter === 'all'
                       ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
                       : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-                  }`}
+                    }`}
                   title="Show all items across all categories"
                 >
                   All ({menuItems.length})
@@ -2501,11 +2487,10 @@ export default function POSClient({
                     key={cat.id}
                     type="button"
                     onClick={() => setSelectedCategory(cat.id)}
-                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer ${
-                      selectedCategory === cat.id
+                    className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer ${selectedCategory === cat.id
                         ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
                         : 'text-muted-foreground hover:text-foreground hover:bg-muted'
-                    }`}
+                      }`}
                   >
                     {cat.name}
                   </button>
@@ -2570,19 +2555,17 @@ export default function POSClient({
                       key={item.id}
                       id={`pos-catalog-item-${idx}`}
                       onClick={() => addToCart(item)}
-                      className={`group border rounded-xl p-3 bg-card flex flex-col justify-between cursor-pointer select-none transition-all shadow-2xs hover:border-primary hover:shadow-xs ${
-                        isHighlighted
+                      className={`group border rounded-xl p-3 bg-card flex flex-col justify-between cursor-pointer select-none transition-all shadow-2xs hover:border-primary hover:shadow-xs ${isHighlighted
                           ? 'border-primary ring-2 ring-primary/20 bg-primary/5'
                           : cartItem
-                          ? 'border-primary/60 ring-1 ring-primary/20 bg-primary/[0.03]'
-                          : 'border-border'
-                      }`}
+                            ? 'border-primary/60 ring-1 ring-primary/20 bg-primary/[0.03]'
+                            : 'border-border'
+                        }`}
                     >
                       <div>
                         {/* Veg / Non-Veg Indicator Dot matching Screen 3 */}
-                        <div className={`text-xs font-semibold flex items-center gap-1.5 ${
-                          isVeg ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'
-                        }`}>
+                        <div className={`text-xs font-semibold flex items-center gap-1.5 ${isVeg ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'
+                          }`}>
                           <span>●</span>
                           <span>{isVeg ? 'Veg' : 'Non-Veg'}</span>
                         </div>
@@ -2673,13 +2656,12 @@ export default function POSClient({
 
                   return (
                     <span
-                      className={`px-2.5 py-0.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border shadow-2xs shrink-0 select-none ${
-                        isOcc
-                          ? 'bg-[#fff7ed] dark:bg-amber-950/40 border-amber-400/80 dark:border-amber-600/70 text-[#c2410c] dark:text-amber-300'
-                          : 'bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-700 text-[#2563eb] dark:text-blue-400'
-                      }`}
+                      className={`px-2.5 py-0.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border shadow-2xs shrink-0 select-none ${isOcc
+                          ? 'bg-[#c59b27]/15 border-[#c59b27]/40 text-[#c59b27] dark:text-[#e0b73c]'
+                          : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                        }`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${isOcc ? 'bg-[#c2410c] dark:bg-amber-400 animate-pulse' : 'bg-[#2563eb] dark:bg-blue-400'}`} />
+                      <span className={`w-1.5 h-1.5 rounded-full ${isOcc ? 'bg-[#c59b27] animate-pulse' : 'bg-emerald-500'}`} />
                       <span>{isOcc ? `Occ ₹${tableTotal}` : 'Ava'}</span>
                     </span>
                   );
@@ -2803,15 +2785,14 @@ export default function POSClient({
               cart.map(item => (
                 <div
                   key={item.id}
-                  className="bg-card border-2 border-border/80 hover:border-blue-500/60 rounded-xl p-2.5 space-y-2 shadow-xs transition-all"
+                  className="bg-card border-2 border-border/80 hover:border-[#c59b27]/50 rounded-xl p-2.5 space-y-2 shadow-xs transition-all"
                 >
                   {/* Item Title, FSSAI Dietary Badge, Prominent QTY Badge & Price */}
                   <div className="flex items-start justify-between gap-2.5">
                     <div className="flex items-start gap-2 flex-1 min-w-0">
                       <span
-                        className={`w-3.5 h-3.5 rounded-xs border flex items-center justify-center p-0.5 shrink-0 mt-0.5 ${
-                          item.dietary === 'Veg' ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/30' : 'border-red-600 bg-red-50 dark:bg-red-950/30'
-                        }`}
+                        className={`w-3.5 h-3.5 rounded-xs border flex items-center justify-center p-0.5 shrink-0 mt-0.5 ${item.dietary === 'Veg' ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/30' : 'border-red-600 bg-red-50 dark:bg-red-950/30'
+                          }`}
                         title={item.dietary || 'Non-Veg'}
                       >
                         <span className={`w-1.5 h-1.5 rounded-full ${item.dietary === 'Veg' ? 'bg-emerald-600' : 'bg-red-600'}`} />
@@ -2837,7 +2818,7 @@ export default function POSClient({
                     </div>
 
                     <div className="text-right shrink-0">
-                      <span className="font-black text-base text-blue-600 dark:text-blue-400 block leading-tight">
+                      <span className="font-mono font-bold text-base text-slate-900 dark:text-slate-100 block leading-tight">
                         ₹{(item.price * item.quantity).toFixed(2)}
                       </span>
                     </div>
@@ -2849,7 +2830,7 @@ export default function POSClient({
                     <div className="flex items-center bg-muted/80 rounded-lg p-0.5 border border-border/80 shrink-0">
                       <button
                         onClick={() => updateQuantity(item.id, -1)}
-                        className="w-7 h-7 rounded-md bg-card hover:bg-red-500 hover:text-white text-foreground flex items-center justify-center font-black transition-colors shadow-xs"
+                        className="w-7 h-7 rounded-md bg-card hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-red-600 text-foreground flex items-center justify-center font-bold transition-colors shadow-xs"
                         title="Decrease"
                       >
                         <Minus className="w-3.5 h-3.5" />
@@ -2859,7 +2840,7 @@ export default function POSClient({
                       </span>
                       <button
                         onClick={() => updateQuantity(item.id, 1)}
-                        className="w-7 h-7 rounded-md bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center font-black transition-colors shadow-xs"
+                        className="w-7 h-7 rounded-md bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 flex items-center justify-center font-bold transition-colors shadow-xs"
                         title="Increase"
                       >
                         <Plus className="w-3.5 h-3.5" />
@@ -2872,7 +2853,7 @@ export default function POSClient({
                       placeholder="Kitchen note..."
                       value={item.notes || ''}
                       onChange={e => updateItemNotes(item.id, e.target.value)}
-                      className="flex-1 min-w-0 bg-background border border-border/80 rounded-lg px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-blue-500"
+                      className="flex-1 min-w-0 bg-background border border-border/80 rounded-lg px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
                     />
 
                     {/* Delete Item Button */}
@@ -2901,18 +2882,16 @@ export default function POSClient({
                     <button
                       type="button"
                       onClick={() => setDiscountType('flat')}
-                      className={`px-1 rounded font-bold transition-colors cursor-pointer ${
-                        discountType === 'flat' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                      className={`px-1 rounded font-bold transition-colors cursor-pointer ${discountType === 'flat' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                        }`}
                     >
                       ₹
                     </button>
                     <button
                       type="button"
                       onClick={() => setDiscountType('percent')}
-                      className={`px-1 rounded font-bold transition-colors cursor-pointer ${
-                        discountType === 'percent' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                      className={`px-1 rounded font-bold transition-colors cursor-pointer ${discountType === 'percent' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                        }`}
                     >
                       %
                     </button>
@@ -2979,11 +2958,10 @@ export default function POSClient({
               <button
                 type="button"
                 onClick={() => setPaymentMode('Cash')}
-                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  paymentMode === 'Cash'
+                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${paymentMode === 'Cash'
                     ? 'bg-card text-foreground shadow-2xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'
-                }`}
+                  }`}
               >
                 <Banknote className="w-3.5 h-3.5" />
                 <span>Cash [F1]</span>
@@ -2991,11 +2969,10 @@ export default function POSClient({
               <button
                 type="button"
                 onClick={() => setPaymentMode('UPI')}
-                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  paymentMode === 'UPI'
+                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${paymentMode === 'UPI'
                     ? 'bg-card text-foreground shadow-2xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'
-                }`}
+                  }`}
               >
                 <QrCode className="w-3.5 h-3.5" />
                 <span>UPI [F2]</span>
@@ -3003,11 +2980,10 @@ export default function POSClient({
               <button
                 type="button"
                 onClick={() => setPaymentMode('Card')}
-                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  paymentMode === 'Card'
+                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${paymentMode === 'Card'
                     ? 'bg-card text-foreground shadow-2xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'
-                }`}
+                  }`}
               >
                 <CreditCard className="w-3.5 h-3.5" />
                 <span>Card [F5]</span>
@@ -3022,11 +2998,10 @@ export default function POSClient({
                     setSplitUpiAmount(grandTotal - half);
                   }
                 }}
-                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                  paymentMode === 'Split'
+                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${paymentMode === 'Split'
                     ? 'bg-card text-foreground shadow-2xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'
-                }`}
+                  }`}
               >
                 <Percent className="w-3.5 h-3.5" />
                 <span>Split [Alt+S]</span>
@@ -3124,11 +3099,10 @@ export default function POSClient({
 
               {changeDue !== null && (
                 <div
-                  className={`text-xs px-2 py-0.5 rounded flex justify-between items-center ${
-                    changeDue >= 0
+                  className={`text-xs px-2 py-0.5 rounded flex justify-between items-center ${changeDue >= 0
                       ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold'
                       : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 font-semibold'
-                  }`}
+                    }`}
                 >
                   <span>{changeDue >= 0 ? 'Change to Return:' : 'Remaining Due:'}</span>
                   <span className="font-mono font-bold">₹{Math.abs(changeDue).toFixed(2)}</span>
@@ -3200,9 +3174,8 @@ export default function POSClient({
           <button
             type="button"
             onClick={() => handleOrderTypeChange('Dine-In')}
-            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
-              orderType === 'Dine-In' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
-            }`}
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${orderType === 'Dine-In' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+              }`}
             title="Switch to Dine-In (Alt+1)"
           >
             <span className="font-black">Alt+1</span> Dine-In
@@ -3210,9 +3183,8 @@ export default function POSClient({
           <button
             type="button"
             onClick={() => handleOrderTypeChange('Takeaway')}
-            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
-              orderType === 'Takeaway' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
-            }`}
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${orderType === 'Takeaway' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+              }`}
             title="Switch to Takeaway & Auto-Token (Alt+2)"
           >
             <span className="font-black">Alt+2</span> Takeaway
@@ -3239,9 +3211,8 @@ export default function POSClient({
           <button
             type="button"
             onClick={() => waiterComboboxRef.current?.focus()}
-            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
-              waiterName ? 'bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
-            }`}
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${waiterName ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+              }`}
             title="Assign Waiter / Server (Alt+W)"
           >
             <span className="text-primary font-black">Alt+W</span> {waiterName ? `Waiter: ${waiterName}` : 'Waiter'}
@@ -3249,9 +3220,8 @@ export default function POSClient({
           <button
             type="button"
             onClick={() => setPaymentMode('Cash')}
-            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
-              paymentMode === 'Cash' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
-            }`}
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${paymentMode === 'Cash' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+              }`}
             title="Cash Payment Mode (F1)"
           >
             <span className="font-black">F1</span> Cash
@@ -3259,9 +3229,8 @@ export default function POSClient({
           <button
             type="button"
             onClick={() => setPaymentMode('UPI')}
-            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${
-              paymentMode === 'UPI' ? 'bg-blue-500/15 border-blue-500/40 text-blue-700 dark:text-blue-300' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
-            }`}
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${paymentMode === 'UPI' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+              }`}
             title="UPI Payment Mode (F2)"
           >
             <span className="font-black">F2</span> UPI
@@ -3288,7 +3257,7 @@ export default function POSClient({
             type="button"
             onClick={() => handleSubmitOrder('New', 'kot')}
             disabled={cart.length === 0 || isSubmitting}
-            className="px-1.5 py-0.5 rounded bg-amber-600 text-white font-mono text-[10px] font-bold shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
+            className="px-1.5 py-0.5 rounded bg-slate-800 text-white font-mono text-[10px] font-bold shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
             title="Fire KOT to Kitchen (F8)"
           >
             <span className="font-black">F8</span> KOT
@@ -3532,11 +3501,10 @@ export default function POSClient({
                         setCustomItemPrice(amt);
                         if (customItemError) setCustomItemError('');
                       }}
-                      className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold transition-all cursor-pointer border ${
-                        customItemPrice === amt
+                      className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold transition-all cursor-pointer border ${customItemPrice === amt
                           ? 'bg-primary text-primary-foreground border-primary'
                           : 'bg-muted/60 hover:bg-muted text-foreground border-border'
-                      }`}
+                        }`}
                     >
                       ₹{amt}
                     </button>
@@ -3577,11 +3545,10 @@ export default function POSClient({
                     <button
                       type="button"
                       onClick={() => setCustomItemDietary('Veg')}
-                      className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                        customItemDietary === 'Veg'
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${customItemDietary === 'Veg'
                           ? 'bg-emerald-600 text-white shadow-xs'
                           : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                        }`}
                     >
                       <span className={`w-2 h-2 rounded-full ${customItemDietary === 'Veg' ? 'bg-white' : 'bg-emerald-600'}`} />
                       <span>Veg</span>
@@ -3589,11 +3556,10 @@ export default function POSClient({
                     <button
                       type="button"
                       onClick={() => setCustomItemDietary('Non-Veg')}
-                      className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${
-                        customItemDietary === 'Non-Veg'
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${customItemDietary === 'Non-Veg'
                           ? 'bg-red-600 text-white shadow-xs'
                           : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                        }`}
                     >
                       <span className={`w-2 h-2 rounded-full ${customItemDietary === 'Non-Veg' ? 'bg-white' : 'bg-red-600'}`} />
                       <span>Non-Veg</span>
@@ -3679,99 +3645,99 @@ export default function POSClient({
         />
       )}
 
-        {/* Print Preview & Settings Modal */}
-        {printModalOpen && lastPlacedOrder && (
-          <PrintPreviewModal
-            isOpen={printModalOpen}
-            onClose={() => setPrintModalOpen(false)}
-            order={lastPlacedOrder}
-            defaultTab={printModalTab}
-            serverPrinterConfig={settings?.printer}
-            restaurantDetails={{
-              name: settings.restaurantName || 'Hotel',
-              address: settings.address,
-              phone: settings.phone,
-              gstin: settings.gstin,
-              fssai: settings.fssai,
-            }}
-          />
-        )}
+      {/* Print Preview & Settings Modal */}
+      {printModalOpen && lastPlacedOrder && (
+        <PrintPreviewModal
+          isOpen={printModalOpen}
+          onClose={() => setPrintModalOpen(false)}
+          order={lastPlacedOrder}
+          defaultTab={printModalTab}
+          serverPrinterConfig={settings?.printer}
+          restaurantDetails={{
+            name: settings.restaurantName || 'Hotel',
+            address: settings.address,
+            phone: settings.phone,
+            gstin: settings.gstin,
+            fssai: settings.fssai,
+          }}
+        />
+      )}
 
-        {/* Real-time Device Printer Selection Modal */}
-        {showPrinterSelectorModal && (
-          <PrinterSelectionModal
-            isOpen={showPrinterSelectorModal}
-            onClose={() => setShowPrinterSelectorModal(false)}
-            restaurantName={settings?.restaurantName?.trim() || 'FlowPOS'}
-            onPrinterSaved={(updated) => {
-              setCurrentDevicePrinter(updated.frontDeskPrinterName || updated.windowsPrinterName || '');
-            }}
-          />
-        )}
+      {/* Real-time Device Printer Selection Modal */}
+      {showPrinterSelectorModal && (
+        <PrinterSelectionModal
+          isOpen={showPrinterSelectorModal}
+          onClose={() => setShowPrinterSelectorModal(false)}
+          restaurantName={settings?.restaurantName?.trim() || 'FlowPOS'}
+          onPrinterSaved={(updated) => {
+            setCurrentDevicePrinter(updated.frontDeskPrinterName || updated.windowsPrinterName || '');
+          }}
+        />
+      )}
 
-        {/* Table Seating & Multi-Client Manager Modal */}
-        {isTableSeatingModalOpen && (
-          <TableSeatingModal
-            isOpen={isTableSeatingModalOpen}
-            onClose={() => setIsTableSeatingModalOpen(false)}
-            tableCount={configuredTableCount}
-            liveOrders={liveOrders}
-            settings={settings}
-            onRefreshOrders={async () => {
-              try {
-                const fresh = await getOrders();
-                setLiveOrders(fresh);
-                if (settlingOrderId) {
-                  const currentActive = fresh.find(o => o.id === settlingOrderId);
-                  if (!currentActive || !isOrderActiveAndUnsettled(currentActive)) {
-                    clearCart();
-                    setSettlingOrderId(null);
-                    setCustomerName('');
-                  }
-                }
-              } catch {}
-            }}
-            onSelectTableAndClient={(tbl, orderId, isNew, newName) => {
-              setOrderType('Dine-In');
-              const cleanT = normalizeTableNumber(tbl) || tbl;
-              setTableNumber(cleanT);
-              if (isNew) {
-                handleStartNewClientOnTable(cleanT, newName);
-              } else if (orderId) {
-                const matched = liveOrders.find((o) => o.id === orderId);
-                if (matched) {
-                  handleLoadClientOrder(matched);
+      {/* Table Seating & Multi-Client Manager Modal */}
+      {isTableSeatingModalOpen && (
+        <TableSeatingModal
+          isOpen={isTableSeatingModalOpen}
+          onClose={() => setIsTableSeatingModalOpen(false)}
+          tableCount={configuredTableCount}
+          liveOrders={liveOrders}
+          settings={settings}
+          onRefreshOrders={async () => {
+            try {
+              const fresh = await getOrders();
+              setLiveOrders(fresh);
+              if (settlingOrderId) {
+                const currentActive = fresh.find(o => o.id === settlingOrderId);
+                if (!currentActive || !isOrderActiveAndUnsettled(currentActive)) {
+                  clearCart();
+                  setSettlingOrderId(null);
+                  setCustomerName('');
                 }
               }
-            }}
-          />
-        )}
+            } catch { }
+          }}
+          onSelectTableAndClient={(tbl, orderId, isNew, newName) => {
+            setOrderType('Dine-In');
+            const cleanT = normalizeTableNumber(tbl) || tbl;
+            setTableNumber(cleanT);
+            if (isNew) {
+              handleStartNewClientOnTable(cleanT, newName);
+            } else if (orderId) {
+              const matched = liveOrders.find((o) => o.id === orderId);
+              if (matched) {
+                handleLoadClientOrder(matched);
+              }
+            }
+          }}
+        />
+      )}
 
-        {/* Multi-Client Actions Modal (Settle / Transfer / Rename) */}
-        {actionModalConfig && (
-          <MultiClientActionModal
-            isOpen={Boolean(actionModalConfig)}
-            type={actionModalConfig.type}
-            tableNumber={actionModalConfig.tableNumber}
-            tableCount={configuredTableCount}
-            orders={actionModalConfig.orders}
-            title={actionModalConfig.title}
-            onClose={() => setActionModalConfig(null)}
-            onSettle={handleActionModalSettle}
-            onTransfer={handleActionModalTransfer}
-            onRename={handleActionModalRename}
-          />
-        )}
+      {/* Multi-Client Actions Modal (Settle / Transfer / Rename) */}
+      {actionModalConfig && (
+        <MultiClientActionModal
+          isOpen={Boolean(actionModalConfig)}
+          type={actionModalConfig.type}
+          tableNumber={actionModalConfig.tableNumber}
+          tableCount={configuredTableCount}
+          orders={actionModalConfig.orders}
+          title={actionModalConfig.title}
+          onClose={() => setActionModalConfig(null)}
+          onSettle={handleActionModalSettle}
+          onTransfer={handleActionModalTransfer}
+          onRename={handleActionModalRename}
+        />
+      )}
 
-        {/* Cancel Order Modal */}
-        {cancellingOrder && (
-          <CancelOrderModal
-            isOpen={Boolean(cancellingOrder)}
-            order={cancellingOrder}
-            onConfirm={handleConfirmCancelOrder}
-            onClose={() => setCancellingOrder(null)}
-          />
-        )}
-      </div>
-    );
+      {/* Cancel Order Modal */}
+      {cancellingOrder && (
+        <CancelOrderModal
+          isOpen={Boolean(cancellingOrder)}
+          order={cancellingOrder}
+          onConfirm={handleConfirmCancelOrder}
+          onClose={() => setCancellingOrder(null)}
+        />
+      )}
+    </div>
+  );
 }
