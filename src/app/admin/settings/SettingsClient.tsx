@@ -1045,12 +1045,12 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                     </tr>
                     <tr className="hover:bg-muted/40 transition-colors">
                       <td className="py-2.5 px-3 font-semibold text-foreground">Complete &amp; Settle Bill</td>
-                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-[#c59b27] text-slate-950">F4 / F9 / Enter</kbd></td>
+                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-[#c59b27] text-slate-950">F9 / Ctrl+Enter</kbd></td>
                       <td className="py-2.5 px-3 text-muted-foreground">POS Cart Checkout &amp; Thermal Print</td>
                     </tr>
                     <tr className="hover:bg-muted/40 transition-colors">
                       <td className="py-2.5 px-3 font-semibold text-foreground">Fire KOT to Kitchen</td>
-                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-muted border border-border text-foreground">F8</kbd></td>
+                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-muted border border-border text-foreground">F6 / Alt+K</kbd></td>
                       <td className="py-2.5 px-3 text-muted-foreground">Kitchen Station Printer Dispatch</td>
                     </tr>
                     <tr className="hover:bg-muted/40 transition-colors">

@@ -908,7 +908,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               </div>
               <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <span className="font-medium text-slate-700 dark:text-slate-300">Complete &amp; Print Bill</span>
-                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-[#c59b27] text-slate-950">F9 / Enter</span>
+                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-[#c59b27] text-slate-950">F9 / Ctrl+Enter</span>
               </div>
               <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <span className="font-medium text-slate-700 dark:text-slate-300">Daily Z-Report</span>
@@ -920,7 +920,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               </div>
               <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <span className="font-medium text-slate-700 dark:text-slate-300">Send KOT to Kitchen</span>
-                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">F4</span>
+                <span className="font-mono font-bold text-[11px] px-2 py-0.5 rounded bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-slate-100">F6 / Alt+K</span>
               </div>
               <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 flex items-center justify-between">
                 <span className="font-medium text-slate-700 dark:text-slate-300">Close Modal / Dismiss</span>

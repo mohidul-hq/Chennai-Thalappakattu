@@ -80,7 +80,7 @@ export default function AdminDashboardClient({
       try {
         const cached = localStorage.getItem('hotel_pos_cached_active_orders');
         if (cached) return JSON.parse(cached);
-      } catch {}
+      } catch { }
     }
     return [];
   });
@@ -93,8 +93,8 @@ export default function AdminDashboardClient({
   const [selectedDashboardTable, setSelectedDashboardTable] = useState<string>('1');
   const [tableSearchQuery, setTableSearchQuery] = useState<string>('');
   const [tableStatusFilter, setTableStatusFilter] = useState<'all' | 'available' | 'occupied' | 'cleaning'>('all');
-  const [liveClockTime, setLiveClockTime] = useState<string>('');
-  const [liveClockDate, setLiveClockDate] = useState<string>('');
+
+
   const [tableActionLoading, setTableActionLoading] = useState<string | null>(null);
   const [dashboardToast, setDashboardToast] = useState<string>('');
 
@@ -111,30 +111,6 @@ export default function AdminDashboardClient({
     setDashboardToast(msg);
     setTimeout(() => setDashboardToast(''), 3500);
   };
-
-  // Live ticking clock for top bar
-  useEffect(() => {
-    const updateLiveClock = () => {
-      const now = new Date();
-      setLiveClockTime(
-        now.toLocaleTimeString('en-US', {
-          hour: '2-digit',
-          minute: '2-digit',
-          second: '2-digit',
-          hour12: true,
-        })
-      );
-      setLiveClockDate(
-        now.toLocaleDateString('en-US', {
-          month: 'short',
-          day: 'numeric',
-        })
-      );
-    };
-    updateLiveClock();
-    const clockInterval = setInterval(updateLiveClock, 1000);
-    return () => clearInterval(clockInterval);
-  }, []);
 
   useEffect(() => {
     if (Array.isArray(initialItems) && initialItems.length > 0) {
@@ -441,7 +417,7 @@ export default function AdminDashboardClient({
       }
       try {
         localStorage.setItem('hotel_pos_cleaning_tables', JSON.stringify(Array.from(next)));
-      } catch {}
+      } catch { }
       return next;
     });
   };
@@ -580,8 +556,8 @@ export default function AdminDashboardClient({
             type: isTakeaway
               ? 'Takeaway'
               : o.tableNumber
-              ? `Table ${o.tableNumber}`
-              : 'Dine-In',
+                ? `Table ${o.tableNumber}`
+                : 'Dine-In',
             amount,
             status: o.status || 'New',
           };
@@ -725,75 +701,73 @@ export default function AdminDashboardClient({
         </div>
       )}
 
-            {/* Page Header: Overview + Date + Quick Actions */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      {/* Prominent Sticky Operations Header */}
+      <header className="sticky top-0 z-20 -mx-4 sm:-mx-6 -mt-4 sm:-mt-6 px-4 sm:px-6 py-3 bg-background/95 backdrop-blur-md border-b border-border shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2.5">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
               Operations Dashboard
             </h1>
-            <span className="flex items-center gap-1.5 px-2.5 py-0.5 rounded-md text-[11px] font-semibold bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-800">
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
               Live Sync
             </span>
           </div>
-          <p className="text-xs text-muted-foreground mt-0.5">
-            {formattedDate || 'Today'}
+          <p className="text-xs text-muted-foreground mt-0.5 flex items-center gap-2">
+            <span>{formattedDate || 'Today'}</span>
             {lastUpdatedTime && (
-              <span className="text-xs text-muted-foreground/70 ml-2">
-                &bull; Updated at {lastUpdatedTime}
-              </span>
+              <>
+                <span className="text-muted-foreground/40">&bull;</span>
+                <span className="font-mono text-[11px] text-muted-foreground">Updated {lastUpdatedTime}</span>
+              </>
             )}
           </p>
         </div>
 
+        {/* Sticky Prominent Controls */}
         <div className="flex items-center gap-2 flex-wrap">
-          {/* Manual Refresh Button */}
+          {/* Prominent Refresh Button */}
           <button
             onClick={() => fetchFreshData(true)}
             disabled={isRefreshing}
             title="Refresh Live Data"
-            className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer disabled:opacity-50 shadow-2xs"
+            className="px-3 py-1.5 text-xs font-semibold text-foreground bg-card hover:bg-muted rounded-lg border border-border shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 active:scale-95"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#c59b27]' : ''}`} />
-            <span className="hidden sm:inline">Refresh</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-[#c59b27]' : 'text-muted-foreground'}`} />
+            <span>{isRefreshing ? 'Refreshing...' : 'Refresh'}</span>
           </button>
 
-          {/* Quick Tools Pills */}
-          <div className="hidden md:flex items-center gap-1.5 mr-1">
-            <button
-              onClick={() => setIsTableSeatingOpen(true)}
-              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
-            >
-              <Users className="w-3.5 h-3.5 text-slate-500" />
-              <span>Tables</span>
-            </button>
-            <button
-              onClick={() => setIsZReportOpen(true)}
-              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5 text-slate-500" />
-              <span>Z-Report</span>
-            </button>
-            <button
-              onClick={() => setIsTableQrOpen(true)}
-              className="px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:text-slate-300 hover:text-foreground hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg border border-slate-200 dark:border-slate-800 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
-            >
-              <QrCode className="w-3.5 h-3.5 text-slate-500" />
-              <span>Table QRs</span>
-            </button>
-          </div>
+          {/* Table QRs Trigger */}
+          <button
+            onClick={() => setIsTableQrOpen(true)}
+            className="px-3 py-1.5 text-xs font-semibold text-foreground bg-card hover:bg-muted rounded-lg border border-border shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+            title="Generate and print Table QR Codes"
+          >
+            <QrCode className="w-3.5 h-3.5 text-muted-foreground" />
+            <span>Table QRs</span>
+          </button>
 
-          {/* Small Open POS Button in Muted Gold */}
+          {/* Floor Plan & Tables Trigger */}
+          <button
+            onClick={() => setIsTableSeatingOpen(true)}
+            className="px-3 py-1.5 text-xs font-semibold text-foreground bg-card hover:bg-muted rounded-lg border border-border shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+            title="Open Floor Plan & Seating"
+          >
+            <Users className="w-3.5 h-3.5 text-muted-foreground" />
+            <span>Floor Plan</span>
+          </button>
+
+          {/* Open POS Primary Button */}
           <Link
             href="/admin/pos"
-            className="flex items-center gap-1.5 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 font-bold px-3.5 py-2 rounded-lg text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
+            className="flex items-center gap-1.5 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 font-bold px-3.5 py-1.5 rounded-lg text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
+            title="Open POS Terminal (F2)"
           >
             <Zap className="w-3.5 h-3.5 fill-current" />
             <span>Open POS (F2)</span>
           </Link>
         </div>
-      </div>
+      </header>
 
       {/* Distinct, Top-Level KPI Cards (Row 1) - 60-30-10 System */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -801,17 +775,16 @@ export default function AdminDashboardClient({
         <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
             <span>Today’s Net Sales</span>
-            <span className="text-[10px] font-bold text-[#c59b27] bg-[#c59b27]/10 px-2 py-0.5 rounded-md font-mono">Live</span>
+
           </div>
           <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono">
             ₹{Math.round(todayRevenue).toLocaleString('en-IN')}
           </div>
           <div
-            className={`text-xs font-medium mt-2 flex items-center gap-1.5 ${
-              revenueComparison.isPositive
+            className={`text-xs font-medium mt-2 flex items-center gap-1.5 ${revenueComparison.isPositive
                 ? 'text-emerald-600 dark:text-emerald-400'
                 : 'text-amber-600 dark:text-amber-400'
-            }`}
+              }`}
           >
             {revenueComparison.isPositive ? (
               <TrendingUp className="w-3.5 h-3.5" />
@@ -826,7 +799,7 @@ export default function AdminDashboardClient({
         <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
             <span>Total Orders</span>
-            <span className="text-[10px] font-mono text-muted-foreground bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-md">Today</span>
+
           </div>
           <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono">
             {todayOrdersCount}
@@ -842,12 +815,11 @@ export default function AdminDashboardClient({
         <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
             <span>Floor Occupancy</span>
-            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
-              occupancyPercentage > 75
+            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${occupancyPercentage > 75
                 ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                 : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-            }`}>
-              {occupancyPercentage}% Occupied
+              }`}>
+              {occupancyPercentage}%
             </span>
           </div>
           <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono">
@@ -860,8 +832,8 @@ export default function AdminDashboardClient({
             />
           </div>
           <div className="text-[11px] text-muted-foreground mt-1 flex items-center justify-between">
-            <span>{totalAvailableTables} Available</span>
-            {totalCleaningTablesCount > 0 && <span>{totalCleaningTablesCount} Cleaning</span>}
+            <span className="text-emerald-600 dark:text-emerald-400 font-medium">{totalAvailableTables} Available</span>
+            <span className="font-medium">{totalOccupiedTables} Seated</span>
           </div>
         </div>
 
@@ -869,7 +841,7 @@ export default function AdminDashboardClient({
         <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
             <span>Kitchen Queue</span>
-            <span className="text-[10px] text-muted-foreground font-mono">Real-Time</span>
+
           </div>
           <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono flex items-baseline gap-2">
             <span>{kitchenQueueCount}</span>
@@ -882,7 +854,7 @@ export default function AdminDashboardClient({
         </div>
       </section>
 
-{/* ========================================================================= */}
+      {/* ========================================================================= */}
       {/* DYNAMIC TABLE STATUS QUICK OVERVIEW & SELECTED TABLE (FIRST ACCESS VIEW)  */}
       {/* ========================================================================= */}
       <section className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-3.5 sm:p-5 shadow-xs space-y-4">
@@ -908,184 +880,114 @@ export default function AdminDashboardClient({
             )}
           </div>
 
-          {/* Right: Date, Time, Status Filters, Floor Layout, Refresh */}
+          {/* Right: Status Filters, Floor Layout, Refresh */}
           <div className="flex flex-wrap items-center gap-2 text-xs">
-            {/* Live Date Pill */}
-            <div className="flex items-center gap-1.5 px-3 py-2 bg-background border border-slate-200 dark:border-slate-800 rounded-lg font-medium text-slate-700 dark:text-slate-300 shadow-2xs select-none">
-              <Calendar className="w-3.5 h-3.5 text-muted-foreground" />
-              <span>Today &bull; {liveClockDate || formattedDate || 'Today'}</span>
-              <ChevronDown className="w-3 h-3 text-muted-foreground ml-0.5" />
-            </div>
-
-            {/* Live Time Pill */}
-            <div className="flex items-center gap-1.5 px-3 py-2 bg-background border border-slate-200 dark:border-slate-800 rounded-lg font-medium text-slate-700 dark:text-slate-300 shadow-2xs select-none">
-              <Clock className="w-3.5 h-3.5 text-[#c59b27]" />
-              <span className="font-mono">{liveClockTime || 'Live Clock'}</span>
-              <ChevronDown className="w-3 h-3 text-muted-foreground ml-0.5" />
-            </div>
-
             {/* Segmented Filter Control */}
             <div className="flex items-center p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl text-xs">
               <button
                 onClick={() => setTableStatusFilter('all')}
-                className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                  tableStatusFilter === 'all'
+                className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${tableStatusFilter === 'all'
                     ? 'bg-background text-foreground font-bold shadow-2xs'
                     : 'text-muted-foreground hover:text-foreground'
-                }`}
+                  }`}
               >
                 All <span className="font-mono ml-0.5 text-[11px]">{configuredTableCount}</span>
               </button>
               <button
                 onClick={() => setTableStatusFilter('available')}
-                className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                  tableStatusFilter === 'available'
+                className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${tableStatusFilter === 'available'
                     ? 'bg-emerald-600 text-white font-bold shadow-2xs'
                     : 'text-emerald-700 dark:text-emerald-400 hover:text-emerald-800'
-                }`}
+                  }`}
               >
                 Available <span className="font-mono ml-0.5 text-[11px]">{totalAvailableTables}</span>
               </button>
               <button
                 onClick={() => setTableStatusFilter('occupied')}
-                className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                  tableStatusFilter === 'occupied'
+                className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${tableStatusFilter === 'occupied'
                     ? 'bg-[#c59b27] text-slate-950 font-bold shadow-2xs'
                     : 'text-amber-700 dark:text-[#c59b27] hover:text-[#c59b27]'
-                }`}
+                  }`}
               >
                 Occupied <span className="font-mono ml-0.5 text-[11px]">{totalOccupiedTables}</span>
               </button>
               {totalCleaningTablesCount > 0 && (
                 <button
                   onClick={() => setTableStatusFilter('cleaning')}
-                  className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${
-                    tableStatusFilter === 'cleaning'
+                  className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${tableStatusFilter === 'cleaning'
                       ? 'bg-slate-700 text-white font-bold shadow-2xs'
                       : 'text-slate-600 dark:text-slate-400 hover:text-slate-700'
-                  }`}
+                    }`}
                 >
                   Cleaning <span className="font-mono ml-0.5 text-[11px]">{totalCleaningTablesCount}</span>
                 </button>
               )}
             </div>
-
-            {/* Floor Layout Button */}
-            <button
-              onClick={() => setIsTableSeatingOpen(true)}
-              title="Open Floor Plan &amp; Seating"
-              className="p-2 bg-background border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl text-slate-700 dark:text-slate-300 transition-colors shadow-2xs cursor-pointer active:scale-95"
-            >
-              <LayoutGrid className="w-4 h-4" />
-            </button>
-
-            {/* Refresh Sync Button */}
-            <button
-              onClick={() => fetchFreshData(true)}
-              disabled={isRefreshing}
-              title="Refresh Live Data"
-              className="p-2 bg-background border border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl text-slate-700 dark:text-slate-300 transition-colors shadow-2xs cursor-pointer active:scale-95 disabled:opacity-50"
-            >
-              <RotateCcw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-blue-600' : ''}`} />
-            </button>
           </div>
         </div>
 
-        {/* Dynamic Table Status Strip Header */}
-        <div className="pt-2 border-t border-slate-100 dark:border-slate-800/80">
-          <div className="flex items-center justify-between mb-2">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                <span>Quick Status:</span>
-              </span>
-              <span className="text-[11px] text-muted-foreground hidden md:inline">
-                Clicking any table box auto-selects that table below
-              </span>
-            </div>
+        {/* Dynamic Table Cards Strip (T1 to Tn) */}
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-12 gap-2">
+          {filteredQuickTables.map((t) => {
+            const clean = normalizeTableNumber(t);
+            const ordersOnT = activeTablesMap.get(clean) || [];
+            const isOcc = ordersOnT.length > 0;
+            const isCln = !isOcc && cleaningTables.has(clean);
+            const isSelected = selectedCleanT === clean;
+            const primaryOrder = ordersOnT[0];
+            const tableTotal = ordersOnT.reduce((sum, o) => sum + (Number(o.totalAmount || o.finalAmount || 0)), 0);
+            const guestName = primaryOrder?.customerName || (ordersOnT.length > 1 ? `${ordersOnT.length} Orders` : 'Guest');
 
-            <div className="flex items-center gap-3 text-xs text-muted-foreground">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                <span>Available: <strong className="text-foreground">{totalAvailableTables}</strong></span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2 h-2 rounded-full bg-[#c59b27]" />
-                <span>Occupied: <strong className="text-foreground">{totalOccupiedTables}</strong></span>
-              </div>
-              {totalCleaningTablesCount > 0 && (
-                <div className="flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-amber-500" />
-                  <span>Cleaning: <strong className="text-foreground">{totalCleaningTablesCount}</strong></span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Dynamic Table Cards Strip (T1 to Tn) */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-12 gap-2">
-            {filteredQuickTables.map((t) => {
-              const clean = normalizeTableNumber(t);
-              const ordersOnT = activeTablesMap.get(clean) || [];
-              const isOcc = ordersOnT.length > 0;
-              const isCln = !isOcc && cleaningTables.has(clean);
-              const isSelected = selectedCleanT === clean;
-              const primaryOrder = ordersOnT[0];
-              const tableTotal = ordersOnT.reduce((sum, o) => sum + (Number(o.totalAmount || o.finalAmount || 0)), 0);
-              const guestName = primaryOrder?.customerName || (ordersOnT.length > 1 ? `${ordersOnT.length} Orders` : 'Guest');
-
-              return (
-                <div
-                  key={clean}
-                  onClick={() => setSelectedDashboardTable(clean)}
-                  className={`p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between select-none min-h-[66px] ${
-                    isSelected
-                      ? isOcc
-                        ? 'bg-[#c59b27]/15 dark:bg-[#c59b27]/25 border-[#c59b27] ring-2 ring-[#c59b27] shadow-sm scale-[1.03]'
-                        : isCln
+            return (
+              <div
+                key={clean}
+                onClick={() => setSelectedDashboardTable(clean)}
+                className={`p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between select-none min-h-[66px] ${isSelected
+                    ? isOcc
+                      ? 'bg-[#c59b27]/15 dark:bg-[#c59b27]/25 border-[#c59b27] ring-2 ring-[#c59b27] shadow-sm scale-[1.03]'
+                      : isCln
                         ? 'bg-slate-100 dark:bg-slate-800 border-slate-500 ring-2 ring-slate-500 shadow-sm scale-[1.03]'
                         : 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-500 ring-2 ring-emerald-600 shadow-sm scale-[1.03]'
-                      : isOcc
+                    : isOcc
                       ? 'bg-[#c59b27]/10 dark:bg-[#c59b27]/15 border-[#c59b27]/30 hover:border-[#c59b27]/60 hover:bg-[#c59b27]/20 text-amber-900 dark:text-[#e0b73c]'
                       : isCln
-                      ? 'bg-slate-100/70 dark:bg-slate-800/40 border-slate-300 dark:border-slate-700 hover:border-slate-400 text-slate-700 dark:text-slate-300'
-                      : 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/60 hover:border-emerald-400 hover:bg-emerald-100/60 text-emerald-900 dark:text-emerald-200'
+                        ? 'bg-slate-100/70 dark:bg-slate-800/40 border-slate-300 dark:border-slate-700 hover:border-slate-400 text-slate-700 dark:text-slate-300'
+                        : 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/60 hover:border-emerald-400 hover:bg-emerald-100/60 text-emerald-900 dark:text-emerald-200'
                   }`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className="font-bold text-xs">
-                      T{clean}: {isOcc ? 'Occ' : isCln ? 'Clean' : 'Avail'}
-                    </span>
-                    <span
-                      className={`w-2 h-2 rounded-full shrink-0 ${
-                        isOcc
-                          ? 'bg-[#c59b27] animate-pulse'
-                          : isCln
+              >
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-xs">
+                    T{clean}
+                  </span>
+                  <span
+                    className={`w-2 h-2 rounded-full shrink-0 ${isOcc
+                        ? 'bg-[#c59b27] animate-pulse'
+                        : isCln
                           ? 'bg-slate-400'
                           : 'bg-emerald-500'
                       }`}
-                    />
-                  </div>
-
-                  <div className="mt-1 flex items-center justify-between text-[10px]">
-                    {isOcc ? (
-                      <>
-                        <span className="font-mono font-bold text-[#c59b27]">
-                          ₹{Math.round(tableTotal)}
-                        </span>
-                        <span className="text-muted-foreground truncate max-w-[50px]">
-                          {guestName}
-                        </span>
-                      </>
-                    ) : isCln ? (
-                      <span className="text-amber-700 dark:text-amber-400 font-medium">Sanitizing</span>
-                    ) : (
-                      <span className="text-emerald-700 dark:text-emerald-400 font-medium">Available</span>
-                    )}
-                  </div>
+                  />
                 </div>
-              );
-            })}
-          </div>
+
+                <div className="mt-1 flex items-center justify-between text-[10px]">
+                  {isOcc ? (
+                    <>
+                      <span className="font-mono font-bold text-[#c59b27]">
+                        ₹{Math.round(tableTotal)}
+                      </span>
+                      <span className="text-muted-foreground truncate max-w-[50px]">
+                        {guestName}
+                      </span>
+                    </>
+                  ) : isCln ? (
+                    <span className="text-slate-600 dark:text-slate-400 font-medium">Cleaning</span>
+                  ) : (
+                    <span className="text-emerald-700 dark:text-emerald-400 font-medium">Ready</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
         </div>
 
         {/* ========================================================= */}
@@ -1096,13 +998,12 @@ export default function AdminDashboardClient({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-slate-100 dark:border-slate-800/80">
             <div className="flex items-center gap-3">
               <div
-                className={`w-12 h-12 rounded-xl flex items-center justify-center font-bold text-lg shadow-xs shrink-0 ${
-                  isSelectedOccupied
+                className={`w-12 h-12 rounded-xl flex items-center justify-center font-bold text-lg shadow-xs shrink-0 ${isSelectedOccupied
                     ? 'bg-slate-900 text-[#c59b27] dark:bg-slate-800 border border-[#c59b27]/40 shadow-xs'
                     : isSelectedCleaning
-                    ? 'bg-slate-800 text-slate-300 dark:bg-slate-800 border border-slate-700 shadow-xs'
-                    : 'bg-emerald-600 text-white shadow-emerald-500/20'
-                }`}
+                      ? 'bg-slate-800 text-slate-300 dark:bg-slate-800 border border-slate-700 shadow-xs'
+                      : 'bg-emerald-600 text-white shadow-emerald-500/20'
+                  }`}
               >
                 T{selectedCleanT}
               </div>
@@ -1113,28 +1014,26 @@ export default function AdminDashboardClient({
                     Table T{selectedCleanT}
                   </h2>
                   <span
-                    className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${
-                      isSelectedOccupied
+                    className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${isSelectedOccupied
                         ? 'bg-[#c59b27]/15 text-[#c59b27] dark:text-[#e0b73c] border border-[#c59b27]/30'
                         : isSelectedCleaning
-                        ? 'bg-slate-100 text-slate-700 dark:bg-slate-800/80 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
-                        : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
-                    }`}
+                          ? 'bg-slate-100 text-slate-700 dark:bg-slate-800/80 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
+                          : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
+                      }`}
                   >
                     <span
-                      className={`w-2 h-2 rounded-full ${
-                        isSelectedOccupied
+                      className={`w-2 h-2 rounded-full ${isSelectedOccupied
                           ? 'bg-[#c59b27] animate-pulse'
                           : isSelectedCleaning
-                          ? 'bg-slate-400'
-                          : 'bg-emerald-500'
-                      }`}
+                            ? 'bg-slate-400'
+                            : 'bg-emerald-500'
+                        }`}
                     />
                     {isSelectedOccupied
-                      ? 'Occupied · Active Order'
+                      ? 'Occupied'
                       : isSelectedCleaning
-                      ? 'Cleaning in Progress'
-                      : 'Available · Clean & Ready'}
+                        ? 'Cleaning'
+                        : 'Available'}
                   </span>
                 </div>
 
@@ -1221,7 +1120,7 @@ export default function AdminDashboardClient({
                     {selectedPrimaryOrder?.waiterName && ` · Waiter: ${selectedPrimaryOrder.waiterName}`}
                   </div>
                   <div className="text-[11px] text-muted-foreground mt-0.5">
-                    {selectedSeatedMinutes > 0 ? `${selectedSeatedMinutes}m seated` : 'Just seated'} &bull; {selectedTableGuests} Guest(s)
+                    {selectedTableGuests} Guest(s) seated
                   </div>
                 </div>
 
@@ -1246,10 +1145,7 @@ export default function AdminDashboardClient({
                   <div className="text-sm font-bold text-foreground font-mono mt-1 truncate">
                     #{selectedPrimaryOrder?.invoiceNo || selectedPrimaryOrder?.orderId || selectedPrimaryOrder?.id || 'ORD-ACTIVE'}
                   </div>
-                  <div className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                    <span>Payment: Pending Settlement</span>
-                  </div>
+                  <div className="text-[11px] text-muted-foreground mt-0.5">Unsettled active order</div>
                 </div>
               </div>
 
@@ -1325,7 +1221,7 @@ export default function AdminDashboardClient({
         </div>
       </section>
 
-{/* ========================================================= */}
+      {/* ========================================================= */}
       {/* DETAILED RESTAURANT REPORTS: Financials, Payment & Channels */}
       {/* ========================================================= */}
       <section className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -1337,9 +1233,7 @@ export default function AdminDashboardClient({
                 <Receipt className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
                 <span>Financial Summary</span>
               </span>
-              <span className="text-[10px] font-mono text-muted-foreground bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">
-                Today
-              </span>
+
             </div>
 
             <div className="space-y-2.5 mt-3 text-xs">
@@ -1371,7 +1265,7 @@ export default function AdminDashboardClient({
               )}
               <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800/80">
                 <span className="font-bold text-foreground">Total Revenue Today:</span>
-                <span className="font-mono font-black text-sm text-blue-600 dark:text-blue-400">
+                <span className="font-mono font-black text-sm text-[#c59b27] dark:text-[#e0b73c]">
                   ₹{Math.round(todayRevenue).toLocaleString('en-IN')}
                 </span>
               </div>
@@ -1507,7 +1401,7 @@ export default function AdminDashboardClient({
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <QrCode className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                  <span className="text-muted-foreground">Table QR Customer Orders:</span>
+                  <span className="text-muted-foreground">Table QR Orders:</span>
                 </div>
                 <span className="font-mono font-bold text-purple-600 dark:text-purple-400">
                   {qrOrdersCount} placed
@@ -1547,7 +1441,7 @@ export default function AdminDashboardClient({
             </div>
             <Link
               href="/admin/orders"
-              className="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 font-medium"
+              className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 font-medium"
             >
               <span>View all</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -1570,7 +1464,7 @@ export default function AdminDashboardClient({
                   className="px-5 py-3.5 flex items-center justify-between hover:bg-slate-50/60 dark:hover:bg-slate-900/40 transition-colors"
                 >
                   <div className="flex items-center gap-4">
-                    <span className="font-mono text-sm font-medium text-blue-600 dark:text-blue-400">
+                    <span className="font-mono text-sm font-bold font-mono text-foreground">
                       {order.orderId}
                     </span>
                     <span className="text-xs text-muted-foreground">
@@ -1583,13 +1477,12 @@ export default function AdminDashboardClient({
                       ₹{order.amount.toLocaleString('en-IN')}
                     </span>
                     <span
-                      className={`px-2 py-0.5 rounded text-[11px] font-medium leading-none ${
-                        order.status === 'Completed'
+                      className={`px-2 py-0.5 rounded text-[11px] font-medium leading-none ${order.status === 'Completed'
                           ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
                           : order.status === 'Cancelled'
-                          ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400'
-                          : 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400'
-                      }`}
+                            ? 'bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-400'
+                            : 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400'
+                        }`}
                     >
                       {order.status}
                     </span>
@@ -1606,7 +1499,7 @@ export default function AdminDashboardClient({
             <h2 className="text-sm font-semibold text-foreground">Top dishes</h2>
             <Link
               href="/admin/menu-items"
-              className="text-xs text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 font-medium"
+              className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1 font-medium"
             >
               <span>Menu</span>
               <ChevronRight className="w-3.5 h-3.5" />
@@ -1630,11 +1523,9 @@ export default function AdminDashboardClient({
                 >
                   <div className="flex items-center gap-3">
                     <span
-                      className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold ${
-                        idx === 0
-                          ? 'bg-blue-600 text-white'
+                      className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold ${idx === 0 ? 'bg-[#c59b27] text-slate-950 font-black'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
-                      }`}
+                        }`}
                     >
                       {idx + 1}
                     </span>
@@ -1674,8 +1565,8 @@ export default function AdminDashboardClient({
           >
             <defs>
               <linearGradient id="blueGradient" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0%" stopColor="#2563eb" stopOpacity="0.18" />
-                <stop offset="100%" stopColor="#2563eb" stopOpacity="0.0" />
+                <stop offset="0%" stopColor="#c59b27" stopOpacity="0.18" />
+                <stop offset="100%" stopColor="#c59b27" stopOpacity="0.0" />
               </linearGradient>
             </defs>
 
@@ -1700,7 +1591,7 @@ export default function AdminDashboardClient({
             <path
               d={pathD}
               fill="none"
-              stroke="#2563eb"
+              stroke="#c59b27"
               strokeWidth="2.5"
               strokeLinecap="round"
               strokeLinejoin="round"
@@ -1714,7 +1605,7 @@ export default function AdminDashboardClient({
                   cy={p.y}
                   r="4"
                   fill="#ffffff"
-                  stroke="#2563eb"
+                  stroke="#c59b27"
                   strokeWidth="2.5"
                   className="hover:r-6 transition-all cursor-pointer"
                 >

@@ -1,1 +1,23 @@
-﻿{"lastResetBusinessDate":"2026-10-24","reports":[]}
+{
+  "lastResetBusinessDate": "2026-11-09",
+  "reports": [
+    {
+      "dateKey": "2026-11-09",
+      "formattedDate": "09 Nov 2026",
+      "closedAt": 1794195284783,
+      "isAutoClosed": false,
+      "totalOrders": 0,
+      "dineInOrders": 0,
+      "takeawayOrders": 0,
+      "completedOrders": 0,
+      "cancelledOrders": 0,
+      "totalRevenue": 0,
+      "cashRevenue": 0,
+      "upiRevenue": 0,
+      "cardRevenue": 0,
+      "totalDiscount": 0,
+      "totalTax": 0,
+      "itemsSold": []
+    }
+  ]
+}

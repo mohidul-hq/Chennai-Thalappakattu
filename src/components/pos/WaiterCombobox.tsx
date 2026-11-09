@@ -68,9 +68,10 @@ export const WaiterCombobox = forwardRef<WaiterComboboxHandle, WaiterComboboxPro
     // Filter options based on input value
     const filteredWaiters = useMemo(() => {
       const q = inputValue.trim().toLowerCase();
-      if (!q) return waiters;
+      // If input matches currently selected value or is empty, show all available waiters
+      if (!q || (value && q === value.trim().toLowerCase())) return waiters;
       return waiters.filter((w) => w.toLowerCase().includes(q));
-    }, [waiters, inputValue]);
+    }, [waiters, inputValue, value]);
 
     // Check if input value exactly matches any configured waiter
     const exactMatch = useMemo(() => {
@@ -78,7 +79,7 @@ export const WaiterCombobox = forwardRef<WaiterComboboxHandle, WaiterComboboxPro
       return waiters.some((w) => w.toLowerCase() === q);
     }, [waiters, inputValue]);
 
-    const showCustomOption = Boolean(inputValue.trim() && !exactMatch);
+    const showCustomOption = Boolean(inputValue.trim() && !exactMatch && (!value || inputValue.trim().toLowerCase() !== value.trim().toLowerCase()));
 
     // Total items in dropdown
     const totalOptionsCount = filteredWaiters.length + (showCustomOption ? 1 : 0);
@@ -209,6 +210,7 @@ export const WaiterCombobox = forwardRef<WaiterComboboxHandle, WaiterComboboxPro
           onClick={() => {
             setIsOpen(true);
             inputRef.current?.focus();
+            inputRef.current?.select();
           }}
         >
           <UserCheck
@@ -226,6 +228,7 @@ export const WaiterCombobox = forwardRef<WaiterComboboxHandle, WaiterComboboxPro
             placeholder={placeholder}
             onFocus={() => {
               setIsOpen(true);
+              inputRef.current?.select();
             }}
             onChange={(e) => {
               setInputValue(e.target.value);

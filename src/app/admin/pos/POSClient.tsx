@@ -275,12 +275,6 @@ export default function POSClient({
   const [customerPhone, setCustomerPhone] = useState<string>('');
   const [waiterName, setWaiterName] = useState<string>('');
 
-  const configuredWaiters: string[] = useMemo(() => {
-    if (Array.isArray(settings?.pos?.waiters)) {
-      return settings.pos.waiters.map((w: any) => String(w).trim()).filter(Boolean);
-    }
-    return [];
-  }, [settings]);
   const [invoiceNo, setInvoiceNo] = useState<string>(initialInvoiceNo);
   const [takeawayToken, setTakeawayToken] = useState<string>(initialTakeawayToken || '1');
   const tokenInputRef = useRef<HTMLInputElement>(null);
@@ -346,6 +340,60 @@ export default function POSClient({
   // Live occupied tables & order tracking
   const [liveOrders, setLiveOrders] = useState<any[]>([]);
   const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
+
+  // Calibrated Waiter/Staff List - reliably populates from settings, live orders, and local cache
+  const configuredWaiters: string[] = useMemo(() => {
+    const staffSet = new Set<string>();
+    if (Array.isArray(settings?.pos?.waiters)) {
+      settings.pos.waiters.forEach((w: any) => {
+        const s = String(w || '').trim();
+        if (s) staffSet.add(s);
+      });
+    }
+    if (Array.isArray(settings?.waiters)) {
+      settings.waiters.forEach((w: any) => {
+        const s = String(w || '').trim();
+        if (s) staffSet.add(s);
+      });
+    }
+    if (Array.isArray(liveOrders)) {
+      liveOrders.forEach((o: any) => {
+        const s = String(o?.waiterName || '').trim();
+        if (s && s !== 'undefined' && s !== 'null') staffSet.add(s);
+      });
+    }
+    if (typeof window !== 'undefined') {
+      try {
+        const cached = localStorage.getItem('hotel_pos_staff_list');
+        if (cached) {
+          const list = JSON.parse(cached);
+          if (Array.isArray(list)) {
+            list.forEach((w: string) => {
+              const s = String(w || '').trim();
+              if (s) staffSet.add(s);
+            });
+          }
+        }
+      } catch {}
+    }
+    if (staffSet.size === 0) {
+      ['Captain', 'Server 1', 'Server 2', 'Server 3', 'Counter Staff'].forEach((w) => staffSet.add(w));
+    }
+    return Array.from(staffSet);
+  }, [settings, liveOrders]);
+
+  const handleWaiterChange = (name: string) => {
+    setWaiterName(name);
+    if (name && name.trim() && typeof window !== 'undefined') {
+      try {
+        const stored = localStorage.getItem('hotel_pos_staff_list');
+        const list: string[] = stored ? JSON.parse(stored) : [];
+        if (!list.includes(name.trim())) {
+          localStorage.setItem('hotel_pos_staff_list', JSON.stringify([name.trim(), ...list].slice(0, 30)));
+        }
+      } catch {}
+    }
+  };
 
   // Poll live active orders with timestamp check to avoid heavy unneeded queries
   const lastLiveTimestampRef = useRef<string>('0');
@@ -1785,8 +1833,8 @@ export default function POSClient({
         return;
       }
 
-      // 6. Settle Bill & Print Invoice (F4 or Ctrl+Enter)
-      if (e.key === 'F4' || (e.ctrlKey && e.key === 'Enter')) {
+      // 6. Settle Bill & Print Invoice (F9, F10, or Ctrl+Enter)
+      if (e.key === 'F9' || e.key === 'F10' || (e.ctrlKey && e.key === 'Enter')) {
         e.preventDefault();
         if (cart.length > 0 && !isSubmitting) {
           handleSubmitOrder('Completed', 'bill');
@@ -1794,8 +1842,8 @@ export default function POSClient({
         return;
       }
 
-      // 7. Fire KOT to Kitchen (F8)
-      if (e.key === 'F8') {
+      // 7. Fire KOT to Kitchen (F6 or Alt+K)
+      if (e.key === 'F6' || (e.altKey && (e.key === 'k' || e.key === 'K'))) {
         e.preventDefault();
         if (cart.length > 0 && !isSubmitting) {
           handleSubmitOrder('New', 'kot');
@@ -1837,8 +1885,8 @@ export default function POSClient({
         return;
       }
 
-      // 11. View Shortcuts Modal (F9 or ?)
-      if (e.key === 'F9' || (!isTyping && e.key === '?')) {
+      // 11. View Shortcuts Modal (? or Shift+/ or Alt+/)
+      if (!isTyping && (e.key === '?' || (e.shiftKey && e.key === '/') || (e.altKey && e.key === '/'))) {
         e.preventDefault();
         setShowShortcutsModal(prev => !prev);
         return;
@@ -1931,19 +1979,6 @@ export default function POSClient({
             </div>
           )}
 
-          {/* Quick Swiggy Partner Switcher */}
-          <button
-            type="button"
-            onClick={() => {
-              router.push('/admin/swiggy');
-            }}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-orange-500/30 bg-orange-500/10 hover:bg-orange-500/20 text-orange-600 dark:text-orange-400 text-xs font-semibold transition-all cursor-pointer active:scale-95"
-            title="Switch to Swiggy Partner (Ctrl+2)"
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-orange-500 animate-pulse" />
-            <span>Swiggy</span>
-          </button>
-
           {/* Active Device Printer Selector Button */}
           <button
             onClick={() => setShowPrinterSelectorModal(true)}
@@ -1960,7 +1995,7 @@ export default function POSClient({
           <button
             onClick={() => setShowShortcutsModal(true)}
             className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-medium transition-colors cursor-pointer"
-            title="Keyboard Shortcuts (F1, F2, F4, F8, Alt+Q)"
+            title="Keyboard Shortcuts (F1, F2, F6, F9, Alt+Q, Alt+K)"
           >
             <Keyboard className="w-3.5 h-3.5" />
             <span>Shortcuts</span>
@@ -2071,7 +2106,7 @@ export default function POSClient({
               <WaiterCombobox
                 ref={waiterComboboxRef}
                 value={waiterName}
-                onChange={setWaiterName}
+                onChange={handleWaiterChange}
                 waiters={configuredWaiters}
                 placeholder="Waiter (Alt+W)"
                 onCommit={() => {
@@ -2124,7 +2159,7 @@ export default function POSClient({
               {/* Takeaway Waiter / Staff Selector */}
               <WaiterCombobox
                 value={waiterName}
-                onChange={setWaiterName}
+                onChange={handleWaiterChange}
                 waiters={configuredWaiters}
                 placeholder="Staff / Waiter (Alt+W)"
                 onCommit={() => {
@@ -2544,7 +2579,7 @@ export default function POSClient({
                 )}
               </div>
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-2">
                 {filteredItems.map((item, idx) => {
                   const cartItem = cart.find(c => c.id === item.id);
                   const isVeg = item.dietary === 'Veg';
@@ -2555,7 +2590,7 @@ export default function POSClient({
                       key={item.id}
                       id={`pos-catalog-item-${idx}`}
                       onClick={() => addToCart(item)}
-                      className={`group border rounded-xl p-3 bg-card flex flex-col justify-between cursor-pointer select-none transition-all shadow-2xs hover:border-primary hover:shadow-xs ${isHighlighted
+                      className={`group border rounded-lg p-2 sm:p-2.5 bg-card flex flex-col justify-between cursor-pointer select-none transition-all shadow-2xs hover:border-primary hover:shadow-xs min-h-[82px] ${isHighlighted
                           ? 'border-primary ring-2 ring-primary/20 bg-primary/5'
                           : cartItem
                             ? 'border-primary/60 ring-1 ring-primary/20 bg-primary/[0.03]'
@@ -2563,46 +2598,50 @@ export default function POSClient({
                         }`}
                     >
                       <div>
-                        {/* Veg / Non-Veg Indicator Dot matching Screen 3 */}
-                        <div className={`text-xs font-semibold flex items-center gap-1.5 ${isVeg ? 'text-emerald-600 dark:text-emerald-400' : 'text-destructive'
-                          }`}>
-                          <span>●</span>
-                          <span>{isVeg ? 'Veg' : 'Non-Veg'}</span>
+                        {/* Veg / Non-Veg Indicator Dot & ID */}
+                        <div className="flex items-center justify-between text-[10px]">
+                          <div className={`font-semibold flex items-center gap-1 ${isVeg ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
+                            <span className="text-[9px]">●</span>
+                            <span className="text-[10px]">{isVeg ? 'Veg' : 'Non-Veg'}</span>
+                          </div>
+                          {item.id && (
+                            <span className="font-mono text-[10px] text-muted-foreground/60">#{item.id}</span>
+                          )}
                         </div>
 
-                        {/* Dish Name */}
-                        <h4 className="text-sm font-semibold text-foreground mt-2 line-clamp-2 leading-snug group-hover:text-primary transition-colors">
+                        {/* Dish Name - Clean Typography, No Clipping */}
+                        <h4 className="text-xs font-semibold text-foreground mt-1 line-clamp-2 leading-tight group-hover:text-primary transition-colors min-h-[2rem] flex items-center">
                           {item.name}
                         </h4>
                       </div>
 
-                      {/* Price and Blue Plus Button matching Screen 3 */}
-                      <div className="flex items-center justify-between mt-3 pt-2 border-t border-border/50">
-                        <span className="text-sm font-semibold text-foreground">
+                      {/* Price and Compact Fast Add / Quantity Controls */}
+                      <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-border/40">
+                        <span className="text-xs font-bold font-mono text-foreground">
                           ₹{item.price}
                         </span>
 
                         {cartItem ? (
                           <div
                             onClick={e => e.stopPropagation()}
-                            className="flex items-center gap-1 bg-muted rounded-lg p-0.5 border border-border shadow-2xs"
+                            className="flex items-center gap-0.5 bg-muted rounded-md p-0.5 border border-border shadow-2xs"
                           >
                             <button
                               onClick={() => updateQuantity(item.id, -1)}
-                              className="w-6 h-6 rounded bg-card hover:bg-muted-foreground/15 text-foreground flex items-center justify-center transition-all cursor-pointer"
+                              className="w-5 h-5 rounded bg-card hover:bg-muted-foreground/15 text-foreground flex items-center justify-center transition-all cursor-pointer text-xs"
                               title="Decrease"
                             >
-                              <Minus className="w-3 h-3" />
+                              <Minus className="w-2.5 h-2.5" />
                             </button>
-                            <span className="w-5 text-center text-xs font-bold text-foreground">
+                            <span className="w-4 text-center text-[11px] font-mono font-bold text-foreground">
                               {cartItem.quantity}
                             </span>
                             <button
                               onClick={() => updateQuantity(item.id, 1)}
-                              className="w-6 h-6 rounded bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center font-bold transition-all cursor-pointer"
+                              className="w-5 h-5 rounded bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center font-bold transition-all cursor-pointer text-xs"
                               title="Increase"
                             >
-                              <Plus className="w-3 h-3" />
+                              <Plus className="w-2.5 h-2.5" />
                             </button>
                           </div>
                         ) : (
@@ -2612,10 +2651,10 @@ export default function POSClient({
                               e.stopPropagation();
                               addToCart(item);
                             }}
-                            className="w-8 h-8 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center transition-all shadow-2xs cursor-pointer active:scale-95"
+                            className="w-6 h-6 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center transition-all shadow-2xs cursor-pointer active:scale-95"
                             title={`Add ${item.name}`}
                           >
-                            <Plus className="w-4 h-4" />
+                            <Plus className="w-3.5 h-3.5" />
                           </button>
                         )}
                       </div>
@@ -2679,7 +2718,7 @@ export default function POSClient({
                 <div className="flex-1 min-w-0">
                   <WaiterCombobox
                     value={waiterName}
-                    onChange={setWaiterName}
+                    onChange={handleWaiterChange}
                     waiters={configuredWaiters}
                     placeholder="Waiter Name"
                     compact={true}
@@ -2870,123 +2909,96 @@ export default function POSClient({
             )}
           </div>
 
-          {/* Pricing Breakdown: Subtotal, GST 5%, Round Off, Total matching Screen 3 */}
-          <div className="px-4 py-3 border-t border-border bg-card space-y-1.5 text-xs shrink-0">
-            {/* Subtotal and Inline Discount */}
-            <div className="flex items-center justify-between text-xs">
-              <span className="text-muted-foreground">Subtotal</span>
-              <div className="flex items-center gap-2">
-                {/* Inline Discount Control */}
-                <div className="flex items-center gap-1 text-[11px]">
-                  <div className="inline-flex rounded border border-border bg-background p-0.5 text-[10px]">
-                    <button
-                      type="button"
-                      onClick={() => setDiscountType('flat')}
-                      className={`px-1 rounded font-bold transition-colors cursor-pointer ${discountType === 'flat' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                    >
-                      ₹
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setDiscountType('percent')}
-                      className={`px-1 rounded font-bold transition-colors cursor-pointer ${discountType === 'percent' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                        }`}
-                    >
-                      %
-                    </button>
-                  </div>
-                  <input
-                    type="number"
-                    min="0"
-                    value={discountValue || ''}
-                    onChange={e => setDiscountValue(Number(e.target.value) || 0)}
-                    placeholder="Discount"
-                    className="w-14 bg-background border border-border rounded px-1.5 py-0.5 text-right font-medium text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
-                  />
-                </div>
-                <span className="font-semibold text-foreground">₹{subtotal.toFixed(2)}</span>
-              </div>
-            </div>
-
-            {/* GST (5%) with CGST & SGST Breakdown */}
-            <div className="space-y-0.5">
-              <div className="flex items-center justify-between text-xs">
-                <label className="flex items-center gap-1.5 cursor-pointer text-muted-foreground select-none">
-                  <input
-                    type="checkbox"
-                    checked={taxEnabled}
-                    onChange={e => setTaxEnabled(e.target.checked)}
-                    className="rounded border-border text-primary h-3.5 w-3.5"
-                  />
-                  <span>GST ({taxRatePercent}%)</span>
-                </label>
-                <span className="font-semibold text-foreground">
-                  ₹{taxEnabled ? taxAmount.toFixed(2) : '0.00'}
+          {/* Ultra-Compact Unified Summary: Payable & Discount in One Space-Saving Row */}
+          <div className="px-3 py-1.5 border-t border-border bg-card shrink-0 flex items-center justify-between gap-2">
+            <div className="flex items-baseline gap-1.5 min-w-0">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground shrink-0">
+                Payable:
+              </span>
+              <span className="text-xl font-black text-primary font-mono tracking-tight shrink-0">
+                ₹{grandTotal.toFixed(2)}
+              </span>
+              {cart.length > 0 && (
+                <span className="text-[10px] text-muted-foreground/80 font-mono shrink-0 hidden sm:inline">
+                  ({cart.reduce((sum, item) => sum + item.quantity, 0)} items)
                 </span>
-              </div>
-              {taxEnabled && taxAmount > 0 && (
-                <div className="flex items-center justify-between text-[10px] text-muted-foreground pl-5">
-                  <span>CGST (2.5%) + SGST (2.5%)</span>
-                  <span>₹{(taxAmount / 2).toFixed(2)} + ₹{(taxAmount / 2).toFixed(2)}</span>
-                </div>
               )}
             </div>
 
-            {/* Round Off */}
-            {roundOff !== 0 && (
-              <div className="flex items-center justify-between text-xs text-muted-foreground">
-                <span>Round off</span>
-                <span className="font-mono">
-                  {roundOff < 0 ? `-₹${Math.abs(roundOff).toFixed(2)}` : `+₹${roundOff.toFixed(2)}`}
-                </span>
+            {/* Inline Micro Discount Control */}
+            <div className="flex items-center gap-1 shrink-0">
+              <span className="text-[10px] font-semibold text-muted-foreground">Disc</span>
+              <div className="inline-flex rounded border border-border bg-background p-0.5 text-[9px]">
+                <button
+                  type="button"
+                  onClick={() => setDiscountType('flat')}
+                  className={`px-1 py-0.2 rounded font-bold transition-colors cursor-pointer ${
+                    discountType === 'flat' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                  title="Flat ₹ discount"
+                >
+                  ₹
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDiscountType('percent')}
+                  className={`px-1 py-0.2 rounded font-bold transition-colors cursor-pointer ${
+                    discountType === 'percent' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                  title="Percentage % discount"
+                >
+                  %
+                </button>
               </div>
-            )}
-
-            {/* Total / Net Payable matching Screen 3 */}
-            <div className="flex justify-between items-center pt-2 border-t border-border">
-              <span className="font-bold text-sm text-foreground">Total</span>
-              <span className="font-bold text-xl text-primary font-mono">
-                ₹{grandTotal.toFixed(2)}
-              </span>
+              <input
+                type="number"
+                min="0"
+                value={discountValue || ''}
+                onChange={e => setDiscountValue(Number(e.target.value) || 0)}
+                placeholder="0"
+                className="w-12 h-6 bg-background border border-border rounded px-1 text-right font-mono font-medium text-foreground text-xs placeholder:text-muted-foreground"
+              />
             </div>
           </div>
 
-          {/* Payment Segmented Control matching Screen 3 (Cash / UPI / Card / Split) */}
-          <div className="px-4 py-2 border-t border-border bg-muted/30 shrink-0">
-            <div className="flex bg-muted p-1 rounded-lg border border-border/60 gap-1">
+          {/* Ultra-Compact Payment Segmented Control (Cash / UPI / Card / Split) */}
+          <div className="px-2.5 py-1 border-t border-border bg-muted/20 shrink-0">
+            <div className="grid grid-cols-4 gap-1 p-0.5 bg-muted/80 rounded-lg border border-border/60">
               <button
                 type="button"
                 onClick={() => setPaymentMode('Cash')}
-                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${paymentMode === 'Cash'
+                className={`py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${paymentMode === 'Cash'
                     ? 'bg-card text-foreground shadow-2xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
-                <Banknote className="w-3.5 h-3.5" />
-                <span>Cash [F1]</span>
+                <Banknote className="w-3 h-3" />
+                <span>Cash</span>
+                <span className="text-[9px] opacity-60 font-mono hidden sm:inline">[F1]</span>
               </button>
               <button
                 type="button"
                 onClick={() => setPaymentMode('UPI')}
-                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${paymentMode === 'UPI'
+                className={`py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${paymentMode === 'UPI'
                     ? 'bg-card text-foreground shadow-2xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
-                <QrCode className="w-3.5 h-3.5" />
-                <span>UPI [F2]</span>
+                <QrCode className="w-3 h-3" />
+                <span>UPI</span>
+                <span className="text-[9px] opacity-60 font-mono hidden sm:inline">[F2]</span>
               </button>
               <button
                 type="button"
                 onClick={() => setPaymentMode('Card')}
-                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${paymentMode === 'Card'
+                className={`py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${paymentMode === 'Card'
                     ? 'bg-card text-foreground shadow-2xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
-                <CreditCard className="w-3.5 h-3.5" />
-                <span>Card [F5]</span>
+                <CreditCard className="w-3 h-3" />
+                <span>Card</span>
+                <span className="text-[9px] opacity-60 font-mono hidden sm:inline">[F5]</span>
               </button>
               <button
                 type="button"
@@ -2998,23 +3010,24 @@ export default function POSClient({
                     setSplitUpiAmount(grandTotal - half);
                   }
                 }}
-                className={`flex-1 py-1.5 rounded-md text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${paymentMode === 'Split'
+                className={`py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${paymentMode === 'Split'
                     ? 'bg-card text-foreground shadow-2xs font-bold'
                     : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
-                <Percent className="w-3.5 h-3.5" />
-                <span>Split [Alt+S]</span>
+                <Percent className="w-3 h-3" />
+                <span>Split</span>
+                <span className="text-[9px] opacity-60 font-mono hidden sm:inline">[Alt+S]</span>
               </button>
             </div>
           </div>
 
-          {/* Split Payment Tender Calculator */}
+          {/* Compact Split Payment Tender Calculator */}
           {paymentMode === 'Split' && grandTotal > 0 && (
-            <div className="px-4 py-2 border-t border-border bg-amber-500/5 space-y-2 shrink-0">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-foreground flex items-center gap-1.5">
-                  <Percent className="w-3.5 h-3.5 text-amber-600" />
+            <div className="px-3 py-1.5 border-t border-border bg-amber-500/5 space-y-1.5 shrink-0">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="font-semibold text-foreground flex items-center gap-1">
+                  <Percent className="w-3 h-3 text-amber-600" />
                   <span>Split Tender:</span>
                 </span>
                 <button
@@ -3030,9 +3043,9 @@ export default function POSClient({
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2">
-                <div className="space-y-0.5">
-                  <label className="text-[10px] font-medium text-muted-foreground">Cash (₹)</label>
+              <div className="grid grid-cols-2 gap-1.5">
+                <div className="flex items-center gap-1">
+                  <label className="text-[10px] font-medium text-muted-foreground shrink-0">Cash:</label>
                   <input
                     type="number"
                     min="0"
@@ -3045,11 +3058,11 @@ export default function POSClient({
                         setSplitUpiAmount(Math.max(0, grandTotal - val));
                       }
                     }}
-                    className="w-full bg-background border border-border rounded-lg px-2.5 py-1 text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary"
+                    className="w-full bg-background border border-border rounded px-2 py-0.5 text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary h-6"
                   />
                 </div>
-                <div className="space-y-0.5">
-                  <label className="text-[10px] font-medium text-muted-foreground">UPI QR (₹)</label>
+                <div className="flex items-center gap-1">
+                  <label className="text-[10px] font-medium text-muted-foreground shrink-0">UPI:</label>
                   <input
                     type="number"
                     min="0"
@@ -3062,26 +3075,26 @@ export default function POSClient({
                         setSplitCashAmount(Math.max(0, grandTotal - val));
                       }
                     }}
-                    className="w-full bg-background border border-border rounded-lg px-2.5 py-1 text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary"
+                    className="w-full bg-background border border-border rounded px-2 py-0.5 text-xs font-semibold text-foreground focus:ring-1 focus:ring-primary h-6"
                   />
                 </div>
               </div>
             </div>
           )}
 
-          {/* Cash Tendered & Change Calculator */}
+          {/* Compact Cash Tendered & Change Calculator */}
           {paymentMode === 'Cash' && grandTotal > 0 && (
-            <div className="px-4 py-2 border-t border-border bg-muted/10 space-y-1.5 shrink-0">
-              <div className="flex items-center justify-between text-xs">
+            <div className="px-3 py-1 border-t border-border bg-muted/10 space-y-1 shrink-0">
+              <div className="flex items-center justify-between text-[11px]">
                 <span className="text-muted-foreground flex items-center gap-1">
-                  <Coins className="w-3.5 h-3.5 text-emerald-600" /> Tendered:
+                  <Coins className="w-3 h-3 text-emerald-600" /> Tendered:
                 </span>
                 <div className="flex items-center gap-1">
                   {cashSuggestions.map(note => (
                     <button
                       key={note}
                       onClick={() => setCashTendered(note)}
-                      className="px-1.5 py-0.5 rounded bg-background border border-border hover:border-primary text-[10px] font-semibold text-foreground transition-colors cursor-pointer"
+                      className="px-1.5 py-0.2 rounded bg-background border border-border hover:border-primary text-[10px] font-semibold text-foreground transition-colors cursor-pointer"
                     >
                       ₹{note}
                     </button>
@@ -3092,14 +3105,14 @@ export default function POSClient({
                     placeholder="₹..."
                     value={cashTendered || ''}
                     onChange={e => setCashTendered(e.target.value ? Number(e.target.value) : '')}
-                    className="w-16 bg-background border border-border rounded px-1.5 py-0.5 text-right font-semibold text-xs text-foreground placeholder:text-muted-foreground"
+                    className="w-14 h-6 bg-background border border-border rounded px-1 text-right font-semibold text-xs text-foreground placeholder:text-muted-foreground"
                   />
                 </div>
               </div>
 
               {changeDue !== null && (
                 <div
-                  className={`text-xs px-2 py-0.5 rounded flex justify-between items-center ${changeDue >= 0
+                  className={`text-[11px] px-2 py-0.5 rounded flex justify-between items-center ${changeDue >= 0
                       ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold'
                       : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 font-semibold'
                     }`}
@@ -3111,38 +3124,38 @@ export default function POSClient({
             </div>
           )}
 
-          {/* Primary Action Button Bar matching Screen 3: "Settle bill" */}
-          <div className="p-3 border-t border-border bg-card space-y-2 shrink-0">
-            {/* Full-width Blue Primary "Settle bill" Button matching Screen 3 */}
+          {/* Ultra-Compact Action Button Bar */}
+          <div className="p-2 border-t border-border bg-card space-y-1.5 shrink-0">
+            {/* Primary "Settle bill" Button */}
             <button
               onClick={() => handleSubmitOrder('Completed', 'bill')}
               disabled={isSubmitting || cart.length === 0}
-              className="w-full h-11 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-semibold text-sm flex items-center justify-center gap-2 shadow-xs cursor-pointer active:scale-[0.99] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-              title={settlingOrderId ? "Settle bill and print customer invoice (F4)" : "Place order and print customer invoice (F4)"}
+              className="w-full h-8.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer active:scale-[0.99] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
+              title={settlingOrderId ? "Settle bill and print customer invoice (F9 / Ctrl+↵)" : "Place order and print customer invoice (F9 / Ctrl+↵)"}
             >
-              <Receipt className="w-4 h-4" />
-              <span>{settlingOrderId ? 'Settle bill (F4 / Ctrl+↵)' : 'Place & Settle (F4 / Ctrl+↵)'}</span>
+              <Receipt className="w-3.5 h-3.5" />
+              <span>{settlingOrderId ? 'Settle bill (F9 / Ctrl+↵)' : 'Place & Settle (F9 / Ctrl+↵)'}</span>
             </button>
 
             {/* Secondary Action Row: Fire KOT & Quick Cash */}
-            <div className="grid grid-cols-2 gap-2">
+            <div className="grid grid-cols-2 gap-1.5">
               <button
                 onClick={() => handleSubmitOrder('New', 'kot')}
                 disabled={isSubmitting || cart.length === 0}
-                className="py-2 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
-                title={settlingOrderId ? "Send newly added items to kitchen KOT (F8)" : "Save order and print kitchen KOT (F8)"}
+                className="h-7 px-2 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-[11px] flex items-center justify-center gap-1 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+                title={settlingOrderId ? "Send newly added items to kitchen KOT (F6 / Alt+K)" : "Save order and print kitchen KOT (F6 / Alt+K)"}
               >
-                <ChefHat className="w-3.5 h-3.5 text-amber-600" />
-                <span>{settlingOrderId ? 'Fire Add-on KOT (F8)' : 'Fire KOT (F8)'}</span>
+                <ChefHat className="w-3 h-3 text-amber-600" />
+                <span>{settlingOrderId ? 'Fire Add-on (F6)' : 'Fire KOT (F6)'}</span>
               </button>
 
               <button
                 onClick={handleQuickCashSettle}
                 disabled={isSubmitting || cart.length === 0}
-                className="py-2 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-xs flex items-center justify-center gap-1.5 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+                className="h-7 px-2 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-[11px] flex items-center justify-center gap-1 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                 title="Settle in Cash and print KOT + Bill (Alt+Q)"
               >
-                <Zap className="w-3.5 h-3.5 text-emerald-600" />
+                <Zap className="w-3 h-3 text-emerald-600" />
                 <span>Quick Cash (Alt+Q)</span>
               </button>
             </div>
@@ -3240,9 +3253,9 @@ export default function POSClient({
             onClick={() => handleSubmitOrder('Completed', 'bill')}
             disabled={cart.length === 0 || isSubmitting}
             className="px-1.5 py-0.5 rounded bg-primary text-primary-foreground font-mono text-[10px] font-bold shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
-            title="Settle Bill & Print (F4 or Ctrl+Enter)"
+            title="Settle Bill & Print (F9 or Ctrl+Enter)"
           >
-            <span className="font-black">F4</span> Settle Bill
+            <span className="font-black">F9</span> Settle Bill
           </button>
           <button
             type="button"
@@ -3258,19 +3271,19 @@ export default function POSClient({
             onClick={() => handleSubmitOrder('New', 'kot')}
             disabled={cart.length === 0 || isSubmitting}
             className="px-1.5 py-0.5 rounded bg-slate-800 text-white font-mono text-[10px] font-bold shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
-            title="Fire KOT to Kitchen (F8)"
+            title="Fire KOT to Kitchen (F6 or Alt+K)"
           >
-            <span className="font-black">F8</span> KOT
+            <span className="font-black">F6</span> KOT
           </button>
         </div>
         <button
           type="button"
           onClick={() => setShowShortcutsModal(true)}
           className="text-xs text-primary hover:underline font-bold shrink-0 flex items-center gap-1 cursor-pointer"
-          title="View all keyboard shortcuts (F9 or ?)"
+          title="View all keyboard shortcuts (?)"
         >
           <span>All Keys</span>
-          <kbd className="px-1 py-0.2 rounded bg-muted border text-[9px] font-mono">F9</kbd>
+          <kbd className="px-1 py-0.2 rounded bg-muted border text-[9px] font-mono">?</kbd>
         </button>
       </div>
 
@@ -3380,11 +3393,11 @@ export default function POSClient({
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-muted-foreground">Settle & Print Bill</span>
-                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">F4</kbd>
+                <kbd className="px-2 py-0.5 bg-[#c59b27] text-slate-950 rounded font-mono font-bold text-[11px]">F9 / Ctrl+↵</kbd>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-muted-foreground">Fire KOT to Kitchen</span>
-                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">F8</kbd>
+                <kbd className="px-2 py-0.5 bg-muted rounded font-mono font-bold text-[11px]">F6 / Alt+K</kbd>
               </div>
               <div className="flex justify-between items-center py-1">
                 <span className="text-muted-foreground">Clear Search / Close</span>
