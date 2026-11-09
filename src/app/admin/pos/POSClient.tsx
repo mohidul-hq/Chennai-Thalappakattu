@@ -1467,6 +1467,7 @@ export default function POSClient({
 
       let placedOrder: any = null;
       let isPlacedOffline = false;
+      let addonKotBatch: any = null;
 
       // Check online status before attempting remote action
       const isNetworkOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
@@ -1523,6 +1524,9 @@ export default function POSClient({
                   totalAmount: grandTotal,
                   invoiceNo: updateRes.order.invoiceNo || invoiceNo,
                 };
+                if (updateRes.newKotBatch) {
+                  addonKotBatch = updateRes.newKotBatch;
+                }
               } else {
                 isPlacedOffline = true;
               }
@@ -1569,16 +1573,22 @@ export default function POSClient({
       playAudioFeedback('settle');
       setLastPlacedOrder(placedOrder);
 
-      const kotData = {
-        id: 'KOT-' + Date.now(),
-        batchNumber: 1,
-        timestamp: Date.now(),
-        orderId: placedOrder.id,
-        tableNumber: finalTableNumber,
-        tokenNumber: orderType === 'Takeaway' ? takeawayToken : undefined,
-        type: 'NEW' as const,
-        items: cart,
-      };
+      const kotData = (settlingOrderId && status !== 'Completed' && addonKotBatch)
+        ? {
+            ...addonKotBatch,
+            tableNumber: finalTableNumber,
+            waiterName: waiterName.trim() || addonKotBatch.waiterName || undefined,
+          }
+        : {
+            id: 'KOT-' + Date.now(),
+            batchNumber: 1,
+            timestamp: Date.now(),
+            orderId: placedOrder.id,
+            tableNumber: finalTableNumber,
+            tokenNumber: orderType === 'Takeaway' ? takeawayToken : undefined,
+            type: 'NEW' as const,
+            items: cart,
+          };
 
       const restaurantDetails = {
         name: settings?.restaurantName || 'Hotel',
