@@ -2203,11 +2203,16 @@
     "printer": {
       "paperWidth": "80mm",
       "autoPrintKot": false,
+      "autoPrintTandoor": false,
       "autoPrintFrontDesk": false,
       "autoBillDelayMinutes": 3,
       "frontDeskPrintMode": "bill_only",
       "kitchenPrinterName": "",
+      "tandoorPrinterName": "",
       "frontDeskPrinterName": "",
+      "kitchenPrinterEnabled": true,
+      "tandoorPrinterEnabled": true,
+      "frontDeskPrinterEnabled": true,
       "windowsPrinterName": "",
       "upiId": "mohidulh71-2@okhdfcbank",
       "footerMessage": "Thank you for dining with us! Visit again."
@@ -2216,7 +2221,11 @@
       "tableCount": 12,
       "defaultPaymentMode": "UPI",
       "defaultTaxEnabled": true,
-      "taxRate": 5
+      "taxRate": 5,
+      "waiters": [
+        "Counter Staff",
+        "Rahul"
+      ]
     },
     "showPopularDishes": true
   }

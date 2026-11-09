@@ -61,6 +61,7 @@ import {
   transferTableOrder,
   updateOrderCustomerInfo,
   settleMultipleOrders,
+  getSettings,
 } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
@@ -254,14 +255,42 @@ export default function POSClient({
   nextInvoiceNo: initialInvoiceNo,
   initialTakeawayToken = '1',
 }: POSClientProps) {
-  // Settings values with robust defaults
-  const configuredTableCount = Math.max(1, Number(settings?.pos?.tableCount) || 10);
-  const defaultPaymentMode = (settings?.pos?.defaultPaymentMode as PaymentMethod) || 'Cash';
-  const defaultTaxEnabled = settings?.pos?.defaultTaxEnabled ?? true;
-  const taxRatePercent = Number(settings?.pos?.taxRate ?? 5);
+  // Settings values with robust defaults and live updates
+  const [dynamicSettings, setDynamicSettings] = useState<any>(settings);
+  const activeSettings = dynamicSettings || settings;
+  const configuredTableCount = Math.max(1, Number(activeSettings?.pos?.tableCount) || 10);
+  const defaultPaymentMode = (activeSettings?.pos?.defaultPaymentMode as PaymentMethod) || 'Cash';
+  const defaultTaxEnabled = activeSettings?.pos?.defaultTaxEnabled ?? true;
+  const taxRatePercent = Number(activeSettings?.pos?.taxRate ?? 5);
 
   const router = useRouter();
   const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Dynamic sync with settings updates across tabs and window focus
+  useEffect(() => {
+    const refreshSettings = async () => {
+      try {
+        const latest = await getSettings();
+        if (latest) {
+          setDynamicSettings(latest);
+        }
+      } catch {}
+    };
+    refreshSettings();
+
+    const handleWaitersUpdated = () => {
+      refreshSettings();
+    };
+
+    window.addEventListener('focus', refreshSettings);
+    window.addEventListener('storage', handleWaitersUpdated);
+    window.addEventListener('flowpos_waiters_updated', handleWaitersUpdated);
+    return () => {
+      window.removeEventListener('focus', refreshSettings);
+      window.removeEventListener('storage', handleWaitersUpdated);
+      window.removeEventListener('flowpos_waiters_updated', handleWaitersUpdated);
+    };
+  }, []);
 
   // Generate dynamic table numbers [1, 2, 3, ... tableCount]
   const tableList = useMemo(() => {
@@ -344,53 +373,68 @@ export default function POSClient({
   // Calibrated Waiter/Staff List - reliably populates from settings, live orders, and local cache
   const configuredWaiters: string[] = useMemo(() => {
     const staffSet = new Set<string>();
-    if (Array.isArray(settings?.pos?.waiters)) {
-      settings.pos.waiters.forEach((w: any) => {
+    const currentSettings = dynamicSettings || settings;
+
+    // 1. Configured waiters in pos.waiters
+    if (Array.isArray(currentSettings?.pos?.waiters)) {
+      currentSettings.pos.waiters.forEach((w: any) => {
         const s = String(w || '').trim();
-        if (s) staffSet.add(s);
+        if (s && s !== 'undefined' && s !== 'null') staffSet.add(s);
       });
     }
-    if (Array.isArray(settings?.waiters)) {
-      settings.waiters.forEach((w: any) => {
+
+    // 2. Direct waiters array in settings
+    if (Array.isArray(currentSettings?.waiters)) {
+      currentSettings.waiters.forEach((w: any) => {
         const s = String(w || '').trim();
-        if (s) staffSet.add(s);
+        if (s && s !== 'undefined' && s !== 'null') staffSet.add(s);
       });
     }
+
+    // 3. LocalStorage synced waiters
+    if (typeof window !== 'undefined') {
+      ['flowpos_waiters', 'hotel_pos_staff_list', 'flowpos_recent_waiters'].forEach(key => {
+        try {
+          const cached = localStorage.getItem(key);
+          if (cached) {
+            const list = JSON.parse(cached);
+            if (Array.isArray(list)) {
+              list.forEach((w: string) => {
+                const s = String(w || '').trim();
+                if (s && s !== 'undefined' && s !== 'null') staffSet.add(s);
+              });
+            }
+          }
+        } catch {}
+      });
+    }
+
+    // 4. Live orders waiter names
     if (Array.isArray(liveOrders)) {
       liveOrders.forEach((o: any) => {
         const s = String(o?.waiterName || '').trim();
         if (s && s !== 'undefined' && s !== 'null') staffSet.add(s);
       });
     }
-    if (typeof window !== 'undefined') {
-      try {
-        const cached = localStorage.getItem('hotel_pos_staff_list');
-        if (cached) {
-          const list = JSON.parse(cached);
-          if (Array.isArray(list)) {
-            list.forEach((w: string) => {
-              const s = String(w || '').trim();
-              if (s) staffSet.add(s);
-            });
-          }
-        }
-      } catch {}
-    }
+
     if (staffSet.size === 0) {
       ['Captain', 'Server 1', 'Server 2', 'Server 3', 'Counter Staff'].forEach((w) => staffSet.add(w));
     }
     return Array.from(staffSet);
-  }, [settings, liveOrders]);
+  }, [dynamicSettings, settings, liveOrders]);
 
   const handleWaiterChange = (name: string) => {
-    setWaiterName(name);
-    if (name && name.trim() && typeof window !== 'undefined') {
+    const clean = String(name || '').trim();
+    setWaiterName(clean);
+    if (clean && typeof window !== 'undefined') {
       try {
-        const stored = localStorage.getItem('hotel_pos_staff_list');
-        const list: string[] = stored ? JSON.parse(stored) : [];
-        if (!list.includes(name.trim())) {
-          localStorage.setItem('hotel_pos_staff_list', JSON.stringify([name.trim(), ...list].slice(0, 30)));
-        }
+        ['hotel_pos_staff_list', 'flowpos_recent_waiters'].forEach(key => {
+          const stored = localStorage.getItem(key);
+          const list: string[] = stored ? JSON.parse(stored) : [];
+          if (!list.includes(clean)) {
+            localStorage.setItem(key, JSON.stringify([clean, ...list].slice(0, 30)));
+          }
+        });
       } catch {}
     }
   };
@@ -1571,6 +1615,9 @@ export default function POSClient({
       }
 
       playAudioFeedback('settle');
+      if (waiterName.trim()) {
+        placedOrder.waiterName = waiterName.trim();
+      }
       setLastPlacedOrder(placedOrder);
 
       const kotData = (settlingOrderId && status !== 'Completed' && addonKotBatch)
@@ -1586,6 +1633,7 @@ export default function POSClient({
             orderId: placedOrder.id,
             tableNumber: finalTableNumber,
             tokenNumber: orderType === 'Takeaway' ? takeawayToken : undefined,
+            waiterName: waiterName.trim() || undefined,
             type: 'NEW' as const,
             items: cart,
           };
@@ -2752,23 +2800,37 @@ export default function POSClient({
                 </div>
               </div>
 
-              {settlingOrderId ? (
-                <div className="flex items-center gap-2 mt-1 flex-wrap">
-                  <span className="text-[11px] text-muted-foreground font-medium">
-                    Order: <strong className="font-mono text-foreground">{settlingOrderId}</strong>
-                    {customerName ? ` • ${customerName}` : ''}
-                    {waiterName ? ` • Waiter: ${waiterName}` : ''}
-                  </span>
+              {/* Bill Attributed Waiter & Order Status Indicator */}
+              <div className="flex items-center justify-between gap-2 mt-1.5 pt-1.5 border-t border-border/40 text-[11px]">
+                <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                  {waiterName ? (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300 font-bold">
+                      <UserCheck className="w-3 h-3 text-blue-600 dark:text-blue-400" />
+                      <span>Waiter: {waiterName}</span>
+                    </span>
+                  ) : (
+                    <span className="text-muted-foreground italic text-[10px]">No waiter selected</span>
+                  )}
+                  {settlingOrderId && (
+                    <span className="text-muted-foreground font-medium">
+                      &bull; Order: <strong className="font-mono text-foreground">{settlingOrderId}</strong>
+                      {customerName ? ` • ${customerName}` : ''}
+                    </span>
+                  )}
+                </div>
+                {settlingOrderId && (
                   <button
                     type="button"
                     onClick={() => handleStartNewClientOnTable(tableNumber)}
-                    className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
+                    className="text-[11px] font-bold text-primary hover:underline cursor-pointer shrink-0"
                     title="Punch a new separate bill for this table"
                   >
                     + New Order on T{tableNumber}
                   </button>
-                </div>
-              ) : orderType === 'Dine-In' && (() => {
+                )}
+              </div>
+
+              {!settlingOrderId && orderType === 'Dine-In' && (() => {
                 const cleanT = normalizeTableNumber(tableNumber);
                 const ordersOnT = activeOrdersByTable.get(cleanT) || [];
                 if (ordersOnT.length > 0) {

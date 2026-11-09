@@ -169,23 +169,86 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
     if (Array.isArray(settings.pos?.waiters)) {
       return settings.pos.waiters.filter(Boolean);
     }
+    if (Array.isArray((settings as any).waiters)) {
+      return (settings as any).waiters.filter(Boolean);
+    }
+    try {
+      if (typeof window !== 'undefined') {
+        const cached = localStorage.getItem('flowpos_waiters') || localStorage.getItem('hotel_pos_staff_list');
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed)) return parsed.filter(Boolean);
+        }
+      }
+    } catch {}
     return [];
   });
   const [newWaiterInput, setNewWaiterInput] = useState<string>('');
+  const [waiterSaveFeedback, setWaiterSaveFeedback] = useState<string>('');
 
-  const handleAddWaiter = () => {
+  const handleAddWaiter = async () => {
     const trimmed = newWaiterInput.trim();
     if (!trimmed) return;
     if (waiters.some(w => w.toLowerCase() === trimmed.toLowerCase())) {
       alert(`Waiter "${trimmed}" is already added.`);
       return;
     }
-    setWaiters(prev => [...prev, trimmed]);
+    const nextWaiters = [...waiters, trimmed];
+    setWaiters(nextWaiters);
     setNewWaiterInput('');
+
+    // Immediately persist to localStorage and Database so it is instantly available in POS Billing
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('flowpos_waiters', JSON.stringify(nextWaiters));
+        localStorage.setItem('flowpos_recent_waiters', JSON.stringify(nextWaiters));
+        localStorage.setItem('hotel_pos_staff_list', JSON.stringify(nextWaiters));
+        window.dispatchEvent(new Event('flowpos_waiters_updated'));
+      }
+      await updateSettings({
+        pos: {
+          ...(settings.pos || {}),
+          tableCount: Number(tableCount) || 10,
+          defaultPaymentMode,
+          defaultTaxEnabled,
+          taxRate: Number(taxRate) || 5,
+          waiters: nextWaiters,
+        },
+      });
+      setWaiterSaveFeedback(`"${trimmed}" saved!`);
+      setTimeout(() => setWaiterSaveFeedback(''), 3500);
+    } catch (err: any) {
+      console.warn('Failed to auto-save waiter to database:', err);
+    }
   };
 
-  const handleRemoveWaiter = (nameToRemove: string) => {
-    setWaiters(prev => prev.filter(w => w !== nameToRemove));
+  const handleRemoveWaiter = async (nameToRemove: string) => {
+    const nextWaiters = waiters.filter(w => w !== nameToRemove);
+    setWaiters(nextWaiters);
+
+    // Immediately persist changes to localStorage and Database
+    try {
+      if (typeof window !== 'undefined') {
+        localStorage.setItem('flowpos_waiters', JSON.stringify(nextWaiters));
+        localStorage.setItem('flowpos_recent_waiters', JSON.stringify(nextWaiters));
+        localStorage.setItem('hotel_pos_staff_list', JSON.stringify(nextWaiters));
+        window.dispatchEvent(new Event('flowpos_waiters_updated'));
+      }
+      await updateSettings({
+        pos: {
+          ...(settings.pos || {}),
+          tableCount: Number(tableCount) || 10,
+          defaultPaymentMode,
+          defaultTaxEnabled,
+          taxRate: Number(taxRate) || 5,
+          waiters: nextWaiters,
+        },
+      });
+      setWaiterSaveFeedback(`Removed "${nameToRemove}"`);
+      setTimeout(() => setWaiterSaveFeedback(''), 3500);
+    } catch (err: any) {
+      console.warn('Failed to auto-save waiter removal:', err);
+    }
   };
 
   const [isScanningPrinters, setIsScanningPrinters] = useState<boolean>(false);
@@ -558,6 +621,13 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       }
     };
     await updateSettings(payload);
+    if (typeof window !== 'undefined') {
+      const cleanWaiters = waiters.map(w => w.trim()).filter(Boolean);
+      localStorage.setItem('flowpos_waiters', JSON.stringify(cleanWaiters));
+      localStorage.setItem('flowpos_recent_waiters', JSON.stringify(cleanWaiters));
+      localStorage.setItem('hotel_pos_staff_list', JSON.stringify(cleanWaiters));
+      window.dispatchEvent(new Event('flowpos_waiters_updated'));
+    }
     saveStoredPrinterConfig({
       paperWidth: printerPaperWidth,
       autoPrintKot: kitchenAutoPrint,
@@ -946,7 +1016,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               </div>
 
               {/* Add Waiter Input */}
-              <div className="flex items-center gap-2 max-w-md">
+              <div className="flex items-center gap-2 max-w-lg">
                 <input
                   type="text"
                   placeholder="Enter waiter name (e.g. Rahul, Suresh)"
@@ -968,6 +1038,11 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                 >
                   + Add Waiter
                 </button>
+                {waiterSaveFeedback && (
+                  <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 animate-in fade-in duration-200 shrink-0">
+                    ✓ {waiterSaveFeedback}
+                  </span>
+                )}
               </div>
 
               {/* Waiters Badges List */}
