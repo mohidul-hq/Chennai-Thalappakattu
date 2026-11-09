@@ -260,11 +260,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const isFullscreenTerminal = isPOSPage || isSwiggyPage;
 
   if (isLoginPage) {
-    return (
-      <div className="min-h-screen bg-slate-900 text-slate-100 flex items-center justify-center p-4">
-        {children}
-      </div>
-    );
+    return <>{children}</>;
   }
 
   const getInitials = (name: string) => {
