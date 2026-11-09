@@ -33,6 +33,40 @@ import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 import ZReportModal from '@/components/admin/ZReportModal';
 
+// Isolated leaf component for the live clock to prevent re-rendering the layout tree every second
+function AdminClock() {
+  const [timeString, setTimeString] = useState('');
+  const [dateString, setDateString] = useState('');
+
+  useEffect(() => {
+    const updateTime = () => {
+      const now = new Date();
+      setTimeString(
+        now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })
+      );
+      setDateString(
+        now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+      );
+    };
+    updateTime();
+    const interval = setInterval(updateTime, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  if (!timeString) return null;
+
+  return (
+    <div className="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-normal text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/60 shrink-0 select-none">
+      <Clock className="w-3.5 h-3.5 text-slate-400" />
+      <span className="font-mono text-slate-800 dark:text-slate-200 font-semibold">
+        {timeString}
+      </span>
+      <span>&bull;</span>
+      <span>{dateString}</span>
+    </div>
+  );
+}
+
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -46,12 +80,25 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return false;
   });
   const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
-  const [timeString, setTimeString] = useState<string>('');
-  const [dateString, setDateString] = useState<string>('');
   const [syncState, setSyncState] = useState<OfflineSyncState>(() => offlineSyncEngine.getState());
   const [isSyncingManual, setIsSyncingManual] = useState(false);
   const [isZReportOpen, setIsZReportOpen] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+
+  // Proactively prefetch all administrative routes on load for instantaneous navigation
+  useEffect(() => {
+    if (isLoginPage) return;
+    try {
+      router.prefetch('/admin');
+      router.prefetch('/admin/pos');
+      router.prefetch('/admin/orders');
+      router.prefetch('/admin/floor');
+      router.prefetch('/admin/menu-items');
+      router.prefetch('/admin/categories');
+      router.prefetch('/admin/settings');
+      router.prefetch('/admin/swiggy');
+    } catch {}
+  }, [router, isLoginPage]);
 
   const toggleSidebar = useCallback(() => {
     setIsSidebarCollapsed((prev) => {
@@ -75,19 +122,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       .catch(() => {});
 
     if (isLoginPage) return;
-
-    // Live digital clock with monospace typography
-    const updateTime = () => {
-      const now = new Date();
-      setTimeString(
-        now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: true })
-      );
-      setDateString(
-        now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
-      );
-    };
-    updateTime();
-    const timeInterval = setInterval(updateTime, 1000);
 
     const updateBadge = async () => {
       if (typeof document !== 'undefined' && document.hidden) return;
@@ -116,7 +150,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
     return () => {
       unsub();
-      clearInterval(timeInterval);
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
@@ -363,11 +396,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         />
       )}
 
-      {/* Responsive Collapsible Sidebar Menu (60% Dark Slate & Navy Blue) */}
+      {/* Responsive Collapsible Sidebar Menu (Hardware-Accelerated 60fps Transitions) */}
       <aside
         className={`
           fixed inset-y-0 left-0 flex flex-col bg-[#0b132b] dark:bg-[#070d1e] text-slate-100 border-r border-slate-800/80 shadow-md z-50
-          transition-all duration-300 ease-in-out
+          transition-[width,transform,padding] duration-200 ease-out will-change-[width,transform] transform-gpu
           ${isSidebarCollapsed ? 'w-[70px] p-2.5' : 'w-[245px] p-4'}
           ${isMobileMenuOpen ? 'translate-x-0 w-[245px] p-4' : '-translate-x-full lg:translate-x-0'}
         `}
@@ -376,10 +409,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         <div className="flex items-center justify-between pb-4 border-b border-slate-800/80">
           <Link
             href="/admin"
+            prefetch={true}
             className="flex items-center gap-3 min-w-0 group"
             title="Chennai Thalappakattu - FlowPOS 3.0"
           >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#c59b27] text-slate-950 font-bold text-sm shadow-xs group-hover:scale-105 transition-transform">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#c59b27] text-slate-950 font-bold text-sm shadow-xs group-hover:scale-105 transition-transform duration-150">
               {getInitials(restaurantName)}
             </div>
             {(!isSidebarCollapsed || isMobileMenuOpen) && (
@@ -401,7 +435,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           {/* Desktop Sidebar Collapse Toggle Trigger */}
           <button
             onClick={toggleSidebar}
-            className="hidden lg:flex p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+            className="hidden lg:flex p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors duration-150 cursor-pointer active:scale-95"
             title={isSidebarCollapsed ? 'Expand sidebar ([ or Ctrl+B)' : 'Collapse sidebar ([ or Ctrl+B)'}
             aria-label="Toggle sidebar collapse"
           >
@@ -429,7 +463,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </div>
         )}
 
-        {/* Navigation Items */}
+        {/* Navigation Items (Instant Prefetch & Snappy 100ms Hover States) */}
         <nav className="flex flex-col gap-1 overflow-y-auto pb-3 flex-1 no-scrollbar">
           {navItems.map((item) => {
             const Icon = item.icon;
@@ -438,27 +472,30 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Link
                 key={item.label}
                 href={item.href}
+                prefetch={true}
+                onMouseEnter={() => router.prefetch(item.href)}
+                onPointerDown={() => router.prefetch(item.href)}
                 title={`${item.label} ${item.shortcut ? `(${item.shortcut})` : ''}`}
-                className={`group flex items-center rounded-lg text-sm transition-all cursor-pointer relative ${
+                className={`group flex items-center rounded-xl text-sm transition-[background-color,color,border-color,transform] duration-150 ease-out cursor-pointer relative active:scale-[0.98] select-none ${
                   isSidebarCollapsed && !isMobileMenuOpen
                     ? 'justify-center p-2.5'
                     : 'justify-between px-3 py-2.5'
                 } ${
                   isActive
-                    ? 'bg-[#172554] text-white font-semibold border-l-2 border-[#c59b27] shadow-xs'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/70 font-medium'
+                    ? 'bg-gradient-to-r from-[#172554] to-[#1e3a8a]/40 text-white font-semibold border-l-[3px] border-[#c59b27] shadow-sm shadow-black/20'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/80 font-medium'
                 }`}
               >
                 <div className={`flex items-center min-w-0 ${isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-3'}`}>
                   <Icon
-                    className={`w-4 h-4 shrink-0 transition-colors ${
+                    className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
                       isActive
-                        ? 'text-[#c59b27]'
-                        : 'text-slate-400 group-hover:text-slate-200'
+                        ? 'text-[#c59b27] scale-110'
+                        : 'text-slate-400 group-hover:text-slate-200 group-hover:scale-105'
                     }`}
                   />
                   {(!isSidebarCollapsed || isMobileMenuOpen) && (
-                    <span className="truncate">{item.label}</span>
+                    <span className="truncate tracking-tight">{item.label}</span>
                   )}
                 </div>
 
@@ -466,19 +503,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 {(!isSidebarCollapsed || isMobileMenuOpen) ? (
                   <div className="flex items-center gap-1.5 shrink-0">
                     {item.badge !== undefined && item.badge > 0 && (
-                      <span className="flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-[#c59b27] text-slate-950 font-bold text-[10px] leading-none shrink-0 shadow-xs">
+                      <span className="flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-[#c59b27] text-slate-950 font-black text-[10px] leading-none shrink-0 shadow-xs animate-in zoom-in-75 duration-150">
                         {item.badge}
                       </span>
                     )}
                     {item.shortcut && (
-                      <span className="hidden group-hover:inline-block px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400 bg-slate-800/80 border border-slate-700">
+                      <span className="opacity-0 group-hover:opacity-100 transition-opacity duration-150 px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400 bg-slate-800 border border-slate-700/80">
                         {item.shortcut}
                       </span>
                     )}
                   </div>
                 ) : (
                   item.badge !== undefined && item.badge > 0 && (
-                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#c59b27] ring-2 ring-[#0b132b]" />
+                    <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-[#c59b27] ring-2 ring-[#0b132b] animate-pulse" />
                   )
                 )}
               </Link>
@@ -489,14 +526,14 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           <button
             onClick={() => setIsZReportOpen(true)}
             title="Open Z-Reports (F8)"
-            className={`group flex items-center rounded-lg text-sm transition-all cursor-pointer text-slate-300 hover:text-white hover:bg-slate-800/70 font-medium ${
+            className={`group flex items-center rounded-xl text-sm transition-[background-color,color,transform] duration-150 ease-out cursor-pointer active:scale-[0.98] text-slate-300 hover:text-white hover:bg-slate-800/80 font-medium ${
               isSidebarCollapsed && !isMobileMenuOpen
                 ? 'justify-center p-2.5'
                 : 'justify-between px-3 py-2.5'
             }`}
           >
             <div className={`flex items-center min-w-0 ${isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-3'}`}>
-              <FileSpreadsheet className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-slate-200" />
+              <FileSpreadsheet className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-slate-200 group-hover:scale-105 transition-transform duration-150" />
               {(!isSidebarCollapsed || isMobileMenuOpen) && (
                 <span className="truncate">Z-Reports</span>
               )}
@@ -525,15 +562,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <Link
                 key={item.label}
                 href={item.href}
+                prefetch={true}
+                onMouseEnter={() => router.prefetch(item.href)}
+                onPointerDown={() => router.prefetch(item.href)}
                 title={item.label}
-                className={`group flex items-center rounded-lg text-sm transition-all cursor-pointer ${
+                className={`group flex items-center rounded-xl text-sm transition-[background-color,color,border-color,transform] duration-150 ease-out cursor-pointer active:scale-[0.98] ${
                   isSidebarCollapsed && !isMobileMenuOpen
                     ? 'justify-center p-2.5'
                     : 'justify-between px-3 py-2'
                 } ${
                   isActive
                     ? 'bg-amber-500/15 text-amber-300 font-semibold border border-amber-500/40 shadow-xs'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/70'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
                 }`}
               >
                 <div className={`flex items-center min-w-0 ${isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-2.5'}`}>
@@ -598,7 +638,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 {syncState.pendingCount > 0 ? (
                   <button
                     onClick={handleManualSync}
-                    className="text-[10px] font-bold text-amber-300 bg-amber-500/20 hover:bg-amber-500/30 px-1.5 py-0.5 rounded cursor-pointer transition-all"
+                    className="text-[10px] font-bold text-amber-300 bg-amber-500/20 hover:bg-amber-500/30 px-1.5 py-0.5 rounded cursor-pointer transition-all active:scale-95"
                     title="Click to sync queue"
                   >
                     {syncState.pendingCount} queued
@@ -615,7 +655,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           {/* Keyboard Shortcuts Trigger Button */}
           <button
             onClick={() => setIsShortcutsModalOpen(true)}
-            className={`w-full flex items-center rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition-all cursor-pointer ${
+            className={`w-full flex items-center rounded-lg text-xs font-medium text-slate-300 hover:text-white hover:bg-slate-800/80 transition-all duration-150 cursor-pointer active:scale-95 ${
               isSidebarCollapsed && !isMobileMenuOpen
                 ? 'justify-center p-2'
                 : 'gap-2 px-2.5 py-1.5 text-left'
@@ -640,7 +680,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               router.push('/admin/login');
               router.refresh();
             }}
-            className={`w-full flex items-center rounded-lg text-xs font-medium text-slate-400 hover:text-red-400 hover:bg-red-950/30 transition-all cursor-pointer ${
+            className={`w-full flex items-center rounded-lg text-xs font-medium text-slate-400 hover:text-red-400 hover:bg-red-950/30 transition-all duration-150 cursor-pointer active:scale-95 ${
               isSidebarCollapsed && !isMobileMenuOpen
                 ? 'justify-center p-2'
                 : 'gap-2 px-2.5 py-1.5 text-left'
@@ -664,7 +704,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
       {/* Main Content Shell with Dynamic Responsive Margin */}
       <div
-        className={`flex-1 flex flex-col transition-all duration-300 ${
+        className={`flex-1 flex flex-col transition-[margin] duration-200 ease-out will-change-[margin] ${
           isSidebarCollapsed ? 'lg:ml-[70px]' : 'lg:ml-[245px]'
         } ${
           isFullscreenTerminal
@@ -772,17 +812,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 </span>
               </button>
 
-              {/* Live Digital Clock Badge */}
-              {timeString && (
-                <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-normal text-slate-500 dark:text-slate-400 bg-slate-50 dark:bg-slate-900/60">
-                  <Clock className="w-3.5 h-3.5 text-slate-400" />
-                  <span className="font-mono text-slate-800 dark:text-slate-200 font-semibold">
-                    {timeString}
-                  </span>
-                  <span>&bull;</span>
-                  <span>{dateString}</span>
-                </div>
-              )}
+              {/* Live Digital Clock Badge (Isolated leaf to prevent whole-layout re-renders) */}
+              <AdminClock />
 
               {/* Primary Reserved Muted Gold CTA: Counter POS (F2) */}
               <Link
@@ -820,14 +851,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         {/* Page Content Area (30% Clean Grey/White Cards Layout) */}
         <main
-          className={`flex-1 transition-all box-border flex flex-col ${
+          className={`flex-1 transition-[opacity,transform] duration-150 ease-out box-border flex flex-col ${
             isFullscreenTerminal
               ? 'h-[calc(100dvh-4rem)] lg:h-full mt-16 lg:mt-0 p-0 overflow-hidden min-h-0'
               : 'p-4 sm:p-6 lg:p-6 pt-20 lg:pt-6 justify-between'
           }`}
         >
           <div
-            className={`w-full ${
+            key={pathname}
+            className={`w-full animate-in fade-in-50 duration-150 fill-mode-forwards ${
               isFullscreenTerminal
                 ? 'w-full flex-1 flex flex-col h-full min-h-0 overflow-hidden'
                 : isOrdersPage
