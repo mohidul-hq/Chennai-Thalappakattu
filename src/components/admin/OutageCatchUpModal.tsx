@@ -149,7 +149,7 @@ export default function OutageCatchUpModal({
                 <h2 className="text-lg font-bold text-foreground">
                   Network Restored: Review Offline Orders
                 </h2>
-                <span className="px-2 py-0.5 rounded-full text-xs font-black bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/30">
                   {orders.length} Unprinted
                 </span>
               </div>
@@ -255,7 +255,7 @@ export default function OutageCatchUpModal({
                       >
                         <Clock className="w-3 h-3" />
                         <span>{elapsed}</span>
-                        {isVeryLate && <span className="font-black">[LATE RUSH]</span>}
+                        {isVeryLate && <span className="font-semibold">[Late Rush]</span>}
                       </span>
                     </div>
                   </div>
@@ -303,9 +303,9 @@ export default function OutageCatchUpModal({
               onClick={handlePrint}
               disabled={isProcessing || selectedIds.size === 0}
               type="button"
-              className={`flex-1 sm:flex-none px-5 py-2.5 rounded-xl text-xs font-black shadow-md transition-all flex items-center justify-center gap-2 cursor-pointer ${
+              className={`flex-1 sm:flex-none px-5 py-2.5 rounded-xl text-xs font-semibold shadow-xs transition-colors flex items-center justify-center gap-2 cursor-pointer ${
                 selectedIds.size > 0 && !isProcessing
-                  ? 'bg-blue-600 hover:bg-blue-700 text-white active:scale-98 shadow-blue-500/20'
+                  ? 'bg-blue-600 hover:bg-blue-700 text-white active:scale-98'
                   : 'bg-muted text-muted-foreground cursor-not-allowed'
               }`}
             >

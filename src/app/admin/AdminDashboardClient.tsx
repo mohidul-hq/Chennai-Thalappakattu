@@ -21,7 +21,6 @@ import {
   Smartphone,
   Percent,
   Plus,
-  Sparkles,
   ShoppingBag,
   ArrowUpRight,
   Search,
@@ -773,11 +772,11 @@ export default function AdminDashboardClient({
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         {/* KPI 1: Today's Net Sales */}
         <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
-          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Today’s Net Sales</span>
+          <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+            <span>Today’s net sales</span>
 
           </div>
-          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono">
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono tabular-nums">
             ₹{Math.round(todayRevenue).toLocaleString('en-IN')}
           </div>
           <div
@@ -797,11 +796,11 @@ export default function AdminDashboardClient({
 
         {/* KPI 2: Total Orders */}
         <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
-          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Total Orders</span>
+          <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+            <span>Total orders</span>
 
           </div>
-          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono">
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono tabular-nums">
             {todayOrdersCount}
           </div>
           <div className="text-xs text-muted-foreground mt-2 flex items-center gap-2">
@@ -813,16 +812,16 @@ export default function AdminDashboardClient({
 
         {/* KPI 3: Floor & Table Occupancy */}
         <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
-          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Floor Occupancy</span>
-            <span className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${occupancyPercentage > 75
+          <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+            <span>Floor occupancy</span>
+            <span className={`text-[10px] font-medium px-2 py-0.5 rounded-md ${occupancyPercentage > 75
                 ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
                 : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
               }`}>
               {occupancyPercentage}%
             </span>
           </div>
-          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono">
+          <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono tabular-nums">
             {totalOccupiedTables} <span className="text-base text-muted-foreground font-normal">/ {configuredTableCount} Tables</span>
           </div>
           <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 overflow-hidden mt-2">
@@ -839,8 +838,8 @@ export default function AdminDashboardClient({
 
         {/* KPI 4: Kitchen Queue & Avg Order */}
         <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
-          <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center justify-between">
-            <span>Kitchen Queue</span>
+          <div className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+            <span>Kitchen queue</span>
 
           </div>
           <div className="text-2xl sm:text-3xl font-bold tracking-tight text-foreground mt-3 font-mono flex items-baseline gap-2">
@@ -1138,7 +1137,7 @@ export default function AdminDashboardClient({
                 </div>
 
                 <div className="bg-slate-50 dark:bg-slate-900/50 p-3 rounded-xl border border-slate-100 dark:border-slate-800/80">
-                  <div className="text-[11px] font-medium text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+                  <div className="text-[11px] font-medium text-muted-foreground flex items-center gap-1">
                     <Clock className="w-3 h-3 text-amber-600" />
                     <span>Active Order ID</span>
                   </div>
@@ -1151,8 +1150,8 @@ export default function AdminDashboardClient({
 
               {/* Ordered Items Preview */}
               <div className="pt-1">
-                <div className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 flex items-center justify-between">
-                  <span>Active Dishes on Table T{selectedCleanT}:</span>
+                <div className="text-xs font-medium text-muted-foreground mb-2 flex items-center justify-between">
+                  <span>Active dishes on table T{selectedCleanT}:</span>
                   <span className="text-[11px] font-mono text-muted-foreground">
                     {selectedTableOrders.reduce((acc, o) => acc + (Array.isArray(o.items) ? o.items.length : 0), 0)} items
                   </span>
@@ -1165,7 +1164,7 @@ export default function AdminDashboardClient({
                     >
                       <Utensils className="w-3 h-3 text-muted-foreground" />
                       <span className="font-semibold text-foreground">{it.name}</span>
-                      <span className="px-1.5 py-0.2 rounded-md bg-slate-100 dark:bg-slate-800 font-mono font-bold text-[11px]">
+                      <span className="px-1.5 py-0.2 rounded-md bg-slate-100 dark:bg-slate-800 font-mono font-medium text-[11px]">
                         x{it.quantity}
                       </span>
                       <span className="font-mono text-muted-foreground text-[11px]">
@@ -1199,7 +1198,7 @@ export default function AdminDashboardClient({
           ) : (
             <div className="mt-4 p-4 rounded-xl border border-dashed border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/30 dark:bg-emerald-950/10 flex items-center justify-between gap-4">
               <div className="flex items-center gap-3">
-                <Sparkles className="w-5 h-5 text-emerald-600 shrink-0" />
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
                 <div>
                   <div className="text-xs font-bold text-emerald-900 dark:text-emerald-200">
                     Table T{selectedCleanT} is Clean &amp; Available
@@ -1229,9 +1228,9 @@ export default function AdminDashboardClient({
         <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                 <Receipt className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                <span>Financial Summary</span>
+                <span>Financial summary</span>
               </span>
 
             </div>
@@ -1245,7 +1244,7 @@ export default function AdminDashboardClient({
               </div>
               <div className="flex items-center justify-between">
                 <span className="text-muted-foreground">Net Sales:</span>
-                <span className="font-mono font-bold text-foreground">
+                <span className="font-mono font-semibold text-foreground">
                   ₹{Math.round(totalNetSales).toLocaleString('en-IN')}
                 </span>
               </div>
@@ -1264,8 +1263,8 @@ export default function AdminDashboardClient({
                 </div>
               )}
               <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                <span className="font-bold text-foreground">Total Revenue Today:</span>
-                <span className="font-mono font-black text-sm text-[#c59b27] dark:text-[#e0b73c]">
+                <span className="font-semibold text-foreground">Total Revenue Today:</span>
+                <span className="font-mono font-semibold text-sm tabular-nums text-[#c59b27] dark:text-[#e0b73c]">
                   ₹{Math.round(todayRevenue).toLocaleString('en-IN')}
                 </span>
               </div>
@@ -1282,9 +1281,9 @@ export default function AdminDashboardClient({
         <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                 <CreditCard className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
-                <span>Payment Channels</span>
+                <span>Payment channels</span>
               </span>
               <span className="text-[10px] font-mono text-muted-foreground bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">
                 {totalRecordedPayments > 0 ? `₹${Math.round(totalRecordedPayments).toLocaleString('en-IN')}` : 'Live'}
@@ -1358,9 +1357,9 @@ export default function AdminDashboardClient({
         <div className="bg-card border border-slate-200 dark:border-slate-800 rounded-2xl p-4 sm:p-5 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
-              <span className="text-xs font-semibold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <span className="text-xs font-medium text-muted-foreground flex items-center gap-1.5">
                 <UtensilsCrossed className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-                <span>Service Channels</span>
+                <span>Service channels</span>
               </span>
               <span className="text-[10px] font-mono text-muted-foreground bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded-full">
                 {todayOrdersCount} Orders
@@ -1523,7 +1522,7 @@ export default function AdminDashboardClient({
                 >
                   <div className="flex items-center gap-3">
                     <span
-                      className={`w-5 h-5 rounded flex items-center justify-center text-xs font-bold ${idx === 0 ? 'bg-[#c59b27] text-slate-950 font-black'
+                      className={`w-5 h-5 rounded flex items-center justify-center text-xs font-semibold ${idx === 0 ? 'bg-[#c59b27] text-slate-950'
                           : 'bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300'
                         }`}
                     >

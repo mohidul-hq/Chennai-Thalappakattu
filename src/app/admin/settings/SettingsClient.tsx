@@ -1181,7 +1181,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
 
           <div className="p-6 flex flex-col gap-6">
             {/* Visual Multi-Station Routing Banner */}
-            <div className="p-4 rounded-xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-blue-500/10 border border-blue-500/20 text-xs flex flex-col gap-2">
+            <div className="p-4 rounded-xl bg-slate-100/70 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 text-xs flex flex-col gap-2">
               <span className="font-bold text-foreground flex items-center gap-1.5">
                 <Zap className="w-4 h-4 text-amber-500" />
                 Multi-Kitchen Automated Order Routing System
@@ -2394,23 +2394,23 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                     {/* Metrics Grid */}
                     <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                       <div className="p-3.5 rounded-xl border border-border/70 bg-card flex flex-col">
-                        <span className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">Active Orders</span>
-                        <span className="text-xl font-black text-foreground mt-1">{dbMetrics?.activeOrdersCount ?? 0}</span>
+                        <span className="text-xs text-muted-foreground font-medium">Active orders</span>
+                        <span className="text-xl font-semibold font-mono tabular-nums text-foreground mt-1">{dbMetrics?.activeOrdersCount ?? 0}</span>
                         <span className="text-[10px] text-muted-foreground mt-0.5">Live tables & kitchen</span>
                       </div>
                       <div className="p-3.5 rounded-xl border border-border/70 bg-card flex flex-col">
-                        <span className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">Archived Orders</span>
-                        <span className="text-xl font-black text-foreground mt-1">{dbMetrics?.historicalOrdersCount ?? 0}</span>
+                        <span className="text-xs text-muted-foreground font-medium">Archived orders</span>
+                        <span className="text-xl font-semibold font-mono tabular-nums text-foreground mt-1">{dbMetrics?.historicalOrdersCount ?? 0}</span>
                         <span className="text-[10px] text-muted-foreground mt-0.5">In 365-day archive</span>
                       </div>
                       <div className="p-3.5 rounded-xl border border-border/70 bg-card flex flex-col">
-                        <span className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">Daily Reports</span>
-                        <span className="text-xl font-black text-emerald-600 dark:text-emerald-400 mt-1">{dbMetrics?.dailyReportsCount ?? 0}</span>
+                        <span className="text-xs text-muted-foreground font-medium">Daily reports</span>
+                        <span className="text-xl font-semibold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">{dbMetrics?.dailyReportsCount ?? 0}</span>
                         <span className="text-[10px] text-muted-foreground mt-0.5">Permanent rollups</span>
                       </div>
                       <div className="p-3.5 rounded-xl border border-border/70 bg-card flex flex-col">
-                        <span className="text-[11px] text-muted-foreground uppercase tracking-wider font-semibold">Oldest Order</span>
-                        <span className="text-sm font-bold text-foreground mt-2 font-mono truncate">{dbMetrics?.oldestOrderDate || 'No past orders'}</span>
+                        <span className="text-xs text-muted-foreground font-medium">Oldest order</span>
+                        <span className="text-sm font-semibold text-foreground mt-2 font-mono truncate">{dbMetrics?.oldestOrderDate || 'No past orders'}</span>
                         <span className="text-[10px] text-muted-foreground mt-0.5">Retention tracking</span>
                       </div>
                     </div>
@@ -2495,7 +2495,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
         )}
 
         <div className="flex justify-end pt-4">
-          <button onClick={handleSave} className="flex items-center gap-2 bg-gradient-to-r from-blue-600 to-blue-700 hover:from-blue-500 hover:to-blue-600 text-white px-6 py-3 rounded-xl font-black text-xs shadow-md shadow-blue-500/20 hover:shadow-lg transition-all active:scale-95 cursor-pointer">
+          <button onClick={handleSave} className="flex items-center gap-2 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 px-6 py-2.5 rounded-xl font-semibold text-xs shadow-xs transition-colors cursor-pointer">
             <Save className="w-4 h-4" />
             Save All Settings
           </button>

@@ -16,7 +16,6 @@ import {
   Printer,
   ShoppingBag,
   Clock,
-  Sparkles,
 } from 'lucide-react';
 import Link from 'next/link';
 
@@ -80,7 +79,7 @@ export default function SwiggyPartnerPage() {
       <header className="h-13 shrink-0 px-3 sm:px-4 bg-card border-b border-border/80 flex items-center justify-between gap-2 shadow-2xs z-20">
         {/* Left: Swiggy Brand + Live Status Badge */}
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-orange-600 text-white font-black text-sm flex items-center justify-center shadow-xs shrink-0 tracking-tight">
+          <div className="w-8 h-8 rounded-lg bg-orange-600 text-white font-bold text-sm flex items-center justify-center shadow-xs shrink-0 tracking-tight">
             S
           </div>
 
@@ -178,10 +177,9 @@ export default function SwiggyPartnerPage() {
         {isLoading && (
           <div className="absolute inset-0 z-10 flex flex-col items-center justify-center bg-slate-900/90 backdrop-blur-xs text-white p-6 transition-opacity">
             <div className="relative mb-4">
-              <div className="w-14 h-14 rounded-2xl bg-orange-600 text-white font-black text-2xl flex items-center justify-center shadow-lg animate-pulse">
+              <div className="w-14 h-14 rounded-2xl bg-orange-600 text-white font-bold text-2xl flex items-center justify-center shadow-md">
                 S
               </div>
-              <div className="absolute -inset-1 rounded-2xl border-2 border-orange-500/40 animate-ping pointer-events-none" />
             </div>
 
             <h2 className="text-base font-bold text-white tracking-tight">

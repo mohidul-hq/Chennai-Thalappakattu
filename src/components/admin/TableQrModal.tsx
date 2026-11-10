@@ -11,7 +11,6 @@ import {
   Copy,
   Utensils,
   Share2,
-  Sparkles,
   LayoutGrid,
   FileImage,
   MessageCircle,
@@ -291,7 +290,7 @@ export default function TableQrModal({
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="font-black text-base sm:text-lg text-foreground flex items-center gap-2">
+                <h2 className="font-semibold text-base sm:text-lg text-foreground flex items-center gap-2">
                   Table QR & Quick Service Standee
                 </h2>
                 <span className="text-[11px] bg-red-500/10 text-red-600 dark:text-red-400 border border-red-500/20 px-2 py-0.5 rounded-full font-bold">
@@ -309,7 +308,7 @@ export default function TableQrModal({
             <button
               onClick={handleDownloadAllPosters}
               disabled={isDownloadingAll || tableQrs.length === 0}
-              className="px-3.5 py-2 rounded-xl bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm shadow-red-500/20 transition-all cursor-pointer disabled:opacity-50"
+              className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-colors cursor-pointer disabled:opacity-50"
               title="Download all table posters in sequence"
             >
               {isDownloadingAll ? (
@@ -420,7 +419,7 @@ export default function TableQrModal({
                   {/* Card Header */}
                   <div className="no-print flex items-center justify-between mb-3 pb-2 border-b border-border/60">
                     <div className="flex items-center gap-2">
-                      <span className="text-xs font-black uppercase text-red-600 dark:text-red-400 bg-red-500/10 px-2 py-0.5 rounded-md border border-red-500/20">
+                      <span className="text-xs font-semibold text-red-600 dark:text-red-400 bg-red-500/10 px-2 py-0.5 rounded-md border border-red-500/20">
                         Table {item.formattedTable}
                       </span>
                       <span className="text-[11px] font-semibold text-muted-foreground truncate max-w-[130px]">
@@ -544,11 +543,11 @@ export default function TableQrModal({
                   key={item.tableNum}
                   className="table-compact-print-card bg-background border border-border rounded-2xl p-4 sm:p-5 flex flex-col items-center text-center shadow-xs hover:border-blue-500/50 transition-all relative group"
                 >
-                  <div className="text-[11px] font-extrabold uppercase tracking-wider text-muted-foreground">
+                  <div className="text-xs font-medium text-muted-foreground">
                     {restaurantName}
                   </div>
-                  <div className="text-2xl font-black text-foreground mt-0.5 mb-2">
-                    TABLE {item.formattedTable}
+                  <div className="text-xl font-semibold text-foreground mt-0.5 mb-2">
+                    Table {item.formattedTable}
                   </div>
 
                   {/* Scannable Square QR Code */}
@@ -615,7 +614,7 @@ export default function TableQrModal({
         {/* Modal Footer Banner */}
         <div className="p-3 sm:p-4 border-t border-border bg-muted/20 flex flex-col sm:flex-row items-center justify-between gap-3 shrink-0 text-xs text-muted-foreground">
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block animate-pulse shrink-0"></span>
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 inline-block shrink-0"></span>
             <span>
               Direct ordering domain: <strong className="text-foreground">{origin}</strong>
               <span className="hidden sm:inline"> — Standee posters render in 1024×1536 Ultra-HD</span>
@@ -645,7 +644,7 @@ export default function TableQrModal({
           >
             <div className="flex items-center justify-between pb-3 border-b border-border">
               <div className="flex items-center gap-2">
-                <span className="text-xs font-black uppercase text-red-600 bg-red-500/10 px-2 py-0.5 rounded-md border border-red-500/20">
+                <span className="text-xs font-semibold text-red-600 bg-red-500/10 px-2 py-0.5 rounded-md border border-red-500/20">
                   Table {previewItem.formattedTable}
                 </span>
                 <span className="text-xs font-bold text-foreground">

@@ -170,7 +170,7 @@ export default function MultiClientActionModal({
               {type === 'rename' && <Edit3 className="w-5 h-5" />}
             </div>
             <div>
-              <h3 className="font-black text-foreground text-base">
+              <h3 className="font-semibold text-foreground text-base">
                 {title || (
                   type === 'settle'
                     ? isMulti
@@ -233,8 +233,8 @@ export default function MultiClientActionModal({
                   ))}
                 </div>
                 <div className="border-t border-border pt-2 flex items-center justify-between">
-                  <span className="font-black text-sm text-foreground">Total to Settle:</span>
-                  <span className="font-mono font-black text-lg text-emerald-600 dark:text-emerald-400">
+                  <span className="font-semibold text-sm text-foreground">Total to Settle:</span>
+                  <span className="font-mono font-semibold tabular-nums text-lg text-emerald-600 dark:text-emerald-400">
                     ₹{totalAmount}
                   </span>
                 </div>
@@ -327,7 +327,7 @@ export default function MultiClientActionModal({
                   type="button"
                   onClick={handleSettleSubmit}
                   disabled={isSubmitting}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-1.5"
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-colors shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
                   <span>{isSubmitting ? 'Settling...' : `Confirm & Settle ₹${totalAmount}`}</span>
@@ -387,7 +387,7 @@ export default function MultiClientActionModal({
                   type="button"
                   onClick={handleTransferSubmit}
                   disabled={isSubmitting || targetTable === cleanCurrent}
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-1.5"
+                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold transition-colors shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
                   <ArrowRightLeft className="w-4 h-4" />
                   <span>{isSubmitting ? 'Transferring...' : `Move to Table ${targetTable}`}</span>
@@ -444,7 +444,7 @@ export default function MultiClientActionModal({
                   type="button"
                   onClick={handleRenameSubmit}
                   disabled={isSubmitting || !newName.trim()}
-                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-black transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-1.5"
+                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-semibold transition-colors shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
                   <span>{isSubmitting ? 'Updating...' : 'Save Name'}</span>

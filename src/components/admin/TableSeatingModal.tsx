@@ -14,7 +14,6 @@ import {
   ArrowRightLeft,
   Edit3,
   Clock,
-  Sparkles,
   LayoutGrid,
   CheckCircle2,
   Receipt,
@@ -922,7 +921,7 @@ export default function TableSeatingModal({
 
               {occupiedTablesList.length === 0 ? (
                 <div className="px-4 py-3 rounded-xl border border-dashed border-emerald-200 bg-emerald-50/40 text-emerald-800 text-xs flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-emerald-600 shrink-0" />
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                   <span>All {count} tables are currently clean and available for incoming guests.</span>
                 </div>
               ) : (
@@ -1447,7 +1446,7 @@ export default function TableSeatingModal({
                         className="py-8 flex flex-col items-center justify-center text-center cursor-pointer group"
                       >
                         <div className="w-12 h-12 rounded-full bg-amber-50 text-amber-600 flex items-center justify-center mb-2.5 shadow-2xs group-hover:scale-105 transition-transform">
-                          <Sparkles className="w-5 h-5 text-amber-500" />
+                          <RotateCcw className="w-5 h-5 text-amber-500" />
                         </div>
                         <h4 className="font-bold text-sm text-amber-800">Sanitizing Table</h4>
                         <p className="text-xs text-slate-400 mt-0.5">Click to mark Clean &amp; Ready</p>
@@ -1676,7 +1675,7 @@ export default function TableSeatingModal({
             {/* Bottom Service Tip Banner (Mint Green) */}
             <div className="rounded-lg border border-emerald-200/80 bg-[#ecfdf5] p-3 flex items-center gap-3">
               <div className="flex h-7 w-7 items-center justify-center rounded-full bg-emerald-100 text-emerald-700 shrink-0">
-                <Sparkles className="h-4 w-4" />
+                <CheckCircle2 className="h-4 w-4" />
               </div>
               <div className="text-xs">
                 <span className="font-bold text-emerald-950">Keep service moving</span>

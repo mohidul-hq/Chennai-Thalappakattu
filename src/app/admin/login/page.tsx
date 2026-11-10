@@ -171,21 +171,25 @@ export default function LoginPage() {
       />
 
       {/* Ambient Darkened Vignette Overlay for High Contrast and Focus */}
-      <div className="absolute inset-0 bg-slate-950/40 backdrop-brightness-[0.88]" />
+      <div className="absolute inset-0 bg-slate-950/60 backdrop-brightness-[0.88]" />
 
-      {/* Soft Ambient Radial Accents */}
-      <div className="absolute -top-32 -left-32 w-96 h-96 bg-amber-500/15 rounded-full blur-3xl pointer-events-none" />
-      <div className="absolute bottom-10 right-1/4 w-80 h-80 bg-amber-500/10 rounded-full blur-3xl pointer-events-none" />
+      {/* Floating Auth Card */}
+      <div className="relative z-10 w-full max-w-sm bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 shadow-xl rounded-2xl p-7 sm:p-8 space-y-4">
+        {/* Restaurant Header */}
+        <div className="pb-1 text-center">
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 tracking-tight">
+            {restaurantName}
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            FlowPOS 3.0 &bull; Terminal Sign In
+          </p>
+        </div>
 
-      {/* =========================================================================
-          FLOATING AUTH CARD (Clean, Modern, Only Username, Password & Login Button)
-          ========================================================================= */}
-      <div className="relative z-10 w-full max-w-sm bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-white/40 dark:border-slate-800 shadow-2xl rounded-3xl p-8 sm:p-9 space-y-4">
         {/* Offline Alert if applicable */}
         {isOffline && (
           <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/40 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
             <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="font-semibold text-[11px]">Offline mode active</span>
+            <span className="font-medium text-[11px]">Offline mode active</span>
           </div>
         )}
 
@@ -193,14 +197,14 @@ export default function LoginPage() {
         {error && (
           <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/40 flex items-center gap-2 text-xs text-red-700 dark:text-red-300 animate-in fade-in duration-150">
             <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
-            <span className="font-semibold text-[11px]">{error}</span>
+            <span className="font-medium text-[11px]">{error}</span>
           </div>
         )}
 
-        {/* Form with ONLY Username, Password, and Login Button */}
-        <form onSubmit={handleLogin} className="space-y-4">
+        {/* Form with Username, Password, and Login Button */}
+        <form onSubmit={handleLogin} className="space-y-3.5">
           {/* Username Input */}
-          <div className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:border-amber-500 focus-within:ring-2 focus-within:ring-amber-500/20 transition-all">
+          <div className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:border-[#c59b27] focus-within:ring-2 focus-within:ring-[#c59b27]/20 transition-all">
             <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
             <input
               id="username"
@@ -210,12 +214,12 @@ export default function LoginPage() {
               onChange={(e) => setUsername(e.target.value)}
               placeholder="Username"
               autoComplete="username"
-              className="w-full h-12 pl-10 pr-3.5 bg-transparent text-sm font-medium text-slate-900 dark:text-slate-100 outline-none placeholder:text-slate-400"
+              className="w-full h-11 pl-10 pr-3.5 bg-transparent text-sm font-normal text-slate-900 dark:text-slate-100 outline-none placeholder:text-slate-400"
             />
           </div>
 
           {/* Password Input */}
-          <div className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:border-amber-500 focus-within:ring-2 focus-within:ring-amber-500/20 transition-all">
+          <div className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:border-[#c59b27] focus-within:ring-2 focus-within:ring-[#c59b27]/20 transition-all">
             <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
             <input
               id="password"
@@ -225,7 +229,7 @@ export default function LoginPage() {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Password"
               autoComplete="current-password"
-              className="w-full h-12 pl-10 pr-10 bg-transparent text-sm font-medium text-slate-900 dark:text-slate-100 outline-none placeholder:text-slate-400"
+              className="w-full h-11 pl-10 pr-10 bg-transparent text-sm font-normal text-slate-900 dark:text-slate-100 outline-none placeholder:text-slate-400"
             />
             <button
               type="button"
@@ -241,17 +245,17 @@ export default function LoginPage() {
           <button
             type="submit"
             disabled={loading}
-            className="w-full h-12 bg-gradient-to-r from-[#f59e0b] via-[#eab308] to-[#facc15] hover:brightness-105 active:scale-[0.99] text-slate-950 font-black text-sm rounded-xl transition-all shadow-lg shadow-amber-500/25 disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 mt-2"
+            className="w-full h-11 bg-[#c59b27] hover:bg-[#b0871d] active:scale-[0.99] text-slate-950 font-semibold text-sm rounded-xl transition-colors shadow-xs disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 mt-2"
           >
             {loading ? (
               <>
                 <span className="w-4 h-4 border-2 border-slate-950/30 border-t-slate-950 rounded-full animate-spin" />
-                <span>Logging in...</span>
+                <span>Signing in...</span>
               </>
             ) : (
               <>
-                <span>Login</span>
-                <ArrowRight className="w-4 h-4 stroke-[2.5]" />
+                <span>Sign In</span>
+                <ArrowRight className="w-4 h-4" />
               </>
             )}
           </button>

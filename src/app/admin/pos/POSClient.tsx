@@ -36,7 +36,6 @@ import {
   AlertTriangle,
   Tag,
   PlusCircle,
-  Sparkles,
   LayoutGrid,
   User,
   UserCheck,
@@ -2114,7 +2113,7 @@ export default function POSClient({
                       id={`table-btn-${t}`}
                       type="button"
                       onClick={() => handleSelectTable(t)}
-                      className={`min-w-[44px] h-9 px-3 rounded-xl text-xs font-black transition-all shrink-0 flex items-center justify-center border cursor-pointer select-none font-mono ${isOccupied
+                      className={`min-w-[44px] h-9 px-3 rounded-xl text-xs font-semibold transition-all shrink-0 flex items-center justify-center border cursor-pointer select-none font-mono ${isOccupied
                           ? isSelected
                             ? 'bg-red-600 text-white border-red-700 ring-2 ring-red-500 ring-offset-2 dark:ring-offset-slate-900 shadow-md scale-105'
                             : 'bg-red-500 hover:bg-red-600 text-white border-red-600 shadow-xs'
@@ -2178,7 +2177,7 @@ export default function POSClient({
             <div className="flex items-center gap-2 flex-1 flex-wrap">
               {/* Auto-generated editable Token Number */}
               <div className="flex items-center bg-card border border-primary/50 rounded-xl px-2.5 py-1 shadow-2xs gap-1.5 focus-within:ring-2 focus-within:ring-primary focus-within:border-primary transition-all">
-                <span className="text-[11px] font-black text-primary uppercase tracking-wider">Token #</span>
+                <span className="text-[11px] font-semibold text-primary">Token #</span>
                 <input
                   ref={tokenInputRef}
                   type="text"
@@ -2192,7 +2191,7 @@ export default function POSClient({
                     }
                   }}
                   placeholder="1"
-                  className="w-16 bg-background border border-border rounded-lg px-2 py-0.5 text-xs font-black font-mono text-center text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary shadow-inner"
+                  className="w-16 bg-background border border-border rounded-lg px-2 py-0.5 text-xs font-semibold font-mono text-center text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary shadow-inner"
                   title="Takeaway Token Number (Auto-generated & Editable - Alt+N)"
                 />
                 <button
@@ -2405,7 +2404,7 @@ export default function POSClient({
       {isNewClientMode && orderType === 'Dine-In' && (
         <div className="bg-emerald-500/10 border-2 border-emerald-500/30 rounded-2xl px-4 py-2 flex items-center justify-between gap-3 text-xs text-emerald-950 dark:text-emerald-100 shadow-xs shrink-0">
           <div className="flex items-center gap-2">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping shrink-0" />
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
             <span>
               Punching new order for <strong>{customerName || 'New Client'}</strong> at <strong>Table {tableNumber}</strong> &mdash; Select dishes from catalog below!
             </span>
@@ -2422,7 +2421,7 @@ export default function POSClient({
                 clearCart();
               }
             }}
-            className="px-2.5 py-1 bg-background hover:bg-muted text-foreground border border-border rounded-lg text-xs font-bold transition-colors cursor-pointer shrink-0"
+            className="px-2.5 py-1 bg-background hover:bg-muted text-foreground border border-border rounded-lg text-xs font-medium transition-colors cursor-pointer shrink-0"
           >
             Cancel New Client
           </button>
@@ -2434,7 +2433,7 @@ export default function POSClient({
         <button
           type="button"
           onClick={() => setMobileTab('catalog')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${mobileTab === 'catalog'
+          className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer ${mobileTab === 'catalog'
               ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
               : 'text-muted-foreground hover:text-foreground'
             }`}
@@ -2445,7 +2444,7 @@ export default function POSClient({
         <button
           type="button"
           onClick={() => setMobileTab('cart')}
-          className={`flex-1 py-2 px-3 rounded-xl text-xs font-black transition-all flex items-center justify-center gap-2 relative cursor-pointer ${mobileTab === 'cart'
+          className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 relative cursor-pointer ${mobileTab === 'cart'
               ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
               : 'text-muted-foreground hover:text-foreground'
             }`}
@@ -2453,7 +2452,7 @@ export default function POSClient({
           <ShoppingBag className="w-4 h-4 text-emerald-500" />
           <span>Cart & Settle</span>
           {cart.length > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-black bg-emerald-600 text-white shadow-2xs">
+            <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold tabular-nums bg-emerald-600 text-white shadow-2xs">
               {cart.reduce((a, b) => a + b.quantity, 0)} • ₹{grandTotal}
             </span>
           )}
@@ -2609,7 +2608,7 @@ export default function POSClient({
             {filteredItems.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-12 px-4 text-center max-w-sm mx-auto">
                 <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-3 shadow-xs">
-                  <Sparkles className="w-6 h-6" />
+                  <Search className="w-6 h-6" />
                 </div>
                 <p className="text-sm font-bold text-foreground">
                   {searchQuery ? `"${searchQuery}" not found in menu` : 'No menu items match filter'}
@@ -2910,10 +2909,10 @@ export default function POSClient({
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="inline-flex items-center justify-center font-mono font-black text-xs px-2 py-0.5 rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-2xs border border-slate-700 dark:border-slate-300">
+                          <span className="inline-flex items-center justify-center font-mono font-medium text-xs px-2 py-0.5 rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-2xs border border-slate-700 dark:border-slate-300">
                             [ {item.quantity}× ]
                           </span>
-                          <span className="font-extrabold text-sm text-foreground leading-snug break-words">
+                          <span className="font-semibold text-sm text-foreground leading-snug break-words">
                             {item.name}
                           </span>
                           {String(item.id).startsWith('custom-') && (
@@ -2946,7 +2945,7 @@ export default function POSClient({
                       >
                         <Minus className="w-3.5 h-3.5" />
                       </button>
-                      <span className="w-7 text-center text-xs font-black text-foreground">
+                      <span className="w-7 text-center text-xs font-semibold text-foreground">
                         {item.quantity}
                       </span>
                       <button
@@ -2984,10 +2983,10 @@ export default function POSClient({
           {/* Ultra-Compact Unified Summary: Payable & Discount in One Space-Saving Row */}
           <div className="px-3 py-1.5 border-t border-border bg-card shrink-0 flex items-center justify-between gap-2">
             <div className="flex items-baseline gap-1.5 min-w-0">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground shrink-0">
+              <span className="text-[11px] font-medium text-muted-foreground shrink-0">
                 Payable:
               </span>
-              <span className="text-xl font-black text-primary font-mono tracking-tight shrink-0">
+              <span className="text-xl font-semibold text-primary font-mono tabular-nums tracking-tight shrink-0">
                 ₹{grandTotal.toFixed(2)}
               </span>
               {cart.length > 0 && (
@@ -3245,107 +3244,107 @@ export default function POSClient({
           <button
             type="button"
             onClick={() => { searchInputRef.current?.focus(); searchInputRef.current?.select(); }}
-            className="px-1.5 py-0.5 rounded bg-muted hover:bg-muted-foreground/15 border border-border text-foreground font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer"
+            className="px-1.5 py-0.5 rounded bg-muted hover:bg-muted-foreground/15 border border-border text-foreground font-mono text-[10px] font-medium shrink-0 transition-colors cursor-pointer"
             title="Focus dish search or enter code"
           >
-            <span className="text-primary font-black">F3</span> Search/Code
+            <span className="text-primary font-semibold">F3</span> Search/Code
           </button>
           <span className="px-1.5 py-0.5 rounded bg-muted/60 border border-border/60 text-muted-foreground font-mono text-[10px] shrink-0" title="Type code and multiplier, e.g. 101*2">
-            <span className="text-foreground font-bold">101*2</span> Qty
+            <span className="text-foreground font-semibold">101*2</span> Qty
           </span>
           <span className="px-1.5 py-0.5 rounded bg-muted/60 border border-border/60 text-muted-foreground font-mono text-[10px] shrink-0" title="+ or - when search is empty changes last item quantity">
-            <span className="text-foreground font-bold">+ / -</span> Adjust
+            <span className="text-foreground font-semibold">+ / -</span> Adjust
           </span>
           <button
             type="button"
             onClick={() => handleOrderTypeChange('Dine-In')}
-            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${orderType === 'Dine-In' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium shrink-0 transition-colors cursor-pointer ${orderType === 'Dine-In' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
               }`}
             title="Switch to Dine-In (Alt+1)"
           >
-            <span className="font-black">Alt+1</span> Dine-In
+            <span className="font-semibold">Alt+1</span> Dine-In
           </button>
           <button
             type="button"
             onClick={() => handleOrderTypeChange('Takeaway')}
-            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${orderType === 'Takeaway' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium shrink-0 transition-colors cursor-pointer ${orderType === 'Takeaway' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
               }`}
             title="Switch to Takeaway & Auto-Token (Alt+2)"
           >
-            <span className="font-black">Alt+2</span> Takeaway
+            <span className="font-semibold">Alt+2</span> Takeaway
           </button>
           {orderType === 'Takeaway' ? (
             <button
               type="button"
               onClick={() => { tokenInputRef.current?.focus(); tokenInputRef.current?.select(); }}
-              className="px-1.5 py-0.5 rounded bg-muted hover:bg-muted-foreground/15 border border-border text-foreground font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer"
+              className="px-1.5 py-0.5 rounded bg-muted hover:bg-muted-foreground/15 border border-border text-foreground font-mono text-[10px] font-medium shrink-0 transition-colors cursor-pointer"
               title="Edit Takeaway Token Number (Alt+N or F10)"
             >
-              <span className="text-primary font-black">Alt+N</span> Token #{takeawayToken}
+              <span className="text-primary font-semibold">Alt+N</span> Token #{takeawayToken}
             </button>
           ) : (
             <button
               type="button"
               onClick={() => { tableInputRef.current?.focus(); tableInputRef.current?.select(); }}
-              className="px-1.5 py-0.5 rounded bg-muted hover:bg-muted-foreground/15 border border-border text-foreground font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer"
+              className="px-1.5 py-0.5 rounded bg-muted hover:bg-muted-foreground/15 border border-border text-foreground font-mono text-[10px] font-medium shrink-0 transition-colors cursor-pointer"
               title="Jump to Table Number (Alt+T)"
             >
-              <span className="text-primary font-black">Alt+T</span> Table
+              <span className="text-primary font-semibold">Alt+T</span> Table
             </button>
           )}
           <button
             type="button"
             onClick={() => waiterComboboxRef.current?.focus()}
-            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${waiterName ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium shrink-0 transition-colors cursor-pointer ${waiterName ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
               }`}
             title="Assign Waiter / Server (Alt+W)"
           >
-            <span className="text-primary font-black">Alt+W</span> {waiterName ? `Waiter: ${waiterName}` : 'Waiter'}
+            <span className="text-primary font-semibold">Alt+W</span> {waiterName ? `Waiter: ${waiterName}` : 'Waiter'}
           </button>
           <button
             type="button"
             onClick={() => setPaymentMode('Cash')}
-            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${paymentMode === 'Cash' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium shrink-0 transition-colors cursor-pointer ${paymentMode === 'Cash' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-700 dark:text-emerald-300' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
               }`}
             title="Cash Payment Mode (F1)"
           >
-            <span className="font-black">F1</span> Cash
+            <span className="font-semibold">F1</span> Cash
           </button>
           <button
             type="button"
             onClick={() => setPaymentMode('UPI')}
-            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer ${paymentMode === 'UPI' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
+            className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium shrink-0 transition-colors cursor-pointer ${paymentMode === 'UPI' ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
               }`}
             title="UPI Payment Mode (F2)"
           >
-            <span className="font-black">F2</span> UPI
+            <span className="font-semibold">F2</span> UPI
           </button>
           <button
             type="button"
             onClick={() => handleSubmitOrder('Completed', 'bill')}
             disabled={cart.length === 0 || isSubmitting}
-            className="px-1.5 py-0.5 rounded bg-primary text-primary-foreground font-mono text-[10px] font-bold shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
+            className="px-1.5 py-0.5 rounded bg-primary text-primary-foreground font-mono text-[10px] font-medium shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
             title="Settle Bill & Print (F9 or Ctrl+Enter)"
           >
-            <span className="font-black">F9</span> Settle Bill
+            <span className="font-semibold">F9</span> Settle Bill
           </button>
           <button
             type="button"
             onClick={handleQuickCashSettle}
             disabled={cart.length === 0 || isSubmitting}
-            className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-mono text-[10px] font-bold shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
+            className="px-1.5 py-0.5 rounded bg-emerald-600 text-white font-mono text-[10px] font-medium shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
             title="Instant 1-Click Cash Settle & Print both (Alt+Q)"
           >
-            <span className="font-black">Alt+Q</span> Quick Cash
+            <span className="font-semibold">Alt+Q</span> Quick Cash
           </button>
           <button
             type="button"
             onClick={() => handleSubmitOrder('New', 'kot')}
             disabled={cart.length === 0 || isSubmitting}
-            className="px-1.5 py-0.5 rounded bg-slate-800 text-white font-mono text-[10px] font-bold shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
+            className="px-1.5 py-0.5 rounded bg-slate-800 text-white font-mono text-[10px] font-medium shrink-0 transition-opacity disabled:opacity-40 cursor-pointer"
             title="Fire KOT to Kitchen (F6 or Alt+K)"
           >
-            <span className="font-black">F6</span> KOT
+            <span className="font-semibold">F6</span> KOT
           </button>
         </div>
         <button
@@ -3372,7 +3371,7 @@ export default function POSClient({
                 <ShoppingBag className="w-4 h-4" />
               </div>
               <div className="text-left">
-                <span className="text-xs font-black block leading-tight">
+                <span className="text-xs font-semibold block leading-tight">
                   {cart.reduce((a, b) => a + b.quantity, 0)} item{cart.reduce((a, b) => a + b.quantity, 0) === 1 ? '' : 's'} added
                 </span>
                 <span className="text-[10px] opacity-75 font-mono">
@@ -3381,10 +3380,10 @@ export default function POSClient({
               </div>
             </div>
             <div className="flex items-center gap-2">
-              <span className="font-mono font-black text-sm sm:text-base text-emerald-400 dark:text-emerald-600">
+              <span className="font-mono font-semibold tabular-nums text-sm sm:text-base text-emerald-400 dark:text-emerald-600">
                 ₹{grandTotal.toFixed(2)}
               </span>
-              <span className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-black shadow-xs flex items-center gap-1">
+              <span className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs flex items-center gap-1">
                 <span>View Cart</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </span>
@@ -3500,7 +3499,7 @@ export default function POSClient({
             <div className="p-4 border-b border-border flex items-center justify-between bg-muted/40">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <Sparkles className="w-5 h-5" />
+                  <Plus className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="font-bold text-base text-foreground leading-tight">
@@ -3610,7 +3609,7 @@ export default function POSClient({
                     >
                       <Minus className="w-3.5 h-3.5" />
                     </button>
-                    <span className="flex-1 text-center font-black text-sm text-foreground">
+                    <span className="flex-1 text-center font-semibold text-sm text-foreground">
                       {customItemQuantity}
                     </span>
                     <button

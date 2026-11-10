@@ -1202,7 +1202,7 @@ export default function OrdersClient({
                     className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 px-1.5 py-0.5 rounded-md shadow-2xs"
                     title={`Auto Bill scheduled to print in ${remainingMins} minute${remainingMins > 1 ? 's' : ''}`}
                   >
-                    <Clock className="w-2.5 h-2.5 animate-pulse text-blue-600 dark:text-blue-400" />
+                    <Clock className="w-2.5 h-2.5 text-blue-600 dark:text-blue-400" />
                     <span>Auto Bill: {remainingMins}m</span>
                   </span>
                 );
@@ -1228,7 +1228,7 @@ export default function OrdersClient({
                 {timeAgo(order.updatedAt || order.createdAt)}
               </span>
             )}
-            <span className="font-black text-sm font-mono text-foreground">₹{order.totalAmount}</span>
+            <span className="font-semibold text-sm font-mono tabular-nums text-foreground">₹{order.totalAmount}</span>
           </div>
         </div>
 
@@ -1242,7 +1242,7 @@ export default function OrdersClient({
             return (
               <div key={idx} className={`flex justify-between items-center text-xs ${isVoided ? 'opacity-60' : ''}`}>
                 <span className="flex items-center gap-2 min-w-0">
-                  <span className={`${isVoided ? 'bg-slate-400 dark:bg-slate-700' : 'bg-slate-900 dark:bg-slate-100'} text-white dark:text-slate-900 font-mono font-black text-xs px-2 py-0.5 rounded-md min-w-[28px] text-center shrink-0 border border-slate-700 dark:border-slate-300 shadow-2xs`}>
+                  <span className={`${isVoided ? 'bg-slate-400 dark:bg-slate-700' : 'bg-slate-900 dark:bg-slate-100'} text-white dark:text-slate-900 font-mono font-medium text-xs px-2 py-0.5 rounded-md min-w-[28px] text-center shrink-0 border border-slate-700 dark:border-slate-300 shadow-2xs`}>
                     [ {item.quantity}× ]
                   </span>
                   <span
@@ -1404,14 +1404,14 @@ export default function OrdersClient({
               {isNew && (
                 <button
                   onClick={() => handleUpdateStatus(order.id, 'Preparing')}
-                  className="flex-1 flex items-center justify-between gap-2 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 px-3.5 py-2.5 rounded-lg text-xs font-black shadow-xs transition-all active:scale-95 cursor-pointer min-h-[40px] group"
+                  className="flex-1 flex items-center justify-between gap-2 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 px-3.5 py-2.5 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer min-h-[40px] group"
                   title="Send order to Kitchen now"
                 >
                   <div className="flex items-center gap-2 truncate">
                     <ChefHat className="w-4 h-4 shrink-0" />
                     <span className="truncate">Send to Kitchen</span>
                   </div>
-                  <span className="text-[10px] font-black uppercase opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
+                  <span className="text-[11px] font-medium opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
                     Start &rarr;
                   </span>
                 </button>
@@ -1419,22 +1419,22 @@ export default function OrdersClient({
               {isPrep && (
                 <button
                   onClick={() => handleUpdateStatus(order.id, 'Completed')}
-                  className="flex-1 flex items-center justify-between gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-lg text-xs font-black shadow-xs transition-all active:scale-95 cursor-pointer min-h-[40px] group"
+                  className="flex-1 flex items-center justify-between gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer min-h-[40px] group"
                   title="Mark order Ready and Served"
                 >
                   <div className="flex items-center gap-2 truncate">
                     <CheckCircle className="w-4 h-4 shrink-0" />
                     <span className="truncate">Mark Ready &amp; Served</span>
                   </div>
-                  <span className="text-[10px] font-black uppercase opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
+                  <span className="text-[11px] font-medium opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
                     Done &rarr;
                   </span>
                 </button>
               )}
               {isCompleted && (
-                <div className="flex-1 flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-bold min-h-[42px]">
+                <div className="flex-1 flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-medium min-h-[42px]">
                   <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="truncate text-xs font-bold">Completed &bull; Served</span>
+                  <span className="truncate text-xs font-medium">Completed &bull; Served</span>
                 </div>
               )}
               {(isNew || isPrep) && (
@@ -1464,11 +1464,10 @@ export default function OrdersClient({
         {/* Left: Clean Live Indicator & Quick Counts */}
         <div className="flex items-center gap-3 min-w-0">
           <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#c59b27]/10 border border-[#c59b27]/30 text-[#c59b27] dark:text-[#e0b73c]">
-            <span className="relative flex h-2.5 w-2.5">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#c59b27] opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-[#c59b27]"></span>
+            <span className="relative flex h-2 w-2">
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#c59b27]"></span>
             </span>
-            <span className="text-xs font-black tracking-wider uppercase">Live Orders</span>
+            <span className="text-xs font-medium">Live orders</span>
           </div>
 
           <div className="h-5 w-[1px] bg-border hidden sm:block" />
@@ -1725,8 +1724,8 @@ export default function OrdersClient({
             <p className="text-2xl sm:text-3xl font-bold font-mono text-foreground tracking-tight leading-none">
               {newOrders.length}
             </p>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mt-1">
-              New Orders
+            <p className="text-xs font-medium text-muted-foreground mt-1">
+              New orders
             </p>
           </div>
         </div>
@@ -1740,8 +1739,8 @@ export default function OrdersClient({
             <p className="text-2xl sm:text-3xl font-bold font-mono text-[#c59b27] tracking-tight leading-none">
               {preparingOrders.length}
             </p>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mt-1">
-              In Kitchen Queue
+            <p className="text-xs font-medium text-muted-foreground mt-1">
+              In kitchen queue
             </p>
           </div>
         </div>
@@ -1757,13 +1756,13 @@ export default function OrdersClient({
                 {totalDoneTodayCount}
               </p>
               {totalDoneTodayRevenue > 0 && (
-                <span className="text-xs font-bold font-mono text-[#c59b27] truncate bg-[#c59b27]/10 px-2 py-0.5 rounded-md border border-[#c59b27]/30">
+                <span className="text-xs font-semibold font-mono text-[#c59b27] truncate bg-[#c59b27]/10 px-2 py-0.5 rounded-md border border-[#c59b27]/30">
                   ₹{totalDoneTodayRevenue.toLocaleString('en-IN')}
                 </span>
               )}
             </div>
-            <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground mt-1">
-              Completed Today
+            <p className="text-xs font-medium text-muted-foreground mt-1">
+              Completed today
             </p>
           </div>
         </div>
@@ -1776,16 +1775,16 @@ export default function OrdersClient({
           <button
             type="button"
             onClick={() => setActiveTab('running')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
               activeTab === 'running'
                 ? 'bg-[#c59b27] text-slate-950 shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
             <span>Running</span>
             <span className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
-              activeTab === 'running' ? 'bg-slate-950/20 text-slate-950 font-black' : 'bg-muted text-foreground'
+              activeTab === 'running' ? 'bg-slate-950/20 text-slate-950 font-semibold' : 'bg-muted text-foreground'
             }`}>
               {runningOrdersCount}
             </span>
@@ -1794,7 +1793,7 @@ export default function OrdersClient({
           <button
             type="button"
             onClick={() => setActiveTab('completed')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
               activeTab === 'completed'
                 ? 'bg-emerald-600 text-white shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -1803,7 +1802,7 @@ export default function OrdersClient({
             <CheckCircle className="w-3.5 h-3.5" />
             <span>Completed</span>
             <span className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
-              activeTab === 'completed' ? 'bg-white/20 text-white font-black' : 'bg-muted text-foreground'
+              activeTab === 'completed' ? 'bg-white/20 text-white font-semibold' : 'bg-muted text-foreground'
             }`}>
               {completedOrdersCount}
             </span>
@@ -1812,7 +1811,7 @@ export default function OrdersClient({
           <button
             type="button"
             onClick={() => setActiveTab('all')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
               activeTab === 'all'
                 ? 'bg-primary text-primary-foreground shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -1820,7 +1819,7 @@ export default function OrdersClient({
           >
             <span>All</span>
             <span className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
-              activeTab === 'all' ? 'bg-primary-foreground/20 text-primary-foreground font-black' : 'bg-muted text-foreground'
+              activeTab === 'all' ? 'bg-primary-foreground/20 text-primary-foreground font-semibold' : 'bg-muted text-foreground'
             }`}>
               {todayOrders.length}
             </span>
@@ -1830,7 +1829,7 @@ export default function OrdersClient({
             <button
               type="button"
               onClick={() => setActiveTab('cancelled')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
                 activeTab === 'cancelled'
                   ? 'bg-rose-600 text-white shadow-2xs'
                   : 'text-rose-600 dark:text-rose-400 hover:text-rose-700'
@@ -1839,7 +1838,7 @@ export default function OrdersClient({
               <XCircle className="w-3.5 h-3.5" />
               <span>Void</span>
               <span className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
-                activeTab === 'cancelled' ? 'bg-white/20 text-white font-black' : 'bg-rose-500/10 text-rose-600'
+                activeTab === 'cancelled' ? 'bg-white/20 text-white font-semibold' : 'bg-rose-500/10 text-rose-600'
               }`}>
                 {totalCancelledCount}
               </span>
@@ -2157,7 +2156,7 @@ export default function OrdersClient({
             <div className="flex items-center justify-between border-b border-border/80 pb-2">
               <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
                 <Trash2 className="w-4 h-4" />
-                <h3 className="font-black text-sm">Void / Cancel Item</h3>
+                <h3 className="font-semibold text-sm">Void / Cancel Item</h3>
               </div>
               <button
                 type="button"
@@ -2251,7 +2250,7 @@ export default function OrdersClient({
                     setIsVoiding(false);
                   }
                 }}
-                className="flex-1 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                className="flex-1 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
               >
                 {isVoiding ? 'Voiding...' : 'Confirm Void'}
               </button>

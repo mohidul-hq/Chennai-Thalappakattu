@@ -325,7 +325,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             <span className="font-semibold text-xs sm:text-sm text-white truncate max-w-[140px] sm:max-w-[200px] block leading-tight">
               {restaurantName}
             </span>
-            <span className="text-[10px] text-[#c59b27] font-semibold tracking-wider">FLOWPOS 3.0</span>
+            <span className="text-[10px] text-[#c59b27] font-medium tracking-wide">FlowPOS 3.0</span>
           </div>
         </div>
 
@@ -422,11 +422,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   {restaurantName}
                 </h1>
                 <div className="flex items-center gap-1.5 mt-0.5">
-                  <span className="text-[10px] font-bold text-[#c59b27] tracking-wider uppercase">
-                    FLOWPOS 3.0
+                  <span className="text-[10px] font-medium text-[#c59b27]">
+                    FlowPOS 3.0
                   </span>
                   <span className="w-1 h-1 rounded-full bg-slate-600" />
-                  <span className="text-[10px] text-slate-400 font-medium">Enterprise</span>
+                  <span className="text-[10px] text-slate-400 font-normal">Enterprise</span>
                 </div>
               </div>
             )}
@@ -450,15 +450,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         {/* Section Label: Operations */}
         {(!isSidebarCollapsed || isMobileMenuOpen) ? (
           <div className="pt-4 pb-2 px-1 flex items-center justify-between">
-            <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-              Operations &amp; Floor
+            <span className="text-[11px] font-medium text-slate-400">
+              Operations &amp; floor
             </span>
             <span className="text-[10px] text-slate-500 font-mono">v3.0</span>
           </div>
         ) : (
           <div className="pt-3 pb-1 text-center">
-            <span className="text-[9px] font-bold uppercase tracking-wider text-slate-500">
-              OPS
+            <span className="text-[10px] font-medium text-slate-500">
+              Ops
             </span>
           </div>
         )}
@@ -476,22 +476,22 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 onMouseEnter={() => router.prefetch(item.href)}
                 onPointerDown={() => router.prefetch(item.href)}
                 title={`${item.label} ${item.shortcut ? `(${item.shortcut})` : ''}`}
-                className={`group flex items-center rounded-xl text-sm transition-[background-color,color,border-color,transform] duration-150 ease-out cursor-pointer relative active:scale-[0.98] select-none ${
+                className={`group flex items-center rounded-xl text-sm transition-[background-color,color,border-color,transform] duration-150 ease-out cursor-pointer relative select-none ${
                   isSidebarCollapsed && !isMobileMenuOpen
                     ? 'justify-center p-2.5'
                     : 'justify-between px-3 py-2.5'
                 } ${
                   isActive
-                    ? 'bg-gradient-to-r from-[#172554] to-[#1e3a8a]/40 text-white font-semibold border-l-[3px] border-[#c59b27] shadow-sm shadow-black/20'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/80 font-medium'
+                    ? 'bg-slate-800/90 text-white font-medium border-l-[3px] border-[#c59b27]'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/60 font-normal'
                 }`}
               >
                 <div className={`flex items-center min-w-0 ${isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-3'}`}>
                   <Icon
                     className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
                       isActive
-                        ? 'text-[#c59b27] scale-110'
-                        : 'text-slate-400 group-hover:text-slate-200 group-hover:scale-105'
+                        ? 'text-[#c59b27]'
+                        : 'text-slate-400 group-hover:text-slate-200'
                     }`}
                   />
                   {(!isSidebarCollapsed || isMobileMenuOpen) && (
@@ -503,7 +503,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 {(!isSidebarCollapsed || isMobileMenuOpen) ? (
                   <div className="flex items-center gap-1.5 shrink-0">
                     {item.badge !== undefined && item.badge > 0 && (
-                      <span className="flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-[#c59b27] text-slate-950 font-black text-[10px] leading-none shrink-0 shadow-xs animate-in zoom-in-75 duration-150">
+                      <span className="flex h-5 min-w-[20px] px-1.5 items-center justify-center rounded-full bg-[#c59b27] text-slate-950 font-semibold text-[10px] leading-none shrink-0 shadow-xs">
                         {item.badge}
                       </span>
                     )}
@@ -515,7 +515,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   </div>
                 ) : (
                   item.badge !== undefined && item.badge > 0 && (
-                    <span className="absolute top-1.5 right-1.5 w-2.5 h-2.5 rounded-full bg-[#c59b27] ring-2 ring-[#0b132b] animate-pulse" />
+                    <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-[#c59b27]" />
                   )
                 )}
               </Link>
@@ -548,8 +548,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           {/* Online Aggregators Section */}
           {(!isSidebarCollapsed || isMobileMenuOpen) ? (
             <div className="pt-4 pb-1 px-1">
-              <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                Delivery Channels
+              <span className="text-[11px] font-medium text-slate-400">
+                Delivery channels
               </span>
             </div>
           ) : (
@@ -566,19 +566,19 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 onMouseEnter={() => router.prefetch(item.href)}
                 onPointerDown={() => router.prefetch(item.href)}
                 title={item.label}
-                className={`group flex items-center rounded-xl text-sm transition-[background-color,color,border-color,transform] duration-150 ease-out cursor-pointer active:scale-[0.98] ${
+                className={`group flex items-center rounded-xl text-sm transition-[background-color,color,border-color,transform] duration-150 ease-out cursor-pointer ${
                   isSidebarCollapsed && !isMobileMenuOpen
                     ? 'justify-center p-2.5'
                     : 'justify-between px-3 py-2'
                 } ${
                   isActive
-                    ? 'bg-amber-500/15 text-amber-300 font-semibold border border-amber-500/40 shadow-xs'
-                    : 'text-slate-300 hover:text-white hover:bg-slate-800/80'
+                    ? 'bg-amber-500/15 text-amber-300 font-medium border border-amber-500/40 shadow-xs'
+                    : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
                 }`}
               >
                 <div className={`flex items-center min-w-0 ${isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-2.5'}`}>
                   <div
-                    className={`w-7 h-7 rounded-md font-bold text-xs flex items-center justify-center text-white shrink-0 ${
+                    className={`w-7 h-7 rounded-md font-semibold text-xs flex items-center justify-center text-white shrink-0 ${
                       isActive ? 'bg-amber-600 shadow-sm' : 'bg-amber-700/80 shadow-2xs'
                     }`}
                   >
@@ -598,7 +598,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 {(!isSidebarCollapsed || isMobileMenuOpen) && (
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${
-                      isActive ? 'bg-amber-400 animate-pulse' : 'bg-amber-500/60'
+                      isActive ? 'bg-amber-400' : 'bg-amber-500/60'
                     }`}
                   />
                 )}

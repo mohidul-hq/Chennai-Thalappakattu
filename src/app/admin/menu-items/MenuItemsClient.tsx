@@ -263,7 +263,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
               )}
               {item.status === 'Unavailable' && (
                 <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center">
-                  <span className="bg-rose-500 text-white px-3 py-1 rounded-full text-xs font-black tracking-wide shadow-sm">
+                  <span className="bg-rose-500 text-white px-3 py-1 rounded-full text-xs font-semibold shadow-sm">
                     Out of Stock
                   </span>
                 </div>
@@ -271,12 +271,12 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
               {/* Dietary & Popular Pill Top Right */}
               <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
                 {item.isPopular && (
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase shadow-xs flex items-center gap-1 backdrop-blur-md bg-orange-950/80 text-orange-300 border border-orange-500/40">
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-medium shadow-xs flex items-center gap-1 backdrop-blur-md bg-orange-950/80 text-orange-300 border border-orange-500/40">
                     <Flame className="w-3 h-3 text-orange-400 fill-orange-400" />
                     Popular
                   </span>
                 )}
-                <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase shadow-xs flex items-center gap-1 backdrop-blur-md ${
+                <span className={`px-2 py-0.5 rounded-md text-[10px] font-medium shadow-xs flex items-center gap-1 backdrop-blur-md ${
                   item.dietary === 'Veg' 
                     ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40' 
                     : 'bg-rose-950/80 text-rose-300 border border-rose-500/40'
@@ -289,7 +289,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
 
             <div className="p-4 flex flex-col flex-1">
               <div className="flex items-start justify-between gap-2">
-                <h3 className="font-extrabold text-base leading-snug flex items-center gap-1.5 text-foreground">
+                <h3 className="font-semibold text-base leading-snug flex items-center gap-1.5 text-foreground">
                   <span className="truncate">{item.name}</span>
                   {item.isSpecial && (
                     <span className="text-amber-500 shrink-0" title="Today's Special">
@@ -299,25 +299,25 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                     </span>
                   )}
                 </h3>
-                <span className="font-black font-mono text-base text-foreground shrink-0">
+                <span className="font-semibold font-mono tabular-nums text-base text-foreground shrink-0">
                   ₹{item.price}
                 </span>
               </div>
 
               <div className="flex items-center gap-2 mt-2">
-                <span className="bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] px-2 py-0.5 rounded-md font-mono font-black border border-blue-500/20">
+                <span className="bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] px-2 py-0.5 rounded-md font-mono font-medium border border-blue-500/20">
                   #{item.code || item.id}
                 </span>
-                <span className="bg-muted text-muted-foreground text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider border border-border/60">
+                <span className="bg-muted text-muted-foreground text-[10px] px-2 py-0.5 rounded-md font-medium border border-border/60">
                   {getCategoryName(item.categoryId)}
                 </span>
                 {isTandoorItem({ ...item, categoryName: getCategoryName(item.categoryId) }) ? (
-                  <span className="bg-orange-500/10 text-orange-600 dark:text-orange-400 text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider border border-orange-500/20 flex items-center gap-1">
+                  <span className="bg-orange-500/10 text-orange-600 dark:text-orange-400 text-[10px] px-2 py-0.5 rounded-md font-medium border border-orange-500/20 flex items-center gap-1">
                     <Flame className="w-2.5 h-2.5 fill-current" />
                     Tandoor
                   </span>
                 ) : (
-                  <span className="bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider border border-amber-500/20">
+                  <span className="bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] px-2 py-0.5 rounded-md font-medium border border-amber-500/20">
                     Normal
                   </span>
                 )}
@@ -397,7 +397,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
           >
             {/* Modal Header */}
             <div className="px-6 pt-6 pb-2 sm:px-7 sm:pt-7 sm:pb-3 flex items-center justify-between shrink-0">
-              <h2 className="text-xl font-extrabold text-slate-900 dark:text-foreground tracking-tight">
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-foreground tracking-tight">
                 {editingItem ? 'Edit Item' : 'Add Item'}
               </h2>
               <button 

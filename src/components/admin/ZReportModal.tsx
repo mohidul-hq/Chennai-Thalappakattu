@@ -141,7 +141,7 @@ export default function ZReportModal({
                 <h2 className="text-base sm:text-lg font-bold tracking-tight text-white">
                   Z-Reports &amp; Daily Shift Audit
                 </h2>
-                <span className="text-[10px] font-bold uppercase tracking-wider bg-[#c59b27]/20 text-[#c59b27] border border-[#c59b27]/40 px-2 py-0.5 rounded-md">
+                <span className="text-[10px] font-medium bg-[#c59b27]/20 text-[#c59b27] border border-[#c59b27]/40 px-2 py-0.5 rounded-md">
                   7-Day Cycle
                 </span>
               </div>
@@ -165,30 +165,30 @@ export default function ZReportModal({
         {/* Top Summary KPI Cards (30% Clean Grey/White Cards with 10% Muted Gold) */}
         <div className="p-4 sm:p-5 bg-slate-50 dark:bg-slate-900/40 border-b border-slate-200 dark:border-slate-800 grid grid-cols-2 sm:grid-cols-4 gap-3">
           <div className="bg-white dark:bg-[#18233a] p-3 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs">
-            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">
-              7-Day Net Revenue
+            <span className="text-xs font-medium text-slate-500 block">
+              7-Day net revenue
             </span>
-            <span className="text-xl sm:text-2xl font-bold font-mono text-[#c59b27] mt-1 block">
+            <span className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-[#c59b27] mt-1 block">
               ₹{Math.round(total7DayRevenue).toLocaleString('en-IN')}
             </span>
             <span className="text-[10px] text-slate-400 mt-0.5 block">Across all shifts</span>
           </div>
 
           <div className="bg-white dark:bg-[#18233a] p-3 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs">
-            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">
-              Audited Orders
+            <span className="text-xs font-medium text-slate-500 block">
+              Audited orders
             </span>
-            <span className="text-xl sm:text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
+            <span className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1 block">
               {total7DayOrders}
             </span>
-            <span className="text-[10px] text-slate-400 mt-0.5 block">Completed &amp; Settled</span>
+            <span className="text-[10px] text-slate-400 mt-0.5 block">Completed &amp; settled</span>
           </div>
 
           <div className="bg-white dark:bg-[#18233a] p-3 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs">
-            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">
-              Cash vs UPI Split
+            <span className="text-xs font-medium text-slate-500 block">
+              Cash vs UPI split
             </span>
-            <div className="text-sm font-bold font-mono text-slate-900 dark:text-slate-100 mt-1">
+            <div className="text-sm font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1">
               ₹{Math.round(total7DayCash).toLocaleString('en-IN')}{' '}
               <span className="text-xs text-slate-400 font-normal">/</span>{' '}
               ₹{Math.round(total7DayUPI).toLocaleString('en-IN')}
@@ -197,10 +197,10 @@ export default function ZReportModal({
           </div>
 
           <div className="bg-white dark:bg-[#18233a] p-3 rounded-lg border border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <span className="text-[11px] font-medium text-slate-500 uppercase tracking-wider block">
-              Card Terminal Total
+            <span className="text-xs font-medium text-slate-500 block">
+              Card terminal total
             </span>
-            <span className="text-xl sm:text-2xl font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 block">
+            <span className="text-xl sm:text-2xl font-bold font-mono tabular-nums text-slate-900 dark:text-slate-100 mt-1 block">
               ₹{Math.round(total7DayCard).toLocaleString('en-IN')}
             </span>
             <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-medium block">
@@ -318,7 +318,7 @@ export default function ZReportModal({
                               {report.formattedDate}
                             </span>
                             {isToday && (
-                              <span className="text-[10px] font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-1.5 py-0.2 rounded">
+                              <span className="text-[10px] font-medium bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border border-emerald-500/30 px-1.5 py-0.2 rounded">
                                 Active Shift
                               </span>
                             )}
