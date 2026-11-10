@@ -32,13 +32,15 @@ import {
   ChevronDown,
   X,
   Utensils,
+  Download,
+  FileText,
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import TableQrModal from '@/components/admin/TableQrModal';
 import ZReportModal from '@/components/admin/ZReportModal';
 import TableSeatingModal from '@/components/admin/TableSeatingModal';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
-import { getOrders, getDailySalesSummary } from '@/app/actions';
+import { getOrders, getDailySalesSummary, syncAndVerifyAllReportsAction } from '@/app/actions';
 import { PrinterService } from '@/lib/printer/PrinterService';
 
 const normalizeTableNumber = (val: string | number | null | undefined): string => {
@@ -164,7 +166,24 @@ export default function AdminDashboardClient({
   const [isTableQrOpen, setIsTableQrOpen] = useState(false);
   const [isZReportOpen, setIsZReportOpen] = useState(false);
   const [isTableSeatingOpen, setIsTableSeatingOpen] = useState(false);
+  const [isSyncingReports, setIsSyncingReports] = useState(false);
   const [formattedDate, setFormattedDate] = useState('');
+
+  const handleSyncAuditData = async () => {
+    setIsSyncingReports(true);
+    setDashboardToast('Syncing all historical data with database...');
+    try {
+      const res = await syncAndVerifyAllReportsAction();
+      if (res.success) {
+        setDashboardToast(res.message || 'All report data verified correctly');
+        await fetchFreshData(true);
+      }
+    } catch (e: any) {
+      setDashboardToast('Sync failed: ' + e.message);
+    } finally {
+      setIsSyncingReports(false);
+    }
+  };
 
   useEffect(() => {
     const now = new Date();
@@ -755,6 +774,27 @@ export default function AdminDashboardClient({
             <Users className="w-3.5 h-3.5 text-muted-foreground" />
             <span>Floor Plan</span>
           </button>
+
+          {/* Z-Reports Audit Trigger */}
+          <button
+            onClick={() => setIsZReportOpen(true)}
+            className="px-3 py-1.5 text-xs font-semibold text-foreground bg-card hover:bg-muted rounded-lg border border-border shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+            title="Open Z-Reports & Shift Audit (F8)"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-[#c59b27]" />
+            <span>Z-Reports</span>
+          </button>
+
+          {/* Quick Download 6-Month Data */}
+          <a
+            href="/api/admin/reports/download?range=6months"
+            download
+            className="px-3 py-1.5 text-xs font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 rounded-lg border border-emerald-500/30 shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+            title="Download 6-Month Consolidated Shift Audit (.CSV)"
+          >
+            <Download className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+            <span>Download 6M Data</span>
+          </a>
 
           {/* Open POS Primary Button */}
           <Link
@@ -1421,6 +1461,150 @@ export default function AdminDashboardClient({
             <span className={`font-semibold ${kitchenQueueCount > 5 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}`}>
               {kitchenQueueCount > 5 ? 'Heavy Queue' : 'Normal Flow'}
             </span>
+          </div>
+        </div>
+      </section>
+
+      {/* ========================================================= */}
+      {/* EXECUTIVE SHIFT AUDIT & REPORT DOWNLOADS */}
+      {/* ========================================================= */}
+      <section className="bg-card border border-slate-200 dark:border-slate-800 rounded-2xl p-5 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-4 border-b border-border/80">
+          <div>
+            <div className="flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-[#c59b27]" />
+              <h2 className="text-base font-bold text-foreground">
+                Financial Audit &amp; Multi-Month Reports Export
+              </h2>
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Download audited CSV spreadsheets for tax filing, 6-month historical analysis, and daily Z-reports
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap">
+            <button
+              onClick={() => setIsZReportOpen(true)}
+              className="px-3 py-1.5 rounded-xl bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer transition-all active:scale-95"
+            >
+              <FileSpreadsheet className="w-3.5 h-3.5" />
+              <span>Open Z-Reports Audit</span>
+            </button>
+            <button
+              onClick={handleSyncAuditData}
+              disabled={isSyncingReports}
+              className="px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition-all active:scale-95"
+              title="Verify and synchronize all historical data"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 text-blue-500 ${isSyncingReports ? 'animate-spin' : ''}`} />
+              <span>Sync All Data</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 mt-4">
+          {/* Card 1: 6-Month Z-Report Audit */}
+          <div className="p-3.5 rounded-xl border border-border/80 bg-background/50 flex flex-col justify-between gap-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-[#c59b27]" />
+                  <span>6-Month Audit CSV</span>
+                </span>
+                <span className="text-[10px] bg-[#c59b27]/20 text-[#c59b27] px-1.5 py-0.5 rounded font-mono font-bold">
+                  180 Days
+                </span>
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Day-by-day revenue, cash, UPI, card, taxes, and top dishes sold across the last 6 months.
+              </p>
+            </div>
+            <a
+              href="/api/admin/reports/download?range=6months"
+              download
+              className="w-full py-1.5 rounded-lg bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download 6M Audit (.CSV)</span>
+            </a>
+          </div>
+
+          {/* Card 2: 6-Month Order Transactions */}
+          <div className="p-3.5 rounded-xl border border-border/80 bg-background/50 flex flex-col justify-between gap-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <FileText className="w-3.5 h-3.5 text-blue-500" />
+                  <span>6-Month Orders Log</span>
+                </span>
+                <span className="text-[10px] bg-blue-500/20 text-blue-400 px-1.5 py-0.5 rounded font-mono font-bold">
+                  All Orders
+                </span>
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Every individual order placed, table, payment mode, split details, and itemized dish receipts.
+              </p>
+            </div>
+            <a
+              href="/api/admin/reports/download?range=6months&type=orders"
+              download
+              className="w-full py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download Orders Log (.CSV)</span>
+            </a>
+          </div>
+
+          {/* Card 3: 7-Day Fast Audit */}
+          <div className="p-3.5 rounded-xl border border-border/80 bg-background/50 flex flex-col justify-between gap-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <TrendingUp className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>7-Day Shift Audit</span>
+                </span>
+                <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-1.5 py-0.5 rounded font-mono font-bold">
+                  Weekly
+                </span>
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Recent 7-day consolidated shift audit with daily cash reconciliation and weekly sales totals.
+              </p>
+            </div>
+            <a
+              href="/api/admin/reports/download?range=7days"
+              download
+              className="w-full py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download 7-Day CSV</span>
+            </a>
+          </div>
+
+          {/* Card 4: Today's Shift Snapshot */}
+          <div className="p-3.5 rounded-xl border border-border/80 bg-background/50 flex flex-col justify-between gap-3">
+            <div>
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <Receipt className="w-3.5 h-3.5 text-purple-500" />
+                  <span>Today's Z-Report</span>
+                </span>
+                <span className="text-[10px] bg-purple-500/20 text-purple-400 px-1.5 py-0.5 rounded font-mono font-bold">
+                  Live Shift
+                </span>
+              </div>
+              <p className="text-[11px] text-muted-foreground mt-1">
+                Instant snapshot of today's active shift with dish sales and order transaction audit.
+              </p>
+            </div>
+            <a
+              href="/api/admin/reports/download?date=today"
+              download
+              className="w-full py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-xs flex items-center justify-center gap-1.5 transition-colors"
+            >
+              <Download className="w-3.5 h-3.5" />
+              <span>Download Today (.CSV)</span>
+            </a>
           </div>
         </div>
       </section>

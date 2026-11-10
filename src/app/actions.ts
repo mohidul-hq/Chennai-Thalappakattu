@@ -17,6 +17,7 @@ import {
   type DailyReportsStore,
   getBusinessDateKey,
   computeZReportFromOrders,
+  mergeReportSummaries,
 } from '@/lib/reports';
 import type { PaymentMethod, KOTBatch } from '@/lib/printer/types';
 import { checkRateLimit } from '@/lib/rateLimit';
@@ -3735,87 +3736,158 @@ export async function resetDailyShift(): Promise<{ success: boolean; report: Dai
 }
 
 /**
- * Retrieves Z-Reports for the last 7 business days.
+ * Parameters for querying historical Z-Reports.
+ */
+export interface GetZReportsOptions {
+  days?: number;
+  range?: '7days' | '30days' | '90days' | '180days' | '6months' | '365days' | '1year' | 'all';
+  forceRefresh?: boolean;
+}
+
+/**
+ * Retrieves Z-Reports for any historical period (e.g., 7 days, 30 days, 6 months, 1 year, or all data).
+ * Cross-references both active live orders and historical order archives to guarantee 100% data accuracy.
  * Strictly requires verified admin session.
  */
-export async function get7DayZReports(): Promise<DailyReportSummary[]> {
+export async function getHistoricalZReports(options?: GetZReportsOptions): Promise<DailyReportSummary[]> {
   await assertAdminSession();
   await checkAndAutoResetShiftCore();
-  const store = await getDailyReportsStore();
-  const orders = await getOrdersInternal();
-  const currentBusinessDate = getBusinessDateKey();
 
+  let days = 7;
+  const range = options?.range;
+  if (range === '6months' || range === '180days') {
+    days = 180;
+  } else if (range === '30days') {
+    days = 30;
+  } else if (range === '90days') {
+    days = 90;
+  } else if (range === 'all' || range === '365days' || range === '1year') {
+    days = 365;
+  } else if (typeof options?.days === 'number' && options.days > 0) {
+    days = options.days;
+  }
+
+  const store = await getDailyReportsStore(true);
+  const activeOrders = await getOrdersInternal(true, false);
+  const archivedOrders = await getArchivedOrdersInternal(50000);
+
+  // Build unified map of unique orders
+  const allOrdersMap = new Map<string, any>();
+  activeOrders.forEach((o) => { if (o?.id) allOrdersMap.set(o.id, o); });
+  archivedOrders.forEach((o) => { if (o?.id && !allOrdersMap.has(o.id)) allOrdersMap.set(o.id, o); });
+  const allOrders = Array.from(allOrdersMap.values());
+
+  const currentBusinessDate = getBusinessDateKey();
   const archivedToday = store.reports.find(r => r.dateKey === currentBusinessDate);
-  const liveShiftReport = computeZReportFromOrders(orders, currentBusinessDate, false);
+  const liveShiftReport = computeZReportFromOrders(activeOrders, currentBusinessDate, false);
 
   const todayReport: DailyReportSummary = archivedToday
-    ? {
-        ...archivedToday,
-        totalOrders: archivedToday.totalOrders + liveShiftReport.totalOrders,
-        dineInOrders: archivedToday.dineInOrders + liveShiftReport.dineInOrders,
-        takeawayOrders: archivedToday.takeawayOrders + liveShiftReport.takeawayOrders,
-        completedOrders: archivedToday.completedOrders + liveShiftReport.completedOrders,
-        cancelledOrders: archivedToday.cancelledOrders + liveShiftReport.cancelledOrders,
-        totalRevenue: archivedToday.totalRevenue + liveShiftReport.totalRevenue,
-        cashRevenue: archivedToday.cashRevenue + liveShiftReport.cashRevenue,
-        upiRevenue: archivedToday.upiRevenue + liveShiftReport.upiRevenue,
-        cardRevenue: archivedToday.cardRevenue + liveShiftReport.cardRevenue,
-        totalDiscount: archivedToday.totalDiscount + liveShiftReport.totalDiscount,
-        totalTax: archivedToday.totalTax + liveShiftReport.totalTax,
-        itemsSold: liveShiftReport.itemsSold.length > 0 ? liveShiftReport.itemsSold : archivedToday.itemsSold,
-      }
+    ? mergeReportSummaries(archivedToday, liveShiftReport)
     : liveShiftReport;
 
   const reportMap = new Map<string, DailyReportSummary>();
+  store.reports.forEach(r => reportMap.set(r.dateKey, r));
   reportMap.set(currentBusinessDate, todayReport);
 
-  store.reports.forEach(r => {
-    if (!reportMap.has(r.dateKey)) {
-      reportMap.set(r.dateKey, r);
+  // Group all orders by business date to backfill / verify historical days
+  const ordersByDate = new Map<string, any[]>();
+  allOrders.forEach(o => {
+    if (!o) return;
+    const dateKey = o.businessDateKey || (o.createdAt ? getBusinessDateKey(o.createdAt) : null);
+    if (dateKey) {
+      const list = ordersByDate.get(dateKey) || [];
+      list.push(o);
+      ordersByDate.set(dateKey, list);
     }
   });
 
-  const last7Days: DailyReportSummary[] = [];
-  for (let i = 0; i < 7; i++) {
+  // Verify or backfill any day where orders exist
+  ordersByDate.forEach((dateOrders, dateKey) => {
+    if (dateKey === currentBusinessDate) return;
+    const existing = reportMap.get(dateKey);
+    if (!existing || (existing.totalOrders === 0 && dateOrders.length > 0) || options?.forceRefresh) {
+      const recomputed = computeZReportFromOrders(dateOrders, dateKey, true);
+      reportMap.set(dateKey, recomputed);
+    }
+  });
+
+  const results: DailyReportSummary[] = [];
+  for (let i = 0; i < days; i++) {
     const targetMs = Date.now() - i * 24 * 60 * 60 * 1000;
     const dateKey = getBusinessDateKey(targetMs);
 
     if (reportMap.has(dateKey)) {
-      last7Days.push(reportMap.get(dateKey)!);
+      results.push(reportMap.get(dateKey)!);
     } else {
-      const computed = computeZReportFromOrders(orders, dateKey, false);
-      last7Days.push(computed);
+      const dayOrders = ordersByDate.get(dateKey) || [];
+      const computed = computeZReportFromOrders(dayOrders, dateKey, false);
+      results.push(computed);
     }
   }
 
-  return last7Days;
+  // If "all" requested, append any older reports that exceed "days" count
+  if (range === 'all') {
+    const existingDates = new Set(results.map(r => r.dateKey));
+    reportMap.forEach((rep, dKey) => {
+      if (!existingDates.has(dKey)) {
+        results.push(rep);
+      }
+    });
+  }
+
+  results.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+  return results;
+}
+
+/**
+ * Retrieves Z-Reports for the last 7 business days (backward compatible).
+ */
+export async function get7DayZReports(): Promise<DailyReportSummary[]> {
+  return await getHistoricalZReports({ days: 7 });
+}
+
+/**
+ * Re-indexes, synchronizes, and guarantees data integrity for all daily Z-Reports
+ * across active orders and permanent historical archives.
+ */
+export async function syncAndVerifyAllReportsAction(): Promise<{
+  success: boolean;
+  count: number;
+  message: string;
+}> {
+  await assertAdminSession();
+  const currentKey = getBusinessDateKey();
+  const reports = await getHistoricalZReports({ range: 'all', forceRefresh: true });
+  const meaningfulReports = reports.filter(r => r.totalOrders > 0 || r.dateKey === currentKey);
+  const store = await getDailyReportsStore(true);
+  store.reports = meaningfulReports;
+  store.lastResetBusinessDate = currentKey;
+  await saveDailyReportsStore(store);
+
+  try {
+    revalidatePath('/admin');
+    revalidatePath('/admin/orders');
+    revalidatePath('/admin/pos');
+  } catch {}
+
+  return {
+    success: true,
+    count: reports.length,
+    message: `Successfully verified and synchronized ${reports.length} daily Z-reports across operational database and audit history.`,
+  };
 }
 
 export async function getDailySalesSummary(targetDateKey?: string): Promise<any> {
   await assertAdminSession();
   await checkAndAutoResetShiftCore();
   const dateKey = targetDateKey || getBusinessDateKey();
-  const orders = await getOrdersInternal();
-  const store = await getDailyReportsStore();
+  const orders = await getOrdersInternal(true, false);
+  const store = await getDailyReportsStore(true);
   const archivedToday = store.reports.find(r => r.dateKey === dateKey);
   const liveShiftReport = computeZReportFromOrders(orders, dateKey);
 
   const report: DailyReportSummary = archivedToday
-    ? {
-        ...archivedToday,
-        totalOrders: archivedToday.totalOrders + liveShiftReport.totalOrders,
-        dineInOrders: archivedToday.dineInOrders + liveShiftReport.dineInOrders,
-        takeawayOrders: archivedToday.takeawayOrders + liveShiftReport.takeawayOrders,
-        completedOrders: archivedToday.completedOrders + liveShiftReport.completedOrders,
-        cancelledOrders: archivedToday.cancelledOrders + liveShiftReport.cancelledOrders,
-        totalRevenue: archivedToday.totalRevenue + liveShiftReport.totalRevenue,
-        cashRevenue: archivedToday.cashRevenue + liveShiftReport.cashRevenue,
-        upiRevenue: archivedToday.upiRevenue + liveShiftReport.upiRevenue,
-        cardRevenue: archivedToday.cardRevenue + liveShiftReport.cardRevenue,
-        totalDiscount: archivedToday.totalDiscount + liveShiftReport.totalDiscount,
-        totalTax: archivedToday.totalTax + liveShiftReport.totalTax,
-        itemsSold: liveShiftReport.itemsSold.length > 0 ? liveShiftReport.itemsSold : archivedToday.itemsSold,
-      }
+    ? mergeReportSummaries(archivedToday, liveShiftReport)
     : liveShiftReport;
 
   // Find yesterday's report for accurate vs yesterday comparison

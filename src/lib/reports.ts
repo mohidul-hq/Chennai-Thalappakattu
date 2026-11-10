@@ -28,18 +28,79 @@ export interface DailyReportsStore {
 
 /**
  * Restaurant 2:00 AM Business Day Calculation:
- * A restaurant business shift runs from 02:00:00 AM to 01:59:59 AM the next morning.
+ * A restaurant business shift runs from 02:00:00 AM to 01:59:59 AM the next morning in Indian Standard Time (IST, UTC+5:30).
  * Midnight orders between 00:00 and 01:59 AM count as part of yesterday's dinner shift.
  * At 02:00 AM sharp, the shift rolls over to the new day.
+ * 
+ * Calculated via UTC milliseconds so it is 100% deterministic regardless of server host timezone:
+ * IST is UTC+5.5 hours (+19,800,000 ms).
+ * 2:00 AM shift cutoff rolls back by 2 hours (-7,200,000 ms).
+ * Net offset from UTC: +3.5 hours (+12,600,000 ms).
  */
 export function getBusinessDateKey(timestamp: number | string = Date.now()): string {
-  const d = new Date(timestamp);
-  // Subtract 2 hours so that 00:00 to 01:59 maps to the previous date in local restaurant time
-  const adjusted = new Date(d.getTime() - 2 * 60 * 60 * 1000);
-  const yyyy = adjusted.getFullYear();
-  const mm = String(adjusted.getMonth() + 1).padStart(2, '0');
-  const dd = String(adjusted.getDate()).padStart(2, '0');
+  const t = typeof timestamp === 'string' ? new Date(timestamp).getTime() : Number(timestamp);
+  const validTimestamp = isNaN(t) || t <= 0 ? Date.now() : t;
+  const adjusted = new Date(validTimestamp + 12600000);
+  const yyyy = adjusted.getUTCFullYear();
+  const mm = String(adjusted.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(adjusted.getUTCDate()).padStart(2, '0');
   return `${yyyy}-${mm}-${dd}`;
+}
+
+/**
+ * Formats a YYYY-MM-DD dateKey into a human-readable display string (e.g. "10 Nov 2026").
+ */
+export function formatBusinessDateKey(dateKey: string): string {
+  try {
+    const [year, month, day] = dateKey.split('-');
+    const dateObj = new Date(Date.UTC(parseInt(year, 10), parseInt(month, 10) - 1, parseInt(day, 10), 12, 0, 0));
+    return dateObj.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', year: 'numeric' });
+  } catch {
+    return dateKey;
+  }
+}
+
+/**
+ * Merges two DailyReportSummary objects (e.g. pre-archived shift + subsequent live shift orders).
+ */
+export function mergeReportSummaries(base: DailyReportSummary, live: DailyReportSummary): DailyReportSummary {
+  const mergedItems = new Map<string, { quantity: number; totalAmount: number }>();
+  (base.itemsSold || []).forEach((it) => {
+    mergedItems.set(it.name, {
+      quantity: Number(it.quantity) || 0,
+      totalAmount: Number(it.totalAmount) || 0,
+    });
+  });
+  (live.itemsSold || []).forEach((it) => {
+    const prev = mergedItems.get(it.name) || { quantity: 0, totalAmount: 0 };
+    mergedItems.set(it.name, {
+      quantity: prev.quantity + (Number(it.quantity) || 0),
+      totalAmount: prev.totalAmount + (Number(it.totalAmount) || 0),
+    });
+  });
+
+  const itemsSold = Array.from(mergedItems.entries())
+    .map(([name, data]) => ({ name, ...data }))
+    .sort((a, b) => b.quantity - a.quantity);
+
+  return {
+    dateKey: base.dateKey || live.dateKey,
+    formattedDate: base.formattedDate || live.formattedDate || formatBusinessDateKey(base.dateKey || live.dateKey),
+    closedAt: live.closedAt || base.closedAt || Date.now(),
+    isAutoClosed: Boolean(base.isAutoClosed && live.isAutoClosed),
+    totalOrders: (Number(base.totalOrders) || 0) + (Number(live.totalOrders) || 0),
+    dineInOrders: (Number(base.dineInOrders) || 0) + (Number(live.dineInOrders) || 0),
+    takeawayOrders: (Number(base.takeawayOrders) || 0) + (Number(live.takeawayOrders) || 0),
+    completedOrders: (Number(base.completedOrders) || 0) + (Number(live.completedOrders) || 0),
+    cancelledOrders: (Number(base.cancelledOrders) || 0) + (Number(live.cancelledOrders) || 0),
+    totalRevenue: (Number(base.totalRevenue) || 0) + (Number(live.totalRevenue) || 0),
+    cashRevenue: (Number(base.cashRevenue) || 0) + (Number(live.cashRevenue) || 0),
+    upiRevenue: (Number(base.upiRevenue) || 0) + (Number(live.upiRevenue) || 0),
+    cardRevenue: (Number(base.cardRevenue) || 0) + (Number(live.cardRevenue) || 0),
+    totalDiscount: (Number(base.totalDiscount) || 0) + (Number(live.totalDiscount) || 0),
+    totalTax: (Number(base.totalTax) || 0) + (Number(live.totalTax) || 0),
+    itemsSold,
+  };
 }
 
 /**
@@ -47,8 +108,9 @@ export function getBusinessDateKey(timestamp: number | string = Date.now()): str
  */
 export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto = false): DailyReportSummary {
   const matchingOrders = orders.filter((o: any) => {
-    if (!o.createdAt) return false;
-    return getBusinessDateKey(o.createdAt) === dateKey;
+    if (!o) return false;
+    const orderDate = o.businessDateKey || (o.createdAt ? getBusinessDateKey(o.createdAt) : null);
+    return orderDate === dateKey;
   });
 
   let totalRevenue = 0;
@@ -70,26 +132,37 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
       cancelledOrders++;
       return;
     }
-    if (s === 'completed' || s === 'ready' || s === 'served') {
+    if (s === 'completed' || s === 'ready' || s === 'served' || Boolean(o.isSettled)) {
       completedOrders++;
     }
 
-    const total = Number(o.totalAmount) || 0;
+    const total = Number(o.totalAmount || o.finalAmount || o.subtotal || 0);
     totalRevenue += total;
-    totalDiscount += Number(o.discountAmount) || 0;
-    totalTax += Number(o.taxAmount) || 0;
+    totalDiscount += Number(o.discountAmount || 0);
+    totalTax += Number(o.taxAmount || 0);
 
-    const mode = String(o.paymentMode || 'Cash').toLowerCase();
+    const mode = String(o.paymentMode || '').toLowerCase().trim();
     if (mode === 'split' && o.splitPayment) {
-      cashRevenue += Number(o.splitPayment.cashAmount) || 0;
-      upiRevenue += Number(o.splitPayment.upiAmount) || 0;
-      cardRevenue += Number(o.splitPayment.cardAmount) || 0;
-    } else if (mode === 'cash') cashRevenue += total;
-    else if (mode === 'upi') upiRevenue += total;
-    else if (mode === 'card') cardRevenue += total;
-    else cashRevenue += total;
+      cashRevenue += Number(o.splitPayment.cashAmount || 0);
+      upiRevenue += Number(o.splitPayment.upiAmount || 0);
+      cardRevenue += Number(o.splitPayment.cardAmount || 0);
+    } else if (mode === 'cash') {
+      cashRevenue += total;
+    } else if (mode === 'upi' || mode === 'qr' || mode === 'online') {
+      upiRevenue += total;
+    } else if (mode === 'card') {
+      cardRevenue += total;
+    } else if (mode === 'pending' || mode === 'unpaid' || mode === 'due') {
+      // Pending running tab — not settled into cash/upi/card yet
+    } else if (o.isSettled || s === 'completed' || s === 'served') {
+      // Settled bill without explicit mode defaults to cash
+      cashRevenue += total;
+    }
 
-    if (o.tableNumber && o.tableNumber.toLowerCase().includes('takeaway')) {
+    const tbl = String(o.tableNumber || '').toLowerCase().trim();
+    const orderType = String(o.orderType || '').toLowerCase().trim();
+    const isTakeaway = orderType === 'takeaway' || tbl.includes('takeaway') || tbl.includes('take') || tbl.includes('parcel');
+    if (isTakeaway) {
       takeawayOrders++;
     } else {
       dineInOrders++;
@@ -97,10 +170,11 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
 
     if (Array.isArray(o.items)) {
       o.items.forEach((it: any) => {
-        if (it.isVoided) return;
+        if (!it || it.isVoided) return;
         const name = String(it.name || 'Item').trim();
         const qty = Number(it.quantity) || 1;
-        const lineTotal = Number(it.price) * qty || 0;
+        const unitPrice = Number(it.price) || 0;
+        const lineTotal = Number(it.totalAmount) || (unitPrice * qty) || 0;
         const existing = itemMap.get(name) || { quantity: 0, totalAmount: 0 };
         itemMap.set(name, {
           quantity: existing.quantity + qty,
@@ -110,9 +184,7 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
     }
   });
 
-  const [year, month, day] = dateKey.split('-');
-  const dateObj = new Date(parseInt(year, 10), parseInt(month, 10) - 1, parseInt(day, 10));
-  const formattedDate = dateObj.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
+  const formattedDate = formatBusinessDateKey(dateKey);
 
   const itemsSold = Array.from(itemMap.entries()).map(([name, data]) => ({
     name,

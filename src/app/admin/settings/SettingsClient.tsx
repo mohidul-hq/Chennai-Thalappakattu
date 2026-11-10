@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Store, MapPin, Users, User, UserCheck, X, Plus, Phone, FileText, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, Flame, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
+import { Save, Store, MapPin, Users, User, UserCheck, X, Plus, Phone, FileText, FileSpreadsheet, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, Flame, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword, getDatabaseMetricsAction, triggerDatabaseRetentionAction, resetInvoiceSequence } from '@/app/actions';
 import { saveStoredPrinterConfig, getStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
@@ -2476,6 +2476,50 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                         <span>{counterResetMsg}</span>
                       </div>
                     )}
+
+                    {/* Multi-Month Financial Audit & Data Export Tools */}
+                    <div className="p-4 rounded-xl border border-emerald-500/30 bg-emerald-500/5 flex flex-col gap-3">
+                      <div className="flex items-start gap-3">
+                        <div className="p-2 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 shrink-0">
+                          <FileSpreadsheet className="w-5 h-5" />
+                        </div>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-bold text-sm text-foreground">Financial Audit &amp; 6-Month Data Download</span>
+                          <span className="text-xs text-muted-foreground leading-relaxed">
+                            Export certified financial reports, shift rollups, and comprehensive order transaction logs for auditing and accounts.
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-emerald-500/20">
+                        <a
+                          href="/api/admin/reports/download?range=6months"
+                          download
+                          className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold shadow-xs transition-all active:scale-95 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>6-Month Audit (.CSV)</span>
+                        </a>
+
+                        <a
+                          href="/api/admin/reports/download?range=6months&type=orders"
+                          download
+                          className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold shadow-xs transition-all active:scale-95 cursor-pointer"
+                        >
+                          <FileText className="w-3.5 h-3.5" />
+                          <span>6-Month Orders Log (.CSV)</span>
+                        </a>
+
+                        <a
+                          href="/api/admin/reports/download?range=all"
+                          download
+                          className="flex items-center justify-center gap-2 px-3 py-2.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-bold shadow-xs transition-all active:scale-95 cursor-pointer"
+                        >
+                          <Download className="w-3.5 h-3.5" />
+                          <span>All-Time Records (.CSV)</span>
+                        </a>
+                      </div>
+                    </div>
 
                     {/* Multi-Outlet Configuration Note */}
                     <div className="p-3.5 rounded-xl border border-border/70 bg-card flex items-center justify-between text-xs">

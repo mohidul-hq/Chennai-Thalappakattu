@@ -45,6 +45,7 @@ import {
   Maximize2,
   Minimize2,
   LayoutGrid,
+  Download,
 } from 'lucide-react';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import {
@@ -1549,11 +1550,21 @@ export default function OrdersClient({
           <button
             onClick={() => setIsZModalOpen(true)}
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-bold transition-all shadow-xs cursor-pointer"
-            title="View, Print & Download 7-Day Z-Reports / Reset Shift"
+            title="View, Print & Download Z-Reports & Shift Audits / 6-Month Data"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <span>Z-Reports</span>
           </button>
+
+          <a
+            href="/api/admin/reports/download?range=6months"
+            download
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#c59b27]/40 bg-[#c59b27]/10 text-slate-900 dark:text-[#c59b27] hover:bg-[#c59b27]/20 text-xs font-bold transition-all shadow-xs cursor-pointer"
+            title="Download 6-Month Consolidated Sales & Shift Audit (.CSV)"
+          >
+            <Download className="w-4 h-4 text-[#c59b27]" />
+            <span>Download 6M Data</span>
+          </a>
 
           <button
             onClick={handleToggleAutoPrintKitchen}
