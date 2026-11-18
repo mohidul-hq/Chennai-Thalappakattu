@@ -68,6 +68,7 @@ export default function AdminBackgroundPrinter() {
             phone: s.phone || '',
             gstin: s.gstin || s.printer?.gstin || '',
             fssai: s.fssai || '',
+            tagline: s.tagline || 'Delighting Our Guest With The True Taste Of Biryani',
           };
         }
       })
@@ -442,15 +443,18 @@ export default function AdminBackgroundPrinter() {
               const lockAcquired = tryAcquirePrintLock(billPrintKey, 'bill');
               if (!lockAcquired) continue;
 
-              const subtotal = Number(order.subtotal) || Number(order.totalAmount) || 0;
               const discountAmount = Number(order.discountAmount) || 0;
+              const menuSum = (order.items || []).reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
+              const totalAmount = Number(order.totalAmount) || Math.max(0, Math.round((menuSum - discountAmount) * 100) / 100);
+
+              const computedBase = (order.items || []).reduce((acc: number, it: any) => {
+                const bRate = Math.round(((Number(it.price) || 0) / 1.05) * 100) / 100;
+                return acc + Math.round((bRate * (Number(it.quantity) || 1)) * 100) / 100;
+              }, 0);
+              const subtotal = (order.subtotal && order.subtotal <= totalAmount) ? Number(order.subtotal) : (computedBase > 0 ? computedBase : totalAmount);
               const taxable = Math.max(0, subtotal - discountAmount);
-              const taxAmount = Number(order.taxAmount) || Math.round(taxable * 0.05 * 100) / 100;
-              const exactTotal = Math.round((taxable + taxAmount) * 100) / 100;
-              const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
-              const defaultRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
-              const roundOff = order.roundOff !== undefined && order.roundOff !== null ? Number(order.roundOff) : defaultRoundOff;
-              const totalAmount = Number(order.totalAmount) || Math.floor(exactTotal);
+              const taxAmount = Number(order.taxAmount) || Math.max(0, Math.round((totalAmount - taxable) * 100) / 100);
+              const roundOff = order.roundOff !== undefined && order.roundOff !== null ? Number(order.roundOff) : 0;
 
               const normalizedOrder = {
                 id: order.id,

@@ -1211,6 +1211,7 @@ export default function POSClient({
             phone: settings?.phone,
             gstin: settings?.gstin,
             fssai: settings?.fssai,
+            tagline: (settings as any)?.tagline || 'Delighting Our Guest With The True Taste Of Biryani',
           };
           PrinterService.printCustomerBill(res.order, restaurantDetails, false, {
             ...settings?.printer,
@@ -1227,6 +1228,7 @@ export default function POSClient({
             phone: settings?.phone,
             gstin: settings?.gstin,
             fssai: settings?.fssai,
+            tagline: (settings as any)?.tagline || 'Delighting Our Guest With The True Taste Of Biryani',
           };
           const freshOrders = await getOrders();
           for (const oid of orderIds) {
@@ -1366,33 +1368,45 @@ export default function POSClient({
     }
   };
 
-  // Financial calculations
-  const subtotal = useMemo(() => {
-    return cart.reduce((acc, item) => acc + item.price * item.quantity, 0);
+  // Financial calculations: Menu price already includes 5% GST
+  const menuTotal = useMemo(() => {
+    return cart.reduce((acc, item) => acc + (Number(item.price) || 0) * (Number(item.quantity) || 1), 0);
   }, [cart]);
 
   const discountAmount = useMemo(() => {
     if (!discountValue || discountValue <= 0) return 0;
     if (discountType === 'percent') {
-      return (subtotal * discountValue) / 100;
+      return (menuTotal * discountValue) / 100;
     }
-    return Math.min(discountValue, subtotal);
-  }, [subtotal, discountType, discountValue]);
+    return Math.min(discountValue, menuTotal);
+  }, [menuTotal, discountType, discountValue]);
+
+  const baseSubtotal = useMemo(() => {
+    return cart.reduce((acc, item) => {
+      const p = Number(item.price) || 0;
+      const baseRate = Math.round((p / 1.05) * 100) / 100;
+      return acc + Math.round((baseRate * (Number(item.quantity) || 1)) * 100) / 100;
+    }, 0);
+  }, [cart]);
+
+  const subtotal = useMemo(() => {
+    if (!taxEnabled || taxRatePercent <= 0) {
+      return menuTotal;
+    }
+    return Math.round(baseSubtotal * 100) / 100;
+  }, [baseSubtotal, menuTotal, taxEnabled, taxRatePercent]);
 
   const taxAmount = useMemo(() => {
     if (!taxEnabled || taxRatePercent <= 0) return 0;
     const taxable = Math.max(0, subtotal - discountAmount);
-    return Math.round(taxable * (taxRatePercent / 100) * 100) / 100;
-  }, [subtotal, discountAmount, taxEnabled, taxRatePercent]);
+    const finalTotal = Math.max(0, Math.round((menuTotal - discountAmount) * 100) / 100);
+    return Math.max(0, Math.round((finalTotal - taxable) * 100) / 100);
+  }, [subtotal, menuTotal, discountAmount, taxEnabled, taxRatePercent]);
 
   const { exactTotal, grandTotal, roundOff } = useMemo(() => {
-    const taxable = Math.max(0, subtotal - discountAmount);
-    const exact = Math.round((taxable + taxAmount) * 100) / 100;
-    const floatingPaise = Math.round((exact - Math.floor(exact)) * 100) / 100;
-    const rOff = floatingPaise > 0 ? -floatingPaise : 0;
-    const rounded = Math.floor(exact);
-    return { exactTotal: exact, grandTotal: rounded, roundOff: rOff };
-  }, [subtotal, discountAmount, taxAmount]);
+    const finalTotal = Math.max(0, Math.round((menuTotal - discountAmount) * 100) / 100);
+    return { exactTotal: finalTotal, grandTotal: finalTotal, roundOff: 0 };
+  }, [menuTotal, discountAmount]);
 
   // Generate dynamic scannable UPI QR code whenever cart grandTotal, paymentMode, or split amounts update
   useEffect(() => {
@@ -1643,6 +1657,7 @@ export default function POSClient({
         phone: settings?.phone,
         gstin: settings?.gstin,
         fssai: settings?.fssai,
+        tagline: (settings as any)?.tagline || 'Delighting Our Guest With The True Taste Of Biryani',
       };
 
       // Immediate silent print triggers (runs completely offline via local electronAPI or iframe)
@@ -2758,7 +2773,7 @@ export default function POSClient({
                         }`}
                     >
                       <span className={`w-1.5 h-1.5 rounded-full ${isOcc ? 'bg-[#c59b27] animate-pulse' : 'bg-emerald-500'}`} />
-                      <span>{isOcc ? `Occ ₹${tableTotal}` : 'Ava'}</span>
+                      <span>{isOcc ? `Occ ${tableTotal}` : 'Ava'}</span>
                     </span>
                   );
                 })()}
@@ -2843,7 +2858,7 @@ export default function POSClient({
                         onClick={() => handleLoadClientOrder(ordersOnT[0])}
                         className="text-[11px] font-bold text-primary hover:underline cursor-pointer"
                       >
-                        Switch to Active Bill (₹{ordersOnT[0].totalAmount})
+                        Switch to Active Bill (${ordersOnT[0].totalAmount})
                       </button>
                     </div>
                   );
@@ -3743,6 +3758,7 @@ export default function POSClient({
             phone: settings.phone,
             gstin: settings.gstin,
             fssai: settings.fssai,
+            tagline: (settings as any)?.tagline || 'Delighting Our Guest With The True Taste Of Biryani',
           }}
         />
       )}

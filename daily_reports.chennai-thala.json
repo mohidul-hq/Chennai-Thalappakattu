@@ -1,23 +1,63 @@
 {
-  "lastResetBusinessDate": "2026-11-10",
+  "lastResetBusinessDate": "2026-11-18",
   "reports": [
     {
-      "dateKey": "2026-11-09",
-      "formattedDate": "09 Nov 2026",
-      "closedAt": 1794286038352,
+      "dateKey": "2026-11-18",
+      "formattedDate": "18 Nov 2026",
+      "closedAt": 1795021931555,
+      "isAutoClosed": false,
+      "totalOrders": 4,
+      "dineInOrders": 4,
+      "takeawayOrders": 0,
+      "completedOrders": 4,
+      "cancelledOrders": 0,
+      "totalRevenue": 620,
+      "cashRevenue": 620,
+      "upiRevenue": 0,
+      "cardRevenue": 0,
+      "totalDiscount": 0,
+      "totalTax": 29.53,
+      "itemsSold": [
+        {
+          "name": "Chicken Pakoda",
+          "quantity": 2,
+          "totalAmount": 260
+        },
+        {
+          "name": "Boneless 65",
+          "quantity": 1,
+          "totalAmount": 190
+        },
+        {
+          "name": "Chicken 65",
+          "quantity": 1,
+          "totalAmount": 170
+        }
+      ]
+    },
+    {
+      "dateKey": "2026-11-10",
+      "formattedDate": "10 Nov 2026",
+      "closedAt": 1795016280375,
       "isAutoClosed": true,
-      "totalOrders": 0,
-      "dineInOrders": 0,
+      "totalOrders": 1,
+      "dineInOrders": 1,
       "takeawayOrders": 0,
       "completedOrders": 0,
       "cancelledOrders": 0,
-      "totalRevenue": 0,
+      "totalRevenue": 273,
       "cashRevenue": 0,
       "upiRevenue": 0,
       "cardRevenue": 0,
       "totalDiscount": 0,
-      "totalTax": 0,
-      "itemsSold": []
+      "totalTax": 13,
+      "itemsSold": [
+        {
+          "name": "Chicken Pakoda",
+          "quantity": 2,
+          "totalAmount": 260
+        }
+      ]
     }
   ]
 }

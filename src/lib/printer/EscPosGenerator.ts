@@ -194,10 +194,11 @@ export class EscPosGenerator {
 
     // Header
     this.align('center');
-    this.bold(true).line(isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE').bold(false);
     this.bold(true).doubleHeight(true);
     this.line(restaurantDetails.name || 'Hotel POS');
     this.doubleHeight(false).bold(false);
+    this.line('"Delighting Our Guest With The True Taste Of Biryani"');
+    this.line(this.formatter.divider('.'));
 
     if (restaurantDetails.address) {
       const addressLines = this.formatter.wrapText(restaurantDetails.address, this.formatter.width);
@@ -212,6 +213,8 @@ export class EscPosGenerator {
     if (restaurantDetails.fssai || this.config.fssai) {
       this.line(`FSSAI: ${restaurantDetails.fssai || this.config.fssai}`);
     }
+    this.line(this.formatter.divider('-'));
+    this.bold(true).line(isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE').bold(false);
 
     const activeBillItems = (order.items || []).filter(item => !item.isVoided);
     const isMergedBill = Boolean(
@@ -280,40 +283,60 @@ export class EscPosGenerator {
 
     this.line(this.formatter.divider('-'));
 
-    // Table Header
+    // Table Header - Exact Column Order: 1. Rate, 2. Quantity, 3. Amount
     this.bold(true);
     if (this.formatter.width === 32) {
-      this.line(this.formatter.leftRight('ITEM                QTY', 'AMOUNT'));
+      this.line(this.formatter.leftRight('RATE      QTY', 'AMOUNT'));
     } else {
-      this.line(this.formatter.leftRight('ITEM                    QTY  RATE', 'AMOUNT'));
+      this.line(this.formatter.leftRight('ITEM                RATE    QTY', 'AMOUNT'));
     }
     this.bold(false);
     this.line(this.formatter.divider('-'));
 
-    // Consolidated item rows
+    const isTaxExempt = order.taxAmount === 0 && order.taxRatePercent === 0;
+
+    // Consolidated item rows displaying calculated base price (Rate & Amount)
     for (const item of consolidatedBillItems) {
+      const menuPrice = Number(item.price) || 0;
+      const baseRate = isTaxExempt ? menuPrice : Math.round((menuPrice / 1.05) * 100) / 100;
+      const baseAmt = Math.round((baseRate * item.quantity) * 100) / 100;
+
       const rows = this.formatter.formatItemRow(
         item.name,
         item.quantity,
-        item.price,
-        item.price * item.quantity
+        baseRate,
+        baseAmt
       );
       for (const r of rows) this.line(r);
     }
 
     this.line(this.formatter.divider('-'));
 
-    // Totals
-    // Totals
-    const subtotal = Number(order.subtotal || 0);
+    // Totals - GST Inclusive Pricing (5%) & Default Round-Off = Rs.0.00
+    const computedBaseSubtotal = consolidatedBillItems.reduce((acc, i) => {
+      const menuP = Number(i.price) || 0;
+      const bRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
+      return acc + Math.round((bRate * i.quantity) * 100) / 100;
+    }, 0);
+
+    const menuSum = consolidatedBillItems.reduce((acc, i) => acc + ((Number(i.price) || 0) * i.quantity), 0);
     const discount = Number(order.discountAmount || 0);
-    const taxAmount = Number(order.taxAmount || 0);
-    const exactTotal = Math.round((subtotal - discount + taxAmount) * 100) / 100;
-    const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
-    const defaultRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
-    const defaultGrandTotal = Math.floor(exactTotal);
-    const finalGrandTotal = order.totalAmount !== undefined && order.totalAmount !== null ? Number(order.totalAmount) : defaultGrandTotal;
-    const roundOff = order.roundOff !== undefined && order.roundOff !== null ? Number(order.roundOff) : defaultRoundOff;
+    const expectedGrandTotal = Math.max(0, Math.round((menuSum - discount) * 100) / 100);
+    const finalGrandTotal = (order.totalAmount !== undefined && order.totalAmount !== null && Number(order.totalAmount) > 0)
+      ? Number(order.totalAmount)
+      : expectedGrandTotal;
+
+    const subtotal = (order.subtotal !== undefined && order.subtotal !== null && Number(order.subtotal) > 0 && Number(order.subtotal) <= finalGrandTotal && !isTaxExempt)
+      ? Number(order.subtotal)
+      : (isTaxExempt ? expectedGrandTotal : Math.round(computedBaseSubtotal * 100) / 100);
+
+    const taxableAmount = Math.max(0, subtotal - discount);
+    const taxAmount = isTaxExempt
+      ? 0
+      : Math.max(0, Math.round((finalGrandTotal - taxableAmount) * 100) / 100);
+
+    // Default Round-Off is Rs.0.00
+    const roundOff = (order.roundOff !== undefined && order.roundOff !== null) ? Number(order.roundOff) : 0;
 
     this.align('left');
     this.line(this.formatter.leftRight('Subtotal:', `Rs.${subtotal.toFixed(2)}`));
@@ -328,11 +351,9 @@ export class EscPosGenerator {
       this.line(this.formatter.leftRight('  SGST (2.5%):', `Rs.${(taxAmount / 2).toFixed(2)}`));
     }
 
-    if (roundOff !== 0) {
-      const roundLabel = roundOff < 0 ? 'Less: Round Off:' : 'Add: Round Off:';
-      const roundVal = roundOff < 0 ? `-Rs.${Math.abs(roundOff).toFixed(2)}` : `+Rs.${roundOff.toFixed(2)}`;
-      this.line(this.formatter.leftRight(roundLabel, roundVal));
-    }
+    const roundLabel = roundOff < 0 ? 'Less: Round Off:' : roundOff > 0 ? 'Add: Round Off:' : 'Less: Round Off:';
+    const roundVal = roundOff === 0 ? 'Rs.0.00' : (roundOff < 0 ? `-Rs.${Math.abs(roundOff).toFixed(2)}` : `+Rs.${roundOff.toFixed(2)}`);
+    this.line(this.formatter.leftRight(roundLabel, roundVal));
 
     this.line(this.formatter.divider('='));
 
@@ -359,15 +380,10 @@ export class EscPosGenerator {
         this.line(this.formatter.divider('-'));
         this.align('center');
         this.bold(true);
-        this.line(isSplitPayment ? `UPI SHARE: Rs.${targetUpiAmount.toFixed(2)}` : 'SCAN & PAY VIA UPI');
+        this.line(isSplitPayment ? `UPI SHARE: Rs.${targetUpiAmount.toFixed(2)}` : 'SCAN & PAY WITH ANY UPI');
         this.bold(false);
-        this.line('(GPay, PhonePe, Paytm, BHIM & all UPI)');
-        this.feed(1);
-        this.qrCode(upiUrl, this.formatter.width === 32 ? 6 : 8);
-        this.feed(1);
-        this.bold(true);
-        this.line(`AMOUNT: Rs.${targetUpiAmount.toFixed(2)}`);
-        this.bold(false);
+        this.qrCode(upiUrl, this.formatter.width === 32 ? 5 : 6);
+        this.line('GPay / PhonePe / Paytm / BHIM');
         this.line(`UPI ID: ${this.config.upiId}`);
         this.line(this.formatter.divider('-'));
       }

@@ -35,6 +35,7 @@ export class UniversalPrinter {
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
           <title>Receipt Print</title>
+          ${typeof window !== 'undefined' && window.location?.origin ? `<base href="${window.location.origin}/">` : ''}
           <style>
             @page {
               size: ${widthMm} auto;
@@ -76,7 +77,7 @@ export class UniversalPrinter {
               background: #ffffff;
               width: ${printableMm};
               margin: 0 auto;
-              padding: 2mm 1mm;
+              padding: 2mm 3mm 2mm 2mm;
               box-sizing: border-box;
               -webkit-print-color-adjust: exact;
               print-color-adjust: exact;
@@ -108,6 +109,7 @@ export class UniversalPrinter {
             table {
               width: 100%;
               border-collapse: collapse;
+              table-layout: fixed;
             }
             th, td {
               padding: 2px 0;
@@ -118,17 +120,22 @@ export class UniversalPrinter {
               flex-direction: column;
               align-items: center;
               justify-content: center;
-              margin: 6px auto;
+              margin: 6px auto 4px auto;
               text-align: center;
+              border: none !important;
+              padding: 0 !important;
             }
             .qr-container img {
               image-rendering: -webkit-optimize-contrast;
               image-rendering: crisp-edges;
               image-rendering: pixelated;
-              width: ${paperWidth === '58mm' ? '145px' : '185px'};
-              height: ${paperWidth === '58mm' ? '145px' : '185px'};
+              width: ${paperWidth === '58mm' ? '112px' : '136px'};
+              height: ${paperWidth === '58mm' ? '112px' : '136px'};
               display: block;
-              margin: 3px auto;
+              margin: 0 auto;
+              border: none !important;
+              outline: none !important;
+              box-shadow: none !important;
             }
           </style>
         </head>

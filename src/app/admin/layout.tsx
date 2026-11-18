@@ -28,6 +28,7 @@ import {
   FileSpreadsheet,
 } from 'lucide-react';
 import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
+import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 import { useEffect, useState, useCallback } from 'react';
 import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
@@ -413,8 +414,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             className="flex items-center gap-3 min-w-0 group"
             title="Chennai Thalappakattu - FlowPOS 3.0"
           >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[#c59b27] text-slate-950 font-bold text-sm shadow-xs group-hover:scale-105 transition-transform duration-150">
-              {getInitials(restaurantName)}
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-700/60 p-0.5 shadow-xs group-hover:scale-105 transition-transform duration-150">
+              <img
+                src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
+                alt={restaurantName}
+                className="w-full h-full object-contain rounded-lg"
+              />
             </div>
             {(!isSidebarCollapsed || isMobileMenuOpen) && (
               <div className="min-w-0 flex-1">

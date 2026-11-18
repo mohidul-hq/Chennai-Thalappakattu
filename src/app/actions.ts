@@ -1644,39 +1644,51 @@ export async function placeOrderCore(
     });
   }
 
-  const computedSubtotal = sanitizedItems.reduce((acc: number, it: any) => acc + it.price * it.quantity, 0);
-  const subtotal = computedSubtotal;
+  // 1. Menu total is the sum of menu prices (which already include 5% GST)
+  const menuTotal = sanitizedItems.reduce((acc: number, it: any) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
 
   // Security: Only authenticated POS users can grant discounts. Public customers can never inject discounts.
   const discountAmount =
     isAdmin && typeof orderData.discountAmount === 'number' && Number.isFinite(orderData.discountAmount) && orderData.discountAmount >= 0
-      ? Math.min(subtotal, Math.round(orderData.discountAmount * 100) / 100)
+      ? Math.min(menuTotal, Math.round(orderData.discountAmount * 100) / 100)
       : 0;
+
+  const menuTotalAfterDiscount = Math.max(0, Math.round((menuTotal - discountAmount) * 100) / 100);
+
+  // 2. Base price calculation: Menu price already includes 5% GST.
+  // Calculate base price by removing included 5% GST from menu price.
+  const isExplicitTaxExempt = isAdmin && orderData.taxAmount === 0 && (orderData.taxRatePercent === 0 || !orderData.taxRatePercent);
+
+  const baseSubtotal = sanitizedItems.reduce((acc: number, it: any) => {
+    const p = Number(it.price) || 0;
+    const baseRate = isExplicitTaxExempt ? p : Math.round((p / 1.05) * 100) / 100;
+    return acc + Math.round((baseRate * (Number(it.quantity) || 1)) * 100) / 100;
+  }, 0);
+
+  const subtotal = isExplicitTaxExempt
+    ? menuTotal
+    : Math.round(baseSubtotal * 100) / 100;
 
   const taxableAmount = Math.max(0, subtotal - discountAmount);
 
-  // Tax calculation:
-  // For verified POS cashiers/admins, respect explicit taxAmount (e.g. 0 when cashier toggles tax OFF for tax-exempt bills)
-  // Otherwise default to 5% GST on taxable amount for standard customer orders
-  const taxAmount =
-    isAdmin && typeof orderData.taxAmount === 'number' && Number.isFinite(orderData.taxAmount) && orderData.taxAmount >= 0
-      ? Math.round(orderData.taxAmount * 100) / 100
-      : Math.round(taxableAmount * 0.05 * 100) / 100;
+  // 3. Tax calculation: 5% GST added separately in bill summary, matching menu total after discount.
+  const taxAmount = isExplicitTaxExempt
+    ? 0
+    : (isAdmin && typeof orderData.taxAmount === 'number' && Number.isFinite(orderData.taxAmount) && orderData.taxAmount >= 0
+        ? Math.round(orderData.taxAmount * 100) / 100
+        : Math.max(0, Math.round((menuTotalAfterDiscount - taxableAmount) * 100) / 100));
 
-  // Round Off: Round ONLY the floating decimal amount (paise, strictly < 1) to make the final bill .00 round!
-  const exactTotal = Math.round((taxableAmount + taxAmount) * 100) / 100;
-  const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
-  const computedRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
+  // 4. Default Round Off: set to ₹0.00 by default!
   const roundOff =
     isAdmin && typeof orderData.roundOff === 'number' && Number.isFinite(orderData.roundOff)
       ? orderData.roundOff
-      : computedRoundOff;
+      : 0;
 
-  // Total amount: Strictly computed by server for customers. Only POS cashiers can adjust if needed.
+  // 5. Total amount: strictly matches original menu price multiplied by respective quantities (less discount)
   const totalAmount =
     isAdmin && typeof orderData.totalAmount === 'number' && Number.isFinite(orderData.totalAmount) && orderData.totalAmount > 0
-      ? (orderData.totalAmount % 1 === 0 ? orderData.totalAmount : Math.floor(orderData.totalAmount))
-      : Math.floor(exactTotal);
+      ? Math.round(orderData.totalAmount * 100) / 100
+      : menuTotalAfterDiscount;
 
   // Security: only authenticated POS users can set status to 'Completed'. Public orders always start as 'New'.
   const initialStatus = isAdmin && orderData.status === 'Completed' ? 'Completed' : 'New';
@@ -1838,17 +1850,23 @@ export async function placeOrderCore(
       }
       activeOrderToMerge.items = updatedItems;
 
-      // Recalculate unified financial totals for the merged bill
-      const mergedSubtotal = activeOrderToMerge.items.reduce((acc: number, it: any) => acc + (it.price * it.quantity), 0);
-      activeOrderToMerge.subtotal = Math.round(mergedSubtotal * 100) / 100;
-      const mergedDiscount = Number(activeOrderToMerge.discountAmount) || 0;
-      const taxable = Math.max(0, activeOrderToMerge.subtotal - mergedDiscount);
+      // Recalculate unified financial totals for the merged bill with inclusive 5% GST logic
+      const mergedMenuTotal = activeOrderToMerge.items.reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
       const isTaxExempt = activeOrderToMerge.taxAmount === 0 && (Number(activeOrderToMerge.subtotal) || 0) > 0;
-      activeOrderToMerge.taxAmount = isTaxExempt ? 0 : Math.round(taxable * 0.05 * 100) / 100;
-      const exactMerged = Math.round((taxable + activeOrderToMerge.taxAmount) * 100) / 100;
-      const mergedFloating = Math.round((exactMerged - Math.floor(exactMerged)) * 100) / 100;
-      activeOrderToMerge.roundOff = mergedFloating > 0 ? -mergedFloating : 0;
-      activeOrderToMerge.totalAmount = Math.floor(exactMerged);
+      const mergedDiscount = Number(activeOrderToMerge.discountAmount) || 0;
+      const mergedMenuTotalAfterDiscount = Math.max(0, Math.round((mergedMenuTotal - mergedDiscount) * 100) / 100);
+
+      const mergedBaseSubtotal = activeOrderToMerge.items.reduce((acc: number, it: any) => {
+        const p = Number(it.price) || 0;
+        const bRate = isTaxExempt ? p : Math.round((p / 1.05) * 100) / 100;
+        return acc + Math.round((bRate * (Number(it.quantity) || 1)) * 100) / 100;
+      }, 0);
+
+      activeOrderToMerge.subtotal = isTaxExempt ? mergedMenuTotal : Math.round(mergedBaseSubtotal * 100) / 100;
+      const taxable = Math.max(0, activeOrderToMerge.subtotal - mergedDiscount);
+      activeOrderToMerge.taxAmount = isTaxExempt ? 0 : Math.max(0, Math.round((mergedMenuTotalAfterDiscount - taxable) * 100) / 100);
+      activeOrderToMerge.roundOff = 0;
+      activeOrderToMerge.totalAmount = mergedMenuTotalAfterDiscount;
 
       activeOrderToMerge.updatedAt = timestamp;
       activeOrderToMerge.isMerged = true;
@@ -2246,17 +2264,23 @@ export async function mergeTableOrders(
     primary.lastAddonAt = timestamp;
     primary.updatedAt = timestamp;
 
-    // Recalculate financial totals with 5% GST and paise round-off
+    // Recalculate financial totals with inclusive 5% GST and default round-off of ₹0.00
     const activeItems = combinedItems.filter((it: any) => !it.isVoided);
-    const subtotal = activeItems.reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
-    primary.subtotal = Math.round(subtotal * 100) / 100;
+    const mergedMenuTotal = activeItems.reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
     const discount = Number(primary.discountAmount) || 0;
+    const mergedMenuTotalAfterDiscount = Math.max(0, Math.round((mergedMenuTotal - discount) * 100) / 100);
+
+    const mergedBaseSubtotal = activeItems.reduce((acc: number, it: any) => {
+      const p = Number(it.price) || 0;
+      const bRate = Math.round((p / 1.05) * 100) / 100;
+      return acc + Math.round((bRate * (Number(it.quantity) || 1)) * 100) / 100;
+    }, 0);
+
+    primary.subtotal = Math.round(mergedBaseSubtotal * 100) / 100;
     const taxable = Math.max(0, primary.subtotal - discount);
-    primary.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
-    const exactTotal = Math.round((taxable + primary.taxAmount) * 100) / 100;
-    const floating = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
-    primary.roundOff = floating > 0 ? -floating : 0;
-    primary.totalAmount = Math.floor(exactTotal);
+    primary.taxAmount = Math.max(0, Math.round((mergedMenuTotalAfterDiscount - taxable) * 100) / 100);
+    primary.roundOff = 0;
+    primary.totalAmount = mergedMenuTotalAfterDiscount;
 
     await saveOrders(orders);
 
@@ -2326,17 +2350,23 @@ export async function voidOrderItem(
     itemToVoid.voidReason = cleanReason;
     itemToVoid.voidedAt = timestamp;
 
-    // Recalculate totals for active items
+    // Recalculate totals for active items with inclusive 5% GST logic and ₹0.00 default round-off
     const activeItems = order.items.filter((it: any) => !it.isVoided);
-    const subtotal = activeItems.reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
-    order.subtotal = Math.round(subtotal * 100) / 100;
+    const menuTotal = activeItems.reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
     const discount = Number(order.discountAmount) || 0;
+    const menuTotalAfterDiscount = Math.max(0, Math.round((menuTotal - discount) * 100) / 100);
+
+    const baseSubtotal = activeItems.reduce((acc: number, it: any) => {
+      const p = Number(it.price) || 0;
+      const bRate = Math.round((p / 1.05) * 100) / 100;
+      return acc + Math.round((bRate * (Number(it.quantity) || 1)) * 100) / 100;
+    }, 0);
+
+    order.subtotal = Math.round(baseSubtotal * 100) / 100;
     const taxable = Math.max(0, order.subtotal - discount);
-    order.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
-    const exactTotal = Math.round((taxable + order.taxAmount) * 100) / 100;
-    const floating = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
-    order.roundOff = floating > 0 ? -floating : 0;
-    order.totalAmount = Math.floor(exactTotal);
+    order.taxAmount = Math.max(0, Math.round((menuTotalAfterDiscount - taxable) * 100) / 100);
+    order.roundOff = 0;
+    order.totalAmount = menuTotalAfterDiscount;
     order.updatedAt = timestamp;
 
     // If all items are voided, cancel the whole order

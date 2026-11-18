@@ -7,7 +7,7 @@ export class TextFormatter {
     this.width = paperWidth === '58mm' ? 32 : 48;
   }
 
-  divider(char: '-' | '=' | '*' = '-'): string {
+  divider(char: '-' | '=' | '*' | '.' = '-'): string {
     return char.repeat(this.width);
   }
 
@@ -33,8 +33,9 @@ export class TextFormatter {
 
   /**
    * Formats an item row into strict tabular columns.
-   * 58mm (32 cols): Item (18 chars), Qty (4 chars), Amount (10 chars)
-   * 80mm (48 cols): Item (24 chars), Qty (5 chars), Rate (9 chars), Amount (10 chars)
+   * 58mm (32 cols): Line 1: Item (32 chars) | Line 2: Rate (10 chars), Qty (8 chars), Amount (14 chars)
+   * 80mm (48 cols): Item (20 chars), Rate (9 chars), Qty (7 chars), Amount (12 chars)
+   * Exact column order: 1. Rate, 2. Quantity, 3. Amount
    */
   formatItemRow(
     name: string,
@@ -45,39 +46,35 @@ export class TextFormatter {
     const lines: string[] = [];
     const cleanName = this.sanitize(name);
     const qtyStr = `${quantity}x`;
-    const amtStr = amount !== undefined ? `Rs.${amount.toFixed(0)}` : '';
-    const rateStr = price !== undefined ? `Rs.${price.toFixed(0)}` : '';
+    const amtStr = amount !== undefined ? amount.toFixed(2) : '';
+    const rateStr = price !== undefined ? price.toFixed(2) : '';
 
     if (this.width === 32) {
-      // 58mm layout: Name (18) | Qty (4) | Amt (10)
-      const nameColWidth = 18;
-      const qtyColWidth = 4;
-      const amtColWidth = 10;
-
-      const wrappedName = this.wrapText(cleanName, nameColWidth);
-      const firstLineName = wrappedName[0].padEnd(nameColWidth, ' ');
-      const firstLineQty = qtyStr.padStart(qtyColWidth, ' ');
-      const firstLineAmt = amtStr.padStart(amtColWidth, ' ');
-
-      lines.push(`${firstLineName}${firstLineQty}${firstLineAmt}`);
-
-      for (let i = 1; i < wrappedName.length; i++) {
-        lines.push(wrappedName[i].padEnd(this.width, ' '));
+      // 58mm layout (32 cols):
+      // Line 1: Name
+      const wrappedName = this.wrapText(cleanName, 32);
+      for (const line of wrappedName) {
+        lines.push(line.padEnd(this.width, ' '));
       }
+      // Line 2: Rate (10) | Qty (8) | Amount (14) = 32
+      const firstLineRate = rateStr.padEnd(10, ' ');
+      const firstLineQty = qtyStr.padStart(6, ' ').padEnd(8, ' ');
+      const firstLineAmt = amtStr.padStart(14, ' ');
+      lines.push(`${firstLineRate}${firstLineQty}${firstLineAmt}`);
     } else {
-      // 80mm layout: Name (24) | Qty (5) | Rate (9) | Amt (10)
-      const nameColWidth = 24;
-      const qtyColWidth = 5;
+      // 80mm layout (48 cols): Name (20) | Rate (9) | Qty (7) | Amount (12) = 48
+      const nameColWidth = 20;
       const rateColWidth = 9;
-      const amtColWidth = 10;
+      const qtyColWidth = 7;
+      const amtColWidth = 12;
 
       const wrappedName = this.wrapText(cleanName, nameColWidth);
       const firstLineName = wrappedName[0].padEnd(nameColWidth, ' ');
-      const firstLineQty = qtyStr.padStart(qtyColWidth, ' ');
       const firstLineRate = rateStr.padStart(rateColWidth, ' ');
+      const firstLineQty = qtyStr.padStart(qtyColWidth, ' ');
       const firstLineAmt = amtStr.padStart(amtColWidth, ' ');
 
-      lines.push(`${firstLineName}${firstLineQty}${firstLineRate}${firstLineAmt}`);
+      lines.push(`${firstLineName}${firstLineRate}${firstLineQty}${firstLineAmt}`);
 
       for (let i = 1; i < wrappedName.length; i++) {
         lines.push(wrappedName[i].padEnd(this.width, ' '));

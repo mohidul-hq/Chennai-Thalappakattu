@@ -22,6 +22,7 @@ import {
   Check,
   UserCheck
 } from 'lucide-react';
+import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 
 export interface OrderStatusData {
   id: string;
@@ -306,6 +307,14 @@ export default function OrderStatusTracker({
               <ArrowLeft className="w-4 h-4" />
             </Link>
           )}
+
+          <div className="w-9 h-9 rounded-xl overflow-hidden border border-border/80 shadow-2xs bg-white dark:bg-[#18181b] shrink-0 flex items-center justify-center p-0.5">
+            <img
+              src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
+              alt="Logo"
+              className="w-full h-full object-contain rounded-lg"
+            />
+          </div>
 
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -643,7 +652,7 @@ export default function OrderStatusTracker({
 
                     {/* 5% GST Disclaimer in very small size text */}
                     <p className="text-[10px] text-muted-foreground/80 pt-1 text-right font-medium">
-                      5% GST will be added to the total order value.
+                      Prices are inclusive of 5% GST.
                     </p>
 
                     {/* Order Reference Pill */}

@@ -18,6 +18,7 @@ import {
   ShoppingCart,
   Check,
 } from 'lucide-react';
+import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 
 export interface CookingOrderData {
   id: string;
@@ -131,11 +132,13 @@ export default function FoodCookingScreen({
       
       {/* Top Header */}
       <div className="px-5 py-3.5 border-b border-border bg-muted/20 flex items-center justify-between shrink-0">
-        <div className="flex items-center gap-2">
-          <div className={`w-8 h-8 rounded-xl flex items-center justify-center font-bold ${
-            isCancelled ? 'bg-rose-500/15 text-rose-600 dark:text-rose-400' : 'bg-amber-500/10 text-amber-600 dark:text-amber-400'
-          }`}>
-            {isCancelled ? <XCircle className="w-4 h-4" /> : <ChefHat className="w-4 h-4" />}
+        <div className="flex items-center gap-2.5">
+          <div className="w-8 h-8 rounded-xl overflow-hidden border border-border/80 shadow-2xs bg-white dark:bg-[#18181b] shrink-0 flex items-center justify-center p-0.5">
+            <img
+              src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
+              alt={restaurantName}
+              className="w-full h-full object-contain rounded-lg"
+            />
           </div>
           <div>
             <div className="text-xs font-bold text-foreground">{displayTable}</div>

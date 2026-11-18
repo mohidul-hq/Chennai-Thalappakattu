@@ -432,22 +432,46 @@ export class PrinterService {
             lines.push(formatter.leftRight(`Rounds: ${totalRounds} (Combined)`, `Items: ${totalBillQuantity}`));
           }
           lines.push(formatter.divider('-'));
-          lines.push(formatter.leftRight('ITEM                QTY', 'AMOUNT'));
-          lines.push(formatter.divider('-'));
-
-          for (const item of consolidatedBillItems) {
-            lines.push(...formatter.formatItemRow(item.name, item.quantity, item.price, item.price * item.quantity));
+          if (config.paperWidth === '58mm' || formatter.width === 32) {
+            lines.push(formatter.leftRight('RATE      QTY', 'AMOUNT'));
+          } else {
+            lines.push(formatter.leftRight('ITEM                RATE    QTY', 'AMOUNT'));
           }
           lines.push(formatter.divider('-'));
-          const subtotal = Number(order.subtotal || 0);
+
+          const isTaxExempt = order.taxAmount === 0 && order.taxRatePercent === 0;
+
+          for (const item of consolidatedBillItems) {
+            const menuPrice = Number(item.price) || 0;
+            const baseRate = isTaxExempt ? menuPrice : Math.round((menuPrice / 1.05) * 100) / 100;
+            const baseAmt = Math.round((baseRate * item.quantity) * 100) / 100;
+            lines.push(...formatter.formatItemRow(item.name, item.quantity, baseRate, baseAmt));
+          }
+          lines.push(formatter.divider('-'));
+
+          const computedBaseSubtotal = consolidatedBillItems.reduce((acc, i) => {
+            const menuP = Number(i.price) || 0;
+            const bRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
+            return acc + Math.round((bRate * i.quantity) * 100) / 100;
+          }, 0);
+
+          const menuSum = consolidatedBillItems.reduce((acc, i) => acc + ((Number(i.price) || 0) * i.quantity), 0);
           const discount = Number(order.discountAmount || 0);
-          const taxAmount = Number(order.taxAmount || 0);
-          const exactTotal = Math.round((subtotal - discount + taxAmount) * 100) / 100;
-          const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
-          const defaultRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
-          const defaultGrandTotal = Math.floor(exactTotal);
-          const finalGrandTotal = order.totalAmount !== undefined && order.totalAmount !== null ? Number(order.totalAmount) : defaultGrandTotal;
-          const roundOff = order.roundOff !== undefined && order.roundOff !== null ? Number(order.roundOff) : defaultRoundOff;
+          const expectedGrandTotal = Math.max(0, Math.round((menuSum - discount) * 100) / 100);
+          const finalGrandTotal = (order.totalAmount !== undefined && order.totalAmount !== null && Number(order.totalAmount) > 0)
+            ? Number(order.totalAmount)
+            : expectedGrandTotal;
+
+          const subtotal = (order.subtotal !== undefined && order.subtotal !== null && Number(order.subtotal) > 0 && Number(order.subtotal) <= finalGrandTotal && !isTaxExempt)
+            ? Number(order.subtotal)
+            : (isTaxExempt ? expectedGrandTotal : Math.round(computedBaseSubtotal * 100) / 100);
+
+          const taxableAmount = Math.max(0, subtotal - discount);
+          const taxAmount = isTaxExempt
+            ? 0
+            : Math.max(0, Math.round((finalGrandTotal - taxableAmount) * 100) / 100);
+
+          const roundOff = (order.roundOff !== undefined && order.roundOff !== null) ? Number(order.roundOff) : 0;
 
           lines.push(formatter.leftRight('Subtotal:', `Rs.${subtotal.toFixed(2)}`));
           if (discount > 0) {
@@ -458,11 +482,9 @@ export class PrinterService {
             lines.push(formatter.leftRight('  CGST (2.5%):', `Rs.${(taxAmount / 2).toFixed(2)}`));
             lines.push(formatter.leftRight('  SGST (2.5%):', `Rs.${(taxAmount / 2).toFixed(2)}`));
           }
-          if (roundOff !== 0) {
-            const roundLabel = roundOff < 0 ? 'Less: Round Off:' : 'Add: Round Off:';
-            const roundVal = roundOff < 0 ? `-Rs.${Math.abs(roundOff).toFixed(2)}` : `+Rs.${roundOff.toFixed(2)}`;
-            lines.push(formatter.leftRight(roundLabel, roundVal));
-          }
+          const roundLabel = roundOff < 0 ? 'Less: Round Off:' : roundOff > 0 ? 'Add: Round Off:' : 'Less: Round Off:';
+          const roundVal = roundOff === 0 ? 'Rs.0.00' : (roundOff < 0 ? `-Rs.${Math.abs(roundOff).toFixed(2)}` : `+Rs.${roundOff.toFixed(2)}`);
+          lines.push(formatter.leftRight(roundLabel, roundVal));
           lines.push(formatter.divider('='));
           lines.push(formatter.leftRight('NET TOTAL:', `Rs.${finalGrandTotal.toFixed(2)}`));
           lines.push(formatter.divider('-'));

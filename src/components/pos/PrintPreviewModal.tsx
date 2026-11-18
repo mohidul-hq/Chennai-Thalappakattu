@@ -20,6 +20,7 @@ interface PrintPreviewModalProps {
     phone?: string;
     gstin?: string;
     fssai?: string;
+    tagline?: string;
   };
   serverPrinterConfig?: Partial<PrinterConfig>;
   onPrintSuccess?: () => void;

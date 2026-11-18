@@ -26,6 +26,7 @@ import {
 } from 'lucide-react';
 import { trackVisitor, placeOrder } from '@/app/actions';
 import FoodCookingScreen, { CookingOrderData, formatTableDisplay } from '@/components/FoodCookingScreen';
+import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 
 // Low-bandwidth SVG Shimmer Placeholder to avoid Cumulative Layout Shift (CLS)
 const shimmer = (w: number, h: number) => `
@@ -870,8 +871,12 @@ export default function MenuClient({
         {/* Header with Warm Appetite Accents */}
         <header className="flex items-center justify-between py-3.5 px-4 bg-white/90 dark:bg-[#141416]/90 backdrop-blur-md border-b border-border/80 sticky top-0 z-40 transition-colors">
           <Link href="/" className="flex items-center gap-2.5 hover:opacity-85 transition-opacity">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#FF5722] to-[#E63946] flex items-center justify-center text-white shadow-sm shadow-orange-500/20 shrink-0">
-              <UtensilsCrossed className="w-5 h-5 stroke-[2.2]" />
+            <div className="w-10 h-10 rounded-xl overflow-hidden border border-border/80 shadow-xs bg-white dark:bg-[#18181b] shrink-0 flex items-center justify-center p-0.5">
+              <img
+                src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
+                alt={brandName}
+                className="w-full h-full object-contain rounded-lg"
+              />
             </div>
             <div className="flex flex-col justify-center">
               <h1 className="text-[17px] font-black tracking-tight text-foreground leading-tight">
@@ -2053,7 +2058,7 @@ export default function MenuClient({
 
                   {/* 5% GST Note in very small text */}
                   <p className="text-[10px] text-muted-foreground/80 pt-2 mt-2 border-t border-dashed border-border/70 text-right font-medium">
-                    5% GST will be added to the total order value.
+                    Prices are inclusive of 5% GST.
                   </p>
                 </div>
               </div>
@@ -2084,7 +2089,7 @@ export default function MenuClient({
                   )}
                 </button>
                 <p className="text-[10px] text-center text-muted-foreground/80 mt-2 font-medium">
-                  5% GST will be added to the total order value.
+                  Prices are inclusive of 5% GST.
                 </p>
               </div>
             </div>

@@ -6,6 +6,7 @@ import { ArrowRight, MapPin, Phone, ChefHat, Clock, Flame } from 'lucide-react';
 import { useEffect, useState, useMemo } from 'react';
 
 import { trackVisitor } from '@/app/actions';
+import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 
 const shimmer = (w: number, h: number) => `
 <svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
@@ -98,10 +99,17 @@ export default function LandingClient({
           <div className="absolute inset-0 bg-gradient-to-t from-card via-card/60 to-transparent"></div>
           
           <div className="absolute inset-0 flex flex-col items-center justify-end pb-10 text-center z-10 px-6">
-            <p className="text-[11px] tracking-[0.3em] text-[#FF5722] uppercase font-bold mb-3 px-3 py-1 bg-white/90 dark:bg-black/80 backdrop-blur-sm rounded-full shadow-xs">
+            <div className="w-20 h-20 sm:w-24 sm:h-24 rounded-2xl overflow-hidden border-2 border-white/90 dark:border-white/20 shadow-xl bg-white dark:bg-[#18181b] mb-3 p-1 flex items-center justify-center shrink-0">
+              <img
+                src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
+                alt={brandName}
+                className="w-full h-full object-contain rounded-xl"
+              />
+            </div>
+            <p className="text-[11px] tracking-[0.3em] text-[#FF5722] uppercase font-bold mb-2 px-3 py-1 bg-white/90 dark:bg-black/80 backdrop-blur-sm rounded-full shadow-xs">
               Digital Menu &amp; Web App
             </p>
-            <h1 className="text-[36px] font-black tracking-tight text-card-foreground drop-shadow-sm leading-none mb-2">
+            <h1 className="text-[34px] sm:text-[38px] font-black tracking-tight text-card-foreground drop-shadow-sm leading-none mb-2">
               {brandName}
             </h1>
           </div>
