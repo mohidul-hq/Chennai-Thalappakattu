@@ -244,55 +244,54 @@ function posLevenshteinDistance(s1: string, s2: string): number {
   return prevRow[n];
 }
 
+function matchPrefixSplit(words: string[], query: string) {
+  const q = query.toLowerCase().replace(/[^a-z0-9]/g, '');
+  if (q.length < 2 || words.length === 0) return null;
+
+  // 2-word partition (e.g. "cmas" -> "c" + "mas", "cman" -> "c" + "man", "cmah" -> "c" + "mah")
+  if (words.length >= 2) {
+    for (let split = 1; split < q.length; split++) {
+      const p1 = q.slice(0, split);
+      const p2 = q.slice(split);
+      if (words[0].startsWith(p1) && words[1].startsWith(p2)) {
+        return { splits: [p1, p2], totalChars: q.length };
+      }
+    }
+  }
+
+  // 3-word partition (e.g. "scfr" -> "s" + "c" + "fr", "pbm" -> "p" + "b" + "m")
+  if (words.length >= 3) {
+    for (let s1 = 1; s1 < q.length - 1; s1++) {
+      for (let s2 = s1 + 1; s2 < q.length; s2++) {
+        const p1 = q.slice(0, s1);
+        const p2 = q.slice(s1, s2);
+        const p3 = q.slice(s2);
+        if (words[0].startsWith(p1) && words[1].startsWith(p2) && words[2].startsWith(p3)) {
+          return { splits: [p1, p2, p3], totalChars: q.length };
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
 function posScoreDishItem(
   item: any,
   query: string,
-  typoCorrection?: { original: string; corrected: string } | null
+  typoCorrection?: { original: string; corrected: string } | null,
+  codeFilter?: string | null
 ): number {
-  if (!query) return 0;
-  const cleanQ = query.toLowerCase().trim().replace(/^[#/]+/, '');
-  if (!cleanQ) return 0;
+  if (!query && !codeFilter) return 0;
+  const cleanQ = (query || '').toLowerCase().trim().replace(/^[#/]+/, '');
 
   const itemName = (item.name || '').toLowerCase();
   const itemCode = (item.code || '').toLowerCase().replace(/^[#/]+/, '');
   const itemIdStr = String(item.id || '');
   const itemDesc = (item.description || '').toLowerCase();
-
-  // 1. Exact Item Code or ID match (e.g. "101", "#101")
-  if (itemCode && cleanQ === itemCode) {
-    return 2000;
-  }
-  if (cleanQ === itemIdStr || cleanQ === `#${itemIdStr}`) {
-    return 1900;
-  }
-
-  // 1b. Item Code prefix match (e.g. typing "10" matches "101", "102")
-  if (itemCode && itemCode.startsWith(cleanQ)) {
-    return 1800 - (itemCode.length - cleanQ.length);
-  }
-
-  // 2. Exact Name Match
-  if (itemName === cleanQ) {
-    return 1500;
-  }
-
-  // 3. Name starts with query
-  if (itemName.startsWith(cleanQ)) {
-    return 1400 - (itemName.length - cleanQ.length);
-  }
-
   const words = itemName.split(/[\s\-_\/]+/).filter(Boolean);
-
-  // 4. Word Initials / Acronym Matching (e.g. "cb" -> Chicken Biryani, "c65" -> Chicken 65, "cp" -> Chicken Pakoda)
   const initials = words.map((w: string) => w[0]).join('');
-  if (initials === cleanQ) {
-    return 1350;
-  }
-  if (initials.startsWith(cleanQ)) {
-    return 1300 - (initials.length - cleanQ.length);
-  }
 
-  // 4b. Initials with numbers preserved (e.g. "c65" -> "chicken 65")
   const initialsWithNumbers = words
     .map((w: string) => {
       const digitMatch = w.match(/^\d+/);
@@ -300,14 +299,68 @@ function posScoreDishItem(
       return w[0];
     })
     .join('');
-  if (initialsWithNumbers === cleanQ) {
-    return 1290;
-  }
-  if (initialsWithNumbers.startsWith(cleanQ)) {
-    return 1270 - (initialsWithNumbers.length - cleanQ.length);
+
+  // 1. Purely Numeric query (e.g. "208", "159", "101")
+  if (/^\d+$/.test(cleanQ)) {
+    if (itemCode === cleanQ) return 3000;
+    if (itemIdStr === cleanQ) return 2900;
+    if (itemCode.startsWith(cleanQ)) return 2800 - (itemCode.length - cleanQ.length);
+    return 0;
   }
 
-  // 4c. Flexible initials subsequence: each letter of cleanQ matches start of a consecutive/subsequent word
+  let codeBonus = 0;
+  if (codeFilter) {
+    if (itemCode === codeFilter) {
+      codeBonus = 2500;
+    } else if (itemCode.startsWith(codeFilter)) {
+      codeBonus = 1800 - (itemCode.length - codeFilter.length);
+    } else {
+      return 0; // Filter out if explicit code filter doesn't match
+    }
+  }
+
+  // If query had both text and code (e.g. "cm 20"), ensure the dish matches the text part too
+  if (codeFilter && cleanQ) {
+    const hasNameMatch =
+      itemName.startsWith(cleanQ) ||
+      initials === cleanQ ||
+      initials.startsWith(cleanQ) ||
+      initialsWithNumbers === cleanQ ||
+      words.some((w: string) => w.startsWith(cleanQ)) ||
+      itemName.includes(cleanQ);
+    if (!hasNameMatch) {
+      return 0;
+    }
+  }
+
+  if (!cleanQ) return codeBonus;
+
+  // 2. Exact Item Code or ID match
+  if (itemCode && cleanQ === itemCode) return 2000;
+  if (cleanQ === itemIdStr || cleanQ === `#${itemIdStr}`) return 1900;
+
+  // 3. Exact Name Match
+  if (itemName === cleanQ) return codeBonus + 1600;
+
+  // 4. Exact Initials with Numbers (e.g. "c65" -> "Chicken 65")
+  if (initialsWithNumbers === cleanQ) return codeBonus + 1450;
+
+  // 5. Exact Word Initials Match (e.g. "cm" -> Chicken Manchurian)
+  if (initials === cleanQ) return codeBonus + 1420;
+
+  // 6. Name starts with query
+  if (itemName.startsWith(cleanQ)) return codeBonus + 1400 - (itemName.length - cleanQ.length);
+
+  // 7. Prefix-Split Acronym Matching (e.g. "cmas" -> "c" + "mas", "cman" -> "c" + "man", "cmah" -> "c" + "mah")
+  const splitMatch = matchPrefixSplit(words, cleanQ);
+  if (splitMatch) {
+    return codeBonus + 1380 + splitMatch.totalChars * 5;
+  }
+
+  // 8. Initials start with query
+  if (initials.startsWith(cleanQ)) return codeBonus + 1330 - (initials.length - cleanQ.length);
+
+  // 9. Flexible initials subsequence (e.g. "cb" -> Chicken Dum Biryani, "mb" -> Mutton Biryani)
   let wordIdx = 0;
   let qIdx = 0;
   while (wordIdx < words.length && qIdx < cleanQ.length) {
@@ -317,76 +370,57 @@ function posScoreDishItem(
     wordIdx++;
   }
   if (qIdx === cleanQ.length && cleanQ.length >= 2) {
-    return 1250 - (wordIdx - qIdx);
+    return codeBonus + 1300 - (wordIdx - qIdx) * 10;
   }
 
-  // 5. Query matches beginning of any word (e.g. query "bir" matches "Chicken Biryani" on word "Biryani")
+  // 10. Query matches beginning of any word (e.g. query "bir" matches "Chicken Biryani" on word "Biryani")
   const wordStartsWithIdx = words.findIndex((w: string) => w.startsWith(cleanQ));
-  if (wordStartsWithIdx >= 0) {
-    return 1150 - wordStartsWithIdx * 20;
-  }
+  if (wordStartsWithIdx >= 0) return codeBonus + 1200 - wordStartsWithIdx * 20;
 
-  // 6. Substring match inside dish name
-  if (itemName.includes(cleanQ)) {
-    return 1000 - itemName.indexOf(cleanQ);
-  }
-
-  // 7. Multi-word prefix matching (e.g. "ch bi" -> "chicken" and "biryani")
+  // 11. Multi-word prefix matching (e.g. "c mas", "ch mas")
   const queryParts = cleanQ.split(/\s+/).filter(Boolean);
   if (queryParts.length > 1) {
     const allPartsMatched = queryParts.every(part =>
       words.some((w: string) => w.startsWith(part) || w.includes(part))
     );
-    if (allPartsMatched) {
-      return 950;
-    }
+    if (allPartsMatched) return codeBonus + 1150;
   }
 
-  // 8. Typo-corrected query matches
+  // 12. Typo-corrected query matches
   if (typoCorrection && typoCorrection.corrected !== cleanQ) {
     const correctedQ = typoCorrection.corrected;
-    if (itemName.startsWith(correctedQ)) return 920;
-    if (itemName.includes(correctedQ)) return 900;
+    if (itemName.startsWith(correctedQ)) return codeBonus + 1100;
+    if (itemName.includes(correctedQ)) return codeBonus + 1050;
   }
 
-  // 9. Subsequence match in item name (letters appear in order)
-  let namePtr = 0;
-  let qPtr = 0;
-  while (namePtr < itemName.length && qPtr < cleanQ.length) {
-    if (itemName[namePtr] === cleanQ[qPtr]) {
-      qPtr++;
-    }
-    namePtr++;
-  }
-  if (qPtr === cleanQ.length && cleanQ.length >= 2) {
-    return 800 - (namePtr - qPtr);
-  }
+  // 13. Substring match inside dish name
+  if (itemName.includes(cleanQ)) return codeBonus + 900 - itemName.indexOf(cleanQ);
 
-  // 10. Fuzzy Levenshtein match for words >= 4 chars
+  // 14. Fuzzy Levenshtein match for words >= 4 chars
   for (const qWord of queryParts) {
     if (qWord.length >= 4) {
       for (const iWord of words) {
         if (iWord.length >= 4) {
           const maxDist = qWord.length <= 5 ? 1 : 2;
           if (posLevenshteinDistance(qWord, iWord) <= maxDist) {
-            return 700;
+            return codeBonus + 700;
           }
         }
       }
     }
   }
 
-  // 11. Description search
-  if (itemDesc.includes(cleanQ)) {
-    return 500;
-  }
+  // 15. Description search
+  if (itemDesc.includes(cleanQ)) return codeBonus + 500;
 
-  return 0;
+  return codeBonus;
 }
 
 function renderHighlightedText(name: string, query: string) {
   if (!query || !query.trim()) return name;
-  const cleanQ = query.toLowerCase().trim().replace(/^[#/]+/, '');
+  const rawQ = query.toLowerCase().trim().replace(/^[#/]+/, '');
+  // Strip any trailing code or multiplier numbers from highlight query (e.g. "cm 208" -> "cm")
+  const cleanQ = rawQ.replace(/[*xX\s]\d+$/, '').replace(/\d{3}$/, '').trim();
   if (!cleanQ) return name;
   const lowerName = name.toLowerCase();
 
@@ -404,9 +438,10 @@ function renderHighlightedText(name: string, query: string) {
 
   // 2. Acronym / initials or character subsequence match
   const matchedIndices = new Set<number>();
+  const lettersOnly = cleanQ.replace(/[^a-z0-9]/g, '');
   let namePtr = 0;
-  for (let qPtr = 0; qPtr < cleanQ.length; qPtr++) {
-    const qChar = cleanQ[qPtr];
+  for (let qPtr = 0; qPtr < lettersOnly.length; qPtr++) {
+    const qChar = lettersOnly[qPtr];
     while (namePtr < lowerName.length && lowerName[namePtr] !== qChar) {
       namePtr++;
     }
@@ -418,7 +453,7 @@ function renderHighlightedText(name: string, query: string) {
     }
   }
 
-  if (matchedIndices.size === cleanQ.length) {
+  if (matchedIndices.size === lettersOnly.length && lettersOnly.length > 0) {
     return (
       <span>
         {Array.from(name).map((char, i) =>
@@ -925,17 +960,64 @@ export default function POSClient({
     setHighlightedIndex(0);
   }, [searchQuery, selectedCategory, dietaryFilter]);
 
-  // Parse search query to check for dish code and optional quantity multiplier (e.g. "101*2", "101x3", "101 2")
+  // Parse search query to check for dish code, slot pick, and optional quantity multiplier (e.g. "101*2", "cm 208", "cm208", "cm 4")
   const parsedSearch = useMemo(() => {
     const raw = (searchQuery || '').trim();
-    if (!raw) return { queryText: '', multiplier: 1 };
-    const multMatch = raw.match(/^([a-zA-Z0-9#-]+)[*xX\s](\d+)$/);
+    if (!raw) return { queryText: '', codeFilter: null as string | null, slotNum: null as number | null, multiplier: 1 };
+
+    // 1. Explicit multiplier with * or x (e.g. "101*2", "cb*3", "cm x2", "208*4")
+    const multMatch = raw.match(/^(.+?)[*xX](\d+)$/);
     if (multMatch) {
       const q = multMatch[1].trim();
       const mult = Math.max(1, parseInt(multMatch[2], 10) || 1);
-      return { queryText: q, multiplier: mult };
+      return { queryText: q, codeFilter: null as string | null, slotNum: null as number | null, multiplier: mult };
     }
-    return { queryText: raw, multiplier: 1 };
+
+    // 2. Query with space followed by 3-digit code (e.g. "cm 208", "cb 108", "cm 159")
+    const spaceCodeMatch = raw.match(/^([a-zA-Z\s-]+?)\s+(\d{3})$/);
+    if (spaceCodeMatch) {
+      return {
+        queryText: spaceCodeMatch[1].trim(),
+        codeFilter: spaceCodeMatch[2].trim(),
+        slotNum: null as number | null,
+        multiplier: 1
+      };
+    }
+
+    // 3. Compact letters + 3-digit code (e.g. "cm208", "cb108") - dish codes are 101-261
+    const compactCodeMatch = raw.match(/^([a-zA-Z]+)(\d{3})$/);
+    if (compactCodeMatch) {
+      return {
+        queryText: compactCodeMatch[1].trim(),
+        codeFilter: compactCodeMatch[2].trim(),
+        slotNum: null as number | null,
+        multiplier: 1
+      };
+    }
+
+    // 4. Query with space followed by 2-digit code prefix (e.g. "cm 20", "cm 18")
+    const spaceCodePrefixMatch = raw.match(/^([a-zA-Z\s-]+?)\s+(\d{2})$/);
+    if (spaceCodePrefixMatch) {
+      return {
+        queryText: spaceCodePrefixMatch[1].trim(),
+        codeFilter: spaceCodePrefixMatch[2].trim(),
+        slotNum: null as number | null,
+        multiplier: 1
+      };
+    }
+
+    // 5. Query with space followed by 1-digit slot (e.g. "cm 4", "cm 2", "cm 1")
+    const slotMatch = raw.match(/^([a-zA-Z\s-]+?)\s+([1-9])$/);
+    if (slotMatch) {
+      return {
+        queryText: slotMatch[1].trim(),
+        codeFilter: null as string | null,
+        slotNum: parseInt(slotMatch[2], 10),
+        multiplier: 1
+      };
+    }
+
+    return { queryText: raw, codeFilter: null as string | null, slotNum: null as number | null, multiplier: 1 };
   }, [searchQuery]);
 
   // Filtered menu items with typo tolerance, acronym search, ID match, and ranking
@@ -943,7 +1025,9 @@ export default function POSClient({
     const rawQ = parsedSearch.queryText.trim();
     // Strip accidental leading slash if cashier pressed / while focusing, or # for item ID
     const effectiveQ = rawQ.replace(/^[/]+/, '').trim();
-    if (!effectiveQ) {
+    const hasSearch = effectiveQ.length > 0 || !!parsedSearch.codeFilter;
+
+    if (!hasSearch) {
       const items = menuItems.filter(item => {
         if (item.status === 'Unavailable') return false;
         const matchesCategory =
@@ -956,7 +1040,6 @@ export default function POSClient({
     }
 
     const lowerQ = effectiveQ.toLowerCase();
-    const cleanQ = lowerQ.replace(/^[#/]+/, '');
 
     // Check typo dictionary for words in the query
     let correctedWord: string | null = null;
@@ -976,19 +1059,26 @@ export default function POSClient({
         : null;
 
     // Filter available items (searches globally across all categories when search query is entered)
-    const scoredItems: { item: (typeof menuItems)[0]; score: number }[] = [];
+    let scoredItems: { item: (typeof menuItems)[0]; score: number }[] = [];
 
     for (const item of menuItems) {
       if (item.status === 'Unavailable') continue;
       if (dietaryFilter !== 'all' && item.dietary !== dietaryFilter) continue;
 
-      const score = posScoreDishItem(item, effectiveQ, typoInfo);
+      const score = posScoreDishItem(item, effectiveQ, typoInfo, parsedSearch.codeFilter);
       if (score > 0) {
         scoredItems.push({ item, score });
       }
     }
 
     scoredItems.sort((a, b) => b.score - a.score);
+
+    // If slot number is specified (e.g. "cm 4"), promote that exact slot index to #1
+    if (parsedSearch.slotNum && scoredItems.length >= parsedSearch.slotNum) {
+      const target = scoredItems[parsedSearch.slotNum - 1];
+      scoredItems = [target, ...scoredItems.filter(s => s.item.id !== target.item.id)];
+    }
+
     return {
       filteredItems: scoredItems.map(s => s.item),
       typoCorrection: typoInfo,
@@ -1016,6 +1106,24 @@ export default function POSClient({
       e.preventDefault();
       if (filteredItems.length > 0) {
         setHighlightedIndex(prev => (prev - 1 + filteredItems.length) % filteredItems.length);
+      }
+    } else if (e.key === 'ArrowRight' || e.key === 'Tab') {
+      if (filteredItems.length > 1) {
+        const inputEl = searchInputRef.current;
+        const isAtEnd = !inputEl || inputEl.selectionStart === inputEl.value.length;
+        if (e.key === 'Tab' || isAtEnd) {
+          e.preventDefault();
+          setHighlightedIndex(prev => (prev + 1) % filteredItems.length);
+        }
+      }
+    } else if (e.key === 'ArrowLeft') {
+      if (filteredItems.length > 1) {
+        const inputEl = searchInputRef.current;
+        const isAtStart = !inputEl || (inputEl.selectionStart === 0 && inputEl.selectionEnd === 0);
+        if (isAtStart) {
+          e.preventDefault();
+          setHighlightedIndex(prev => (prev - 1 + filteredItems.length) % filteredItems.length);
+        }
       }
     } else if (e.key === 'Enter') {
       if (searchQuery.trim().length > 0) {
@@ -2776,6 +2884,21 @@ export default function POSClient({
               </div>
             </div>
 
+            {/* Multi-Options Quick Helper Banner */}
+            {searchQuery.trim().length > 0 && filteredItems.length > 1 && (
+              <div className="flex items-center justify-between px-3 py-1.5 bg-primary/10 border border-primary/25 rounded-lg text-xs text-primary font-medium">
+                <span className="flex items-center gap-1.5 flex-wrap">
+                  <span className="font-bold">{filteredItems.length} items found for &ldquo;{searchQuery.trim()}&rdquo;:</span>
+                  <span className="text-muted-foreground text-[11px]">
+                    Filter by name (e.g. &ldquo;cmas&rdquo;), code (e.g. &ldquo;#{filteredItems[0]?.code}&rdquo; or &ldquo;{searchQuery.trim()} {filteredItems[0]?.code}&rdquo;), or slot (e.g. &ldquo;{searchQuery.trim()} 4&rdquo;)
+                  </span>
+                </span>
+                <span className="text-[10px] font-mono text-muted-foreground hidden sm:inline shrink-0">
+                  Tab / → to navigate
+                </span>
+              </div>
+            )}
+
             {/* Typo Correction Banner */}
             {typoCorrection && (
               <div className="flex items-center justify-between px-3 py-1 bg-amber-500/10 border border-amber-500/25 rounded-lg text-xs text-amber-800 dark:text-amber-300">
@@ -2927,22 +3050,43 @@ export default function POSClient({
                         }`}
                     >
                       <div>
-                        {/* Veg / Non-Veg Indicator Dot & ID / Code */}
+                        {/* Veg / Non-Veg Indicator Dot & ID / Code / Slot Indicator */}
                         <div className="flex items-center justify-between text-[10px]">
                           <div className={`font-semibold flex items-center gap-1 ${isVeg ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600'}`}>
                             <span className="text-[9px]">●</span>
                             <span className="text-[10px]">{isVeg ? 'Veg' : 'Non-Veg'}</span>
                           </div>
-                          {(item.code || item.id) && (
-                            <span className="font-mono text-[10px] text-muted-foreground/80 font-bold bg-muted/70 px-1 py-0.2 rounded border border-border/50">
-                              #{item.code || item.id}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1">
+                            {searchQuery.trim().length > 0 && filteredItems.length > 1 && idx < 9 && (
+                              <span
+                                className={`font-mono text-[9px] font-bold px-1.5 py-0.2 rounded transition-colors ${
+                                  isHighlighted
+                                    ? 'bg-primary text-primary-foreground shadow-2xs'
+                                    : 'bg-primary/10 text-primary border border-primary/25'
+                                }`}
+                                title={`Quick pick: type "${searchQuery.trim()} ${idx + 1}" or press Tab / Arrows`}
+                              >
+                                {idx + 1}
+                              </span>
+                            )}
+                            {(item.code || item.id) && (
+                              <span
+                                className={`font-mono text-[10px] font-bold px-1 py-0.2 rounded border transition-colors ${
+                                  (parsedSearch.codeFilter && (item.code === parsedSearch.codeFilter || String(item.code).startsWith(parsedSearch.codeFilter))) ||
+                                  parsedSearch.queryText === String(item.code)
+                                    ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                                    : 'bg-muted/70 text-muted-foreground/90 border-border/50'
+                                }`}
+                              >
+                                #{item.code || item.id}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         {/* Dish Name - Clean Typography with Matched Letter Highlights */}
                         <h4 className="text-xs font-semibold text-foreground mt-1 line-clamp-2 leading-tight group-hover:text-primary transition-colors min-h-[2rem] flex items-center">
-                          {renderHighlightedText(item.name, searchQuery)}
+                          {renderHighlightedText(item.name, parsedSearch.queryText || searchQuery)}
                         </h4>
 
                         {/* Keyboard Highlighted Selection Cue */}
