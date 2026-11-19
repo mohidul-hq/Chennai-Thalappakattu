@@ -597,6 +597,7 @@ export default function POSClient({
   const isLongPressTriggeredRef = useRef<boolean>(false);
   const lastEnterTapTimeRef = useRef<number>(0);
   const justAddedItemViaEnterRef = useRef<boolean>(false);
+  const isCtrlEnterActiveRef = useRef<boolean>(false);
   const [isHoldingEnterForBill, setIsHoldingEnterForBill] = useState<boolean>(false);
   const [enterActionToast, setEnterActionToast] = useState<{ message: string; type: 'kot' | 'bill' | 'hint' } | null>(null);
 
@@ -2076,19 +2077,17 @@ export default function POSClient({
       const isSearchFocused = target === searchInputRef.current;
       const isTokenFocused = target === tokenInputRef.current;
 
-      // 0a. Zero-Mouse Enter Actions (Short = Add, Double = KOT, Hold 500ms = Settle Bill)
-      if (e.key === 'Enter' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
-        // If actively typing a dish search query, handleSearchKeyDown adds the item, so ignore here
-        if (searchQuery.trim().length > 0) {
-          return;
-        }
-
+      // 0a. Zero-Mouse Control+Enter Actions:
+      // - Ctrl + Hold Enter (500ms): Settle Bill & Print Invoice
+      // - Ctrl + Double Enter (<450ms): Fire KOT to Kitchen
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
         const isOtherInput = isTyping && target !== searchInputRef.current;
         if (!isOtherInput && !isCustomItemModalOpen && !showShortcutsModal && !isTableSeatingModalOpen) {
           if (cart.length > 0) {
             e.preventDefault();
             if (e.repeat) return; // Ignore continuous OS key repetition
 
+            isCtrlEnterActiveRef.current = true;
             isLongPressTriggeredRef.current = false;
             setIsHoldingEnterForBill(true);
 
@@ -2100,14 +2099,13 @@ export default function POSClient({
               isLongPressTriggeredRef.current = true;
               setIsHoldingEnterForBill(false);
               if (!isSubmitting) {
-                showEnterToast('Bill & Settle Triggered! (Long Press Enter)', 'bill');
+                showEnterToast('Bill & Settle Triggered! (Ctrl + Hold Enter)', 'bill');
                 handleSubmitOrder('Completed', 'bill');
               }
             }, 500);
-          } else if (!isTyping) {
+          } else {
             e.preventDefault();
-            searchInputRef.current?.focus();
-            showEnterToast('Type dish code or initials, press Enter to add', 'hint');
+            showEnterToast('Cart is empty. Add dishes before printing Bill or KOT!', 'hint');
           }
           return;
         }
@@ -2214,8 +2212,8 @@ export default function POSClient({
         return;
       }
 
-      // 6. Settle Bill & Print Invoice (F9, F10, or Ctrl+Enter)
-      if (e.key === 'F9' || e.key === 'F10' || (e.ctrlKey && e.key === 'Enter')) {
+      // 6. Settle Bill & Print Invoice (F9, F10)
+      if (e.key === 'F9' || e.key === 'F10') {
         e.preventDefault();
         if (cart.length > 0 && !isSubmitting) {
           handleSubmitOrder('Completed', 'bill');
@@ -2300,8 +2298,16 @@ export default function POSClient({
         if (isLongPressTriggeredRef.current) {
           isLongPressTriggeredRef.current = false;
           lastEnterTapTimeRef.current = 0;
+          isCtrlEnterActiveRef.current = false;
           return;
         }
+
+        // Only process Ctrl+Enter actions (if Ctrl was active during this Enter press)
+        if (!isCtrlEnterActiveRef.current && !e.ctrlKey && !e.metaKey) {
+          lastEnterTapTimeRef.current = 0;
+          return;
+        }
+        isCtrlEnterActiveRef.current = false;
 
         // If this Enter press was used to add an item from search, do NOT count it towards KOT
         if (justAddedItemViaEnterRef.current) {
@@ -2320,21 +2326,20 @@ export default function POSClient({
           !showShortcutsModal &&
           !isTableSeatingModalOpen &&
           cart.length > 0 &&
-          !isSubmitting &&
-          !searchQuery.trim()
+          !isSubmitting
         ) {
           const now = Date.now();
           const timeSinceLastTap = now - lastEnterTapTimeRef.current;
 
           if (timeSinceLastTap < 450 && lastEnterTapTimeRef.current > 0) {
-            // Double Enter detected! Fire KOT to Kitchen
+            // Double Enter with Ctrl detected! Fire KOT to Kitchen
             lastEnterTapTimeRef.current = 0;
-            showEnterToast('KOT Fired to Kitchen! (Double Enter)', 'kot');
+            showEnterToast('KOT Fired to Kitchen! (Ctrl + Double Enter)', 'kot');
             handleSubmitOrder('New', 'kot');
           } else {
-            // First tap: Record timestamp and give a friendly hint
+            // First tap with Ctrl: Record timestamp and give a friendly hint
             lastEnterTapTimeRef.current = now;
-            showEnterToast('Tap Enter again for KOT, or Hold for Bill', 'hint');
+            showEnterToast('Hold Ctrl and tap Enter again for KOT, or Hold for Bill', 'hint');
           }
         }
       }
@@ -3632,11 +3637,11 @@ export default function POSClient({
               onClick={() => handleSubmitOrder('Completed', 'bill')}
               disabled={isSubmitting || cart.length === 0}
               className="w-full h-8.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer active:scale-[0.99] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-              title={settlingOrderId ? "Settle bill and print customer invoice (Hold ↵ for 0.5s or F9)" : "Place order and print customer invoice (Hold ↵ for 0.5s or F9)"}
+              title={settlingOrderId ? "Settle bill and print customer invoice (Ctrl + Hold ↵ for 0.5s or F9)" : "Place order and print customer invoice (Ctrl + Hold ↵ for 0.5s or F9)"}
             >
               <Receipt className="w-3.5 h-3.5" />
               <span>{settlingOrderId ? 'Settle bill' : 'Place & Settle'}</span>
-              <span className="ml-1 px-1.5 py-0.2 bg-black/20 text-white text-[10px] rounded font-mono font-bold">Hold ↵</span>
+              <span className="ml-1 px-1.5 py-0.2 bg-black/20 text-white text-[10px] rounded font-mono font-bold">Ctrl + Hold ↵</span>
             </button>
 
             {/* Secondary Action Row: Fire KOT & Quick Cash */}
@@ -3645,11 +3650,11 @@ export default function POSClient({
                 onClick={() => handleSubmitOrder('New', 'kot')}
                 disabled={isSubmitting || cart.length === 0}
                 className="h-7 px-2 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-[11px] flex items-center justify-center gap-1 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
-                title={settlingOrderId ? "Send newly added items to kitchen KOT (↵ ↵ Double Enter or F6)" : "Save order and print kitchen KOT (↵ ↵ Double Enter or F6)"}
+                title={settlingOrderId ? "Send newly added items to kitchen KOT (Ctrl + ↵ ↵ Double Enter or F6)" : "Save order and print kitchen KOT (Ctrl + ↵ ↵ Double Enter or F6)"}
               >
                 <ChefHat className="w-3 h-3 text-amber-600" />
                 <span>{settlingOrderId ? 'Fire Add-on' : 'Fire KOT'}</span>
-                <span className="ml-0.5 px-1 py-0.2 bg-amber-500/15 text-amber-700 dark:text-amber-400 text-[9px] rounded font-mono font-bold">↵ ↵</span>
+                <span className="ml-0.5 px-1 py-0.2 bg-amber-500/15 text-amber-700 dark:text-amber-400 text-[9px] rounded font-mono font-bold">Ctrl + ↵ ↵</span>
               </button>
 
               <button
@@ -3756,9 +3761,9 @@ export default function POSClient({
             onClick={() => handleSubmitOrder('Completed', 'bill')}
             disabled={cart.length === 0 || isSubmitting}
             className="px-1.5 py-0.5 rounded bg-primary text-primary-foreground font-mono text-[10px] font-medium shrink-0 transition-opacity disabled:opacity-40 cursor-pointer flex items-center gap-1"
-            title="Settle Bill & Print (Hold Enter 0.5s or F9)"
+            title="Settle Bill & Print (Ctrl + Hold Enter 0.5s or F9)"
           >
-            <span className="font-semibold">Hold ↵</span> Bill
+            <span className="font-semibold">Ctrl+Hold ↵</span> Bill
           </button>
           <button
             type="button"
@@ -3774,9 +3779,9 @@ export default function POSClient({
             onClick={() => handleSubmitOrder('New', 'kot')}
             disabled={cart.length === 0 || isSubmitting}
             className="px-1.5 py-0.5 rounded bg-slate-800 text-white font-mono text-[10px] font-medium shrink-0 transition-opacity disabled:opacity-40 cursor-pointer flex items-center gap-1"
-            title="Fire KOT to Kitchen (Double Enter ↵ ↵ or F6)"
+            title="Fire KOT to Kitchen (Ctrl + Double Enter ↵ ↵ or F6)"
           >
-            <span className="font-semibold">↵ ↵</span> KOT
+            <span className="font-semibold">Ctrl+↵ ↵</span> KOT
           </button>
         </div>
         <button
@@ -3832,7 +3837,7 @@ export default function POSClient({
         </div>
       )}
 
-      {/* Visual Hold Progress Overlay for Long-Press Enter to Settle & Bill */}
+      {/* Visual Hold Progress Overlay for Long-Press Ctrl+Enter to Settle & Bill */}
       {isHoldingEnterForBill && (
         <div className="fixed inset-x-0 bottom-24 sm:bottom-16 z-50 flex justify-center pointer-events-none px-4 animate-in fade-in zoom-in-95 duration-100">
           <div className="bg-slate-900/95 text-white dark:bg-zinc-900/95 dark:text-zinc-100 px-5 py-3 rounded-2xl shadow-2xl border border-primary/50 flex items-center gap-3.5 backdrop-blur-md">
@@ -3842,11 +3847,11 @@ export default function POSClient({
             </div>
             <div>
               <div className="text-xs font-bold flex items-center gap-2">
-                <span>HOLDING ENTER: Printing Bill & Settle...</span>
+                <span>HOLDING CTRL+ENTER: Printing Bill & Settle...</span>
                 <span className="text-[10px] font-mono px-1.5 py-0.5 bg-primary/20 text-primary font-bold rounded">0.5s</span>
               </div>
               <p className="text-[10px] text-zinc-400 mt-0.5">
-                Release now to cancel • Double-tap Enter for Kitchen KOT
+                Release now to cancel • Ctrl + Double-tap Enter for Kitchen KOT
               </p>
             </div>
           </div>
@@ -3901,11 +3906,11 @@ export default function POSClient({
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-foreground font-semibold">Fire Kitchen KOT</span>
-                <kbd className="px-2 py-0.5 bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 rounded font-mono font-bold text-[11px]">↵ ↵ (Double Enter)</kbd>
+                <kbd className="px-2 py-0.5 bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 rounded font-mono font-bold text-[11px]">Ctrl + ↵ ↵ (Double Enter)</kbd>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-foreground font-semibold">Settle & Print Bill</span>
-                <kbd className="px-2 py-0.5 bg-[#c59b27] text-slate-950 rounded font-mono font-bold text-[11px]">Hold ↵ (0.5s)</kbd>
+                <kbd className="px-2 py-0.5 bg-[#c59b27] text-slate-950 rounded font-mono font-bold text-[11px]">Ctrl + Hold ↵ (0.5s)</kbd>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-foreground font-semibold">Adjust Item Quantity</span>
