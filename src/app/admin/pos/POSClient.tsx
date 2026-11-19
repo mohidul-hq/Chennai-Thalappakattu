@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useMemo, useRef } from 'react';
+import { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Search,
@@ -300,11 +300,12 @@ function posScoreDishItem(
     })
     .join('');
 
-  // 1. Purely Numeric query (e.g. "208", "159", "101")
+  // 1. Purely Numeric query (e.g. "208", "159", "101", "1")
   if (/^\d+$/.test(cleanQ)) {
     if (itemCode === cleanQ) return 3000;
-    if (itemIdStr === cleanQ) return 2900;
+    if (itemIdStr === cleanQ) return 2950;
     if (itemCode.startsWith(cleanQ)) return 2800 - (itemCode.length - cleanQ.length);
+    if (itemIdStr.startsWith(cleanQ)) return 2750 - (itemIdStr.length - cleanQ.length);
     return 0;
   }
 
@@ -312,22 +313,25 @@ function posScoreDishItem(
   if (codeFilter) {
     if (itemCode === codeFilter) {
       codeBonus = 2500;
+    } else if (itemIdStr === codeFilter) {
+      codeBonus = 2400;
     } else if (itemCode.startsWith(codeFilter)) {
       codeBonus = 1800 - (itemCode.length - codeFilter.length);
+    } else if (itemIdStr.startsWith(codeFilter)) {
+      codeBonus = 1750 - (itemIdStr.length - codeFilter.length);
     } else {
       return 0; // Filter out if explicit code filter doesn't match
     }
   }
 
-  // If query had both text and code (e.g. "cm 20"), ensure the dish matches the text part too
+  // If query had both text and code (e.g. "cm 208"), ensure the dish matches the text part too
   if (codeFilter && cleanQ) {
     const hasNameMatch =
       itemName.startsWith(cleanQ) ||
       initials === cleanQ ||
       initials.startsWith(cleanQ) ||
       initialsWithNumbers === cleanQ ||
-      words.some((w: string) => w.startsWith(cleanQ)) ||
-      itemName.includes(cleanQ);
+      words.some((w: string) => w.startsWith(cleanQ));
     if (!hasNameMatch) {
       return 0;
     }
@@ -337,30 +341,113 @@ function posScoreDishItem(
 
   // 2. Exact Item Code or ID match
   if (itemCode && cleanQ === itemCode) return 2000;
-  if (cleanQ === itemIdStr || cleanQ === `#${itemIdStr}`) return 1900;
+  if (cleanQ === itemIdStr || cleanQ === `#${itemIdStr}`) return 1950;
 
   // 3. Exact Name Match
-  if (itemName === cleanQ) return codeBonus + 1600;
+  if (itemName === cleanQ) return codeBonus + 1900;
 
-  // 4. Exact Initials with Numbers (e.g. "c65" -> "Chicken 65")
-  if (initialsWithNumbers === cleanQ) return codeBonus + 1450;
+  // -------------------------------------------------------------
+  // Single-Character Query: STRICT FIRST STARTING LETTER MATCHING
+  // -------------------------------------------------------------
+  if (cleanQ.length === 1) {
+    // 1A. Item code or ID starts with this character (e.g. "c101", "#101")
+    if (itemCode.startsWith(cleanQ) || itemIdStr.startsWith(cleanQ)) {
+      return codeBonus + 1750;
+    }
 
-  // 5. Exact Word Initials Match (e.g. "cm" -> Chicken Manchurian)
-  if (initials === cleanQ) return codeBonus + 1420;
+    // 1B. Full item name starts with this character (e.g. "c" -> "Chicken 65", "Chilli Chicken")
+    if (itemName.startsWith(cleanQ)) {
+      return codeBonus + 1600 - Math.min(50, itemName.length);
+    }
 
-  // 6. Name starts with query
-  if (itemName.startsWith(cleanQ)) return codeBonus + 1400 - (itemName.length - cleanQ.length);
+    // 1C. A constituent word in the item name starts with this character (e.g. "c" -> "Clear" in "Veg Clear Soup", "Curry" in "Egg Curry")
+    const wordIdx = words.findIndex((w: string) => w.startsWith(cleanQ));
+    if (wordIdx >= 0) {
+      return codeBonus + 1400 - wordIdx * 20;
+    }
 
-  // 7. Prefix-Split Acronym Matching (e.g. "cmas" -> "c" + "mas", "cman" -> "c" + "man", "cmah" -> "c" + "mah")
-  const splitMatch = matchPrefixSplit(words, cleanQ);
-  if (splitMatch) {
-    return codeBonus + 1380 + splitMatch.totalChars * 5;
+    // STRICT: Absolutely NO inner substring or description matching for 1-char queries!
+    return 0;
   }
 
-  // 8. Initials start with query
-  if (initials.startsWith(cleanQ)) return codeBonus + 1330 - (initials.length - cleanQ.length);
+  // -------------------------------------------------------------
+  // Two-Character Query: INITIALS, PREFIXES, CODES ONLY (NO INNER NOISE)
+  // -------------------------------------------------------------
+  if (cleanQ.length === 2) {
+    // 2A. Exact Word Initials Match (e.g. "cm" -> "Chicken Manchurian", "Chicken Masala", "Chilli Mushroom")
+    if (initials === cleanQ) {
+      return codeBonus + 1680;
+    }
 
-  // 9. Flexible initials subsequence (e.g. "cb" -> Chicken Dum Biryani, "mb" -> Mutton Biryani)
+    // 2B. Exact Initials with Numbers (e.g. "c6" -> "Chicken 65", where words are "Chicken", "65")
+    if (initialsWithNumbers === cleanQ) {
+      return codeBonus + 1670;
+    }
+    if (/\d/.test(cleanQ) && initialsWithNumbers.startsWith(cleanQ)) {
+      return codeBonus + 1640;
+    }
+
+    // 2C. Dish name starts with 2 characters (e.g. "ch" -> "Chicken 65", "pa" -> "Paneer Butter Masala")
+    if (itemName.startsWith(cleanQ)) {
+      return codeBonus + 1580 - Math.min(50, itemName.length);
+    }
+
+    // 2D. Word initials start with 2 characters (e.g. "cm" in "Classic Mint Mojito" [cmm])
+    if (initials.startsWith(cleanQ)) {
+      return codeBonus + 1520 - (initials.length - cleanQ.length) * 10;
+    }
+
+    // 2E. Flexible initials subsequence (e.g. "cb" -> "Chicken Dum Biryani", "mb" -> "Mutton Biryani")
+    let wordIdx = 0;
+    let qIdx = 0;
+    while (wordIdx < words.length && qIdx < cleanQ.length) {
+      if (words[wordIdx].startsWith(cleanQ[qIdx])) {
+        qIdx++;
+      }
+      wordIdx++;
+    }
+    if (qIdx === cleanQ.length) {
+      return codeBonus + 1450 - (wordIdx - qIdx) * 15;
+    }
+
+    // 2F. Any word starts with query (e.g. "bi" -> "Chicken Biryani" on word "Biryani")
+    const wordStartsWithIdx = words.findIndex((w: string) => w.startsWith(cleanQ));
+    if (wordStartsWithIdx >= 0) {
+      return codeBonus + 1400 - wordStartsWithIdx * 20;
+    }
+
+    // 2G. Item code or ID starts with query
+    if (itemCode.startsWith(cleanQ) || itemIdStr.startsWith(cleanQ)) {
+      return codeBonus + 1350;
+    }
+
+    // STRICT: Absolutely NO inner substrings (e.g. "ic" inside "Chicken"), NO descriptions, NO typo fuzzy for 2-char queries!
+    return 0;
+  }
+
+  // -------------------------------------------------------------
+  // Three or More Characters: MULTI-CHAR, ACRONYMS, PREFIX-SPLIT & FUZZY
+  // -------------------------------------------------------------
+
+  // 3A. Exact Initials with Numbers (e.g. "c65" -> "Chicken 65")
+  if (initialsWithNumbers === cleanQ) return codeBonus + 1650;
+
+  // 3B. Exact Word Initials Match (e.g. "cmb" -> "Chicken Manchurian Boneless")
+  if (initials === cleanQ) return codeBonus + 1620;
+
+  // 3C. Name starts with query
+  if (itemName.startsWith(cleanQ)) return codeBonus + 1550 - (itemName.length - cleanQ.length);
+
+  // 3D. Prefix-Split Acronym Matching (e.g. "cmas" -> "c" + "mas", "cman" -> "c" + "man", "cmah" -> "c" + "mah")
+  const splitMatch = matchPrefixSplit(words, cleanQ);
+  if (splitMatch) {
+    return codeBonus + 1500 + splitMatch.totalChars * 5;
+  }
+
+  // 3E. Initials start with query
+  if (initials.startsWith(cleanQ)) return codeBonus + 1450 - (initials.length - cleanQ.length);
+
+  // 3F. Flexible initials subsequence (e.g. "cdb" -> "Chicken Dum Biryani")
   let wordIdx = 0;
   let qIdx = 0;
   while (wordIdx < words.length && qIdx < cleanQ.length) {
@@ -369,51 +456,57 @@ function posScoreDishItem(
     }
     wordIdx++;
   }
-  if (qIdx === cleanQ.length && cleanQ.length >= 2) {
-    return codeBonus + 1300 - (wordIdx - qIdx) * 10;
+  if (qIdx === cleanQ.length) {
+    return codeBonus + 1400 - (wordIdx - qIdx) * 10;
   }
 
-  // 10. Query matches beginning of any word (e.g. query "bir" matches "Chicken Biryani" on word "Biryani")
+  // 3G. Query matches beginning of any word (e.g. query "bir" matches "Chicken Biryani" on word "Biryani")
   const wordStartsWithIdx = words.findIndex((w: string) => w.startsWith(cleanQ));
-  if (wordStartsWithIdx >= 0) return codeBonus + 1200 - wordStartsWithIdx * 20;
+  if (wordStartsWithIdx >= 0) return codeBonus + 1350 - wordStartsWithIdx * 20;
 
-  // 11. Multi-word prefix matching (e.g. "c mas", "ch mas")
+  // 3H. Multi-word prefix matching (e.g. "c mas", "ch mas")
   const queryParts = cleanQ.split(/\s+/).filter(Boolean);
   if (queryParts.length > 1) {
     const allPartsMatched = queryParts.every(part =>
       words.some((w: string) => w.startsWith(part) || w.includes(part))
     );
-    if (allPartsMatched) return codeBonus + 1150;
+    if (allPartsMatched) return codeBonus + 1300;
   }
 
-  // 12. Typo-corrected query matches
+  // 3I. Typo-corrected query matches
   if (typoCorrection && typoCorrection.corrected !== cleanQ) {
     const correctedQ = typoCorrection.corrected;
-    if (itemName.startsWith(correctedQ)) return codeBonus + 1100;
-    if (itemName.includes(correctedQ)) return codeBonus + 1050;
+    if (itemName.startsWith(correctedQ)) return codeBonus + 1250;
+    if (itemName.includes(correctedQ)) return codeBonus + 1150;
   }
 
-  // 13. Substring match inside dish name
-  if (itemName.includes(cleanQ)) return codeBonus + 900 - itemName.indexOf(cleanQ);
+  // 3J. Substring match inside dish name (only if cleanQ.length >= 3)
+  if (cleanQ.length >= 3 && itemName.includes(cleanQ)) {
+    return codeBonus + 950 - itemName.indexOf(cleanQ);
+  }
 
-  // 14. Fuzzy Levenshtein match for words >= 4 chars
-  for (const qWord of queryParts) {
-    if (qWord.length >= 4) {
-      for (const iWord of words) {
-        if (iWord.length >= 4) {
-          const maxDist = qWord.length <= 5 ? 1 : 2;
-          if (posLevenshteinDistance(qWord, iWord) <= maxDist) {
-            return codeBonus + 700;
+  // 3K. Fuzzy Levenshtein match (ONLY for queries with length >= 4 and individual words >= 4)
+  if (cleanQ.length >= 4) {
+    for (const qWord of queryParts) {
+      if (qWord.length >= 4) {
+        for (const iWord of words) {
+          if (iWord.length >= 4) {
+            const maxDist = qWord.length <= 5 ? 1 : 2;
+            if (posLevenshteinDistance(qWord, iWord) <= maxDist) {
+              return codeBonus + 700;
+            }
           }
         }
       }
     }
   }
 
-  // 15. Description search
-  if (itemDesc.includes(cleanQ)) return codeBonus + 500;
+  // 3L. Description search (ONLY if cleanQ.length >= 4)
+  if (cleanQ.length >= 4 && itemDesc.includes(cleanQ)) {
+    return codeBonus + 500;
+  }
 
-  return codeBonus;
+  return codeBonus > 0 ? codeBonus : 0;
 }
 
 function renderHighlightedText(name: string, query: string) {
@@ -540,6 +633,72 @@ export default function POSClient({
   // Catalog state
   const [selectedCategory, setSelectedCategory] = useState<number | 'all'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
+  const [debouncedSearchQuery, setDebouncedSearchQuery] = useState<string>('');
+  const debouncedSearchQueryRef = useRef<string>('');
+  const searchDebounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const lastSearchThrottleTimeRef = useRef<number>(0);
+  const activeFilteringQuery = useDeferredValue(debouncedSearchQuery);
+
+  // High-performance search handler with 0ms typing response, leading-edge immediate trigger,
+  // 60ms trailing debounce, and 100ms throttle cap for rapid typing bursts
+  const updateSearchQuery = useCallback((newQuery: string, immediate = false) => {
+    // 1. Immediately update raw input so typing never lags or drops keystrokes
+    setSearchQuery(newQuery);
+
+    if (searchDebounceTimerRef.current) {
+      clearTimeout(searchDebounceTimerRef.current);
+      searchDebounceTimerRef.current = null;
+    }
+
+    const trimmed = newQuery.trim();
+    const currentDebounced = debouncedSearchQueryRef.current.trim();
+
+    // 2. Immediate Execution (0ms) on:
+    // - Explicit immediate flag (Enter to add item, Escape, Clear button, hotkeys)
+    // - Clearing search (empty string)
+    // - Leading edge: First keystroke from empty ("" -> "c") for instant 0ms cashier feedback
+    const isFirstKeystroke = currentDebounced.length === 0 && trimmed.length > 0;
+    const isClearing = trimmed.length === 0 && currentDebounced.length > 0;
+
+    if (immediate || isFirstKeystroke || isClearing) {
+      debouncedSearchQueryRef.current = newQuery;
+      setDebouncedSearchQuery(newQuery);
+      lastSearchThrottleTimeRef.current = Date.now();
+      return;
+    }
+
+    // 3. Throttling + Trailing-edge Debounce for rapid subsequent typing:
+    const now = Date.now();
+    const elapsedSinceThrottle = now - lastSearchThrottleTimeRef.current;
+    const THROTTLE_MAX_WAIT_MS = 100; // Flush at least every 100ms during continuous fast typing
+    // 35ms ultra-fast debounce for 2-letter queries (e.g. "cm") so narrowing down feels instantaneous, 60ms for longer words
+    const DEBOUNCE_WAIT_MS = trimmed.length <= 2 ? 35 : 60;
+
+    if (elapsedSinceThrottle >= THROTTLE_MAX_WAIT_MS) {
+      // Throttle cap reached: flush immediately
+      debouncedSearchQueryRef.current = newQuery;
+      setDebouncedSearchQuery(newQuery);
+      lastSearchThrottleTimeRef.current = now;
+    } else {
+      // Schedule trailing edge
+      searchDebounceTimerRef.current = setTimeout(() => {
+        debouncedSearchQueryRef.current = newQuery;
+        setDebouncedSearchQuery(newQuery);
+        lastSearchThrottleTimeRef.current = Date.now();
+        searchDebounceTimerRef.current = null;
+      }, Math.min(DEBOUNCE_WAIT_MS, THROTTLE_MAX_WAIT_MS - elapsedSinceThrottle));
+    }
+  }, []);
+
+  // Cleanup debounce timer on unmount
+  useEffect(() => {
+    return () => {
+      if (searchDebounceTimerRef.current) {
+        clearTimeout(searchDebounceTimerRef.current);
+      }
+    };
+  }, []);
+
   const [highlightedIndex, setHighlightedIndex] = useState<number>(0);
   const [dietaryFilter, setDietaryFilter] = useState<'all' | 'Veg' | 'Non-Veg'>('all');
   // Responsive view state for mobile/tablet screens (< lg)
@@ -956,14 +1115,14 @@ export default function POSClient({
     }
   };
 
-  // Reset highlighted item when search query, category, or dietary filter changes
+  // Reset highlighted item when active filtering query, category, or dietary filter changes
   useEffect(() => {
     setHighlightedIndex(0);
-  }, [searchQuery, selectedCategory, dietaryFilter]);
+  }, [activeFilteringQuery, selectedCategory, dietaryFilter]);
 
   // Parse search query to check for dish code, slot pick, and optional quantity multiplier (e.g. "101*2", "cm 208", "cm208", "cm 4")
   const parsedSearch = useMemo(() => {
-    const raw = (searchQuery || '').trim();
+    const raw = (activeFilteringQuery || '').trim();
     if (!raw) return { queryText: '', codeFilter: null as string | null, slotNum: null as number | null, multiplier: 1 };
 
     // 1. Explicit multiplier with * or x (e.g. "101*2", "cb*3", "cm x2", "208*4")
@@ -1019,7 +1178,7 @@ export default function POSClient({
     }
 
     return { queryText: raw, codeFilter: null as string | null, slotNum: null as number | null, multiplier: 1 };
-  }, [searchQuery]);
+  }, [activeFilteringQuery]);
 
   // Filtered menu items with typo tolerance, acronym search, ID match, and ranking
   const { filteredItems, typoCorrection } = useMemo(() => {
@@ -1135,7 +1294,7 @@ export default function POSClient({
           if (itemToAdd) {
             const qty = parsedSearch.multiplier || 1;
             addToCart(itemToAdd, qty);
-            setSearchQuery('');
+            updateSearchQuery('', true);
             setHighlightedIndex(0);
             justAddedItemViaEnterRef.current = true;
             lastEnterTapTimeRef.current = 0;
@@ -1145,7 +1304,7 @@ export default function POSClient({
       // If search is empty, global keydown & keyup listeners handle Hold Enter (Bill) and Double Enter (KOT)!
     } else if (e.key === 'Escape') {
       e.preventDefault();
-      setSearchQuery('');
+      updateSearchQuery('', true);
       setHighlightedIndex(0);
       searchInputRef.current?.blur();
     }
@@ -1311,7 +1470,7 @@ export default function POSClient({
     setCustomItemName('');
     setCustomItemPrice('');
     setCustomItemNotes('');
-    setSearchQuery('');
+    updateSearchQuery('', true);
   };
 
   // Multi-Client Seating & Table Management Handlers
@@ -2288,7 +2447,7 @@ export default function POSClient({
         } else if (showShortcutsModal) {
           setShowShortcutsModal(false);
         } else if (searchQuery) {
-          setSearchQuery('');
+          updateSearchQuery('', true);
           setHighlightedIndex(0);
           searchInputRef.current?.select();
         }
@@ -2869,7 +3028,7 @@ export default function POSClient({
                 type="text"
                 placeholder="Search by name, code (101), or initials (cb, c65)... [↵ to Add / KOT / Bill]"
                 value={searchQuery}
-                onChange={e => setSearchQuery(e.target.value)}
+                onChange={e => updateSearchQuery(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
                 className="w-full bg-background border border-border rounded-lg pl-10 pr-20 h-10 text-sm text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground shadow-2xs font-medium"
               />
@@ -2882,7 +3041,7 @@ export default function POSClient({
                     <button
                       type="button"
                       onClick={() => {
-                        setSearchQuery('');
+                        updateSearchQuery('', true);
                         setHighlightedIndex(0);
                         searchInputRef.current?.focus();
                       }}
@@ -2926,7 +3085,7 @@ export default function POSClient({
                 </span>
                 <button
                   type="button"
-                  onClick={() => setSearchQuery(typoCorrection.original)}
+                  onClick={() => updateSearchQuery(typoCorrection.original, true)}
                   className="text-[11px] font-bold underline hover:opacity-80 ml-2 cursor-pointer"
                 >
                   Keep exact
@@ -3039,7 +3198,7 @@ export default function POSClient({
                 </button>
                 {searchQuery && (
                   <button
-                    onClick={() => setSearchQuery('')}
+                    onClick={() => updateSearchQuery('', true)}
                     className="text-xs text-muted-foreground hover:text-foreground font-semibold mt-3 underline cursor-pointer"
                   >
                     Clear search filter
