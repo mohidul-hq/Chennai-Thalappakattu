@@ -1316,20 +1316,20 @@ export default function POSClient({
 
   // Multi-Client Seating & Table Management Handlers
   const handleStartNewClientOnTable = (targetTable: string, customName?: string) => {
-    const cleanT = normalizeTableNumber(targetTable);
+    const cleanT = normalizeTableNumber(targetTable) || '1';
     const orders = activeOrdersByTable.get(cleanT) || [];
     const nextClientNum = orders.length + 1;
     const defaultName = customName || `Client ${nextClientNum}`;
 
     setOrderType('Dine-In');
-    setTableNumber(cleanT || targetTable);
+    setTableNumber(cleanT);
     setCart([]);
     setSettlingOrderId(null);
     setIsNewClientMode(true);
     setCustomerName(defaultName);
     setCustomerPhone('');
     playAudioFeedback('add');
-    setSuccessToast(`Seating new client (${defaultName}) on Table ${cleanT || targetTable}. Add items!`);
+    setSuccessToast(`Seating new client (${defaultName}) on Table ${cleanT}. Add items!`);
     setTimeout(() => setSuccessToast(''), 4000);
   };
 
@@ -2155,6 +2155,16 @@ export default function POSClient({
         return;
       }
 
+      // 2c. Add Client / Seat New Client on Table (Alt+A or F8)
+      if ((e.altKey && (e.key === 'a' || e.key === 'A')) || e.key === 'F8') {
+        e.preventDefault();
+        handleStartNewClientOnTable(tableNumber);
+        setTimeout(() => {
+          searchInputRef.current?.focus();
+        }, 50);
+        return;
+      }
+
       // 2. Focus Takeaway Token Number (Alt+N or F10)
       if ((e.altKey && (e.key === 'n' || e.key === 'N')) || e.key === 'F10') {
         e.preventDefault();
@@ -2742,11 +2752,12 @@ export default function POSClient({
               <button
                 type="button"
                 onClick={() => handleStartNewClientOnTable(tableNumber)}
-                className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-dashed border-border hover:border-primary text-foreground transition-all flex items-center gap-1 cursor-pointer hover:bg-muted"
-                title={`Seat another customer or add another bill to Table ${tableNumber}`}
+                className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-dashed border-border hover:border-primary text-foreground transition-all flex items-center gap-1.5 cursor-pointer hover:bg-muted"
+                title={`Seat another customer or add another bill to Table ${tableNumber} (Alt+A or F8)`}
               >
                 <Plus className="w-3.5 h-3.5 text-primary" />
                 <span>{ordersOnTable.length > 1 ? `Add Bill #${ordersOnTable.length + 1}` : 'Add Client'}</span>
+                <kbd className="px-1 py-0.2 rounded bg-muted/80 text-[9px] font-mono font-bold text-muted-foreground border border-border/50">Alt+A</kbd>
               </button>
 
               {ordersOnTable.length > 1 && (
@@ -3256,10 +3267,11 @@ export default function POSClient({
                   <button
                     type="button"
                     onClick={() => handleStartNewClientOnTable(tableNumber)}
-                    className="text-[11px] font-bold text-primary hover:underline cursor-pointer shrink-0"
-                    title="Punch a new separate bill for this table"
+                    className="text-[11px] font-bold text-primary hover:underline cursor-pointer shrink-0 flex items-center gap-1"
+                    title="Punch a new separate bill for this table (Alt+A or F8)"
                   >
-                    + New Order on T{tableNumber}
+                    <span>+ New Order on T{tableNumber}</span>
+                    <kbd className="px-1 py-0.2 rounded bg-primary/10 text-[9px] font-mono text-primary border border-primary/20">Alt+A</kbd>
                   </button>
                 )}
               </div>
@@ -3731,6 +3743,14 @@ export default function POSClient({
           )}
           <button
             type="button"
+            onClick={() => handleStartNewClientOnTable(tableNumber)}
+            className="px-1.5 py-0.5 rounded bg-muted hover:bg-muted-foreground/15 border border-border text-foreground font-mono text-[10px] font-medium shrink-0 transition-colors cursor-pointer"
+            title={`Seat new client on Table ${tableNumber} (Alt+A or F8)`}
+          >
+            <span className="text-primary font-semibold">Alt+A</span> +Client
+          </button>
+          <button
+            type="button"
             onClick={() => waiterComboboxRef.current?.focus()}
             className={`px-1.5 py-0.5 rounded border font-mono text-[10px] font-medium shrink-0 transition-colors cursor-pointer ${waiterName ? 'bg-primary/15 border-primary/40 text-primary' : 'bg-muted border-border text-foreground hover:bg-muted-foreground/15'
               }`}
@@ -3911,6 +3931,10 @@ export default function POSClient({
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-foreground font-semibold">Settle & Print Bill</span>
                 <kbd className="px-2 py-0.5 bg-[#c59b27] text-slate-950 rounded font-mono font-bold text-[11px]">Ctrl + Hold ↵ (0.5s)</kbd>
+              </div>
+              <div className="flex justify-between items-center py-1 border-b border-border/40">
+                <span className="text-foreground font-semibold">Seat New Client on Table</span>
+                <kbd className="px-2 py-0.5 bg-blue-100 dark:bg-blue-950/80 text-blue-700 dark:text-blue-300 rounded font-mono font-bold text-[11px]">Alt + A / F8</kbd>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-foreground font-semibold">Adjust Item Quantity</span>
