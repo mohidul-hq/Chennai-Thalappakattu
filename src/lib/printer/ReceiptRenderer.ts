@@ -1,6 +1,6 @@
 import QRCode from 'qrcode';
 import { POSOrder, KOTBatch, DailySalesReport, PaperWidth, PrinterConfig } from './types';
-import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
+import { RESTAURANT_LOGO_THERMAL_BASE64, RESTAURANT_LOGO_THERMAL_URL } from '@/lib/restaurantLogo';
 
 function escapeHtml(unsafe: any): string {
   if (unsafe === null || unsafe === undefined) return '';
@@ -304,10 +304,10 @@ export class ReceiptRenderer {
     return `
       <div class="customer-bill" style="font-size: ${is58mm ? '10px' : '11px'}; line-height: 1.25; color: #000000; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing: antialiased; padding: 0 2px; box-sizing: border-box;">
         <div class="center" style="margin-bottom: 3px;">
-          <!-- Restaurant Logo -->
+          <!-- Restaurant Logo (Black & White for Thermal Bill) -->
           <div style="margin-bottom: 3px; display: flex; justify-content: center; align-items: center;">
             <img
-              src="${RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}"
+              src="${RESTAURANT_LOGO_THERMAL_BASE64 || RESTAURANT_LOGO_THERMAL_URL}"
               alt="Restaurant Logo"
               style="max-height: ${is58mm ? '44px' : '56px'}; max-width: ${is58mm ? '130px' : '175px'}; height: auto; width: auto; object-fit: contain; display: block; margin: 0 auto; image-rendering: -webkit-optimize-contrast; image-rendering: crisp-edges; image-rendering: pixelated;"
             />

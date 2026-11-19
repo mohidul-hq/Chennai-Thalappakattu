@@ -319,8 +319,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* Top Mobile Header (Dark Slate/Navy Theme) */}
       <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-[#0b132b] text-white border-b border-slate-800 z-40 flex items-center justify-between px-3 sm:px-4 shadow-sm">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[#c59b27] text-slate-950 font-bold text-xs shadow-xs">
-            {getInitials(restaurantName)}
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg overflow-hidden bg-white dark:bg-slate-900 border border-slate-700/60 p-0.5 shadow-xs">
+            <img
+              src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
+              alt={restaurantName}
+              className="w-full h-full object-contain rounded-md"
+            />
           </div>
           <div className="min-w-0">
             <span className="font-semibold text-xs sm:text-sm text-white truncate max-w-[140px] sm:max-w-[200px] block leading-tight">

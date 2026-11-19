@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { loginAdmin, getSettings } from '@/app/actions';
+import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 import {
   WifiOff,
   Eye,
@@ -176,7 +177,14 @@ export default function LoginPage() {
       {/* Floating Auth Card */}
       <div className="relative z-10 w-full max-w-sm bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 shadow-xl rounded-2xl p-7 sm:p-8 space-y-4">
         {/* Restaurant Header */}
-        <div className="pb-1 text-center">
+        <div className="pb-1 text-center flex flex-col items-center">
+          <div className="w-16 h-16 rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 mb-2.5 p-1 flex items-center justify-center shadow-xs">
+            <img
+              src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
+              alt={restaurantName}
+              className="w-full h-full object-contain"
+            />
+          </div>
           <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 tracking-tight">
             {restaurantName}
           </h2>
