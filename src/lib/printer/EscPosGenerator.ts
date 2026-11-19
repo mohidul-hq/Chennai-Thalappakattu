@@ -288,7 +288,7 @@ export class EscPosGenerator {
     if (this.formatter.width === 32) {
       this.line(this.formatter.leftRight('RATE      QTY', 'AMOUNT'));
     } else {
-      this.line(this.formatter.leftRight('ITEM                RATE    QTY', 'AMOUNT'));
+      this.line('ITEM'.padEnd(25, ' ') + 'RATE'.padStart(8, ' ') + 'QTY'.padStart(5, ' ') + 'AMOUNT'.padStart(10, ' '));
     }
     this.bold(false);
     this.line(this.formatter.divider('-'));

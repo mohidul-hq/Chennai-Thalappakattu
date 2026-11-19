@@ -435,7 +435,7 @@ export class PrinterService {
           if (config.paperWidth === '58mm' || formatter.width === 32) {
             lines.push(formatter.leftRight('RATE      QTY', 'AMOUNT'));
           } else {
-            lines.push(formatter.leftRight('ITEM                RATE    QTY', 'AMOUNT'));
+            lines.push('ITEM'.padEnd(25, ' ') + 'RATE'.padStart(8, ' ') + 'QTY'.padStart(5, ' ') + 'AMOUNT'.padStart(10, ' '));
           }
           lines.push(formatter.divider('-'));
 

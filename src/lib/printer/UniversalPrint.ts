@@ -70,14 +70,14 @@ export class UniversalPrinter {
             }
             body {
               font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, monospace;
-              font-size: ${paperWidth === '58mm' ? '12px' : '13px'};
+              font-size: ${paperWidth === '58mm' ? '10px' : '11px'};
               font-weight: 700;
-              line-height: 1.28;
+              line-height: 1.2;
               color: #000000;
               background: #ffffff;
               width: ${printableMm};
               margin: 0 auto;
-              padding: 2mm 3mm 2mm 2mm;
+              padding: 1mm 2mm 1mm 1.5mm;
               box-sizing: border-box;
               -webkit-print-color-adjust: exact;
               print-color-adjust: exact;
@@ -92,19 +92,19 @@ export class UniversalPrinter {
             .right { text-align: right; }
             .bold { font-weight: 800; }
             .double-size {
-              font-size: ${paperWidth === '58mm' ? '18px' : '22px'};
+              font-size: ${paperWidth === '58mm' ? '15px' : '18px'};
               font-weight: 900;
               letter-spacing: 0.5px;
             }
             .divider-dash {
-              border-top: 1.5px dashed #000000;
-              margin: 4px 0;
+              border-top: 1px dashed #000000;
+              margin: 2.5px 0;
             }
             .divider-double {
-              border-top: 2px solid #000000;
-              border-bottom: 2px solid #000000;
-              height: 3px;
-              margin: 4px 0;
+              border-top: 1.5px solid #000000;
+              border-bottom: 1.5px solid #000000;
+              height: 2px;
+              margin: 2.5px 0;
             }
             table {
               width: 100%;
@@ -112,15 +112,15 @@ export class UniversalPrinter {
               table-layout: fixed;
             }
             th, td {
-              padding: 2px 0;
-              vertical-align: top;
+              padding: 1px 0;
+              vertical-align: middle;
             }
             .qr-container {
               display: flex;
               flex-direction: column;
               align-items: center;
               justify-content: center;
-              margin: 6px auto 4px auto;
+              margin: 3px auto 2px auto;
               text-align: center;
               border: none !important;
               padding: 0 !important;
@@ -129,8 +129,8 @@ export class UniversalPrinter {
               image-rendering: -webkit-optimize-contrast;
               image-rendering: crisp-edges;
               image-rendering: pixelated;
-              width: ${paperWidth === '58mm' ? '112px' : '136px'};
-              height: ${paperWidth === '58mm' ? '112px' : '136px'};
+              width: ${paperWidth === '58mm' ? '90px' : '106px'};
+              height: ${paperWidth === '58mm' ? '90px' : '106px'};
               display: block;
               margin: 0 auto;
               border: none !important;

@@ -62,11 +62,11 @@ export class TextFormatter {
       const firstLineAmt = amtStr.padStart(14, ' ');
       lines.push(`${firstLineRate}${firstLineQty}${firstLineAmt}`);
     } else {
-      // 80mm layout (48 cols): Name (20) | Rate (9) | Qty (7) | Amount (12) = 48
-      const nameColWidth = 20;
-      const rateColWidth = 9;
-      const qtyColWidth = 7;
-      const amtColWidth = 12;
+      // 80mm layout (48 cols): Name (25) | Rate (8) | Qty (5) | Amount (10) = 48
+      const nameColWidth = 25;
+      const rateColWidth = 8;
+      const qtyColWidth = 5;
+      const amtColWidth = 10;
 
       const wrappedName = this.wrapText(cleanName, nameColWidth);
       const firstLineName = wrappedName[0].padEnd(nameColWidth, ' ');
