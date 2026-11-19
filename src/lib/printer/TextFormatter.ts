@@ -56,9 +56,9 @@ export class TextFormatter {
       for (const line of wrappedName) {
         lines.push(line.padEnd(this.width, ' '));
       }
-      // Line 2: Rate (10) | Qty (8) | Amount (14) = 32
-      const firstLineRate = rateStr.padEnd(10, ' ');
-      const firstLineQty = qtyStr.padStart(6, ' ').padEnd(8, ' ');
+      // Line 2: Rate (10) | Qty (8) | Amount (14) = 32 (all right-aligned)
+      const firstLineRate = rateStr.padStart(10, ' ');
+      const firstLineQty = qtyStr.padStart(8, ' ');
       const firstLineAmt = amtStr.padStart(14, ' ');
       lines.push(`${firstLineRate}${firstLineQty}${firstLineAmt}`);
     } else {

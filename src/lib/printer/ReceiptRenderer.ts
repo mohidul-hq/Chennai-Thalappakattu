@@ -29,8 +29,8 @@ export class ReceiptRenderer {
       )}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Order-${orderId}`)}`;
 
       return await QRCode.toDataURL(upiUrl, {
-        width: 320,
-        margin: 0,
+        width: 360,
+        margin: 2,
         errorCorrectionLevel: 'M',
         color: {
           dark: '#000000',
@@ -245,7 +245,7 @@ export class ReceiptRenderer {
     const roundOff = (order.roundOff !== undefined && order.roundOff !== null) ? Number(order.roundOff) : 0;
 
     // Render item rows: Columns arranged in exact order: 1. Rate, 2. Quantity, 3. Amount
-    // Item names styled with smaller, compact font and expanded column width to avoid wrapping
+    // Modern uncluttered layout with generous whitespace and strictly right-aligned numerical columns
     const itemRows = consolidatedBillItems
       .map(item => {
         const menuP = Number(item.price) || 0;
@@ -254,22 +254,22 @@ export class ReceiptRenderer {
 
         if (is58mm) {
           return `
-            <tr style="border-bottom: 0.5px dotted #000000;">
-              <td colspan="3" style="font-size: 9.5px; font-weight: 700; padding: 1px 0 0 0; word-break: break-word; color: #000000; line-height: 1.15;">${escapeHtml(item.name)}</td>
+            <tr style="border: none;">
+              <td colspan="3" style="font-size: 10px; font-weight: 700; padding: 3px 0 1px 0; word-break: break-word; color: #000000; line-height: 1.25;">${escapeHtml(item.name)}</td>
             </tr>
-            <tr style="border-bottom: 0.5px dotted #000000;">
-              <td style="width: 32%; text-align: left; padding: 0 0 1.5px 0; font-family: 'Courier New', Courier, monospace; font-size: 9.5px; font-weight: 700; color: #000000;">${baseRate.toFixed(2)}</td>
-              <td style="width: 28%; text-align: center; font-weight: 700; font-family: 'Courier New', Courier, monospace; font-size: 9.5px; padding: 0 0 1.5px 0; color: #000000;">${escapeHtml(item.quantity)}×</td>
-              <td style="width: 40%; text-align: right; padding: 0 1px 1.5px 0; font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 800; color: #000000;" class="bold">${baseAmt.toFixed(2)}</td>
+            <tr style="border: none;">
+              <td style="width: 32%; text-align: right; padding: 0 0 3px 0; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; color: #000000;">${baseRate.toFixed(2)}</td>
+              <td style="width: 28%; text-align: right; font-weight: 700; font-size: 10px; padding: 0 0 3px 0; font-variant-numeric: tabular-nums; color: #000000;">${escapeHtml(item.quantity)}×</td>
+              <td style="width: 40%; text-align: right; padding: 0 1px 3px 0; font-size: 10.5px; font-weight: 800; font-variant-numeric: tabular-nums; color: #000000;" class="bold">${baseAmt.toFixed(2)}</td>
             </tr>
           `;
         }
         return `
-          <tr style="border-bottom: 0.5px dotted #000000;">
-            <td style="width: 48%; padding: 1px 2px 1px 0; font-size: 10px; font-weight: 700; word-break: break-word; line-height: 1.15; color: #000000;">${escapeHtml(item.name)}</td>
-            <td style="width: 18%; text-align: right; padding: 1px 3px 1px 0; font-family: 'Courier New', Courier, monospace; font-size: 10px; font-weight: 700; color: #000000;">${baseRate.toFixed(2)}</td>
-            <td style="width: 14%; text-align: center; font-weight: 700; font-family: 'Courier New', Courier, monospace; font-size: 10px; padding: 1px 0; color: #000000;">${escapeHtml(item.quantity)}×</td>
-            <td style="width: 20%; text-align: right; padding: 1px 1px 1px 0; font-family: 'Courier New', Courier, monospace; font-size: 10.5px; font-weight: 800; color: #000000;" class="bold">${baseAmt.toFixed(2)}</td>
+          <tr style="border: none;">
+            <td style="width: 46%; text-align: left; padding: 4px 2px 4px 0; font-size: 10.5px; font-weight: 700; word-break: break-word; line-height: 1.25; color: #000000;">${escapeHtml(item.name)}</td>
+            <td style="width: 18%; text-align: right; padding: 4px 2px 4px 0; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #000000;">${baseRate.toFixed(2)}</td>
+            <td style="width: 14%; text-align: right; padding: 4px 2px 4px 0; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #000000;">${escapeHtml(item.quantity)}×</td>
+            <td style="width: 22%; text-align: right; padding: 4px 1px 4px 0; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; color: #000000;" class="bold">${baseAmt.toFixed(2)}</td>
           </tr>
         `;
       })
@@ -290,8 +290,8 @@ export class ReceiptRenderer {
     const tagline = restaurantDetails.tagline || (restaurantDetails as any)?.tagline || config?.headerMessage || 'Delighting Our Guest With The True Taste Of Biryani';
 
     return `
-      <div class="customer-bill" style="font-size: ${is58mm ? '10px' : '11px'}; line-height: 1.2; color: #000000; font-family: 'Courier New', Courier, 'Lucida Console', Consolas, Monaco, monospace; -webkit-font-smoothing: none !important; font-smooth: never !important; text-rendering: optimizeSpeed !important; padding: 0 2px; box-sizing: border-box;">
-        <div class="center" style="margin-bottom: 2px;">
+      <div class="customer-bill" style="font-size: ${is58mm ? '10px' : '11px'}; line-height: 1.25; color: #000000; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing: antialiased; padding: 0 2px; box-sizing: border-box;">
+        <div class="center" style="margin-bottom: 3px;">
           <!-- Restaurant Logo -->
           <div style="margin-bottom: 3px; display: flex; justify-content: center; align-items: center;">
             <img
@@ -301,68 +301,64 @@ export class ReceiptRenderer {
             />
           </div>
           <!-- Restaurant Name -->
-          <div class="bold" style="margin: 1px 0; font-size: ${is58mm ? '15px' : '17px'}; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase; color: #000000; line-height: 1.15;">
+          <div class="bold" style="margin: 2px 0 1px 0; font-size: ${is58mm ? '16px' : '18px'}; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase; color: #000000; line-height: 1.15;">
             ${escapeHtml(restaurantDetails.name || 'Hotel POS')}
           </div>
           <!-- Tagline -->
-          <div style="font-size: ${is58mm ? '9px' : '9.5px'}; font-weight: 700; font-style: italic; letter-spacing: 0.1px; color: #000000; margin: 1px 0; line-height: 1.15;">
+          <div style="font-size: ${is58mm ? '9.5px' : '10px'}; font-weight: 600; font-style: italic; letter-spacing: 0.1px; color: #000000; margin: 1px 0 3px 0; line-height: 1.2;">
             "${escapeHtml(tagline)}"
           </div>
 
-          <!-- Dotted line divider below tagline -->
-          <div style="border-top: 1px dotted #000000; margin: 2.5px 0;"></div>
-
           <!-- Address -->
-          ${restaurantDetails.address ? `<div style="font-size: ${is58mm ? '8.5px' : '9.5px'}; font-weight: 700; color: #000000; margin: 0.5px 0; line-height: 1.15;">${escapeHtml(restaurantDetails.address)}</div>` : ''}
+          ${restaurantDetails.address ? `<div style="font-size: ${is58mm ? '9px' : '10px'}; font-weight: 600; color: #000000; margin: 1px 0; line-height: 1.2;">${escapeHtml(restaurantDetails.address)}</div>` : ''}
 
-          <!-- Phone: On its own clear line so digits never break or wrap awkwardly -->
-          ${restaurantDetails.phone ? `<div style="font-size: ${is58mm ? '9px' : '10px'}; font-weight: 800; color: #000000; margin: 1px 0; line-height: 1.15;">Ph: ${escapeHtml(restaurantDetails.phone)}</div>` : ''}
+          <!-- Phone -->
+          ${restaurantDetails.phone ? `<div style="font-size: ${is58mm ? '9.5px' : '10.5px'}; font-weight: 700; color: #000000; margin: 1px 0; line-height: 1.2;">Ph: ${escapeHtml(restaurantDetails.phone)}</div>` : ''}
 
-          <!-- GSTIN & FSSAI: Distinct line below phone for thermal clarity -->
-          ${(gstin || fssai) ? `<div style="font-size: ${is58mm ? '8.5px' : '9.5px'}; font-weight: 800; color: #000000; margin: 1px 0; line-height: 1.15;">${gstin ? `GSTIN: ${escapeHtml(gstin)}` : ''}${gstin && fssai ? ' &bull; ' : ''}${fssai ? `FSSAI: ${escapeHtml(fssai)}` : ''}</div>` : ''}
+          <!-- GSTIN & FSSAI -->
+          ${(gstin || fssai) ? `<div style="font-size: ${is58mm ? '9px' : '10px'}; font-weight: 700; color: #000000; margin: 1px 0; line-height: 1.2;">${gstin ? `GSTIN: ${escapeHtml(gstin)}` : ''}${gstin && fssai ? ' &bull; ' : ''}${fssai ? `FSSAI: ${escapeHtml(fssai)}` : ''}</div>` : ''}
 
           <!-- Solid line divider above TAX INVOICE -->
-          <div style="border-top: 1px solid #000000; margin: 2.5px 0;"></div>
+          <div style="border-top: 1px solid #000000; margin: 4px 0 3px 0;"></div>
 
           <!-- Tax Invoice Title -->
-          <div style="margin: 1px 0; font-size: ${is58mm ? '10px' : '11px'}; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; color: #000000;">
+          <div style="margin: 2px 0; font-size: ${is58mm ? '11px' : '12px'}; font-weight: 900; letter-spacing: 1.2px; text-transform: uppercase; color: #000000;">
             ${isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE'}
           </div>
+
+          <!-- Solid line divider below TAX INVOICE -->
+          <div style="border-top: 1px solid #000000; margin: 3px 0 4px 0;"></div>
         </div>
 
         ${isMergedBill ? `
-        <div style="text-align: center; font-size: 0.8em; font-weight: bold; background: #ffffff; padding: 1px 4px; margin: 1.5px 0; border: 1px dashed #000000;">
+        <div style="text-align: center; font-size: 0.85em; font-weight: 800; background: #ffffff; padding: 2px 4px; margin: 2px 0; border: 1px solid #000000; border-radius: 3px;">
           [Merged Bill: ${escapeHtml(totalRounds)} Rounds &bull; ${totalBillQuantity} Items]
         </div>
         ` : ''}
 
-        <div style="border-top: 1px dashed #000000; margin: 2.5px 0;"></div>
-
-        <div style="font-size: ${is58mm ? '9.5px' : '10px'}; font-weight: 700; color: #000000; line-height: 1.2;">
+        <div style="font-size: ${is58mm ? '10px' : '10.5px'}; font-weight: 700; color: #000000; line-height: 1.3; margin-bottom: 4px;">
           <div style="display: flex; justify-content: space-between;">
             <span class="bold">${order.invoiceNo ? `Invoice: #${escapeHtml(order.invoiceNo)}` : `Bill: Running`}</span>
             <span>${dateStr} ${timeStr}</span>
           </div>
-          <div style="display: flex; justify-content: space-between; margin-top: 0.5px;">
+          <div style="display: flex; justify-content: space-between; margin-top: 1px;">
             <span class="bold">${isTakeaway ? (order.tokenNumber ? `TYPE: TAKEAWAY (#${escapeHtml(String(order.tokenNumber))})` : (order.tableNumber && order.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(order.tableNumber).toUpperCase() : 'TYPE: TAKEAWAY')) : `TABLE: ${escapeHtml(order.tableNumber)}`}</span>
             ${order.waiterName ? `<span>Waiter: <strong>${escapeHtml(order.waiterName)}</strong></span>` : ''}
           </div>
           ${order.customerName && order.customerName.toLowerCase() !== 'guest' ? `
-          <div style="display: flex; justify-content: space-between; margin-top: 0.5px; font-size: 0.92em; color: #000000;">
+          <div style="display: flex; justify-content: space-between; margin-top: 1px; font-size: 0.95em; color: #000000;">
             <span>Customer: ${escapeHtml(order.customerName)}</span>
           </div>
           ` : ''}
         </div>
 
-        <div style="border-top: 1px dashed #000000; margin: 2.5px 0;"></div>
-
         <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
           <thead>
-            <tr style="border-top: 1px solid #000000; border-bottom: 1px solid #000000; font-size: ${is58mm ? '9.5px' : '10px'}; font-weight: 900; color: #000000;">
+            <tr style="border-top: 1.5px solid #000000; border-bottom: 1.5px solid #000000; font-size: ${is58mm ? '10px' : '11px'}; font-weight: 900; color: #000000;">
               ${
                 is58mm
-                  ? '<th class="left" style="width: 32%; padding: 1.5px 0;">RATE</th><th class="center" style="width: 28%; text-align: center; padding: 1.5px 0;">QTY</th><th class="right" style="width: 40%; text-align: right; padding: 1.5px 1px 1.5px 0;">AMOUNT</th>'
-                  : '<th class="left" style="width: 48%; padding: 1.5px 0;">ITEM</th><th class="right" style="width: 18%; text-align: right; padding: 1.5px 3px 1.5px 0;">RATE</th><th class="center" style="width: 14%; text-align: center; padding: 1.5px 0;">QTY</th><th class="right" style="width: 20%; text-align: right; padding: 1.5px 1px 1.5px 0;">AMOUNT</th>'
+                  ? '<th class="right" style="width: 32%; text-align: right; padding: 4px 0; font-weight: 900;">RATE</th><th class="right" style="width: 28%; text-align: right; padding: 4px 0; font-weight: 900;">QTY</th><th class="right" style="width: 40%; text-align: right; padding: 4px 1px 4px 0; font-weight: 900;">AMOUNT</th>'
+                  : '<th class="left" style="width: 46%; text-align: left; padding: 4px 0; font-weight: 900;">ITEM</th><th class="right" style="width: 18%; text-align: right; padding: 4px 2px 4px 0; font-weight: 900;">RATE</th><th class="right" style="width: 14%; text-align: right; padding: 4px 2px 4px 0; font-weight: 900;">QTY</th><th class="right" style="width: 22%; text-align: right; padding: 4px 1px 4px 0; font-weight: 900;">AMOUNT</th>'
               }
             </tr>
           </thead>
@@ -371,100 +367,104 @@ export class ReceiptRenderer {
           </tbody>
         </table>
 
-        <div style="border-top: 1px dashed #000000; margin: 2.5px 0;"></div>
+        <div style="border-top: 1px solid #000000; margin-top: 4px; padding-top: 4px;"></div>
 
-        <div style="font-size: ${is58mm ? '9.5px' : '10px'}; font-weight: 700; color: #000000; padding-right: 1px; line-height: 1.25;">
-          <div style="display: flex; justify-content: space-between; padding: 0.5px 0;">
+        <div style="font-size: ${is58mm ? '10px' : '10.5px'}; font-weight: 700; color: #000000; padding-right: 1px; line-height: 1.35;">
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 2px 0;">
             <span>Subtotal:</span>
-            <span>₹${subtotal.toFixed(2)}</span>
+            <span style="text-align: right; font-variant-numeric: tabular-nums;">₹${subtotal.toFixed(2)}</span>
           </div>
           ${
             discount > 0
-              ? `<div style="display: flex; justify-content: space-between; padding: 0.5px 0;">
+              ? `<div style="display: flex; justify-content: space-between; align-items: center; padding: 2px 0;">
                   <span>Discount:</span>
-                  <span>-₹${discount.toFixed(2)}</span>
+                  <span style="text-align: right; font-variant-numeric: tabular-nums;">-₹${discount.toFixed(2)}</span>
                 </div>`
               : ''
           }
           ${
             packingCharge > 0
-              ? `<div style="display: flex; justify-content: space-between; padding: 0.5px 0; font-weight: 800; color: #000000;">
+              ? `<div style="display: flex; justify-content: space-between; align-items: center; padding: 2px 0; font-weight: 800; color: #000000;">
                   <span>Takeaway Packing (5%):</span>
-                  <span>+₹${packingCharge.toFixed(2)}</span>
+                  <span style="text-align: right; font-variant-numeric: tabular-nums;">+₹${packingCharge.toFixed(2)}</span>
                 </div>`
               : ''
           }
           ${
             taxAmount > 0
               ? `
-              <div style="display: flex; justify-content: space-between; padding: 0.5px 0; font-weight: 800; color: #000000;">
+              <div style="display: flex; justify-content: space-between; align-items: center; padding: 2px 0; font-weight: 800; color: #000000;">
                 <span>GST (5%):</span>
-                <span>+₹${taxAmount.toFixed(2)}</span>
+                <span style="text-align: right; font-variant-numeric: tabular-nums;">+₹${taxAmount.toFixed(2)}</span>
               </div>
-              <div style="display: flex; justify-content: space-between; padding: 0 0 0.5px 6px; font-size: 0.88em; color: #000000;">
-                <span>• CGST (2.5%): ₹${(taxAmount / 2).toFixed(2)}</span>
-                <span>SGST (2.5%): ₹${(taxAmount / 2).toFixed(2)}</span>
+              <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.5px 0 1px 12px; font-size: 0.92em; font-weight: 600; color: #000000;">
+                <span>CGST (2.5%):</span>
+                <span style="text-align: right; font-variant-numeric: tabular-nums;">₹${(taxAmount / 2).toFixed(2)}</span>
+              </div>
+              <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.5px 0 1px 12px; font-size: 0.92em; font-weight: 600; color: #000000;">
+                <span>SGST (2.5%):</span>
+                <span style="text-align: right; font-variant-numeric: tabular-nums;">₹${(taxAmount / 2).toFixed(2)}</span>
               </div>
               `
               : ''
           }
-          <div style="display: flex; justify-content: space-between; padding: 0.5px 0;">
-            <span>Less: Round Off:</span>
-            <span>${roundOff === 0 ? '₹0.00' : (roundOff < 0 ? `-₹${Math.abs(roundOff).toFixed(2)}` : `+₹${roundOff.toFixed(2)}`)}</span>
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 2px 0;">
+            <span>${roundOff < 0 ? 'Less: Round Off:' : roundOff > 0 ? 'Add: Round Off:' : 'Round Off:'}</span>
+            <span style="text-align: right; font-variant-numeric: tabular-nums;">${roundOff === 0 ? '₹0.00' : (roundOff < 0 ? `-₹${Math.abs(roundOff).toFixed(2)}` : `+₹${roundOff.toFixed(2)}`)}</span>
           </div>
         </div>
 
-        <div style="border-top: 1.5px solid #000000; border-bottom: 1.5px solid #000000; padding: 2px 0; margin: 2.5px 0;">
+        <div style="border-top: 2px solid #000000; border-bottom: 2px solid #000000; padding: 6px 0; margin: 7px 0;">
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span class="bold" style="font-size: ${is58mm ? '12px' : '13px'}; font-weight: 900; color: #000000;">NET TOTAL:</span>
-            <span class="bold" style="font-size: ${is58mm ? '15px' : '18px'}; font-weight: 900; color: #000000;">₹${finalGrandTotal.toFixed(2)}</span>
+            <span class="bold" style="font-size: ${is58mm ? '13px' : '15px'}; font-weight: 900; letter-spacing: 0.5px; color: #000000;">NET TOTAL:</span>
+            <span class="bold" style="font-size: ${is58mm ? '18px' : '21px'}; font-weight: 900; text-align: right; font-variant-numeric: tabular-nums; color: #000000;">₹${finalGrandTotal.toFixed(2)}</span>
           </div>
         </div>
 
         ${
           order.paymentMode === 'Split' && order.splitPayment
             ? `
-          <div style="font-size: 0.85em; padding: 1.5px 0; border-top: 1px dashed #000000; margin-top: 2px;">
-            <div style="display: flex; justify-content: space-between;">
+          <div style="font-size: 0.9em; padding: 3px 0; border-bottom: 1px solid #000000; margin-bottom: 4px;">
+            <div style="display: flex; justify-content: space-between; padding: 1px 0;">
               <span>• Cash Paid:</span>
-              <span class="bold">₹${Number(order.splitPayment.cashAmount || 0).toFixed(2)}</span>
+              <span style="font-weight: 800; text-align: right; font-variant-numeric: tabular-nums;">₹${Number(order.splitPayment.cashAmount || 0).toFixed(2)}</span>
             </div>
-            <div style="display: flex; justify-content: space-between;">
+            <div style="display: flex; justify-content: space-between; padding: 1px 0;">
               <span>• UPI Paid:</span>
-              <span class="bold">₹${Number(order.splitPayment.upiAmount || 0).toFixed(2)}</span>
+              <span style="font-weight: 800; text-align: right; font-variant-numeric: tabular-nums;">₹${Number(order.splitPayment.upiAmount || 0).toFixed(2)}</span>
             </div>
           </div>
         `
             : ''
         }
-
-        <div style="border-top: 1px dashed #000000; margin: 2.5px 0;"></div>
 
         ${
           upiQrDataUrl
             ? `
-          <div class="qr-container center" style="margin: 3px auto 2px auto; text-align: center; border: none; padding: 0;">
-            <div style="font-size: ${is58mm ? '9.5px' : '10px'}; font-weight: 800; letter-spacing: 0.5px; text-transform: uppercase; margin-bottom: 2px; color: #000000;">
+          <div class="qr-container center" style="margin: 6px auto; text-align: center; border: none; padding: 0;">
+            <div style="font-size: ${is58mm ? '10px' : '11px'}; font-weight: 900; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 5px; color: #000000;">
               ${isSplitPayment ? `UPI SHARE: ₹${targetUpiAmount.toFixed(2)}` : 'SCAN & PAY WITH ANY UPI APP'}
             </div>
-            <img
-              src="${upiQrDataUrl}"
-              alt="UPI QR Code"
-              style="width: ${is58mm ? '90px' : '106px'}; height: ${is58mm ? '90px' : '106px'}; margin: 0 auto; display: block; border: none; outline: none; image-rendering: -webkit-optimize-contrast; image-rendering: crisp-edges; image-rendering: pixelated;"
-            />
-            <div style="font-size: ${is58mm ? '8.5px' : '9px'}; font-weight: 700; color: #000000; margin-top: 2px; letter-spacing: 0.2px; line-height: 1.15;">
+            <div style="display: inline-block; background: #ffffff; padding: 4px; border: 1.5px solid #000000; border-radius: 4px; margin: 0 auto;">
+              <img
+                src="${upiQrDataUrl}"
+                alt="UPI QR Code"
+                style="width: ${is58mm ? '112px' : '136px'}; height: ${is58mm ? '112px' : '136px'}; margin: 0 auto; display: block; border: none; outline: none; image-rendering: -webkit-optimize-contrast; image-rendering: crisp-edges; image-rendering: pixelated;"
+              />
+            </div>
+            <div style="font-size: ${is58mm ? '9px' : '9.5px'}; font-weight: 700; color: #000000; margin-top: 5px; letter-spacing: 0.3px; line-height: 1.2;">
               Google Pay &bull; PhonePe &bull; Paytm &bull; BHIM
             </div>
-            <div style="font-size: ${is58mm ? '8px' : '8.5px'}; font-weight: 700; margin-top: 0.5px; color: #000000;">
+            <div style="font-size: ${is58mm ? '8.5px' : '9px'}; font-weight: 700; margin-top: 2px; color: #000000;">
               UPI ID: ${escapeHtml(config.upiId)}
             </div>
           </div>
-          <div style="border-top: 1px dashed #000000; margin: 2.5px 0;"></div>
+          <div style="border-top: 1px solid #000000; margin: 6px 0 4px 0;"></div>
         `
             : ''
         }
 
-        <div class="center" style="margin-top: 2px; font-size: ${is58mm ? '8.5px' : '9px'}; font-weight: 700; color: #000000;">
+        <div class="center" style="margin-top: 5px; font-size: ${is58mm ? '9px' : '10px'}; font-weight: 700; color: #000000;">
           ${escapeHtml(config.footerMessage || 'Thank you! Visit again.')}
         </div>
       </div>

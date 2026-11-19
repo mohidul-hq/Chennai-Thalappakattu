@@ -73,10 +73,10 @@ export class UniversalPrinter {
               }
             }
             body {
-              font-family: 'Courier New', Courier, 'Lucida Console', Consolas, Monaco, monospace;
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
               font-size: ${paperWidth === '58mm' ? '10px' : '11px'};
               font-weight: 700;
-              line-height: 1.2;
+              line-height: 1.25;
               color: #000000;
               background: #ffffff;
               width: ${printableMm};
@@ -85,9 +85,8 @@ export class UniversalPrinter {
               box-sizing: border-box;
               -webkit-print-color-adjust: exact;
               print-color-adjust: exact;
-              -webkit-font-smoothing: none;
-              font-smooth: never;
-              text-rendering: optimizeSpeed;
+              -webkit-font-smoothing: antialiased;
+              font-variant-numeric: tabular-nums;
             }
             * {
               box-sizing: border-box;
@@ -102,14 +101,14 @@ export class UniversalPrinter {
               letter-spacing: 0.5px;
             }
             .divider-dash {
-              border-top: 1px dashed #000000;
-              margin: 2.5px 0;
+              border-top: 1px solid #000000;
+              margin: 3px 0;
             }
             .divider-double {
               border-top: 1.5px solid #000000;
               border-bottom: 1.5px solid #000000;
               height: 2px;
-              margin: 2.5px 0;
+              margin: 3px 0;
             }
             table {
               width: 100%;
@@ -117,7 +116,7 @@ export class UniversalPrinter {
               table-layout: fixed;
             }
             th, td {
-              padding: 1px 0;
+              padding: 2px 0;
               vertical-align: middle;
             }
             .qr-container {
@@ -125,7 +124,7 @@ export class UniversalPrinter {
               flex-direction: column;
               align-items: center;
               justify-content: center;
-              margin: 3px auto 2px auto;
+              margin: 6px auto;
               text-align: center;
               border: none !important;
               padding: 0 !important;
@@ -134,8 +133,8 @@ export class UniversalPrinter {
               image-rendering: -webkit-optimize-contrast;
               image-rendering: crisp-edges;
               image-rendering: pixelated;
-              width: ${paperWidth === '58mm' ? '90px' : '106px'};
-              height: ${paperWidth === '58mm' ? '90px' : '106px'};
+              width: ${paperWidth === '58mm' ? '112px' : '136px'};
+              height: ${paperWidth === '58mm' ? '112px' : '136px'};
               display: block;
               margin: 0 auto;
               border: none !important;

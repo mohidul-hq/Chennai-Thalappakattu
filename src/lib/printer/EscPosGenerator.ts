@@ -198,7 +198,7 @@ export class EscPosGenerator {
     this.line(restaurantDetails.name || 'Hotel POS');
     this.doubleHeight(false).bold(false);
     this.line('"Delighting Our Guest With The True Taste Of Biryani"');
-    this.line(this.formatter.divider('.'));
+    this.line(this.formatter.divider('-'));
 
     if (restaurantDetails.address) {
       const addressLines = this.formatter.wrapText(restaurantDetails.address, this.formatter.width);
