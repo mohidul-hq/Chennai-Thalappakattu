@@ -28,6 +28,29 @@ const toBase64 = (str: string) =>
 
 const shimmerDataUrl = `data:image/svg+xml;base64,${toBase64(shimmer(400, 300))}`;
 
+function generateDishInitials(name: string): string {
+  let str = (name || '').trim();
+  const halfMatch = /\(Half\)/i.test(str);
+  const personMatch = str.match(/\((\d+)\s*Persons?\)/i);
+  const khuskaMatch = /\(Khuska\)/i.test(str);
+  str = str.replace(/\(.*?\)/g, '').trim();
+  str = str.replace(/[^a-zA-Z0-9\s\-]/g, ' ');
+  const words = str.split(/[\s\-]+/).filter(Boolean);
+  const codeParts = words.map(w => {
+    if (/^\d+$/.test(w)) return w;
+    const digitMatch = w.match(/^(\d+)(.*)/);
+    if (digitMatch) {
+      return digitMatch[1] + (digitMatch[2] ? digitMatch[2][0].toLowerCase() : '');
+    }
+    return w[0].toLowerCase();
+  });
+  let code = codeParts.join('');
+  if (personMatch) code += personMatch[1];
+  else if (halfMatch) code += 'h';
+  else if (khuskaMatch) code += 'k';
+  return code;
+}
+
 export default function MenuItemsClient({ initialItems, categories }: { initialItems: any[], categories: any[] }) {
   const [items, setItems] = useState<any[]>(() => {
     if (Array.isArray(initialItems) && initialItems.length > 0) return initialItems;
@@ -78,11 +101,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   const openAddModal = () => {
     setEditingItem(null);
     setName('');
-    const numericCodes = items
-      .map((i: any) => parseInt(String(i.code || '').replace(/\D/g, ''), 10))
-      .filter((n: number) => !isNaN(n) && Number.isFinite(n));
-    const nextCode = numericCodes.length > 0 ? String(Math.max(...numericCodes) + 1) : '101';
-    setCode(nextCode);
+    setCode('');
     setCategoryId(categories[0]?.id || 1);
     setPrice('');
     setKitchen('');
@@ -421,7 +440,13 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                   <input 
                     required 
                     value={name} 
-                    onChange={e => setName(e.target.value)} 
+                    onChange={e => {
+                      const newName = e.target.value;
+                      setName(newName);
+                      if (!editingItem && (!code || code === generateDishInitials(name))) {
+                        setCode(generateDishInitials(newName));
+                      }
+                    }} 
                     placeholder="Dish Name" 
                     className="w-full rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-background px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-foreground placeholder:text-muted-foreground/50 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs" 
                   />
@@ -432,8 +457,8 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                   </label>
                   <input 
                     value={code} 
-                    onChange={e => setCode(e.target.value)} 
-                    placeholder="e.g. 3" 
+                    onChange={e => setCode(e.target.value.toLowerCase())} 
+                    placeholder="e.g. bc" 
                     className="w-full rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-background px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-foreground placeholder:text-muted-foreground/50 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs" 
                   />
                 </div>

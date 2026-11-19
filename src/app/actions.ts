@@ -892,6 +892,33 @@ export async function reorderCategories(orderedIds: number[]) {
   revalidatePath('/admin/pos');
 }
 
+export function generateDishInitialsCode(name: string): string {
+  let str = (name || '').trim();
+  const halfMatch = /\(Half\)/i.test(str);
+  const personMatch = str.match(/\((\d+)\s*Persons?\)/i);
+  const khuskaMatch = /\(Khuska\)/i.test(str);
+  str = str.replace(/\(.*?\)/g, '').trim();
+  str = str.replace(/[^a-zA-Z0-9\s\-]/g, ' ');
+  const words = str.split(/[\s\-]+/).filter(Boolean);
+  const codeParts = words.map(w => {
+    if (/^\d+$/.test(w)) return w;
+    const digitMatch = w.match(/^(\d+)(.*)/);
+    if (digitMatch) {
+      return digitMatch[1] + (digitMatch[2] ? digitMatch[2][0].toLowerCase() : '');
+    }
+    return w[0].toLowerCase();
+  });
+  let code = codeParts.join('');
+  if (personMatch) {
+    code += personMatch[1];
+  } else if (halfMatch) {
+    code += 'h';
+  } else if (khuskaMatch) {
+    code += 'k';
+  }
+  return code || String(name).slice(0, 3).toLowerCase();
+}
+
 export async function addItem(itemData: any) {
   await assertAdminSession();
   await dbLock.runExclusive(async () => {
@@ -901,11 +928,8 @@ export async function addItem(itemData: any) {
       .map((i: any) => Number(i.id))
       .filter((n: number) => !isNaN(n) && Number.isFinite(n));
     const newId = numericIds.length > 0 ? Math.max(...numericIds) + 1 : 1;
-    const numericCodes = db.items
-      .map((i: any) => parseInt(String(i.code || '').replace(/\D/g, ''), 10))
-      .filter((n: number) => !isNaN(n) && Number.isFinite(n));
-    const nextCode = itemData.code?.trim() || String(numericCodes.length > 0 ? Math.max(...numericCodes) + 1 : 100 + newId);
-    const newItem = { id: newId, code: nextCode, ...itemData };
+    const nextCode = itemData.code?.trim() || generateDishInitialsCode(itemData.name) || String(newId);
+    const newItem = { id: newId, ...itemData, code: nextCode };
     db.items.push(newItem);
     await saveDb(db);
   });
