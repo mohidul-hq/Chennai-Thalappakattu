@@ -892,7 +892,7 @@ export async function reorderCategories(orderedIds: number[]) {
   revalidatePath('/admin/pos');
 }
 
-export function generateDishInitialsCode(name: string): string {
+function generateDishInitialsCode(name: string): string {
   let str = (name || '').trim();
   const halfMatch = /\(Half\)/i.test(str);
   const personMatch = str.match(/\((\d+)\s*Persons?\)/i);
