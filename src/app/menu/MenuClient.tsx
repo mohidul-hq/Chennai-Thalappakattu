@@ -326,6 +326,41 @@ export default function MenuClient({
   const [cartBounce, setCartBounce] = useState(false);
   const categoryScrollRef = useRef<HTMLDivElement>(null);
 
+  // Scroll behavior: hide top branding & call/track header on scroll down to maximize dish viewing area
+  const [isHeaderVisible, setIsHeaderVisible] = useState(true);
+  const lastScrollYRef = useRef(0);
+
+  useEffect(() => {
+    let ticking = false;
+
+    const handleScroll = () => {
+      if (!ticking) {
+        window.requestAnimationFrame(() => {
+          const currentScrollY = window.scrollY;
+          const diff = currentScrollY - lastScrollYRef.current;
+
+          // At top of page, always show header
+          if (currentScrollY <= 25) {
+            setIsHeaderVisible(true);
+          } else if (diff > 8 && currentScrollY > 40) {
+            // Scrolling down past threshold -> hide header to maximize food space
+            setIsHeaderVisible(false);
+          } else if (diff < -12) {
+            // Scrolling up -> smoothly reveal header
+            setIsHeaderVisible(true);
+          }
+
+          lastScrollYRef.current = currentScrollY;
+          ticking = false;
+        });
+        ticking = true;
+      }
+    };
+
+    window.addEventListener('scroll', handleScroll, { passive: true });
+    return () => window.removeEventListener('scroll', handleScroll);
+  }, []);
+
   // Cart state
   const searchParams = useSearchParams();
   const _urlTable = searchParams.get('table')?.trim() || '';
@@ -868,134 +903,87 @@ export default function MenuClient({
     <div className="w-full bg-[#f9fafb] dark:bg-[#09090b] text-foreground min-h-screen selection:bg-orange-500/20">
       <main className="flex flex-col mx-auto max-w-[440px] min-h-screen relative pb-28">
 
-        {/* Header with Warm Appetite Accents */}
-        <header className="flex items-center justify-between py-3.5 px-4 bg-white/90 dark:bg-[#141416]/90 backdrop-blur-md border-b border-border/80 sticky top-0 z-40 transition-colors">
-          <Link href="/" className="flex items-center gap-2.5 hover:opacity-85 transition-opacity">
-            <div className="w-10 h-10 rounded-xl overflow-hidden border border-border/80 shadow-xs bg-white dark:bg-[#18181b] shrink-0 flex items-center justify-center p-0.5">
-              <img
-                src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
-                alt={brandName}
-                className="w-full h-full object-contain rounded-lg"
-              />
-            </div>
-            <div className="flex flex-col justify-center">
-              <h1 className="text-[17px] font-black tracking-tight text-foreground leading-tight">
-                {brandName}
-              </h1>
-              <p className="text-[10px] text-muted-foreground font-semibold tracking-wider uppercase">
-                Digital Menu &amp; Web App
-              </p>
-            </div>
-          </Link>
-
-          <div className="flex items-center gap-2">
-            {activeOrderId ? (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic(12);
-                  setIsTrackerOpen(true);
-                }}
-                className={`flex items-center gap-1.5 border rounded-full text-[11px] font-bold px-3 py-2 active:scale-95 transition-all shadow-xs shrink-0 cursor-pointer tap-target-44 ${
-                  activeOrderData?.status === 'Cancelled'
-                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-700 dark:text-rose-300'
-                    : 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300 animate-pulse'
-                }`}
-                title="View live order status"
-              >
-                {activeOrderData?.status === 'Cancelled' ? (
-                  <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                ) : (
-                  <ChefHat className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                )}
-                <span>
-                  {activeOrderData?.status === 'Cancelled'
-                    ? 'Cancelled'
-                    : activeOrderData?.status === 'Preparing'
-                    ? 'Cooking'
-                    : activeOrderData?.status === 'Completed'
-                    ? 'Served'
-                    : 'Kitchen'}
-                </span>
-              </button>
-            ) : (
-              <Link
-                href="/order-status"
-                className="flex items-center gap-1.5 bg-muted/70 hover:bg-muted border border-border text-foreground rounded-full text-[11px] font-bold px-3 py-2 active:scale-95 transition-all shrink-0 tap-target-44"
-                title="Track order status"
-              >
-                <Clock className="w-4 h-4 text-[#FF5722]" />
-                <span>Track</span>
-              </Link>
-            )}
-
-            <a
-              href={`tel:${settings.phone?.replace(/\s+/g, '') || '+919531976493'}`}
-              className="flex items-center gap-1.5 bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white rounded-full text-[11px] font-bold px-3.5 py-2 hover:opacity-95 active:scale-95 transition-all shadow-xs shadow-orange-500/25 shrink-0 tap-target-44"
-            >
-              <Phone className="w-3.5 h-3.5 stroke-[2.2]" />
-              <span>Call</span>
-            </a>
-          </div>
-        </header>
-
-        {/* Active Same-Device 1-Hour Order Banner */}
-        {hasActiveOrder && (
-          <div className="mx-4 mt-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex items-center justify-between gap-2.5 shadow-2xs">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="p-1.5 bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded-xl shrink-0">
-                <ChefHat className="w-4 h-4" />
-              </span>
-              <div className="text-[11px] leading-tight truncate">
-                <span className="font-bold text-amber-800 dark:text-amber-300">
-                  Running Bill Active &bull; Order: {activeOrderId} (Round #{activeOrderData?.totalRounds || 1})
-                </span>
-                <span className="text-muted-foreground block text-[10px] truncate mt-0.5">
-                  Order more within 1 hr to add as Round #{(activeOrderData?.totalRounds || 1) + 1}
-                </span>
+        {/* Sticky Header & Search Navigation Container */}
+        <div className="sticky top-0 z-40 w-full">
+          {/* Top Branding Header: Smoothly collapses/hides on scroll down to maximize dish browsing space */}
+          <header
+            className={`flex items-center justify-between bg-white/95 dark:bg-[#141416]/95 backdrop-blur-md border-border/80 transition-all duration-300 ease-in-out overflow-hidden ${
+              isHeaderVisible
+                ? 'max-h-20 py-3.5 px-4 border-b opacity-100 translate-y-0'
+                : 'max-h-0 py-0 px-4 border-b-0 opacity-0 -translate-y-2 pointer-events-none'
+            }`}
+          >
+            <Link href="/" className="flex items-center gap-2.5 hover:opacity-85 transition-opacity min-w-0">
+              <div className="w-10 h-10 rounded-xl overflow-hidden border border-border/80 shadow-xs bg-white dark:bg-[#18181b] shrink-0 flex items-center justify-center p-0.5">
+                <img
+                  src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
+                  alt={brandName}
+                  className="w-full h-full object-contain rounded-lg"
+                />
               </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic(10);
-                setIsTrackerOpen(true);
-              }}
-              className="text-[10px] font-bold text-amber-900 dark:text-amber-200 bg-amber-500/25 hover:bg-amber-500/35 px-2.5 py-1.5 rounded-lg shrink-0 cursor-pointer active:scale-95 transition-all tap-target-44 flex items-center"
-            >
-              Status
-            </button>
-          </div>
-        )}
-
-        {/* Order Cancelled Notification Banner */}
-        {activeOrderId && activeOrderData?.status === 'Cancelled' && (
-          <div className="mx-4 mt-3 p-3 bg-rose-500/10 border border-rose-500/30 rounded-2xl flex items-center justify-between gap-2.5 shadow-2xs">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="p-1.5 bg-rose-500/20 text-rose-700 dark:text-rose-300 rounded-xl shrink-0">
-                <XCircle className="w-4 h-4" />
-              </span>
-              <div className="text-[11px] leading-tight truncate">
-                <span className="font-bold text-rose-800 dark:text-rose-300">
-                  Order Cancelled by Staff
-                </span>
-                <span className="text-muted-foreground block text-[10px] truncate mt-0.5">
-                  {(activeOrderData as any).cancelReason || 'This order was cancelled. Start a fresh order anytime.'}
-                </span>
+              <div className="flex flex-col justify-center min-w-0">
+                <h1 className="text-[17px] font-black tracking-tight text-foreground leading-tight truncate">
+                  {brandName}
+                </h1>
+                <p className="text-[10px] text-muted-foreground font-semibold tracking-wider uppercase truncate">
+                  Digital Menu &amp; Web App
+                </p>
               </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleClearOrderSession}
-              className="text-[10px] font-bold text-white bg-rose-600 hover:bg-rose-700 px-3 py-1.5 rounded-lg shrink-0 cursor-pointer active:scale-95 transition-all shadow-xs tap-target-44 flex items-center"
-            >
-              Start New
-            </button>
-          </div>
-        )}
+            </Link>
 
-        {/* Sticky Search & Category Navigation Bar */}
-        <div className="sticky top-[58px] z-30 bg-[#f9fafb]/95 dark:bg-[#09090b]/95 backdrop-blur-md border-b border-border/80 px-4 pt-3 pb-2.5 shadow-xs transition-all">
+            <div className="flex items-center gap-2 shrink-0">
+              {activeOrderId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(12);
+                    setIsTrackerOpen(true);
+                  }}
+                  className={`flex items-center gap-1.5 border rounded-full text-[11px] font-bold px-3 py-2 active:scale-95 transition-all shadow-xs shrink-0 cursor-pointer tap-target-44 ${
+                    activeOrderData?.status === 'Cancelled'
+                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-700 dark:text-rose-300'
+                      : 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300 animate-pulse'
+                  }`}
+                  title="View live order status"
+                >
+                  {activeOrderData?.status === 'Cancelled' ? (
+                    <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                  ) : (
+                    <ChefHat className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  )}
+                  <span>
+                    {activeOrderData?.status === 'Cancelled'
+                      ? 'Cancelled'
+                      : activeOrderData?.status === 'Preparing'
+                      ? 'Cooking'
+                      : activeOrderData?.status === 'Completed'
+                      ? 'Served'
+                      : 'Kitchen'}
+                  </span>
+                </button>
+              ) : (
+                <Link
+                  href="/order-status"
+                  className="flex items-center gap-1.5 bg-muted/70 hover:bg-muted border border-border text-foreground rounded-full text-[11px] font-bold px-3 py-2 active:scale-95 transition-all shrink-0 tap-target-44"
+                  title="Track order status"
+                >
+                  <Clock className="w-4 h-4 text-[#FF5722]" />
+                  <span>Track</span>
+                </Link>
+              )}
+
+              <a
+                href={`tel:${settings.phone?.replace(/\s+/g, '') || '+919531976493'}`}
+                className="flex items-center gap-1.5 bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white rounded-full text-[11px] font-bold px-3.5 py-2 hover:opacity-95 active:scale-95 transition-all shadow-xs shadow-orange-500/25 shrink-0 tap-target-44"
+              >
+                <Phone className="w-3.5 h-3.5 stroke-[2.2]" />
+                <span>Call</span>
+              </a>
+            </div>
+          </header>
+
+          {/* Sticky Search & Category Navigation Bar */}
+          <div className="bg-[#f9fafb]/95 dark:bg-[#09090b]/95 backdrop-blur-md border-b border-border/80 px-4 pt-3 pb-2.5 shadow-xs transition-all">
 
           {/* Persistent Search Bar with Instant Clear & Typo Tolerance */}
           <div className="relative w-full mb-2">
@@ -1172,6 +1160,62 @@ export default function MenuClient({
             )}
           </div>
         </div>
+      </div>
+
+        {/* Active Same-Device 1-Hour Order Banner */}
+        {hasActiveOrder && (
+          <div className="mx-4 mt-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex items-center justify-between gap-2.5 shadow-2xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="p-1.5 bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded-xl shrink-0">
+                <ChefHat className="w-4 h-4" />
+              </span>
+              <div className="text-[11px] leading-tight truncate">
+                <span className="font-bold text-amber-800 dark:text-amber-300">
+                  Running Bill Active &bull; Order: {activeOrderId} (Round #{activeOrderData?.totalRounds || 1})
+                </span>
+                <span className="text-muted-foreground block text-[10px] truncate mt-0.5">
+                  Order more within 1 hr to add as Round #{(activeOrderData?.totalRounds || 1) + 1}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(10);
+                setIsTrackerOpen(true);
+              }}
+              className="text-[10px] font-bold text-amber-900 dark:text-amber-200 bg-amber-500/25 hover:bg-amber-500/35 px-2.5 py-1.5 rounded-lg shrink-0 cursor-pointer active:scale-95 transition-all tap-target-44 flex items-center"
+            >
+              Status
+            </button>
+          </div>
+        )}
+
+        {/* Order Cancelled Notification Banner */}
+        {activeOrderId && activeOrderData?.status === 'Cancelled' && (
+          <div className="mx-4 mt-3 p-3 bg-rose-500/10 border border-rose-500/30 rounded-2xl flex items-center justify-between gap-2.5 shadow-2xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="p-1.5 bg-rose-500/20 text-rose-700 dark:text-rose-300 rounded-xl shrink-0">
+                <XCircle className="w-4 h-4" />
+              </span>
+              <div className="text-[11px] leading-tight truncate">
+                <span className="font-bold text-rose-800 dark:text-rose-300">
+                  Order Cancelled by Staff
+                </span>
+                <span className="text-muted-foreground block text-[10px] truncate mt-0.5">
+                  {(activeOrderData as any).cancelReason || 'This order was cancelled. Start a fresh order anytime.'}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleClearOrderSession}
+              className="text-[10px] font-bold text-white bg-rose-600 hover:bg-rose-700 px-3 py-1.5 rounded-lg shrink-0 cursor-pointer active:scale-95 transition-all shadow-xs tap-target-44 flex items-center"
+            >
+              Start New
+            </button>
+          </div>
+        )}
 
         {/* Main Content Area */}
         <div className="px-4 pt-4">
