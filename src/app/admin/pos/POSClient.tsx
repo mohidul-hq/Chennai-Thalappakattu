@@ -618,6 +618,7 @@ export default function POSClient({
 
   // Order Header state
   const [orderType, setOrderType] = useState<'Dine-In' | 'Takeaway'>('Dine-In');
+  const [packingFeeEnabled, setPackingFeeEnabled] = useState<boolean>(true);
   const [tableNumber, setTableNumber] = useState<string>('1');
   const [customerName, setCustomerName] = useState<string>('');
   const [customerPhone, setCustomerPhone] = useState<string>('');
@@ -1803,6 +1804,14 @@ export default function POSClient({
     return Math.round(baseSubtotal * 100) / 100;
   }, [baseSubtotal, menuTotal, taxEnabled, taxRatePercent]);
 
+  // 5% Takeaway Packing / Parcel Fee
+  // Applies 5% packing charge on takeaway orders after discount (e.g. ₹100 -> +₹5, ₹200 -> +₹10)
+  const packingCharge = useMemo(() => {
+    if (orderType !== 'Takeaway' || !packingFeeEnabled) return 0;
+    const netOrderValue = Math.max(0, menuTotal - discountAmount);
+    return Math.round((netOrderValue * 0.05) * 100) / 100;
+  }, [orderType, packingFeeEnabled, menuTotal, discountAmount]);
+
   const taxAmount = useMemo(() => {
     if (!taxEnabled || taxRatePercent <= 0) return 0;
     const taxable = Math.max(0, subtotal - discountAmount);
@@ -1811,9 +1820,9 @@ export default function POSClient({
   }, [subtotal, menuTotal, discountAmount, taxEnabled, taxRatePercent]);
 
   const { exactTotal, grandTotal, roundOff } = useMemo(() => {
-    const finalTotal = Math.max(0, Math.round((menuTotal - discountAmount) * 100) / 100);
+    const finalTotal = Math.max(0, Math.round((menuTotal - discountAmount + packingCharge) * 100) / 100);
     return { exactTotal: finalTotal, grandTotal: finalTotal, roundOff: 0 };
-  }, [menuTotal, discountAmount]);
+  }, [menuTotal, discountAmount, packingCharge]);
 
   // Generate dynamic scannable UPI QR code whenever cart grandTotal, paymentMode, or split amounts update
   useEffect(() => {
@@ -1917,6 +1926,7 @@ export default function POSClient({
         subtotal,
         discountAmount,
         discountPercent: discountType === 'percent' ? discountValue : undefined,
+        packingCharge,
         taxRatePercent: taxEnabled ? taxRatePercent : 0,
         taxAmount,
         roundOff,
@@ -1944,6 +1954,7 @@ export default function POSClient({
                 items: cart,
                 subtotal,
                 discountAmount,
+                packingCharge,
                 taxAmount,
                 roundOff,
                 totalAmount: grandTotal,
@@ -1956,6 +1967,7 @@ export default function POSClient({
                   items: cart,
                   subtotal,
                   discountAmount,
+                  packingCharge,
                   taxAmount,
                   roundOff,
                   totalAmount: grandTotal,
@@ -1971,6 +1983,7 @@ export default function POSClient({
                 items: cart,
                 subtotal,
                 discountAmount,
+                packingCharge,
                 taxAmount,
                 roundOff,
                 totalAmount: grandTotal,
@@ -1983,6 +1996,7 @@ export default function POSClient({
                   items: cart,
                   subtotal,
                   discountAmount,
+                  packingCharge,
                   taxAmount,
                   roundOff,
                   totalAmount: grandTotal,
@@ -3599,6 +3613,20 @@ export default function POSClient({
                 <span className="text-[10px] text-muted-foreground/80 font-mono shrink-0 hidden sm:inline">
                   ({cart.reduce((sum, item) => sum + item.quantity, 0)} items)
                 </span>
+              )}
+              {orderType === 'Takeaway' && cart.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setPackingFeeEnabled(!packingFeeEnabled)}
+                  className={`text-[10px] px-1.5 py-0.5 rounded border transition-colors cursor-pointer flex items-center gap-0.5 ml-1 ${
+                    packingFeeEnabled
+                      ? 'bg-amber-500/10 border-amber-500/40 text-amber-700 dark:text-amber-400 font-semibold'
+                      : 'bg-muted/40 border-border text-muted-foreground line-through opacity-70'
+                  }`}
+                  title="Click to toggle 5% takeaway parcel charge"
+                >
+                  <span>📦 Parcel 5%: {packingFeeEnabled ? `+₹${packingCharge.toFixed(2)}` : 'Waived'}</span>
+                </button>
               )}
             </div>
 

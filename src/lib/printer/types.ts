@@ -104,6 +104,7 @@ export interface POSOrder {
   subtotal: number;
   discountAmount?: number;
   discountPercent?: number;
+  packingCharge?: number;
   taxAmount?: number;
   taxRatePercent?: number;
   roundOff?: number;

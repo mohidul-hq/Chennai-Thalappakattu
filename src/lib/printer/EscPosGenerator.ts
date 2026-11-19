@@ -321,7 +321,13 @@ export class EscPosGenerator {
 
     const menuSum = consolidatedBillItems.reduce((acc, i) => acc + ((Number(i.price) || 0) * i.quantity), 0);
     const discount = Number(order.discountAmount || 0);
-    const expectedGrandTotal = Math.max(0, Math.round((menuSum - discount) * 100) / 100);
+    const packingCharge = (order.packingCharge !== undefined && order.packingCharge !== null)
+      ? Number(order.packingCharge)
+      : (String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway'
+          ? Math.round((Math.max(0, menuSum - discount) * 0.05) * 100) / 100
+          : 0);
+
+    const expectedGrandTotal = Math.max(0, Math.round((menuSum - discount + packingCharge) * 100) / 100);
     const finalGrandTotal = (order.totalAmount !== undefined && order.totalAmount !== null && Number(order.totalAmount) > 0)
       ? Number(order.totalAmount)
       : expectedGrandTotal;
@@ -333,7 +339,7 @@ export class EscPosGenerator {
     const taxableAmount = Math.max(0, subtotal - discount);
     const taxAmount = isTaxExempt
       ? 0
-      : Math.max(0, Math.round((finalGrandTotal - taxableAmount) * 100) / 100);
+      : Math.max(0, Math.round((finalGrandTotal - taxableAmount - packingCharge) * 100) / 100);
 
     // Default Round-Off is Rs.0.00
     const roundOff = (order.roundOff !== undefined && order.roundOff !== null) ? Number(order.roundOff) : 0;
@@ -343,6 +349,10 @@ export class EscPosGenerator {
 
     if (discount > 0) {
       this.line(this.formatter.leftRight('Discount:', `-Rs.${discount.toFixed(2)}`));
+    }
+
+    if (packingCharge > 0) {
+      this.line(this.formatter.leftRight('Takeaway Packing (5%):', `+Rs.${packingCharge.toFixed(2)}`));
     }
 
     if (taxAmount > 0) {

@@ -1678,17 +1678,29 @@ export async function placeOrderCore(
         ? Math.round(orderData.taxAmount * 100) / 100
         : Math.max(0, Math.round((menuTotalAfterDiscount - taxableAmount) * 100) / 100));
 
-  // 4. Default Round Off: set to ₹0.00 by default!
+  // 4. Takeaway Packing / Parcel Charge (5%):
+  // Total order value (menu items total after discount) attracts 5% packing charge on Takeaway orders
+  // (e.g. ₹100 order value -> +₹5, ₹200 order value -> +₹10)
+  const isTakeawayOrder = String(orderData.orderType || orderData.tableNumber || '').toLowerCase().includes('takeaway');
+  let packingCharge = 0;
+  if (typeof orderData.packingCharge === 'number' && Number.isFinite(orderData.packingCharge) && orderData.packingCharge >= 0) {
+    packingCharge = Math.round(orderData.packingCharge * 100) / 100;
+  } else if (isTakeawayOrder) {
+    packingCharge = Math.round((menuTotalAfterDiscount * 0.05) * 100) / 100;
+  }
+
+  // 5. Default Round Off: set to ₹0.00 by default!
   const roundOff =
     isAdmin && typeof orderData.roundOff === 'number' && Number.isFinite(orderData.roundOff)
       ? orderData.roundOff
       : 0;
 
-  // 5. Total amount: strictly matches original menu price multiplied by respective quantities (less discount)
+  // 6. Total amount: matches menu price multiplied by respective quantities (less discount) + packing charge
+  const expectedTotalWithPacking = Math.max(0, Math.round((menuTotalAfterDiscount + packingCharge) * 100) / 100);
   const totalAmount =
     isAdmin && typeof orderData.totalAmount === 'number' && Number.isFinite(orderData.totalAmount) && orderData.totalAmount > 0
       ? Math.round(orderData.totalAmount * 100) / 100
-      : menuTotalAfterDiscount;
+      : expectedTotalWithPacking;
 
   // Security: only authenticated POS users can set status to 'Completed'. Public orders always start as 'New'.
   const initialStatus = isAdmin && orderData.status === 'Completed' ? 'Completed' : 'New';
@@ -1865,8 +1877,13 @@ export async function placeOrderCore(
       activeOrderToMerge.subtotal = isTaxExempt ? mergedMenuTotal : Math.round(mergedBaseSubtotal * 100) / 100;
       const taxable = Math.max(0, activeOrderToMerge.subtotal - mergedDiscount);
       activeOrderToMerge.taxAmount = isTaxExempt ? 0 : Math.max(0, Math.round((mergedMenuTotalAfterDiscount - taxable) * 100) / 100);
+      const isTakeawayMerged = String(activeOrderToMerge.orderType || activeOrderToMerge.tableNumber || '').toLowerCase().includes('takeaway');
+      const mergedPacking = isTakeawayMerged
+        ? Math.round((mergedMenuTotalAfterDiscount * 0.05) * 100) / 100
+        : (Number(activeOrderToMerge.packingCharge) || 0);
+      activeOrderToMerge.packingCharge = mergedPacking;
       activeOrderToMerge.roundOff = 0;
-      activeOrderToMerge.totalAmount = mergedMenuTotalAfterDiscount;
+      activeOrderToMerge.totalAmount = Math.max(0, Math.round((mergedMenuTotalAfterDiscount + mergedPacking) * 100) / 100);
 
       activeOrderToMerge.updatedAt = timestamp;
       activeOrderToMerge.isMerged = true;
@@ -1971,9 +1988,11 @@ export async function placeOrderCore(
       items: initialItemsWithBatch,
       subtotal,
       discountAmount,
+      packingCharge,
       taxAmount,
       roundOff,
       totalAmount,
+      orderType: orderData.orderType || (isTakeawayOrder ? 'Takeaway' : 'Dine-In'),
       tableNumber: cleanTable,
       customerName: resolvedCustomerName,
       waiterName: cleanWaiterName,
@@ -2425,6 +2444,7 @@ export async function settleOrderPayment(
     items?: any[];
     subtotal?: number;
     discountAmount?: number;
+    packingCharge?: number;
     taxAmount?: number;
     roundOff?: number;
     totalAmount?: number;
@@ -2460,6 +2480,9 @@ export async function settleOrderPayment(
       }
       if (typeof updatedData.discountAmount === 'number' && Number.isFinite(updatedData.discountAmount)) {
         order.discountAmount = Math.max(0, Math.min(order.subtotal || 0, updatedData.discountAmount));
+      }
+      if (typeof updatedData.packingCharge === 'number' && Number.isFinite(updatedData.packingCharge)) {
+        order.packingCharge = Math.max(0, updatedData.packingCharge);
       }
       if (typeof updatedData.taxAmount === 'number' && Number.isFinite(updatedData.taxAmount)) {
         order.taxAmount = Math.max(0, updatedData.taxAmount);
@@ -2541,6 +2564,7 @@ export async function updateRunningOrder(
     items: any[];
     subtotal?: number;
     discountAmount?: number;
+    packingCharge?: number;
     taxAmount?: number;
     roundOff?: number;
     totalAmount?: number;
@@ -2626,6 +2650,7 @@ export async function updateRunningOrder(
     order.items = incomingItems;
     if (typeof updatedData.subtotal === 'number') order.subtotal = updatedData.subtotal;
     if (typeof updatedData.discountAmount === 'number') order.discountAmount = updatedData.discountAmount;
+    if (typeof updatedData.packingCharge === 'number') order.packingCharge = updatedData.packingCharge;
     if (typeof updatedData.taxAmount === 'number') order.taxAmount = updatedData.taxAmount;
     if (typeof updatedData.roundOff === 'number') order.roundOff = updatedData.roundOff;
     if (typeof updatedData.totalAmount === 'number') order.totalAmount = updatedData.totalAmount;

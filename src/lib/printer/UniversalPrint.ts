@@ -49,13 +49,17 @@ export class UniversalPrinter {
                 color: #000000 !important;
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
-                filter: contrast(150%) !important;
+                -webkit-font-smoothing: none !important;
+                font-smooth: never !important;
+                text-rendering: optimizeSpeed !important;
               }
               * {
                 color: #000000 !important;
                 border-color: #000000 !important;
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
+                -webkit-font-smoothing: none !important;
+                font-smooth: never !important;
               }
               img {
                 -webkit-print-color-adjust: exact !important;
@@ -69,7 +73,7 @@ export class UniversalPrinter {
               }
             }
             body {
-              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, monospace;
+              font-family: 'Courier New', Courier, 'Lucida Console', Consolas, Monaco, monospace;
               font-size: ${paperWidth === '58mm' ? '10px' : '11px'};
               font-weight: 700;
               line-height: 1.2;
@@ -81,8 +85,9 @@ export class UniversalPrinter {
               box-sizing: border-box;
               -webkit-print-color-adjust: exact;
               print-color-adjust: exact;
-              -webkit-font-smoothing: antialiased;
-              text-rendering: geometricPrecision;
+              -webkit-font-smoothing: none;
+              font-smooth: never;
+              text-rendering: optimizeSpeed;
             }
             * {
               box-sizing: border-box;
