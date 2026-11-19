@@ -211,6 +211,7 @@ export class PrinterService {
           lines.push(formatter.divider('-'));
           for (const item of kot.items) {
             lines.push(...formatter.formatKOTItemRow(item.name, item.quantity, item.notes));
+            lines.push('');
           }
           lines.push(formatter.divider('='));
           lines.push(formatter.center(isAddon ? `Add-on Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}` : `Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`));

@@ -165,6 +165,7 @@ export class EscPosGenerator {
         this.line(r);
       }
       this.bold(false);
+      this.line('');
     }
 
     this.line(this.formatter.divider('='));
