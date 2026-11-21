@@ -136,19 +136,30 @@ export class EscPosGenerator {
     // Order Info
     this.align('left');
     this.line(this.formatter.leftRight(`Order ID: ${kot.orderId}${isAddon ? ` (R#${kot.batchNumber})` : ''}`, new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
-    if (kot.waiterName) {
-      this.line(`Waiter: ${kot.waiterName}`);
+    if (kot.waiterName || kot.customerName) {
+      if (kot.waiterName && kot.customerName) {
+        this.line(this.formatter.leftRight(`Waiter: ${kot.waiterName}`, `Guest: ${kot.customerName}`));
+      } else if (kot.waiterName) {
+        this.line(`Waiter: ${kot.waiterName}`);
+      } else {
+        this.line(`Guest: ${kot.customerName}`);
+      }
     }
     
-    // Large Table Number
+    // Moderately Sized Table Number (Double-height, readable without wasting paper)
     this.align('center');
-    this.doubleSize(true).bold(true);
+    this.doubleHeight(true).bold(true);
     if (kot.tokenNumber) {
-      this.line(`TAKEAWAY TOKEN: #${kot.tokenNumber}`);
+      this.line(`TOKEN: #${kot.tokenNumber}`);
     } else {
       this.line(`TABLE: ${kot.tableNumber}`);
     }
-    this.doubleSize(false).bold(false);
+    this.doubleHeight(false).bold(false);
+    if (kot.customerName && !kot.tokenNumber) {
+      this.bold(true);
+      this.line(`GUEST: ${kot.customerName.toUpperCase()}`);
+      this.bold(false);
+    }
     this.line(this.formatter.divider('-'));
 
     // Items
@@ -165,13 +176,12 @@ export class EscPosGenerator {
         this.line(r);
       }
       this.bold(false);
-      this.line('');
     }
 
     this.line(this.formatter.divider('='));
     this.align('center');
     this.line(isAddon ? `Add-on Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}` : `Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`);
-    this.feed(3);
+    this.feed(2);
 
     if (this.config.autoCut) {
       this.cut();

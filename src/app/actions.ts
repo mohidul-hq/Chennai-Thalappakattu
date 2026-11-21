@@ -4039,9 +4039,11 @@ export async function printSilentViaWindows(
     let tempFile: string | null = null;
     try {
       tempFile = path.join(os.tmpdir(), `receipt_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.txt`);
-      // Standard ESC/POS Paper Feed & Partial Cut: ESC d 3 (feed 3 lines) + GS V 1 (cut)
-      const feedAndCut = '\r\n\x1B\x64\x03\x1D\x56\x01\r\n';
-      await fs.writeFile(tempFile, textContent + feedAndCut, 'utf-8');
+      // Add clean line feeds for manual tear-off / cutter margin.
+      // Avoid raw binary ESC/POS control bytes in plain .txt files as PowerShell Out-Printer
+      // renders them as visible ASCII glyphs (^]V^A or ←d♥↔V☺) instead of executing hardware cuts.
+      const feedPadding = '\r\n\r\n\r\n\r\n';
+      await fs.writeFile(tempFile, textContent + feedPadding, 'utf-8');
 
       const psScript = cleanPrinter
         ? `Get-Content -LiteralPath $env:TEMP_PRINT_PATH -Raw | Out-Printer -Name $env:TEMP_PRINT_NAME`

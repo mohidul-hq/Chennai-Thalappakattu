@@ -2054,10 +2054,18 @@ export default function POSClient({
       }
       setLastPlacedOrder(placedOrder);
 
-      const kotData = (settlingOrderId && status !== 'Completed' && addonKotBatch)
+      // Determine what KOT data needs to be printed:
+      // If settling an existing order and no new add-on items were added, DO NOT re-fire the whole meal to the kitchen!
+      const hasNewKotItems = !settlingOrderId || Boolean(addonKotBatch);
+      const effectivePrintType: 'kot' | 'bill' | 'both' | 'none' = (printType === 'both' && !hasNewKotItems)
+        ? 'bill'
+        : printType;
+
+      const kotData = (settlingOrderId && addonKotBatch)
         ? {
             ...addonKotBatch,
             tableNumber: finalTableNumber,
+            customerName: customerName.trim() || addonKotBatch.customerName || placedOrder.customerName || undefined,
             waiterName: waiterName.trim() || addonKotBatch.waiterName || undefined,
           }
         : {
@@ -2067,6 +2075,7 @@ export default function POSClient({
             orderId: placedOrder.id,
             tableNumber: finalTableNumber,
             tokenNumber: orderType === 'Takeaway' ? takeawayToken : undefined,
+            customerName: customerName.trim() || placedOrder.customerName || undefined,
             waiterName: waiterName.trim() || undefined,
             type: 'NEW' as const,
             items: cart,
@@ -2085,28 +2094,31 @@ export default function POSClient({
       const kitchenPrinter = settings?.printer?.kitchenPrinterName || settings?.printer?.windowsPrinterName || '';
       const frontDeskPrinter = settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '';
 
-      if (printType === 'kot') {
-        PrinterService.printKOT(kotData, false, {
-          ...settings?.printer,
-          windowsPrinterName: kitchenPrinter,
-        });
-        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => { });
-      } else if (printType === 'bill') {
-        PrinterService.printCustomerBill(placedOrder, restaurantDetails, false, {
-          ...settings?.printer,
-          windowsPrinterName: frontDeskPrinter,
-        });
-        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'bill').catch(() => { });
-      } else if (printType === 'both') {
-        // 1. Send KOT to Kitchen Printer
-        PrinterService.printKOT(kotData, false, {
-          ...settings?.printer,
-          windowsPrinterName: kitchenPrinter,
-        });
-        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => { });
+      const batchNum = addonKotBatch ? (addonKotBatch.batchNumber || 1) : 1;
+      const batchKey = addonKotBatch ? `${placedOrder.id}_b${batchNum}` : `${placedOrder.id}_initial`;
 
-        // 2. Send tickets to Front Desk Printer according to Front Desk print mode
-        if (settings?.printer?.frontDeskPrintMode === 'kot_and_bill') {
+      if (effectivePrintType === 'kot' || effectivePrintType === 'both') {
+        // Mark locally in localStorage immediately to prevent AdminBackgroundPrinter race condition!
+        try {
+          const autoKotList = JSON.parse(localStorage.getItem('hotel_pos_auto_printed_kot_batches') || '[]');
+          if (!autoKotList.includes(batchKey)) {
+            autoKotList.push(batchKey);
+            localStorage.setItem('hotel_pos_auto_printed_kot_batches', JSON.stringify(autoKotList.slice(-200)));
+          }
+          localStorage.setItem(`hotel_pos_print_lock_kot_${batchKey}`, (Date.now() + 60000).toString());
+        } catch {
+          // ignore
+        }
+
+        PrinterService.printKOT(kotData, false, {
+          ...settings?.printer,
+          windowsPrinterName: kitchenPrinter,
+        });
+        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => { });
+      }
+
+      if (effectivePrintType === 'bill' || effectivePrintType === 'both') {
+        if (effectivePrintType === 'both' && settings?.printer?.frontDeskPrintMode === 'kot_and_bill') {
           PrinterService.printKOTAndBill(kotData, placedOrder, restaurantDetails, {
             ...settings?.printer,
             windowsPrinterName: frontDeskPrinter,
@@ -2123,7 +2135,7 @@ export default function POSClient({
       const invTag = placedOrder.invoiceNo ? ` [Inv #${placedOrder.invoiceNo}]` : '';
       const toastMsg = isPlacedOffline
         ? `Order ${placedOrder.id} saved offline & printed! (Queued for auto-sync)`
-        : printType === 'both'
+        : effectivePrintType === 'both'
           ? `Order ${placedOrder.id}${invTag} placed! Printing KOT & Bill...`
           : `Order ${placedOrder.id}${invTag} placed successfully!`;
 
@@ -2133,7 +2145,12 @@ export default function POSClient({
       try {
         if ('BroadcastChannel' in window) {
           const bc = new BroadcastChannel('hotel_pos_auto_print');
-          bc.postMessage({ type: 'ORDER_CREATED', orderId: placedOrder.id });
+          bc.postMessage({
+            type: 'ORDER_CREATED',
+            orderId: placedOrder.id,
+            alreadyPrintedKot: effectivePrintType === 'kot' || effectivePrintType === 'both',
+            batchNumber: batchNum,
+          });
           bc.close();
         }
       } catch {

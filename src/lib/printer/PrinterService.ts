@@ -144,6 +144,8 @@ export class PrinterService {
             skipMultiKitchenSplit: true,
           }
         );
+      } else if (normalItems.length > 0 && !normalEnabled) {
+        return { success: false, message: 'Normal Kitchen printer is toggled OFF in settings.' };
       }
     }
 
@@ -205,17 +207,24 @@ export class PrinterService {
               new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             )
           );
-          lines.push(formatter.center(`TABLE: ${kot.tableNumber}`));
+          if (kot.waiterName || kot.customerName) {
+            lines.push(
+              formatter.leftRight(
+                kot.customerName ? `Guest: ${kot.customerName}` : '',
+                kot.waiterName ? `Server: ${kot.waiterName}` : ''
+              )
+            );
+          }
+          lines.push(formatter.center(`TABLE: ${kot.tableNumber}${kot.customerName ? ` (GUEST: ${kot.customerName.toUpperCase()})` : ''}`));
           lines.push(formatter.divider('-'));
           lines.push(formatter.leftRight(isAddon ? ' QTY  ADD-ON ITEM' : ' QTY  ITEM', 'NOTES'));
           lines.push(formatter.divider('-'));
           for (const item of kot.items) {
             lines.push(...formatter.formatKOTItemRow(item.name, item.quantity, item.notes));
-            lines.push('');
           }
           lines.push(formatter.divider('='));
           lines.push(formatter.center(isAddon ? `Add-on Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}` : `Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`));
-          lines.push('\r\n\r\n\r\n');
+          lines.push('\r\n\r\n');
           const winRes = await printSilentViaWindows(lines.join('\r\n'), targetPrinter);
           if (winRes.success) return winRes;
           console.warn('Direct Windows spooler message:', winRes.message, '- falling back to Universal Print');
@@ -263,8 +272,58 @@ export class PrinterService {
     order: { id: string; tableNumber: string; items?: any[] },
     overrideConfig?: Partial<PrinterConfig>
   ): Promise<{ success: boolean; message?: string }> {
+    const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
+    const normalEnabled = overrideConfig?.kitchenPrinterEnabled !== undefined
+      ? Boolean(overrideConfig.kitchenPrinterEnabled)
+      : config.kitchenPrinterEnabled !== false;
+    const tandoorEnabled = overrideConfig?.tandoorPrinterEnabled !== undefined
+      ? Boolean(overrideConfig.tandoorPrinterEnabled)
+      : config.tandoorPrinterEnabled !== false;
+
+    const hasTandoorPrinter = Boolean(
+      tandoorEnabled &&
+      config.tandoorPrinterName &&
+      config.tandoorPrinterName.trim() &&
+      config.tandoorPrinterName !== config.kitchenPrinterName
+    );
+
+    // Multi-Kitchen Split for Cancellations
+    if (hasTandoorPrinter && !overrideConfig?.skipMultiKitchenSplit && Array.isArray(order.items) && order.items.length > 0) {
+      const { normalItems, tandoorItems } = splitKOTItemsByStation(order.items);
+      if (normalItems.length > 0 && tandoorItems.length > 0) {
+        let normalRes = { success: true };
+        if (normalEnabled) {
+          normalRes = await this.printKOTCancellation(
+            { ...order, items: normalItems },
+            { ...config, windowsPrinterName: config.kitchenPrinterName || config.windowsPrinterName, skipMultiKitchenSplit: true }
+          );
+          await new Promise((r) => setTimeout(r, 600));
+        }
+        let tandoorRes = { success: true };
+        if (tandoorEnabled) {
+          tandoorRes = await this.printKOTCancellation(
+            { ...order, items: tandoorItems },
+            { ...config, windowsPrinterName: config.tandoorPrinterName, skipMultiKitchenSplit: true }
+          );
+        }
+        return {
+          success: normalRes.success || tandoorRes.success,
+          message: 'Cancellation sent to Normal & Tandoor kitchens',
+        };
+      } else if (tandoorItems.length > 0 && tandoorEnabled) {
+        return this.printKOTCancellation(
+          { ...order, items: tandoorItems },
+          { ...config, windowsPrinterName: config.tandoorPrinterName, skipMultiKitchenSplit: true }
+        );
+      } else if (normalItems.length > 0 && normalEnabled) {
+        return this.printKOTCancellation(
+          { ...order, items: normalItems },
+          { ...config, windowsPrinterName: config.kitchenPrinterName || config.windowsPrinterName, skipMultiKitchenSplit: true }
+        );
+      }
+    }
+
     return this.enqueuePrint(async () => {
-      const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
       const targetPrinter = overrideConfig?.windowsPrinterName !== undefined
         ? overrideConfig.windowsPrinterName
         : (config.kitchenPrinterName || config.windowsPrinterName || '');
@@ -309,7 +368,20 @@ export class PrinterService {
           return await printSilentViaWindows(lines.join('\r\n'), targetPrinter);
         }
 
-        return { success: true };
+        // Fallback for browser Universal Print
+        const html = `
+          <div style="font-family: monospace; text-align: center; color: red; padding: 4mm;">
+            <h2 style="margin: 0; font-size: 18px; border-bottom: 2px solid red; padding-bottom: 4px;">*** CANCELLED ORDER ***</h2>
+            <h3 style="margin: 4px 0; color: #000;">DO NOT PREPARE</h3>
+            <p style="font-size: 14px; margin: 4px 0;"><strong>TABLE: ${order.tableNumber} | Order: ${order.id}</strong></p>
+            <div style="border-top: 1px dashed #000; margin: 6px 0;"></div>
+            ${(order.items || []).map((i: any) => `<div style="display: flex; justify-content: space-between; font-weight: bold; margin: 3px 0;"><span>CANCELLED: ${i.name}</span><span>${i.quantity}×</span></div>`).join('')}
+            <div style="border-top: 2px solid red; margin: 6px 0;"></div>
+            <p style="font-weight: bold; margin: 4px 0;">DISREGARD PREVIOUS KOT</p>
+          </div>
+        `;
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+        return { success };
       } catch (err: any) {
         console.warn('KOT Cancellation print error:', err?.message || err);
         return { success: false, message: err?.message || 'Cancellation print failed' };

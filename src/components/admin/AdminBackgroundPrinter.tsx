@@ -138,6 +138,8 @@ export default function AdminBackgroundPrinter() {
       timestamp: Number(order.createdAt) || now,
       orderId: order.id,
       tableNumber: String(order.tableNumber || 'Takeaway'),
+      customerName: order.customerName || undefined,
+      waiterName: order.waiterName || undefined,
       tokenNumber: order.tokenNumber,
       type: 'NEW',
       items: (order.items || []).map((it: any) => ({
@@ -360,6 +362,8 @@ export default function AdminBackgroundPrinter() {
                 timestamp: Number(pending.timestamp) || now,
                 orderId: order.id,
                 tableNumber: String(order.tableNumber || 'Takeaway'),
+                customerName: pending.customerName || order.customerName || undefined,
+                waiterName: pending.waiterName || order.waiterName || undefined,
                 type: 'RUNNING',
                 isAddon: true,
                 items: (pending.items || []).map((it: any) => ({
@@ -621,7 +625,17 @@ export default function AdminBackgroundPrinter() {
       if ('BroadcastChannel' in window) {
         bc = new BroadcastChannel('hotel_pos_auto_print');
         bc.onmessage = (event) => {
-          if (event.data?.type === 'CONFIG_CHANGED' || event.data?.type === 'ORDER_CREATED') {
+          if (event.data?.type === 'CONFIG_CHANGED') {
+            backgroundPrintLoop(true);
+          } else if (event.data?.type === 'ORDER_CREATED') {
+            const orderId = event.data?.orderId;
+            if (event.data?.alreadyPrintedKot && orderId) {
+              // Immediately commit locally so the background loop never double-prints this KOT!
+              commitKotBatchPrinted(`${orderId}_initial`);
+              if (event.data?.batchNumber) {
+                commitKotBatchPrinted(`${orderId}_b${event.data.batchNumber}`);
+              }
+            }
             backgroundPrintLoop(true);
           }
         };

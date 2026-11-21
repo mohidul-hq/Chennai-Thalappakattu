@@ -55,19 +55,19 @@ export class ReceiptRenderer {
     const itemRows = kot.items
       .map(
         item => `
-        <tr style="border-bottom: 1px solid #000000;">
-          <td style="width: 24%; vertical-align: top; padding: 7px 0; text-align: center;">
-            <span style="display: inline-block; font-size: ${is58mm ? '16px' : '18px'}; font-weight: 900; border: 2px solid #000000; color: #000000; padding: 2px 6px; border-radius: 4px; font-variant-numeric: tabular-nums; line-height: 1.1; min-width: 32px; text-align: center;">
+        <tr style="border-bottom: 1px dashed #000000;">
+          <td style="width: 22%; vertical-align: middle; padding: 3px 0; text-align: center;">
+            <span style="display: inline-block; font-size: ${is58mm ? '13px' : '15px'}; font-weight: 900; border: 1.5px solid #000000; color: #000000; padding: 1px 4px; border-radius: 3px; font-variant-numeric: tabular-nums; line-height: 1.1; min-width: 26px; text-align: center;">
               ${escapeHtml(item.quantity)}×
             </span>
           </td>
-          <td style="width: 76%; vertical-align: top; padding: 7px 0 7px 8px; color: #000000;">
-            <div style="font-size: ${is58mm ? '13px' : '15px'}; font-weight: 900; line-height: 1.25; word-break: break-word;">
+          <td style="width: 78%; vertical-align: middle; padding: 3px 0 3px 6px; color: #000000;">
+            <div style="font-size: ${is58mm ? '12px' : '13.5px'}; font-weight: 900; line-height: 1.2; word-break: break-word;">
               ${escapeHtml(item.name)}
             </div>
             ${
               item.notes
-                ? `<div style="font-weight: 800; font-size: ${is58mm ? '9.5px' : '10.5px'}; margin-top: 4px; padding: 2px 6px; border: 1.5px solid #000000; border-radius: 3px; display: inline-block; background: #ffffff;">
+                ? `<div style="font-weight: 800; font-size: ${is58mm ? '9px' : '10px'}; margin-top: 1.5px; padding: 1px 4px; border: 1px solid #000000; border-radius: 2px; display: inline-block; background: #ffffff;">
                     NOTE: ${escapeHtml(item.notes)}
                   </div>`
                 : ''
@@ -82,65 +82,66 @@ export class ReceiptRenderer {
     const dateStr = new Date(kot.timestamp).toLocaleDateString();
 
     return `
-      <div class="kot-receipt" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #000000; line-height: 1.3; padding: 0 2px; box-sizing: border-box;">
+      <div class="kot-receipt" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #000000; line-height: 1.25; padding: 0 2px; box-sizing: border-box;">
         ${kot.isCatchUp || (kot.elapsedMinutes && kot.elapsedMinutes >= 3) ? `
-        <div style="border: 2px solid #000000; border-radius: 4px; padding: 5px; margin-bottom: 6px; font-weight: 900; background: #ffffff; text-align: center; font-size: ${is58mm ? '10px' : '11px'}; line-height: 1.3;">
-          *** OFFLINE CATCH-UP TICKET ***<br/>
-          PLACED: ${kot.elapsedMinutes || Math.max(1, Math.round((Date.now() - kot.timestamp) / 60000))}M AGO<br/>
-          VERIFY BEFORE COOKING
+        <div style="border: 1.5px solid #000000; border-radius: 3px; padding: 2px 4px; margin-bottom: 3px; font-weight: 900; background: #ffffff; text-align: center; font-size: ${is58mm ? '9px' : '10px'}; line-height: 1.2;">
+          *** OFFLINE CATCH-UP (${kot.elapsedMinutes || Math.max(1, Math.round((Date.now() - kot.timestamp) / 60000))}M AGO) - VERIFY BEFORE COOKING ***
         </div>` : ''}
-        ${isDuplicate ? `<div class="center bold" style="font-size: ${is58mm ? '12px' : '13px'}; margin-bottom: 4px; letter-spacing: 0.5px;">*** DUPLICATE KOT ***</div>` : ''}
+        ${isDuplicate ? `<div class="center bold" style="font-size: ${is58mm ? '11px' : '12px'}; margin-bottom: 2px; letter-spacing: 0.5px;">*** DUPLICATE KOT ***</div>` : ''}
         ${kot.kitchenStation === 'Tandoor' ? `
-        <div class="center bold" style="background: #000000; color: #ffffff; padding: 5px 8px; border-radius: 4px; margin-bottom: 6px; font-size: ${is58mm ? '13px' : '15px'}; letter-spacing: 1.5px; text-transform: uppercase;">
+        <div class="center bold" style="background: #000000; color: #ffffff; padding: 2px 4px; border-radius: 3px; margin-bottom: 3px; font-size: ${is58mm ? '11px' : '12.5px'}; letter-spacing: 1px; text-transform: uppercase;">
           *** TANDOOR KITCHEN ***
         </div>
         ` : kot.kitchenStation === 'Normal' ? `
-        <div class="center bold" style="background: #000000; color: #ffffff; padding: 5px 8px; border-radius: 4px; margin-bottom: 6px; font-size: ${is58mm ? '13px' : '15px'}; letter-spacing: 1.5px; text-transform: uppercase;">
+        <div class="center bold" style="background: #000000; color: #ffffff; padding: 2px 4px; border-radius: 3px; margin-bottom: 3px; font-size: ${is58mm ? '11px' : '12.5px'}; letter-spacing: 1px; text-transform: uppercase;">
           *** NORMAL KITCHEN ***
         </div>
         ` : ''}
-        <div class="center bold" style="font-size: ${is58mm ? '15px' : '17px'}; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase; margin: 3px 0; ${isRunning ? 'background: #000000; color: #ffffff; padding: 4px 6px; border-radius: 4px;' : ''}">
-          ${isCancel ? '*** CANCELLED KOT ***' : isRunning ? `*** ADD-ON KOT (ROUND #${escapeHtml(String(kot.batchNumber))}) ***` : `KITCHEN TICKET #${escapeHtml(String(kot.batchNumber))}`}
+        <div class="center bold" style="font-size: ${is58mm ? '13px' : '14.5px'}; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase; margin: 2px 0; ${isRunning ? 'background: #000000; color: #ffffff; padding: 2px 4px; border-radius: 3px;' : ''}">
+          ${isCancel ? '*** CANCELLED KOT ***' : isRunning ? `ADD-ON KOT (ROUND #${escapeHtml(String(kot.batchNumber))})` : `KITCHEN TICKET #${escapeHtml(String(kot.batchNumber))}`}
         </div>
         
         ${isRunning ? `
-        <div class="center bold" style="font-size: ${is58mm ? '10px' : '11px'}; margin: 3px 0 1px 0; color: #000000;">
-          * MERGED ITEMS FOR TABLE ${escapeHtml(kot.tableNumber)} *
-        </div>
-        <div class="center" style="font-size: ${is58mm ? '9px' : '9.5px'}; color: #000000; margin-bottom: 4px;">
-          (Add-on order placed within 1 hour)
+        <div class="center bold" style="font-size: ${is58mm ? '9px' : '10px'}; margin: 1px 0; color: #000000;">
+          * MERGED FOR TABLE ${escapeHtml(kot.tableNumber)} (Within 1 hr) *
         </div>
         ` : ''}
 
-        <div style="border-top: 1.5px solid #000000; margin: 5px 0;"></div>
+        <div style="border-top: 1.5px solid #000000; margin: 3px 0;"></div>
 
-        <div style="font-size: ${is58mm ? '10px' : '11px'}; font-weight: 700; line-height: 1.35; margin: 3px 0;">
+        <!-- Order ID, Time & Server -->
+        <div style="font-size: ${is58mm ? '9.5px' : '10.5px'}; font-weight: 700; line-height: 1.3; margin: 2px 0;">
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span>Order ID: <strong>#${escapeHtml(kot.orderId || kot.id || 'N/A')}</strong> ${isRunning ? `(R#${escapeHtml(String(kot.batchNumber))})` : ''}</span>
+            <span>Order: <strong>#${escapeHtml(kot.orderId || kot.id || 'N/A')}</strong> ${isRunning ? `(R#${escapeHtml(String(kot.batchNumber))})` : ''}</span>
             <span>${timeStr} &bull; ${dateStr}</span>
           </div>
           ${kot.waiterName ? `
-          <div style="margin-top: 1.5px; font-size: 0.95em; text-transform: uppercase;">
+          <div style="margin-top: 1px; font-size: 0.95em; text-transform: uppercase;">
             Server / Waiter: <strong>${escapeHtml(kot.waiterName)}</strong>
           </div>
           ` : ''}
         </div>
 
-        <!-- Prominent Table / Token Callout Box -->
-        <div style="border: 2px solid #000000; border-radius: 6px; padding: 5px 4px; margin: 6px 0; text-align: center; background: #ffffff;">
-          <div style="font-size: ${is58mm ? '9.5px' : '10.5px'}; font-weight: 800; text-transform: uppercase; letter-spacing: 1px; color: #000000;">
+        <!-- Compact Table & High-Contrast Guest Box -->
+        <div style="border: 2px solid #000000; border-radius: 5px; padding: 3px 4px; margin: 3px 0; text-align: center; background: #ffffff;">
+          <div style="font-size: ${is58mm ? '8.5px' : '9.5px'}; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: #000000;">
             ${isTakeaway ? 'TAKEAWAY ORDER' : 'DINE-IN TABLE'}
           </div>
-          <div style="font-size: ${is58mm ? '26px' : '32px'}; font-weight: 900; line-height: 1.15; padding: 2px 0; color: #000000; letter-spacing: 0.5px;">
+          <div style="font-size: ${is58mm ? '18px' : '22px'}; font-weight: 900; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
             ${isTakeaway ? (kot.tokenNumber ? `TOKEN #${escapeHtml(String(kot.tokenNumber))}` : (kot.tableNumber && kot.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(kot.tableNumber).toUpperCase() : 'TAKEAWAY')) : `TABLE ${escapeHtml(kot.tableNumber || '1')}`}
           </div>
+          ${kot.customerName ? `
+          <div style="margin-top: 2px; font-size: ${is58mm ? '11.5px' : '13px'}; font-weight: 900; border-top: 1.5px solid #000000; padding-top: 2px; color: #000000; letter-spacing: 0.3px; text-transform: uppercase;">
+            GUEST / CLIENT: <strong>${escapeHtml(kot.customerName)}</strong>
+          </div>
+          ` : ''}
         </div>
 
-        <table style="width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 5px;">
+        <table style="width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 3px;">
           <thead>
-            <tr style="border-top: 2px solid #000000; border-bottom: 2px solid #000000; font-size: ${is58mm ? '11px' : '12px'}; font-weight: 900; color: #000000;">
-              <th style="width: 24%; text-align: center; padding: 5px 0;">QTY</th>
-              <th style="width: 76%; text-align: left; padding: 5px 0 5px 8px;">ITEM ${isRunning ? '(NEWLY ADDED)' : ''}</th>
+            <tr style="border-top: 1.5px solid #000000; border-bottom: 1.5px solid #000000; font-size: ${is58mm ? '10px' : '11px'}; font-weight: 900; color: #000000;">
+              <th style="width: 22%; text-align: center; padding: 3px 0;">QTY</th>
+              <th style="width: 78%; text-align: left; padding: 3px 0 3px 6px;">ITEM ${isRunning ? '(NEW)' : ''}</th>
             </tr>
           </thead>
           <tbody>
@@ -148,10 +149,10 @@ export class ReceiptRenderer {
           </tbody>
         </table>
 
-        <div style="border-top: 2px solid #000000; border-bottom: 2px solid #000000; padding: 5px 0; margin-top: 6px;">
-          <div style="display: flex; justify-content: space-between; align-items: center; font-size: ${is58mm ? '12px' : '13px'}; font-weight: 900;">
+        <div style="border-top: 1.5px solid #000000; border-bottom: 1.5px solid #000000; padding: 3px 0; margin-top: 3px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; font-size: ${is58mm ? '11px' : '12px'}; font-weight: 900;">
             <span>${isRunning ? 'Add-on Items This Round:' : 'TOTAL ITEMS:'}</span>
-            <span style="font-size: ${is58mm ? '16px' : '18px'}; font-weight: 900; font-variant-numeric: tabular-nums; border: 2px solid #000000; padding: 1px 8px; border-radius: 4px;">
+            <span style="font-size: ${is58mm ? '13px' : '15px'}; font-weight: 900; font-variant-numeric: tabular-nums; border: 1.5px solid #000000; padding: 1px 6px; border-radius: 3px;">
               ${kot.items.reduce((acc, i) => acc + (Number(i.quantity) || 1), 0)}
             </span>
           </div>
