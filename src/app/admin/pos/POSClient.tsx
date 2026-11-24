@@ -64,7 +64,12 @@ import {
 } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
-import { syncStoredPrinterConfig, getStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import {
+  syncStoredPrinterConfig,
+  getStoredPrinterConfig,
+  markKotBatchAsPrinted,
+  markBillAsPrinted,
+} from '@/lib/printer/printerStorage';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 import { OfflineOrder } from '@/lib/offline/types';
@@ -1655,6 +1660,8 @@ export default function POSClient({
             fssai: settings?.fssai,
             tagline: (settings as any)?.tagline || 'Delighting Our Guest With The True Taste Of Biryani',
           };
+          markBillAsPrinted(res.order.id);
+          recordOrderPrint(res.order.id, 'bill').catch(() => { });
           PrinterService.printCustomerBill(res.order, restaurantDetails, false, {
             ...settings?.printer,
             windowsPrinterName: settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '',
@@ -1676,6 +1683,8 @@ export default function POSClient({
           for (const oid of orderIds) {
             const o = freshOrders.find((x: any) => x.id === oid);
             if (o) {
+              markBillAsPrinted(o.id);
+              recordOrderPrint(o.id, 'bill').catch(() => { });
               PrinterService.printCustomerBill(o, restaurantDetails, false, {
                 ...settings?.printer,
                 windowsPrinterName: settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '',
@@ -2157,13 +2166,14 @@ export default function POSClient({
 
       if (effectivePrintType === 'kot' || effectivePrintType === 'both') {
         // Mark locally in localStorage immediately to prevent AdminBackgroundPrinter race condition!
+        markKotBatchAsPrinted(placedOrder.id, batchNum);
         try {
           const autoKotList = JSON.parse(localStorage.getItem('hotel_pos_auto_printed_kot_batches') || '[]');
           if (!autoKotList.includes(batchKey)) {
             autoKotList.push(batchKey);
             localStorage.setItem('hotel_pos_auto_printed_kot_batches', JSON.stringify(autoKotList.slice(-200)));
           }
-          localStorage.setItem(`hotel_pos_print_lock_kot_${batchKey}`, (Date.now() + 60000).toString());
+          localStorage.setItem(`hotel_pos_print_lock_kot_${batchKey}`, (Date.now() + 86400000).toString());
         } catch {
           // ignore
         }
@@ -2176,6 +2186,7 @@ export default function POSClient({
       }
 
       if (effectivePrintType === 'bill' || effectivePrintType === 'both') {
+        markBillAsPrinted(placedOrder.id, 1);
         if (effectivePrintType === 'both' && settings?.printer?.frontDeskPrintMode === 'kot_and_bill') {
           PrinterService.printKOTAndBill(kotData, placedOrder, restaurantDetails, {
             ...settings?.printer,

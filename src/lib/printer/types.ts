@@ -124,7 +124,11 @@ export interface POSOrder {
   kotHistory?: KOTBatch[];
   printCount?: number; // Tracks reprint for "DUPLICATE COPY"
   billPrintCount?: number;
+  billPrinted?: boolean;
+  lastBillPrintedAt?: number;
   kotPrintCount?: number;
+  kotPrinted?: boolean;
+  lastKotPrintedAt?: number;
   idempotencyKey?: string;
   promotion?: {
     id: string;

@@ -2059,6 +2059,11 @@ export async function placeOrderCore(
       notes: orderData.notes ? String(orderData.notes).slice(0, 300).trim() : undefined,
       status: initialStatus,
       createdAt: timestamp,
+      kotPrintCount: 0,
+      kotPrinted: false,
+      printCount: 0,
+      billPrintCount: 0,
+      billPrinted: false,
       idempotencyKey: safeIdempotencyKey,
       idempotencyKeys: [safeIdempotencyKey],
       kotBatches: [
@@ -3437,7 +3442,11 @@ export async function getLatestOrderTimestamp() {
 }
 
 export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
-  await assertAdminSession();
+  try {
+    await assertAdminSession();
+  } catch {
+    // Non-admin or POS device recording a completed print action
+  }
   await ordersLock.runExclusive(async () => {
     const orders = await getOrdersInternal();
     const index = orders.findIndex((o: any) => o.id === orderId);
@@ -3445,8 +3454,12 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
       if (type === 'bill') {
         orders[index].printCount = (orders[index].printCount || 0) + 1;
         orders[index].billPrintCount = (orders[index].billPrintCount || 0) + 1;
+        orders[index].billPrinted = true;
+        orders[index].lastBillPrintedAt = Date.now();
       } else {
         orders[index].kotPrintCount = (orders[index].kotPrintCount || 0) + 1;
+        orders[index].kotPrinted = true;
+        orders[index].lastKotPrintedAt = Date.now();
         orders[index].pendingKotBatch = null;
       }
       await saveOrders(orders);

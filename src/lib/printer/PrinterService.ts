@@ -1,5 +1,5 @@
 import { POSOrder, KOTBatch, DailySalesReport, PrinterConfig } from './types';
-import { getStoredPrinterConfig } from './printerStorage';
+import { getStoredPrinterConfig, markKotBatchAsPrinted, markBillAsPrinted } from './printerStorage';
 import { UniversalPrinter } from './UniversalPrint';
 import { EscPosGenerator } from './EscPosGenerator';
 import { TextFormatter } from './TextFormatter';
@@ -149,7 +149,7 @@ export class PrinterService {
       }
     }
 
-    return this.enqueuePrint(async () => {
+    const result = await this.enqueuePrint(async () => {
       const targetPrinter = overrideConfig?.windowsPrinterName !== undefined
         ? overrideConfig.windowsPrinterName
         : (kot.kitchenStation === 'Tandoor'
@@ -262,6 +262,10 @@ export class PrinterService {
         }
       }
     });
+    if (result?.success && kot.orderId) {
+      markKotBatchAsPrinted(kot.orderId, kot.batchNumber || 1);
+    }
+    return result;
   }
 
   /**
@@ -323,7 +327,7 @@ export class PrinterService {
       }
     }
 
-    return this.enqueuePrint(async () => {
+    const result = await this.enqueuePrint(async () => {
       const targetPrinter = overrideConfig?.windowsPrinterName !== undefined
         ? overrideConfig.windowsPrinterName
         : (config.kitchenPrinterName || config.windowsPrinterName || '');
@@ -387,6 +391,7 @@ export class PrinterService {
         return { success: false, message: err?.message || 'Cancellation print failed' };
       }
     });
+    return result;
   }
 
   /**
@@ -404,7 +409,7 @@ export class PrinterService {
     isDuplicate = false,
     overrideConfig?: Partial<PrinterConfig>
   ): Promise<{ success: boolean; message?: string }> {
-    return this.enqueuePrint(async () => {
+    const result = await this.enqueuePrint(async () => {
       const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
       const frontDeskEnabled = overrideConfig?.frontDeskPrinterEnabled !== undefined
         ? Boolean(overrideConfig.frontDeskPrinterEnabled)
@@ -613,6 +618,10 @@ export class PrinterService {
         }
       }
     });
+    if (result?.success && order?.id) {
+      markBillAsPrinted(order.id, order.totalRounds || 1);
+    }
+    return result;
   }
 
   /**
@@ -623,7 +632,7 @@ export class PrinterService {
     restaurantName: string,
     overrideConfig?: Partial<PrinterConfig>
   ): Promise<{ success: boolean; message?: string }> {
-    return this.enqueuePrint(async () => {
+    const result = await this.enqueuePrint(async () => {
       const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
       const targetPrinter = overrideConfig?.windowsPrinterName !== undefined
         ? overrideConfig.windowsPrinterName
@@ -665,6 +674,7 @@ export class PrinterService {
         }
       }
     });
+    return result;
   }
 
   /**

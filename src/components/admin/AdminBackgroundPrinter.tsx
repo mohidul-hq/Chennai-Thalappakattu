@@ -2,7 +2,13 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { PrinterService } from '@/lib/printer/PrinterService';
-import { getStoredPrinterConfig } from '@/lib/printer/printerStorage';
+import {
+  getStoredPrinterConfig,
+  isKotBatchPrinted,
+  isBillPrinted,
+  LS_AUTO_PRINTED_BILL_KEY,
+  LS_AUTO_PRINTED_KOT_KEY,
+} from '@/lib/printer/printerStorage';
 import { KOTBatch } from '@/lib/printer/types';
 import {
   getOrders,
@@ -15,8 +21,6 @@ import { mergeWithOfflineOrders } from '@/lib/offline/offlineSync';
 import { getBusinessDateKey } from '@/lib/reports';
 import OutageCatchUpModal from '@/components/admin/OutageCatchUpModal';
 
-const LS_AUTO_PRINTED_BILL_KEY = 'hotel_pos_auto_printed_ids';
-const LS_AUTO_PRINTED_KOT_KEY = 'hotel_pos_auto_printed_kot_batches';
 const PREPARATION_AUTO_COMPLETE_MS = 15 * 60 * 1000; // 15 mins cooking duration
 const FAST_POLL_INTERVAL_MS = 2000; // 2s polling ensures auto-printing within 2-4 seconds (< 15s)
 
@@ -38,7 +42,7 @@ export default function AdminBackgroundPrinter() {
   const [isCatchUpModalOpen, setIsCatchUpModalOpen] = useState(false);
   const [outageDurationMs, setOutageDurationMs] = useState(0);
 
-  // Load printed IDs from localStorage on mount
+  // Load printed IDs from localStorage on mount & listen to real-time cross-tab print events
   useEffect(() => {
     try {
       const savedBills = localStorage.getItem(LS_AUTO_PRINTED_BILL_KEY);
@@ -59,6 +63,52 @@ export default function AdminBackgroundPrinter() {
       // ignore
     }
 
+    // 1. BroadcastChannel real-time sync across tabs/modals/manual actions
+    let bc: BroadcastChannel | null = null;
+    try {
+      if ('BroadcastChannel' in window) {
+        bc = new BroadcastChannel('hotel_pos_auto_print');
+        bc.onmessage = (event) => {
+          const data = event.data;
+          if (data?.type === 'KOT_PRINTED' && data.orderId) {
+            autoPrintedKotBatchesRef.current.add(`${data.orderId}_initial`);
+            autoPrintedKotBatchesRef.current.add(data.orderId);
+            if (data.batchNumber) {
+              autoPrintedKotBatchesRef.current.add(`${data.orderId}_b${data.batchNumber}`);
+              autoPrintedKotBatchesRef.current.add(`${data.orderId}-b${data.batchNumber}`);
+            }
+          } else if (data?.type === 'BILL_PRINTED' && data.orderId) {
+            autoPrintedBillIdsRef.current.add(data.orderId);
+            if (data.roundNumber) {
+              autoPrintedBillIdsRef.current.add(`${data.orderId}_r${data.roundNumber}`);
+            }
+          }
+        };
+      }
+    } catch {
+      // ignore
+    }
+
+    // 2. Storage event listener for cross-window sync
+    const handleStorageChange = (e: StorageEvent) => {
+      if (e.key === LS_AUTO_PRINTED_KOT_KEY && e.newValue) {
+        try {
+          const arr = JSON.parse(e.newValue);
+          if (Array.isArray(arr)) {
+            arr.forEach((k: string) => autoPrintedKotBatchesRef.current.add(k));
+          }
+        } catch { }
+      } else if (e.key === LS_AUTO_PRINTED_BILL_KEY && e.newValue) {
+        try {
+          const arr = JSON.parse(e.newValue);
+          if (Array.isArray(arr)) {
+            arr.forEach((id: string) => autoPrintedBillIdsRef.current.add(id));
+          }
+        } catch { }
+      }
+    };
+    window.addEventListener('storage', handleStorageChange);
+
     getSettings()
       .then((s) => {
         if (s) {
@@ -73,6 +123,11 @@ export default function AdminBackgroundPrinter() {
         }
       })
       .catch(() => {});
+
+    return () => {
+      window.removeEventListener('storage', handleStorageChange);
+      if (bc) bc.close();
+    };
   }, []);
 
   // Multi-tab atomic lock: guarantees only ONE tab prints an order even with multiple windows open
@@ -81,11 +136,14 @@ export default function AdminBackgroundPrinter() {
       const lockKey = `hotel_pos_print_lock_${channel}_${jobId}`;
       const now = Date.now();
       const existing = localStorage.getItem(lockKey);
-      if (existing && now - Number(existing) < 25000) {
-        // Another tab already claimed this print job within 25 seconds
-        return false;
+      if (existing) {
+        const val = Number(existing);
+        // If locked for 24h (already printed) or locked within 25s by another tab/manual action
+        if (val > now || now - val < 25000) {
+          return false;
+        }
       }
-      localStorage.setItem(lockKey, now.toString());
+      localStorage.setItem(lockKey, (now + 25000).toString());
       return true;
     } catch {
       return true;
@@ -299,7 +357,10 @@ export default function AdminBackgroundPrinter() {
               const isActive = order.status !== 'Completed' && order.status !== 'Cancelled';
               const isKotUnprinted =
                 (!order.kotPrintCount || order.kotPrintCount === 0) &&
-                !autoPrintedKotBatchesRef.current.has(`${order.id}_initial`);
+                !order.kotPrinted &&
+                !autoPrintedKotBatchesRef.current.has(`${order.id}_initial`) &&
+                !autoPrintedKotBatchesRef.current.has(order.id) &&
+                !isKotBatchPrinted(order.id, 1, order);
               return isCurrentShift && isActive && isKotUnprinted;
             });
 
@@ -347,7 +408,12 @@ export default function AdminBackgroundPrinter() {
               const isActive = order.status !== 'Completed' && order.status !== 'Cancelled';
               const batchNum = order.pendingKotBatch.batchNumber || 2;
               const batchKey = `${order.id}_b${batchNum}`;
-              return isActive && !autoPrintedKotBatchesRef.current.has(batchKey);
+              return (
+                isActive &&
+                !autoPrintedKotBatchesRef.current.has(batchKey) &&
+                !autoPrintedKotBatchesRef.current.has(`${order.id}-b${batchNum}`) &&
+                !isKotBatchPrinted(order.id, batchNum, order)
+              );
             });
 
             for (const order of addonKotOrders) {
@@ -419,12 +485,17 @@ export default function AdminBackgroundPrinter() {
               const isUnprinted =
                 (!order.billPrintCount || order.billPrintCount === 0) &&
                 (!order.printCount || order.printCount === 0) &&
-                !autoPrintedBillIdsRef.current.has(billPrintKey);
+                !order.billPrinted &&
+                !autoPrintedBillIdsRef.current.has(billPrintKey) &&
+                !autoPrintedBillIdsRef.current.has(order.id) &&
+                !isBillPrinted(order.id, currentRound, order);
 
               // KOT-FIRST GUARANTEE: Never print bill before KOT has been printed/confirmed!
               const isKotPrinted = Boolean(
                 (order.kotPrintCount && order.kotPrintCount > 0) ||
-                autoPrintedKotBatchesRef.current.has(`${order.id}_initial`)
+                order.kotPrinted ||
+                autoPrintedKotBatchesRef.current.has(`${order.id}_initial`) ||
+                isKotBatchPrinted(order.id, 1, order)
               );
               if (!isKotPrinted) {
                 return false;

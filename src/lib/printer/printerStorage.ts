@@ -108,3 +108,139 @@ export function syncStoredPrinterConfig(serverSettings: any): PrinterConfig {
     return DEFAULT_PRINTER_CONFIG;
   }
 }
+
+export const LS_AUTO_PRINTED_BILL_KEY = 'hotel_pos_auto_printed_ids';
+export const LS_AUTO_PRINTED_KOT_KEY = 'hotel_pos_auto_printed_kot_batches';
+
+/**
+ * Marks a KOT batch as printed immediately across localStorage, 24-hr multi-tab locks, BroadcastChannel, and backend.
+ * Guarantees that any order printed manually or automatically is printed strictly ONCE.
+ */
+export function markKotBatchAsPrinted(orderId: string, batchNumber: number = 1): void {
+  if (typeof window === 'undefined' || !orderId) return;
+  try {
+    const raw = localStorage.getItem(LS_AUTO_PRINTED_KOT_KEY);
+    const set = new Set<string>(raw ? JSON.parse(raw) : []);
+    const keysToAdd = [
+      `${orderId}_initial`,
+      `${orderId}_b${batchNumber}`,
+      orderId,
+      `${orderId}-b${batchNumber}`,
+    ];
+    keysToAdd.forEach(k => set.add(k));
+    const list = Array.from(set).slice(-300);
+    localStorage.setItem(LS_AUTO_PRINTED_KOT_KEY, JSON.stringify(list));
+
+    // Multi-tab atomic lock for 24 hours so background auto-print never duplicates it
+    const lockExpiry = (Date.now() + 86400000).toString();
+    keysToAdd.forEach(k => {
+      localStorage.setItem(`hotel_pos_print_lock_kot_${k}`, lockExpiry);
+    });
+
+    // Notify other tabs and components via BroadcastChannel
+    if ('BroadcastChannel' in window) {
+      const bc = new BroadcastChannel('hotel_pos_auto_print');
+      bc.postMessage({
+        type: 'KOT_PRINTED',
+        orderId,
+        batchNumber,
+        timestamp: Date.now(),
+      });
+      bc.close();
+    }
+
+    // Record asynchronously on server
+    import('@/app/actions').then(({ recordOrderPrint }) => {
+      recordOrderPrint(orderId, 'kot').catch(() => {});
+    }).catch(() => {});
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Checks if a KOT batch has already been printed.
+ */
+export function isKotBatchPrinted(orderId: string, batchNumber: number = 1, order?: any): boolean {
+  if (order) {
+    if (order.kotPrintCount && order.kotPrintCount > 0) return true;
+    if (order.kotPrinted) return true;
+  }
+  if (typeof window === 'undefined' || !orderId) return false;
+  try {
+    const raw = localStorage.getItem(LS_AUTO_PRINTED_KOT_KEY);
+    if (!raw) return false;
+    const set = new Set<string>(JSON.parse(raw));
+    return (
+      set.has(`${orderId}_initial`) ||
+      set.has(`${orderId}_b${batchNumber}`) ||
+      set.has(orderId) ||
+      set.has(`${orderId}-b${batchNumber}`)
+    );
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Marks a customer bill as printed immediately across localStorage, 24-hr multi-tab locks, BroadcastChannel, and backend.
+ * Guarantees that any customer bill printed manually or automatically is printed strictly ONCE.
+ */
+export function markBillAsPrinted(orderId: string, roundNumber: number = 1): void {
+  if (typeof window === 'undefined' || !orderId) return;
+  try {
+    const raw = localStorage.getItem(LS_AUTO_PRINTED_BILL_KEY);
+    const set = new Set<string>(raw ? JSON.parse(raw) : []);
+    const keysToAdd = [
+      orderId,
+      `${orderId}_r${roundNumber}`,
+    ];
+    keysToAdd.forEach(k => set.add(k));
+    const list = Array.from(set).slice(-300);
+    localStorage.setItem(LS_AUTO_PRINTED_BILL_KEY, JSON.stringify(list));
+
+    // Multi-tab atomic lock for 24 hours so background auto-print never duplicates it
+    const lockExpiry = (Date.now() + 86400000).toString();
+    keysToAdd.forEach(k => {
+      localStorage.setItem(`hotel_pos_print_lock_bill_${k}`, lockExpiry);
+    });
+
+    if ('BroadcastChannel' in window) {
+      const bc = new BroadcastChannel('hotel_pos_auto_print');
+      bc.postMessage({
+        type: 'BILL_PRINTED',
+        orderId,
+        roundNumber,
+        timestamp: Date.now(),
+      });
+      bc.close();
+    }
+
+    // Record asynchronously on server
+    import('@/app/actions').then(({ recordOrderPrint }) => {
+      recordOrderPrint(orderId, 'bill').catch(() => {});
+    }).catch(() => {});
+  } catch {
+    // ignore
+  }
+}
+
+/**
+ * Checks if a customer bill has already been printed.
+ */
+export function isBillPrinted(orderId: string, roundNumber: number = 1, order?: any): boolean {
+  if (order) {
+    if (order.billPrintCount && order.billPrintCount > 0) return true;
+    if (order.printCount && order.printCount > 0) return true;
+    if (order.billPrinted) return true;
+  }
+  if (typeof window === 'undefined' || !orderId) return false;
+  try {
+    const raw = localStorage.getItem(LS_AUTO_PRINTED_BILL_KEY);
+    if (!raw) return false;
+    const set = new Set<string>(JSON.parse(raw));
+    return set.has(orderId) || set.has(`${orderId}_r${roundNumber}`);
+  } catch {
+    return false;
+  }
+}

@@ -52,6 +52,8 @@ import {
   getStoredPrinterConfig,
   saveStoredPrinterConfig,
   syncStoredPrinterConfig,
+  markKotBatchAsPrinted,
+  markBillAsPrinted,
 } from '@/lib/printer/printerStorage';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
@@ -735,11 +737,13 @@ export default function OrdersClient({
       };
 
       const kitchenPrinter = printerConfig?.kitchenPrinterName || printerConfig?.windowsPrinterName || '';
+      markKotBatchAsPrinted(order.id, kotBatch.batchNumber || 1);
       const res = await PrinterService.printKOT(kotBatch, isDup, {
         ...printerConfig,
         windowsPrinterName: kitchenPrinter,
       });
       if (res.success) {
+        markKotBatchAsPrinted(order.id, kotBatch.batchNumber || 1);
         await recordOrderPrint(order.id, 'kot');
         const fresh = await getOrders();
         setOrders(fresh);
@@ -792,6 +796,7 @@ export default function OrdersClient({
       };
 
       const frontDeskPrinter = printerConfig?.frontDeskPrinterName || printerConfig?.windowsPrinterName || '';
+      markBillAsPrinted(order.id, totalRounds);
       const res = await PrinterService.printCustomerBill(
         normalizedOrder,
         restaurantDetails,
@@ -803,6 +808,7 @@ export default function OrdersClient({
       );
 
       if (res.success) {
+        markBillAsPrinted(order.id, totalRounds);
         await recordOrderPrint(order.id, 'bill');
         const fresh = await getOrders();
         setOrders(fresh);
@@ -898,11 +904,13 @@ export default function OrdersClient({
       const frontDeskPrinter = printerConfig?.frontDeskPrinterName || printerConfig?.windowsPrinterName || '';
 
       // 1. Send KOT to Kitchen printer
+      markKotBatchAsPrinted(order.id, kotBatch.batchNumber || 1);
       const kotRes = await PrinterService.printKOT(kotBatch, false, {
         ...printerConfig,
         windowsPrinterName: kitchenPrinter,
       });
       if (kotRes.success) {
+        markKotBatchAsPrinted(order.id, kotBatch.batchNumber || 1);
         await recordOrderPrint(order.id, 'kot');
       }
 
@@ -910,6 +918,7 @@ export default function OrdersClient({
       await new Promise(r => setTimeout(r, 1000));
 
       // 2. Send Bill to Front Desk printer
+      markBillAsPrinted(order.id, totalRounds);
       const billRes = await PrinterService.printCustomerBill(
         normalizedOrder,
         restaurantDetails,
@@ -920,6 +929,7 @@ export default function OrdersClient({
         }
       );
       if (billRes.success) {
+        markBillAsPrinted(order.id, totalRounds);
         await recordOrderPrint(order.id, 'bill');
       }
 

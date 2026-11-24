@@ -85,9 +85,13 @@ export interface OrderDocument {
   isMerged?: boolean;
   mergedIntoOrderId?: string;
   kotPrintCount?: number;
+  kotPrinted?: boolean;
+  lastKotPrintedAt?: number;
   pendingKotBatch?: any;
   printCount?: number;
   billPrintCount?: number;
+  billPrinted?: boolean;
+  lastBillPrintedAt?: number;
   businessDateKey: string;
   source?: 'pos' | 'customer' | 'online';
 }
