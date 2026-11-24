@@ -47,6 +47,7 @@ export interface OrderItem {
   isVoided?: boolean;
   addedAt?: number;
   updatedAt?: number;
+  isPromoFree?: boolean;
 }
 
 export interface OrderDocument {

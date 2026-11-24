@@ -53,3 +53,9 @@ next-env.d.ts
 website-desktop-app/dist/
 website-desktop-app/node_modules/
 scratch/
+
+# Generated media & test artifacts
+*.mp4
+*.wav
+*.mp3
+test_frame.png

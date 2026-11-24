@@ -53,6 +53,7 @@ export interface KOTItem {
   kitchen?: 'Normal' | 'Tandoor' | string;
   isVoided?: boolean;
   voidReason?: string;
+  isPromoFree?: boolean;
 }
 
 export interface KOTBatch {
@@ -88,6 +89,7 @@ export interface POSOrderItem {
   isVoided?: boolean;
   voidReason?: string;
   voidedAt?: number;
+  isPromoFree?: boolean;
 }
 
 export interface POSOrder {
@@ -124,6 +126,17 @@ export interface POSOrder {
   billPrintCount?: number;
   kotPrintCount?: number;
   idempotencyKey?: string;
+  promotion?: {
+    id: string;
+    name: string;
+    eligibleItemId: number;
+    eligibleItemName: string;
+    paidQuantity: number;
+    freeQuantity: number;
+    totalQuantity: number;
+    unitPrice: number;
+    promoDiscount: number;
+  };
   splitPayment?: {
     cashAmount: number;
     upiAmount: number;

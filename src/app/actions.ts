@@ -21,6 +21,7 @@ import {
 } from '@/lib/reports';
 import type { PaymentMethod, KOTBatch } from '@/lib/printer/types';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { calculateOpeningOffer } from '@/lib/promotion';
 
 import { isMongoConfigured, getDatabaseStorageMetrics, getMongoDb } from '@/lib/db/mongodb';
 import { createSessionToken, verifySessionToken } from '@/lib/session';
@@ -1668,6 +1669,26 @@ export async function placeOrderCore(
     });
   }
 
+  // Grand Opening Promotion: Server-side validation and atomic calculation
+  const settings = await getSettings();
+  const isOfferActive = Boolean(settings?.openingOfferEnabled ?? true);
+
+  // Clean out any client-tampered free promo items
+  const cleanLegitimateItems = sanitizedItems.filter(
+    (it: any) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
+  );
+  sanitizedItems.length = 0;
+  sanitizedItems.push(...cleanLegitimateItems);
+
+  let orderPromotion: any = undefined;
+  if (isOfferActive) {
+    const offerResult = calculateOpeningOffer(sanitizedItems, true);
+    if (offerResult.freeItems.length > 0) {
+      sanitizedItems.push(...offerResult.freeItems);
+      orderPromotion = offerResult.promotionSnapshot;
+    }
+  }
+
   // 1. Menu total is the sum of menu prices (which already include 5% GST)
   const menuTotal = sanitizedItems.reduce((acc: number, it: any) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
 
@@ -1909,6 +1930,18 @@ export async function placeOrderCore(
       activeOrderToMerge.roundOff = 0;
       activeOrderToMerge.totalAmount = Math.max(0, Math.round((mergedMenuTotalAfterDiscount + mergedPacking) * 100) / 100);
 
+      // Preserve promotional snapshot across merged rounds
+      if (orderPromotion) {
+        if (activeOrderToMerge.promotion) {
+          activeOrderToMerge.promotion.paidQuantity = (Number(activeOrderToMerge.promotion.paidQuantity) || 0) + orderPromotion.paidQuantity;
+          activeOrderToMerge.promotion.freeQuantity = (Number(activeOrderToMerge.promotion.freeQuantity) || 0) + orderPromotion.freeQuantity;
+          activeOrderToMerge.promotion.totalQuantity = (Number(activeOrderToMerge.promotion.totalQuantity) || 0) + orderPromotion.totalQuantity;
+          activeOrderToMerge.promotion.promoDiscount = (Number(activeOrderToMerge.promotion.promoDiscount) || 0) + orderPromotion.promoDiscount;
+        } else {
+          activeOrderToMerge.promotion = { ...orderPromotion };
+        }
+      }
+
       activeOrderToMerge.updatedAt = timestamp;
       activeOrderToMerge.isMerged = true;
       activeOrderToMerge.hasAddons = true;
@@ -1967,6 +2000,7 @@ export async function placeOrderCore(
           kotBatches: activeOrderToMerge.kotBatches,
           isMerged: true,
           totalRounds: nextBatchNumber,
+          promotion: activeOrderToMerge.promotion || undefined,
         },
       };
     }
@@ -2010,6 +2044,7 @@ export async function placeOrderCore(
       deviceId: cleanDeviceId || undefined,
       trackingToken,
       items: initialItemsWithBatch,
+      promotion: orderPromotion || undefined,
       subtotal,
       discountAmount,
       packingCharge,
@@ -2497,7 +2532,24 @@ export async function settleOrderPayment(
 
     if (updatedData) {
       if (Array.isArray(updatedData.items) && updatedData.items.length > 0) {
-        order.items = updatedData.items;
+        // Grand Opening Promotion: recalculate and preserve promotional free items upon settling
+        const cleanIncoming = updatedData.items.filter(
+          (it: any) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
+        );
+        const settings = await getSettings();
+        const isOfferActive = settings?.openingOfferEnabled !== false;
+        let promoResult: any = null;
+        if (isOfferActive) {
+          promoResult = calculateOpeningOffer(cleanIncoming, true);
+        }
+        const finalItems = [...cleanIncoming];
+        if (promoResult && promoResult.freeItems.length > 0) {
+          finalItems.push(...promoResult.freeItems);
+          order.promotion = promoResult.promotionSnapshot;
+        } else if (order.promotion?.id === 'opening-dum-biryani-b2g1') {
+          order.promotion = undefined;
+        }
+        order.items = finalItems;
       }
       if (typeof updatedData.subtotal === 'number' && Number.isFinite(updatedData.subtotal)) {
         order.subtotal = Math.max(0, updatedData.subtotal);
@@ -2623,12 +2675,36 @@ export async function updateRunningOrder(
     const existingItems = Array.isArray(order.items) ? order.items : [];
     const incomingItems = Array.isArray(updatedData.items) ? updatedData.items : [];
 
+    // Grand Opening Promotion: Recalculate promotion eligibility whenever an order is modified
+    const settings = await getSettings();
+    const isOfferActive = settings?.openingOfferEnabled !== false;
+
+    // Filter out client-sent or stale free promo items so calculation is strictly server-authoritative
+    const cleanIncoming = incomingItems.filter(
+      (it: any) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
+    );
+
+    let promoResult: any = null;
+    if (isOfferActive) {
+      promoResult = calculateOpeningOffer(cleanIncoming, true);
+    }
+
+    const finalIncomingItems = [...cleanIncoming];
+    if (promoResult && promoResult.freeItems.length > 0) {
+      finalIncomingItems.push(...promoResult.freeItems);
+      order.promotion = promoResult.promotionSnapshot;
+    } else {
+      if (order.promotion?.id === 'opening-dum-biryani-b2g1') {
+        order.promotion = undefined;
+      }
+    }
+
     // Detect new items or increased quantities to form the add-on KOT batch
     const newItemsForKot: any[] = [];
     const currentBatches = Array.isArray(order.kotBatches) && order.kotBatches.length > 0 ? order.kotBatches : [];
     const nextBatchNumber = currentBatches.length + 1;
 
-    for (const inc of incomingItems) {
+    for (const inc of finalIncomingItems) {
       const match = existingItems.find((e: any) =>
         (e.id !== undefined && inc.id !== undefined && e.id === inc.id) ||
         (e.name && inc.name && e.name.toLowerCase().trim() === inc.name.toLowerCase().trim() && Number(e.price) === Number(inc.price))
@@ -2671,7 +2747,7 @@ export async function updateRunningOrder(
       order.lastAddonAt = timestamp;
     }
 
-    order.items = incomingItems;
+    order.items = finalIncomingItems;
     if (typeof updatedData.subtotal === 'number') order.subtotal = updatedData.subtotal;
     if (typeof updatedData.discountAmount === 'number') order.discountAmount = updatedData.discountAmount;
     if (typeof updatedData.packingCharge === 'number') order.packingCharge = updatedData.packingCharge;
@@ -4090,4 +4166,4 @@ export async function getDatabaseMetricsAction() {
 export async function triggerDatabaseRetentionAction(forceCheck = false) {
   await assertAdminSession();
   return await runMongoRetentionCheck(getActiveOutletId(), forceCheck);
-}
+}

@@ -581,6 +581,7 @@ export default function POSClient({
   const defaultPaymentMode = (activeSettings?.pos?.defaultPaymentMode as PaymentMethod) || 'Cash';
   const defaultTaxEnabled = activeSettings?.pos?.defaultTaxEnabled ?? true;
   const taxRatePercent = Number(activeSettings?.pos?.taxRate ?? 5);
+  const isOfferActive = activeSettings?.openingOfferEnabled !== false;
 
   const router = useRouter();
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -1104,6 +1105,12 @@ export default function POSClient({
     setOrderType(type);
     if (type === 'Takeaway') {
       setTableNumber('Takeaway');
+      // Reset cart clean for fresh takeaway order
+      clearCart();
+      setCustomerName('');
+      setCustomerPhone('');
+      setSuccessToast('Switched to Takeaway — Cart reset');
+      setTimeout(() => setSuccessToast(''), 1500);
       try {
         const { getNextTakeawayTokenNumber } = await import('@/app/actions');
         const next = await getNextTakeawayTokenNumber();
@@ -1111,8 +1118,9 @@ export default function POSClient({
           setTakeawayToken(next);
         }
       } catch { }
-    } else if (tableNumber === 'Takeaway') {
-      setTableNumber('1');
+    } else {
+      const targetTable = (tableNumber && tableNumber !== 'Takeaway') ? tableNumber : (tableList[0] || '1');
+      handleSelectTable(targetTable);
     }
   };
 
@@ -1258,6 +1266,36 @@ export default function POSClient({
 
   // Fast keyboard navigation inside POS food search
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    // 0. Alt+ArrowLeft / Alt+ArrowRight or empty search Left / Right arrow keys switch tables/takeaway effortlessly
+    if (e.altKey && (e.key === 'ArrowRight' || e.key === ']')) {
+      e.preventDefault();
+      e.stopPropagation();
+      changeTableByDelta(1);
+      return;
+    }
+    if (e.altKey && (e.key === 'ArrowLeft' || e.key === '[')) {
+      e.preventDefault();
+      e.stopPropagation();
+      changeTableByDelta(-1);
+      return;
+    }
+
+    // When food search query is empty, Left / Right arrow keys cycle tables effortlessly
+    if (!searchQuery.trim()) {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        e.stopPropagation();
+        changeTableByDelta(1);
+        return;
+      }
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        e.stopPropagation();
+        changeTableByDelta(-1);
+        return;
+      }
+    }
+
     if (e.key === 'ArrowDown') {
       e.preventDefault();
       if (filteredItems.length > 0) {
@@ -1500,8 +1538,8 @@ export default function POSClient({
       setTableNumber(cleanT || String(order.tableNumber));
     }
     setCart(consolidateOrderItems(order.items || []));
-    if (order.customerName) setCustomerName(order.customerName);
-    if (order.customerPhone) setCustomerPhone(order.customerPhone);
+    setCustomerName(order.customerName || '');
+    setCustomerPhone(order.customerPhone || '');
     setWaiterName(order.waiterName || '');
     setSettlingOrderId(order.id);
     setIsNewClientMode(false);
@@ -1533,16 +1571,12 @@ export default function POSClient({
         setTimeout(() => setSuccessToast(''), 3000);
       }
     } else {
-      setWaiterName('');
-      // Switching to an Available table:
-      // If cashier was viewing a loaded settled/existing order, reset it
-      if (settlingOrderId) {
-        clearCart();
-        setCustomerName('');
-      } else {
-        // If cashier was already selecting new dishes, preserve the draft items and just assign the table
-        setCustomerName('');
-      }
+      // Switching to an Available table: reset cart completely clean so no previous table items leak over
+      clearCart();
+      setCustomerName('');
+      setCustomerPhone('');
+      setSuccessToast(`Table T${cleanT || t} (Available) — Cart reset`);
+      setTimeout(() => setSuccessToast(''), 1500);
     }
     playAudioFeedback('add');
   };
@@ -1914,6 +1948,26 @@ export default function POSClient({
         ? (takeawayToken.trim() ? ('Takeaway #' + takeawayToken.trim()) : 'Takeaway')
         : (tableNumber.trim() ? (tableNumber.trim().toUpperCase().startsWith('T') ? tableNumber.trim().toUpperCase() : ('T' + tableNumber.trim())) : 'T1');
 
+      // Include promotional free item in POS items payload if eligible
+      const posItems = [...cart];
+      if (isOfferActive) {
+        const dItem = cart.find(c => Number(c.id) === 10 || c.name?.trim().toLowerCase() === 'chicken dum biryani');
+        const dQty = dItem ? Number(dItem.quantity) || 0 : 0;
+        const fQty = Math.floor(dQty / 2);
+        if (fQty > 0) {
+          posItems.push({
+            id: 10,
+            name: 'Chicken Dum Biryani (FREE PROMO)',
+            price: 0,
+            quantity: fQty,
+            dietary: 'Non-Veg',
+            kitchen: 'Normal',
+            isPromoFree: true,
+            notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+          });
+        }
+      }
+
       const orderPayload = {
         invoiceNo,
         tableNumber: finalTableNumber,
@@ -1922,7 +1976,7 @@ export default function POSClient({
         customerName: customerName.trim() || undefined,
         customerPhone: customerPhone.trim() || undefined,
         waiterName: waiterName.trim() || undefined,
-        items: cart,
+        items: posItems,
         subtotal,
         discountAmount,
         discountPercent: discountType === 'percent' ? discountValue : undefined,
@@ -1951,7 +2005,7 @@ export default function POSClient({
           if (settlingOrderId) {
             if (status === 'Completed') {
               const settleRes = await settleOrderPayment(settlingOrderId, selectedPayMode, splitData, invoiceNo, {
-                items: cart,
+                items: posItems,
                 subtotal,
                 discountAmount,
                 packingCharge,
@@ -1964,7 +2018,7 @@ export default function POSClient({
               if (settleRes && settleRes.success && settleRes.order) {
                 placedOrder = {
                   ...settleRes.order,
-                  items: cart,
+                  items: settleRes.order.items || posItems,
                   subtotal,
                   discountAmount,
                   packingCharge,
@@ -1980,7 +2034,7 @@ export default function POSClient({
               }
             } else {
               const updateRes = await updateRunningOrder(settlingOrderId, {
-                items: cart,
+                items: posItems,
                 subtotal,
                 discountAmount,
                 packingCharge,
@@ -1993,7 +2047,7 @@ export default function POSClient({
               if (updateRes && updateRes.success && updateRes.order) {
                 placedOrder = {
                   ...updateRes.order,
-                  items: cart,
+                  items: updateRes.order.items || posItems,
                   subtotal,
                   discountAmount,
                   packingCharge,
@@ -2015,7 +2069,11 @@ export default function POSClient({
               new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Network timeout')), 12000)),
             ]);
             if (res && res.success && 'orderId' in res) {
-              placedOrder = { ...orderPayload, id: (res as any).orderId };
+              placedOrder = {
+                ...(res.order || orderPayload),
+                id: (res as any).orderId,
+                items: res.order?.items || posItems,
+              };
             } else {
               isPlacedOffline = true;
             }
@@ -2218,45 +2276,40 @@ export default function POSClient({
   const changeTableByDelta = (delta: number) => {
     if (tableList.length === 0) return;
 
+    // Ordered continuous sequence of slots: [T1, T2, ..., Tn, 'Takeaway']
+    const allSlots = [...tableList, 'Takeaway'];
+
+    let currentIndex = -1;
     if (orderType === 'Takeaway') {
-      setOrderType('Dine-In');
-      const target = delta > 0 ? tableList[0] : tableList[tableList.length - 1];
-      handleSelectTable(target);
+      currentIndex = allSlots.length - 1;
+    } else {
+      const cleanCurrent = normalizeTableNumber(tableNumber);
+      currentIndex = tableList.findIndex(t => normalizeTableNumber(t) === cleanCurrent);
+      if (currentIndex === -1) currentIndex = 0;
+    }
+
+    const nextIndex = (currentIndex + delta + allSlots.length) % allSlots.length;
+    const targetSlot = allSlots[nextIndex];
+
+    if (targetSlot === 'Takeaway') {
+      handleOrderTypeChange('Takeaway');
       setTimeout(() => {
-        document.getElementById(`table-btn-${target}`)?.scrollIntoView({
+        document.getElementById('takeaway-toggle-btn')?.scrollIntoView({
           behavior: 'smooth',
           block: 'nearest',
           inline: 'center',
         });
       }, 30);
-      return;
-    }
-
-    const cleanCurrent = normalizeTableNumber(tableNumber);
-    const currentIndex = tableList.findIndex(t => normalizeTableNumber(t) === cleanCurrent);
-    let nextIndex: number;
-
-    if (currentIndex === -1) {
-      nextIndex = delta > 0 ? 0 : tableList.length - 1;
     } else {
-      nextIndex = currentIndex + delta;
-      if (nextIndex < 0) {
-        nextIndex = tableList.length - 1; // loop around
-      } else if (nextIndex >= tableList.length) {
-        nextIndex = 0; // loop around
-      }
+      handleSelectTable(targetSlot);
+      setTimeout(() => {
+        document.getElementById(`table-btn-${targetSlot}`)?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'nearest',
+          inline: 'center',
+        });
+      }, 30);
     }
-
-    const newTable = tableList[nextIndex];
-    handleSelectTable(newTable);
-
-    setTimeout(() => {
-      document.getElementById(`table-btn-${newTable}`)?.scrollIntoView({
-        behavior: 'smooth',
-        block: 'nearest',
-        inline: 'center',
-      });
-    }, 30);
   };
 
   // Comprehensive keyboard-only navigation for zero-mouse operations
@@ -2651,9 +2704,10 @@ export default function POSClient({
           {/* Order Type Toggle (Dine-In vs Takeaway) */}
           <div className="flex bg-muted p-1 rounded-lg border border-border/60 shrink-0">
             <button
+              id="dinein-toggle-btn"
               onClick={() => handleOrderTypeChange('Dine-In')}
               className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${orderType === 'Dine-In'
-                  ? 'bg-card text-foreground shadow-xs font-bold'
+                  ? 'bg-card text-foreground shadow-xs font-bold ring-2 ring-primary ring-offset-2 dark:ring-offset-slate-900'
                   : 'text-muted-foreground hover:text-foreground'
                 }`}
             >
@@ -2661,9 +2715,10 @@ export default function POSClient({
               <span>Dine-In</span>
             </button>
             <button
+              id="takeaway-toggle-btn"
               onClick={() => handleOrderTypeChange('Takeaway')}
               className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${orderType === 'Takeaway'
-                  ? 'bg-card text-foreground shadow-xs font-bold'
+                  ? 'bg-card text-foreground shadow-xs font-bold ring-2 ring-amber-500 ring-offset-2 dark:ring-offset-slate-900'
                   : 'text-muted-foreground hover:text-foreground'
                 }`}
             >
@@ -2733,7 +2788,13 @@ export default function POSClient({
                   setTableNumber(val || e.target.value);
                 }}
                 onKeyDown={e => {
-                  if (e.key === 'Enter') {
+                  if (e.key === 'ArrowRight' || e.key === 'ArrowUp' || (e.altKey && e.key === 'ArrowRight')) {
+                    e.preventDefault();
+                    changeTableByDelta(1);
+                  } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown' || (e.altKey && e.key === 'ArrowLeft')) {
+                    e.preventDefault();
+                    changeTableByDelta(-1);
+                  } else if (e.key === 'Enter') {
                     e.preventDefault();
                     searchInputRef.current?.focus();
                     searchInputRef.current?.select();
@@ -2769,7 +2830,13 @@ export default function POSClient({
                   value={takeawayToken}
                   onChange={e => setTakeawayToken(e.target.value)}
                   onKeyDown={e => {
-                    if (e.key === 'Enter') {
+                    if (e.key === 'ArrowRight' || e.key === 'ArrowUp' || (e.altKey && e.key === 'ArrowRight')) {
+                      e.preventDefault();
+                      changeTableByDelta(1);
+                    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown' || (e.altKey && e.key === 'ArrowLeft')) {
+                      e.preventDefault();
+                      changeTableByDelta(-1);
+                    } else if (e.key === 'Enter') {
                       e.preventDefault();
                       searchInputRef.current?.focus();
                       searchInputRef.current?.select();
@@ -3263,6 +3330,11 @@ export default function POSClient({
                             <span className="text-[10px]">{isVeg ? 'Veg' : 'Non-Veg'}</span>
                           </div>
                           <div className="flex items-center gap-1">
+                            {isOfferActive && (Number(item.id) === 10 || item.name?.trim().toLowerCase() === 'chicken dum biryani') && (
+                              <span className="font-bold text-[9px] px-1.5 py-0.2 rounded bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-2xs animate-pulse">
+                                🎁 B2G1
+                              </span>
+                            )}
                             {searchQuery.trim().length > 0 && filteredItems.length > 1 && idx < 9 && (
                               <span
                                 className={`font-mono text-[9px] font-bold px-1.5 py-0.2 rounded transition-colors ${
@@ -3615,6 +3687,25 @@ export default function POSClient({
                 </div>
               ))
             )}
+            {isOfferActive && (() => {
+              const dumBiryaniCart = cart.find(c => Number(c.id) === 10 || c.name?.trim().toLowerCase() === 'chicken dum biryani');
+              const dQty = dumBiryaniCart ? Number(dumBiryaniCart.quantity) || 0 : 0;
+              const fQty = Math.floor(dQty / 2);
+              if (fQty <= 0) return null;
+              return (
+                <div className="mx-2 my-1.5 p-2 bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-emerald-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="text-sm">🎁</span>
+                    <span className="font-bold text-amber-800 dark:text-amber-300">
+                      Opening Offer: +{fQty} Free Biryani included
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 font-bold">
+                    Kitchen cooks {dQty + fQty} plates
+                  </span>
+                </div>
+              );
+            })()}
           </div>
 
           {/* Ultra-Compact Unified Summary: Payable & Discount in One Space-Saving Row */}
@@ -3907,6 +3998,9 @@ export default function POSClient({
           </span>
           <span className="px-1.5 py-0.5 rounded bg-muted/60 border border-border/60 text-muted-foreground font-mono text-[10px] shrink-0" title="+ or - when search is empty changes last item quantity">
             <span className="text-foreground font-semibold">+ / -</span> Adjust
+          </span>
+          <span className="px-1.5 py-0.5 rounded bg-muted/60 border border-border/60 text-muted-foreground font-mono text-[10px] shrink-0" title="Arrow keys (← / →) cycle tables and takeaway with automatic cart reset">
+            <span className="text-foreground font-semibold">← / →</span> Switch Tables
           </span>
           <button
             type="button"

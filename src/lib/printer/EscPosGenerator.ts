@@ -145,7 +145,7 @@ export class EscPosGenerator {
         this.line(`Guest: ${kot.customerName}`);
       }
     }
-    
+
     // Moderately Sized Table Number (Double-height, readable without wasting paper)
     this.align('center');
     this.doubleHeight(true).bold(true);
@@ -227,7 +227,25 @@ export class EscPosGenerator {
     this.line(this.formatter.divider('-'));
     this.bold(true).line(isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE').bold(false);
 
-    const activeBillItems = (order.items || []).filter(item => !item.isVoided);
+    const activeBillItems = [...(order.items || [])].filter(item => !item.isVoided);
+
+    // Ensure promotional free items from confirmed promotion snapshot are always present on the bill
+    if (order.promotion && Number(order.promotion.freeQuantity) > 0) {
+      const hasPromoItem = activeBillItems.some(
+        it => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
+      );
+      if (!hasPromoItem) {
+        activeBillItems.push({
+          id: order.promotion.eligibleItemId || 10,
+          name: `${order.promotion.eligibleItemName || 'Chicken Dum Biryani'} (FREE PROMO)`,
+          price: 0,
+          quantity: Number(order.promotion.freeQuantity),
+          isPromoFree: true,
+          notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+        } as any);
+      }
+    }
+
     const isMergedBill = Boolean(
       order.isMerged ||
       (Array.isArray(order.kotBatches) && order.kotBatches.length > 1) ||
@@ -260,9 +278,9 @@ export class EscPosGenerator {
     } else {
       this.line(this.formatter.leftRight(`Order ID: ${order.id}`, `${dateLabel} ${timeLabel}`));
     }
-    
-    const tableLabel = order.tableNumber.toLowerCase().includes('takeaway') 
-      ? (order.tokenNumber ? `Type: Takeaway (#${order.tokenNumber})` : 'Type: Takeaway') 
+
+    const tableLabel = order.tableNumber.toLowerCase().includes('takeaway')
+      ? (order.tokenNumber ? `Type: Takeaway (#${order.tokenNumber})` : 'Type: Takeaway')
       : `Table: ${order.tableNumber}`;
     const waiterLabel = order.waiterName ? `Waiter: ${order.waiterName}` : '';
     this.line(this.formatter.leftRight(tableLabel, waiterLabel));
@@ -270,18 +288,20 @@ export class EscPosGenerator {
       this.line(`Cust: ${order.customerName}`);
     }
 
-    const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
+    const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number; isPromoFree?: boolean }>();
     for (const item of activeBillItems) {
       const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
       const existing = consolidatedMap.get(key);
       if (existing) {
         existing.quantity += (Number(item.quantity) || 1);
+        if (item.isPromoFree) existing.isPromoFree = true;
       } else {
         consolidatedMap.set(key, {
           id: item.id,
           name: item.name,
           quantity: Number(item.quantity) || 1,
           price: Number(item.price) || 0,
+          isPromoFree: Boolean(item.isPromoFree),
         });
       }
     }
@@ -335,8 +355,8 @@ export class EscPosGenerator {
     const packingCharge = (order.packingCharge !== undefined && order.packingCharge !== null)
       ? Number(order.packingCharge)
       : (String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway'
-          ? Math.round((Math.max(0, menuSum - discount) * 0.05) * 100) / 100
-          : 0);
+        ? Math.round((Math.max(0, menuSum - discount) * 0.05) * 100) / 100
+        : 0);
 
     const expectedGrandTotal = Math.max(0, Math.round((menuSum - discount + packingCharge) * 100) / 100);
     const finalGrandTotal = (order.totalAmount !== undefined && order.totalAmount !== null && Number(order.totalAmount) > 0)
@@ -382,6 +402,14 @@ export class EscPosGenerator {
     this.bold(true).doubleHeight(true);
     this.line(this.formatter.leftRight('NET TOTAL:', `Rs.${finalGrandTotal.toFixed(2)}`));
     this.doubleHeight(false).bold(false);
+
+    if ((order as any).promotion && (order as any).promotion.promoDiscount > 0) {
+      this.line(this.formatter.divider('-'));
+      this.bold(true);
+      this.line(this.formatter.center(`YOU SAVED Rs.${Number((order as any).promotion.promoDiscount).toFixed(2)}!`));
+      this.line(this.formatter.center('Grand Opening: Buy 2 Get 1 FREE'));
+      this.bold(false);
+    }
 
     this.line(this.formatter.divider('-'));
 

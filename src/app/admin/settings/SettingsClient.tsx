@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Store, MapPin, Users, User, UserCheck, X, Plus, Phone, FileText, FileSpreadsheet, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, Flame, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
+import { Save, Gift, Sparkles, Store, MapPin, Users, User, UserCheck, X, Plus, Phone, FileText, FileSpreadsheet, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, Flame, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword, getDatabaseMetricsAction, triggerDatabaseRetentionAction, resetInvoiceSequence } from '@/app/actions';
 import { saveStoredPrinterConfig, getStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
@@ -120,6 +120,19 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [mapUrl, setMapUrl] = useState(settings.mapUrl || '');
   const [gstin, setGstin] = useState(settings.gstin || '');
   const [fssai, setFssai] = useState(settings.fssai || '');
+  const [openingOfferEnabled, setOpeningOfferEnabled] = useState<boolean>(settings.openingOfferEnabled ?? true);
+  const [offerSaveFeedback, setOfferSaveFeedback] = useState<string>('');
+
+  const handleToggleOpeningOffer = async (enabled: boolean) => {
+    setOpeningOfferEnabled(enabled);
+    try {
+      await updateSettings({ openingOfferEnabled: enabled });
+      setOfferSaveFeedback(enabled ? 'Offer activated!' : 'Offer turned off');
+      setTimeout(() => setOfferSaveFeedback(''), 3000);
+    } catch (err) {
+      console.error('Failed to toggle opening offer:', err);
+    }
+  };
   const [printerPaperWidth, setPrinterPaperWidth] = useState<'58mm' | '80mm'>(settings.printer?.paperWidth || '80mm');
   const [kitchenPrinterEnabled, setKitchenPrinterEnabled] = useState<boolean>(settings.printer?.kitchenPrinterEnabled ?? true);
   const [kitchenAutoPrint, setKitchenAutoPrint] = useState<boolean>(settings.printer?.autoPrintKot ?? false);
@@ -705,6 +718,60 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       </div>
 
       <div className="flex flex-col gap-6">
+        {/* Grand Opening Offer Control Banner */}
+        <section className="bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-rose-500/10 border-2 border-orange-500/30 rounded-2xl shadow-xs overflow-hidden">
+          <div className="p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-start gap-3.5">
+              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#FF5722] to-[#E63946] text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Gift className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h2 className="font-extrabold text-base sm:text-lg text-foreground tracking-tight">
+                    Grand Opening Offer: Buy 2 Get 1 FREE
+                  </h2>
+                  <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider ${
+                    openingOfferEnabled 
+                      ? 'bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                      : 'bg-muted text-muted-foreground border border-border'
+                  }`}>
+                    {openingOfferEnabled ? 'Active for Opening Day' : 'Offer Inactive'}
+                  </span>
+                </div>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed max-w-xl">
+                  Eligible dish: <strong>Chicken Dum Biryani (Single Portion - ₹180)</strong>. Buy 2 get 1 Free, Buy 4 get 2 Free, Buy 5 get 2 Free. Backend calculates and enforces quantities atomically across Customer Menu, Cart, POS, KOT, and Invoices.
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+              {offerSaveFeedback && (
+                <span className="text-xs font-bold text-emerald-600 dark:text-emerald-400 animate-in fade-in">
+                  ✓ {offerSaveFeedback}
+                </span>
+              )}
+              <span className="text-xs font-semibold text-muted-foreground">
+                {openingOfferEnabled ? 'Offer ON' : 'Offer OFF'}
+              </span>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={openingOfferEnabled}
+                onClick={() => handleToggleOpeningOffer(!openingOfferEnabled)}
+                className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-[#FF5722] focus:ring-offset-2 ${
+                  openingOfferEnabled ? 'bg-gradient-to-r from-[#FF5722] to-[#E63946]' : 'bg-muted'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-lg ring-0 transition duration-200 ease-in-out ${
+                    openingOfferEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+        </section>
+
         {(activeSettingsTab === 'all' || activeSettingsTab === 'profile') && (
           <>
             <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden">

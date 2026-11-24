@@ -3379,7 +3379,7 @@
       "paperWidth": "80mm",
       "autoPrintKot": false,
       "autoPrintTandoor": false,
-      "autoPrintFrontDesk": true,
+      "autoPrintFrontDesk": false,
       "autoBillDelayMinutes": 1,
       "frontDeskPrintMode": "bill_only",
       "kitchenPrinterName": "",
@@ -3403,6 +3403,7 @@
       ]
     },
     "showPopularDishes": true,
-    "tagline": "Delighting Our Guest With The True Taste Of Biryani"
+    "tagline": "Delighting Our Guest With The True Taste Of Biryani",
+    "openingOfferEnabled": true
   }
 }
