@@ -326,41 +326,6 @@ export default function MenuClient({
   const [cartBounce, setCartBounce] = useState(false);
   const categoryScrollRef = useRef<HTMLDivElement>(null);
 
-  // Scroll behavior: hide top branding & call/track header on scroll down to maximize dish viewing area
-  const [isHeaderVisible, setIsHeaderVisible] = useState(true);
-  const lastScrollYRef = useRef(0);
-
-  useEffect(() => {
-    let ticking = false;
-
-    const handleScroll = () => {
-      if (!ticking) {
-        window.requestAnimationFrame(() => {
-          const currentScrollY = window.scrollY;
-          const diff = currentScrollY - lastScrollYRef.current;
-
-          // At top of page, always show header
-          if (currentScrollY <= 25) {
-            setIsHeaderVisible(true);
-          } else if (diff > 8 && currentScrollY > 40) {
-            // Scrolling down past threshold -> hide header to maximize food space
-            setIsHeaderVisible(false);
-          } else if (diff < -12) {
-            // Scrolling up -> smoothly reveal header
-            setIsHeaderVisible(true);
-          }
-
-          lastScrollYRef.current = currentScrollY;
-          ticking = false;
-        });
-        ticking = true;
-      }
-    };
-
-    window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
   // Cart state
   const searchParams = useSearchParams();
   const _urlTable = searchParams.get('table')?.trim() || '';
@@ -905,14 +870,8 @@ export default function MenuClient({
 
         {/* Sticky Header & Search Navigation Container */}
         <div className="sticky top-0 z-40 w-full">
-          {/* Top Branding Header: Smoothly collapses/hides on scroll down to maximize dish browsing space */}
-          <header
-            className={`flex items-center justify-between bg-white/95 dark:bg-[#141416]/95 backdrop-blur-md border-border/80 transition-all duration-300 ease-in-out overflow-hidden ${
-              isHeaderVisible
-                ? 'max-h-20 py-3.5 px-4 border-b opacity-100 translate-y-0'
-                : 'max-h-0 py-0 px-4 border-b-0 opacity-0 -translate-y-2 pointer-events-none'
-            }`}
-          >
+          {/* Top Branding Header: Stable, always visible, no up/down jumping */}
+          <header className="flex items-center justify-between py-2.5 px-4 bg-white/95 dark:bg-[#141416]/95 backdrop-blur-md border-b border-border/80">
             <Link href="/" className="flex items-center gap-2.5 hover:opacity-85 transition-opacity min-w-0">
               <div className="w-10 h-10 rounded-xl overflow-hidden border border-border/80 shadow-xs bg-white dark:bg-[#18181b] shrink-0 flex items-center justify-center p-0.5">
                 <img
@@ -939,7 +898,7 @@ export default function MenuClient({
                     triggerHaptic(12);
                     setIsTrackerOpen(true);
                   }}
-                  className={`flex items-center gap-1.5 border rounded-full text-[11px] font-bold px-3 py-2 active:scale-95 transition-all shadow-xs shrink-0 cursor-pointer tap-target-44 ${
+                  className={`flex items-center gap-1.5 border rounded-full text-[11px] font-bold px-3 py-1.5 active:scale-95 transition-all shadow-xs shrink-0 cursor-pointer tap-target-44 ${
                     activeOrderData?.status === 'Cancelled'
                       ? 'bg-rose-500/15 border-rose-500/40 text-rose-700 dark:text-rose-300'
                       : 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300 animate-pulse'
@@ -964,7 +923,7 @@ export default function MenuClient({
               ) : (
                 <Link
                   href="/order-status"
-                  className="flex items-center gap-1.5 bg-muted/70 hover:bg-muted border border-border text-foreground rounded-full text-[11px] font-bold px-3 py-2 active:scale-95 transition-all shrink-0 tap-target-44"
+                  className="flex items-center gap-1.5 bg-muted/70 hover:bg-muted border border-border text-foreground rounded-full text-[11px] font-bold px-3 py-1.5 active:scale-95 transition-all shrink-0 tap-target-44"
                   title="Track order status"
                 >
                   <Clock className="w-4 h-4 text-[#FF5722]" />
@@ -974,7 +933,7 @@ export default function MenuClient({
 
               <a
                 href={`tel:${settings.phone?.replace(/\s+/g, '') || '+919531976493'}`}
-                className="flex items-center gap-1.5 bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white rounded-full text-[11px] font-bold px-3.5 py-2 hover:opacity-95 active:scale-95 transition-all shadow-xs shadow-orange-500/25 shrink-0 tap-target-44"
+                className="flex items-center gap-1.5 bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white rounded-full text-[11px] font-bold px-3.5 py-1.5 hover:opacity-95 active:scale-95 transition-all shadow-xs shadow-orange-500/25 shrink-0 tap-target-44"
               >
                 <Phone className="w-3.5 h-3.5 stroke-[2.2]" />
                 <span>Call</span>
