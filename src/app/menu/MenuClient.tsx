@@ -124,8 +124,8 @@ function PriceTag({ price, size = 'md' }: { price: number; size?: 'sm' | 'md' | 
 function getSocialBadge(item: any, isOfferActive = true) {
   if (isOfferActive && (Number(item.id) === 10 || item.name?.trim().toLowerCase() === 'chicken dum biryani')) {
     return {
-      text: '🎁 BUY 2 GET 1 FREE',
-      badgeClass: 'bg-gradient-to-r from-amber-500 to-orange-600 text-white font-black animate-pulse shadow-xs',
+      text: 'BUY 2 GET 1 FREE',
+      badgeClass: 'bg-emerald-700 text-white font-black',
     };
   }
   if (item.isSpecial) {
@@ -138,18 +138,6 @@ function getSocialBadge(item: any, isOfferActive = true) {
     return {
       text: 'Bestseller',
       badgeClass: 'bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white',
-    };
-  }
-  if (item.id % 6 === 0) {
-    return {
-      text: 'Most Ordered',
-      badgeClass: 'bg-emerald-600/95 text-white',
-    };
-  }
-  if (item.id % 8 === 0) {
-    return {
-      text: 'Limited Qty',
-      badgeClass: 'bg-rose-600/95 text-white',
     };
   }
   return null;
@@ -376,6 +364,9 @@ export default function MenuClient({
   );
   const dumBiryaniPaidQty = dumBiryaniCartItem ? Number(dumBiryaniCartItem.quantity) || 0 : 0;
   const freePromoQty = isOfferActive ? Math.floor(dumBiryaniPaidQty / 2) : 0;
+  // Derive actual unit price from cart item (never hardcode)
+  const dumBiryaniUnitPrice = dumBiryaniCartItem ? Number(dumBiryaniCartItem.price) || 180 : 180;
+  const promoSavingsAmount = freePromoQty * dumBiryaniUnitPrice;
 
   // Haptic feedback trigger for tactile confirmation on mobile devices
   const triggerHaptic = (duration = 15) => {
@@ -1137,22 +1128,21 @@ export default function MenuClient({
 
         {/* Grand Opening Celebration Banner */}
         {isOfferActive && (
-          <div className="mx-4 mt-3 mb-1 p-3.5 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white rounded-2xl shadow-sm border border-amber-300/40 relative overflow-hidden">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-xl bg-white/20 backdrop-blur-xs flex items-center justify-center shrink-0 text-xl shadow-inner">
-                🎁
+          <div className="mx-4 mt-3 mb-1 overflow-hidden rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-[#141416] shadow-xs">
+            <div className="bg-emerald-700 px-4 py-2 flex items-center gap-2">
+              <Gift className="w-4 h-4 text-white shrink-0" />
+              <span className="text-[11px] font-black text-white uppercase tracking-widest">Grand Opening Offer</span>
+            </div>
+            <div className="px-4 py-3 flex items-center gap-3">
+              <div className="shrink-0 w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 flex items-center justify-center border border-emerald-200 dark:border-emerald-800/50">
+                <Gift className="w-4.5 h-4.5 text-emerald-700 dark:text-emerald-400" />
               </div>
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <span className="text-[10px] font-black uppercase tracking-wider bg-white text-orange-600 px-2 py-0.5 rounded-full shadow-2xs">
-                    Grand Opening Day Special
-                  </span>
-                </div>
-                <h3 className="font-black text-sm tracking-tight leading-snug mt-1 text-white">
-                  Buy 2 Chicken Dum Biryani, Get 1 FREE!
-                </h3>
-                <p className="text-[11px] text-white/95 leading-tight mt-0.5 font-medium">
-                  Order 2 plates and our kitchen automatically prepares 3 plates for you!
+                <p className="font-black text-[14px] text-foreground leading-tight">
+                  Buy 2 Chicken Dum Biryani — Get 1 <span className="text-emerald-700 dark:text-emerald-400">FREE</span>
+                </p>
+                <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                  Add 2 plates and a third is prepared at no charge.
                 </p>
               </div>
             </div>
@@ -1956,21 +1946,20 @@ export default function MenuClient({
 
                 {/* Grand Opening Promo Banner inside Checkout */}
                 {freePromoQty > 0 && (
-                  <div className="bg-gradient-to-r from-amber-500/15 via-orange-500/15 to-emerald-500/15 border border-amber-500/30 rounded-2xl p-3 mb-3 flex items-start gap-2.5">
-                    <div className="p-1.5 bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded-xl shrink-0 mt-0.5 text-base">
-                      🎉
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className="font-black text-xs text-amber-800 dark:text-amber-300">
-                          Grand Opening Offer Applied!
-                        </span>
-                        <span className="text-[10px] bg-emerald-600 text-white font-bold px-1.5 py-0.2 rounded-full font-mono">
-                          SAVED ₹{freePromoQty * 180}
-                        </span>
+                  <div className="border border-emerald-200 dark:border-emerald-800/60 rounded-xl overflow-hidden mb-3">
+                    <div className="bg-emerald-700 px-3 py-1.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <Gift className="w-3.5 h-3.5 text-white shrink-0" />
+                        <span className="text-[11px] font-black text-white uppercase tracking-widest">Grand Opening Offer Applied</span>
                       </div>
-                      <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
-                        You qualify for <strong>+{freePromoQty} FREE</strong> Chicken Dum Biryani! Total <strong>{dumBiryaniPaidQty + freePromoQty} plates</strong> will be prepared for the price of {dumBiryaniPaidQty}.
+                      <span className="text-[11px] font-black text-emerald-100 font-mono bg-emerald-800/50 px-2 py-0.5 rounded">
+                        SAVE ₹{promoSavingsAmount}
+                      </span>
+                    </div>
+                    <div className="bg-emerald-50 dark:bg-emerald-950/20 px-3 py-2.5">
+                      <p className="text-[12px] text-emerald-800 dark:text-emerald-300 font-semibold leading-snug">
+                        You get <strong className="font-black">+{freePromoQty} FREE</strong> {freePromoQty === 1 ? 'plate' : 'plates'} of Chicken Dum Biryani.{' '}
+                        Total <strong className="font-black">{dumBiryaniPaidQty + freePromoQty} plates</strong> for the price of {dumBiryaniPaidQty}.
                       </p>
                     </div>
                   </div>
@@ -1978,11 +1967,13 @@ export default function MenuClient({
 
                 {/* Upsell nudge when odd number of biryanis */}
                 {isOfferActive && dumBiryaniPaidQty > 0 && dumBiryaniPaidQty % 2 === 1 && (
-                  <div className="bg-orange-500/10 border border-orange-500/30 rounded-xl p-2.5 mb-3 flex items-center justify-between gap-2">
+                  <div className="border border-orange-200 dark:border-orange-800/40 bg-orange-50 dark:bg-orange-950/20 rounded-xl p-3 mb-3 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="text-base shrink-0">💡</span>
+                      <div className="w-5 h-5 rounded-full bg-orange-100 dark:bg-orange-900/40 border border-orange-300 dark:border-orange-700 flex items-center justify-center shrink-0">
+                        <Plus className="w-3 h-3 text-orange-600 dark:text-orange-400 stroke-[2.5]" />
+                      </div>
                       <p className="text-xs text-foreground font-medium leading-tight">
-                        Add <strong>1 more</strong> Chicken Dum Biryani to get <strong>1 FREE</strong> plate!
+                        Add <strong>1 more</strong> Chicken Dum Biryani to get <strong>1 FREE</strong> plate
                       </p>
                     </div>
                     <button
@@ -1991,7 +1982,7 @@ export default function MenuClient({
                         const bItem = items.find((i: any) => Number(i.id) === 10) || dumBiryaniCartItem;
                         if (bItem) addToCart(bItem);
                       }}
-                      className="px-2.5 py-1 rounded-lg bg-[#FF5722] hover:bg-[#e64a19] text-white font-bold text-xs shrink-0 cursor-pointer shadow-2xs"
+                      className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs shrink-0 cursor-pointer shadow-2xs active:scale-95 transition-all"
                     >
                       + Add 1
                     </button>
@@ -2052,22 +2043,22 @@ export default function MenuClient({
 
                   {/* Free Promotional Plate Display in Cart */}
                   {freePromoQty > 0 && (
-                    <div className="flex justify-between items-center p-3.5 bg-emerald-500/5 dark:bg-emerald-500/10 border-t border-border/60 border-dashed">
+                    <div className="flex justify-between items-center p-3.5 bg-emerald-50 dark:bg-emerald-950/20 border-t border-emerald-200/60 dark:border-emerald-800/40 border-dashed">
                       <div className="flex-1 min-w-0 pr-3">
                         <div className="flex items-center gap-1.5 flex-wrap">
                           <p className="font-bold text-[14px] text-emerald-700 dark:text-emerald-400 leading-tight">
-                            Chicken Dum Biryani (FREE PROMO)
+                            Chicken Dum Biryani
                           </p>
-                          <span className="px-1.5 py-0.2 rounded text-[10px] font-black bg-emerald-600 text-white">
-                            100% FREE
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-700 text-white uppercase tracking-wider">
+                            FREE
                           </span>
                         </div>
                         <p className="text-muted-foreground font-medium mt-0.5 text-[12px]">
-                          Grand Opening Gift &times; {freePromoQty} = <span className="text-emerald-600 font-black font-mono">₹0</span>
+                          Grand Opening Gift &times; {freePromoQty}
                         </p>
                       </div>
                       <div className="text-right">
-                        <span className="text-xs line-through text-muted-foreground/70 mr-1.5 font-mono">₹{freePromoQty * 180}</span>
+                        <span className="text-xs line-through text-muted-foreground/70 mr-1.5 font-mono">₹{promoSavingsAmount}</span>
                         <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 font-mono">₹0</span>
                       </div>
                     </div>
@@ -2164,11 +2155,14 @@ export default function MenuClient({
                     </div>
                   )}
 
-                  {/* 5% GST Note & Promo savings */}
+                  {/* Promo savings line */}
                   {freePromoQty > 0 && (
                     <div className="flex justify-between items-center text-xs text-emerald-600 dark:text-emerald-400 font-bold pt-2 mt-2 border-t border-dashed border-border/70">
-                      <span>🎉 Opening Offer Savings</span>
-                      <span className="font-mono font-black">+{freePromoQty} Biryani FREE (-₹{freePromoQty * 180})</span>
+                      <span className="flex items-center gap-1">
+                        <Gift className="w-3.5 h-3.5 shrink-0" />
+                        Opening Offer Savings
+                      </span>
+                      <span className="font-mono font-black">+{freePromoQty} Biryani FREE (−₹{promoSavingsAmount})</span>
                     </div>
                   )}
                   <p className="text-[10px] text-muted-foreground/80 pt-1.5 text-right font-medium">

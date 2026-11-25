@@ -24,10 +24,11 @@ export class PrinterService {
         try {
           const result = await task();
           // Safe buffer time after printing for thermal cutter and printer buffer flush
-          await new Promise(r => setTimeout(r, 800));
+          // 500ms is sufficient for Windows spooler; actual print call adds its own network/USB latency
+          await new Promise(r => setTimeout(r, 500));
           return result;
         } catch (err) {
-          await new Promise(r => setTimeout(r, 800));
+          await new Promise(r => setTimeout(r, 500));
           throw err;
         }
       },
@@ -35,10 +36,10 @@ export class PrinterService {
         console.warn('Recovering from prior print job error:', prevErr);
         try {
           const result = await task();
-          await new Promise(r => setTimeout(r, 800));
+          await new Promise(r => setTimeout(r, 500));
           return result;
         } catch (err) {
-          await new Promise(r => setTimeout(r, 800));
+          await new Promise(r => setTimeout(r, 500));
           throw err;
         }
       }

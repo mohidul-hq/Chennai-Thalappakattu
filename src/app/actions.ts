@@ -4142,7 +4142,7 @@ export async function printSilentViaWindows(
         'powershell.exe',
         ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
         {
-          timeout: 8000,
+          timeout: 12000,
           env: {
             ...process.env,
             TEMP_PRINT_PATH: tempFile,

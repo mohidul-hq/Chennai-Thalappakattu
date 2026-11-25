@@ -65,6 +65,9 @@ export function calculateOpeningOffer(
     return { freeItems: [] };
   }
 
+  // Use the actual catalog price, never hardcode ₹180
+  const unitPrice = Math.max(0, Number(eligibleItem.price) || 180);
+
   const freeItem: PromoFreeItem = {
     id: 10,
     name: 'Chicken Dum Biryani (FREE PROMO)',
@@ -76,7 +79,7 @@ export function calculateOpeningOffer(
     notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
   };
 
-  const promoDiscount = freeQty * 180;
+  const promoDiscount = freeQty * unitPrice;
 
   return {
     freeItems: [freeItem],
@@ -88,7 +91,7 @@ export function calculateOpeningOffer(
       paidQuantity: paidQty,
       freeQuantity: freeQty,
       totalQuantity: paidQty + freeQty,
-      unitPrice: 180,
+      unitPrice,
       promoDiscount,
     },
   };
