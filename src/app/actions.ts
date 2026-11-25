@@ -148,12 +148,12 @@ const getDailyReportsPath = () => getOutletScopedFilePath('daily_reports');
 // We create the instance outside the function so it can be reused across invocations
 const redis = process.env.REDIS_URL
   ? new Redis(process.env.REDIS_URL, {
-      connectTimeout: 3000,
-      commandTimeout: 3000,
-      maxRetriesPerRequest: 2,
-      enableReadyCheck: false,
-      lazyConnect: false,
-    })
+    connectTimeout: 3000,
+    commandTimeout: 3000,
+    maxRetriesPerRequest: 2,
+    enableReadyCheck: false,
+    lazyConnect: false,
+  })
   : null;
 
 const lockStorage = new AsyncLocalStorage<Set<string>>();
@@ -184,7 +184,7 @@ class AsyncMutex {
 
     try {
       await wait;
-      
+
       let timer: NodeJS.Timeout | null = null;
       const timeoutPromise = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
@@ -195,14 +195,14 @@ class AsyncMutex {
       const executeWithDistributedLock = async (): Promise<T> => {
         let redisLockId: string | null = null;
         const redisLockKey = `mutex_lock:${this.name}`;
-        
+
         // If Redis is active, acquire distributed lock to coordinate across multi-node server instances
         if (redis) {
           const lockVal = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}`;
           const acquireStart = Date.now();
           const lockTtlMs = Math.max(5000, timeoutMs);
           let acquiredLock = false;
-          
+
           while (Date.now() - acquireStart < timeoutMs) {
             try {
               // SET resource lock_val NX PX ttl
@@ -273,7 +273,7 @@ async function atomicWriteFile(filePath: string, data: string | Buffer): Promise
   if (!fsSync.existsSync(dir)) {
     try {
       await fs.mkdir(dir, { recursive: true });
-    } catch {}
+    } catch { }
   }
 
   const tempFile = path.join(dir, `.${path.basename(target)}.tmp-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`);
@@ -512,11 +512,11 @@ async function getDbCore(outletId: string): Promise<any> {
           const localParsed = JSON.parse(localData);
           parsed.settings.restaurantName = localParsed.settings?.restaurantName || 'Hotel Name';
           await redis.set(dbKey(), JSON.stringify(parsed));
-        } catch {}
+        } catch { }
       }
       return parsed;
     }
-    
+
     // If Redis has no data for this restaurant yet (first run), seed from file
     try {
       const dbPath = getEffectiveFilePath(getDbPath());
@@ -790,12 +790,12 @@ export async function trackVisitor() {
     if (!visitorFlushTimer) {
       visitorFlushTimer = setTimeout(() => {
         visitorFlushTimer = null;
-        flushVisitorCount().catch(() => {});
+        flushVisitorCount().catch(() => { });
       }, 10000);
     } else if (pendingVisitorCount >= 20) {
       clearTimeout(visitorFlushTimer);
       visitorFlushTimer = null;
-      flushVisitorCount().catch(() => {});
+      flushVisitorCount().catch(() => { });
     }
   } catch (err) {
     // Non-critical telemetry never throws to caller
@@ -871,18 +871,18 @@ export async function reorderCategories(orderedIds: number[]) {
     const db = await getDb();
     if (!db.categories) return;
     const sortedCategories = [];
-    
+
     // Sort according to orderedIds
     for (const id of orderedIds) {
       const cat = db.categories.find((c: any) => Number(c.id) === Number(id));
       if (cat) sortedCategories.push(cat);
     }
-    
+
     // Append any categories that weren't in the orderedIds list just in case
     for (const cat of db.categories) {
       if (!orderedIds.includes(Number(cat.id))) sortedCategories.push(cat);
     }
-    
+
     db.categories = sortedCategories;
     await saveDb(db);
   });
@@ -1061,7 +1061,7 @@ export async function toggleMaintenanceMode(password: string, status: boolean) {
   if (!db.settings) db.settings = {};
   db.settings.isMaintenanceMode = status;
   await saveDb(db);
-  
+
   revalidatePath('/');
   revalidatePath('/menu');
   return { success: true };
@@ -1137,7 +1137,7 @@ export async function loginAdmin(user: string, pass: string) {
   const ip = rawIp.trim();
   const cleanUser = String(user || '').trim().toLowerCase();
   const rateLimitKey = `${cleanUser}_${ip}`;
-  
+
   const cleanInputUser = String(user || '').trim().toLowerCase();
   const cleanInputPass = String(pass || '').trim();
 
@@ -1162,7 +1162,7 @@ export async function loginAdmin(user: string, pass: string) {
     } else {
       failedAttempts.delete(rateLimitKey);
     }
-    
+
     const sessionToken = await createSessionToken();
     (await cookies()).set('admin_session', sessionToken, {
       httpOnly: true,
@@ -1192,7 +1192,7 @@ export async function loginAdmin(user: string, pass: string) {
       }
     }
   }
-  
+
   if (redis) {
     const current = await redis.incr(loginKey(rateLimitKey));
     if (current === 1) {
@@ -1788,8 +1788,8 @@ export async function placeOrderCore(
   const taxAmount = isExplicitTaxExempt
     ? 0
     : (isAdmin && typeof orderData.taxAmount === 'number' && Number.isFinite(orderData.taxAmount) && orderData.taxAmount >= 0
-        ? Math.round(orderData.taxAmount * 100) / 100
-        : Math.max(0, Math.round((menuTotalAfterDiscount - taxableAmount) * 100) / 100));
+      ? Math.round(orderData.taxAmount * 100) / 100
+      : Math.max(0, Math.round((menuTotalAfterDiscount - taxableAmount) * 100) / 100));
 
   // 4. Takeaway Packing / Parcel Charge (5%):
   // Total order value (menu items total after discount) attracts 5% packing charge on Takeaway orders
@@ -1921,19 +1921,19 @@ export async function placeOrderCore(
       const currentBatches = Array.isArray(activeOrderToMerge.kotBatches) && activeOrderToMerge.kotBatches.length > 0
         ? activeOrderToMerge.kotBatches
         : [
-            {
-              id: `${activeOrderToMerge.id}-b1`,
-              orderId: activeOrderToMerge.id,
-              tableNumber: activeOrderToMerge.tableNumber || cleanTable,
-        customerName: activeOrderToMerge.customerName || cleanCustomerName,
-        waiterName: cleanWaiterName || activeOrderToMerge.waiterName || undefined,
-              batchNumber: 1,
-              timestamp: activeOrderToMerge.createdAt || timestamp,
-              items: existingItemsWithBatch,
-              type: 'NEW' as const,
-              isAddon: false,
-            }
-          ];
+          {
+            id: `${activeOrderToMerge.id}-b1`,
+            orderId: activeOrderToMerge.id,
+            tableNumber: activeOrderToMerge.tableNumber || cleanTable,
+            customerName: activeOrderToMerge.customerName || cleanCustomerName,
+            waiterName: cleanWaiterName || activeOrderToMerge.waiterName || undefined,
+            batchNumber: 1,
+            timestamp: activeOrderToMerge.createdAt || timestamp,
+            items: existingItemsWithBatch,
+            type: 'NEW' as const,
+            isAddon: false,
+          }
+        ];
       const nextBatchNumber = currentBatches.length + 1;
 
       // KOT batch contains ONLY the new items ordered in this specific round for kitchen cooking
@@ -1958,7 +1958,7 @@ export async function placeOrderCore(
         const existingIdx = updatedItems.findIndex((it: any) =>
           !it.isVoided &&
           ((it.id !== undefined && newItem.id !== undefined && it.id === newItem.id) ||
-           (it.name && newItem.name && it.name.toLowerCase().trim() === newItem.name.toLowerCase().trim() && Number(it.price) === Number(newItem.price)))
+            (it.name && newItem.name && it.name.toLowerCase().trim() === newItem.name.toLowerCase().trim() && Number(it.price) === Number(newItem.price)))
         );
         if (existingIdx >= 0) {
           updatedItems[existingIdx].quantity = (Number(updatedItems[existingIdx].quantity) || 0) + (Number(newItem.quantity) || 1);
@@ -2097,7 +2097,7 @@ export async function placeOrderCore(
 
     // Security: Only verified POS cashiers/admins can complete or settle an order upon creation
     const isCompletedSale = isAdmin && (initialStatus === 'Completed' || Boolean(orderData.isSettled));
-    
+
     // Assign official persistent Invoice ID immediately to every order!
     // Format: YY/MM/DD/XXXX (e.g. 26/11/25/0001)
     let assignedInvoice = '';
@@ -2351,16 +2351,16 @@ export async function mergeTableOrders(
     const currentBatches: KOTBatch[] = Array.isArray(primary.kotBatches) && primary.kotBatches.length > 0
       ? [...primary.kotBatches]
       : [
-          {
-            id: `${primary.id}-b1`,
-            orderId: primary.id,
-            tableNumber: primary.tableNumber,
-            batchNumber: 1,
-            timestamp: primary.createdAt || timestamp,
-            items: (primary.items || []).map((it: any) => ({ ...it, batchNumber: it.batchNumber || 1 })),
-            type: 'NEW' as const,
-          },
-        ];
+        {
+          id: `${primary.id}-b1`,
+          orderId: primary.id,
+          tableNumber: primary.tableNumber,
+          batchNumber: 1,
+          timestamp: primary.createdAt || timestamp,
+          items: (primary.items || []).map((it: any) => ({ ...it, batchNumber: it.batchNumber || 1 })),
+          type: 'NEW' as const,
+        },
+      ];
 
     const combinedItems = (primary.items || []).map((it: any) => ({
       ...it,
@@ -2375,16 +2375,16 @@ export async function mergeTableOrders(
       const secBatches = Array.isArray(sec.kotBatches) && sec.kotBatches.length > 0
         ? sec.kotBatches
         : [
-            {
-              id: `${sec.id}-b1`,
-              orderId: sec.id,
-              tableNumber: sec.tableNumber,
-              batchNumber: 1,
-              timestamp: sec.createdAt || timestamp,
-              items: sec.items || [],
-              type: 'NEW' as const,
-            },
-          ];
+          {
+            id: `${sec.id}-b1`,
+            orderId: sec.id,
+            tableNumber: sec.tableNumber,
+            batchNumber: 1,
+            timestamp: sec.createdAt || timestamp,
+            items: sec.items || [],
+            type: 'NEW' as const,
+          },
+        ];
 
       for (const b of secBatches) {
         const batchNum = nextBatchNumber++;
@@ -2409,7 +2409,7 @@ export async function mergeTableOrders(
           const existingIdx = combinedItems.findIndex((it: any) =>
             !it.isVoided &&
             ((it.id !== undefined && item.id !== undefined && it.id === item.id) ||
-             (it.name && item.name && it.name.toLowerCase().trim() === item.name.toLowerCase().trim() && Number(it.price) === Number(item.price)))
+              (it.name && item.name && it.name.toLowerCase().trim() === item.name.toLowerCase().trim() && Number(it.price) === Number(item.price)))
           );
           if (existingIdx >= 0) {
             combinedItems[existingIdx].quantity = (Number(combinedItems[existingIdx].quantity) || 0) + (Number(item.quantity) || 1);
@@ -3230,13 +3230,13 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
 
       const sanitizedItems = Array.isArray(rawOrder.items)
         ? rawOrder.items.slice(0, 100).map((item: any) => ({
-            id: item.id ?? undefined,
-            name: String(item.name || 'Item').slice(0, 100),
-            price: Math.max(0, Number(item.price) || 0),
-            quantity: Math.max(1, Math.min(99, Math.floor(Number(item.quantity) || 1))),
-            dietary: item.dietary ? String(item.dietary).slice(0, 30) : undefined,
-            notes: item.notes ? String(item.notes).slice(0, 200) : undefined,
-          }))
+          id: item.id ?? undefined,
+          name: String(item.name || 'Item').slice(0, 100),
+          price: Math.max(0, Number(item.price) || 0),
+          quantity: Math.max(1, Math.min(99, Math.floor(Number(item.quantity) || 1))),
+          dietary: item.dietary ? String(item.dietary).slice(0, 30) : undefined,
+          notes: item.notes ? String(item.notes).slice(0, 200) : undefined,
+        }))
         : [];
 
       if (sanitizedItems.length === 0) {
@@ -3304,7 +3304,7 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
       if (redis) {
         try {
           await redis.set(latestOrderTimeKey(), Date.now().toString());
-        } catch {}
+        } catch { }
       }
     }
 
@@ -3796,7 +3796,7 @@ export async function peekNextTakeawayTokenNumber(): Promise<string> {
 
       if (isToday) {
         const isTk = String(o.orderType || '').toLowerCase().includes('takeaway') ||
-                     String(o.tableNumber || '').toLowerCase().includes('takeaway');
+          String(o.tableNumber || '').toLowerCase().includes('takeaway');
         if (isTk) {
           if (o.tokenNumber) {
             const num = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
@@ -3858,7 +3858,7 @@ export async function allocateTakeawayToken(customToken?: string): Promise<strin
 
       if (isToday) {
         const isTk = String(o.orderType || '').toLowerCase().includes('takeaway') ||
-                     String(o.tableNumber || '').toLowerCase().includes('takeaway');
+          String(o.tableNumber || '').toLowerCase().includes('takeaway');
         if (isTk) {
           if (o.tokenNumber) {
             const num = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
@@ -4126,7 +4126,7 @@ export async function executeDailyShiftResetCron(options?: {
       revalidatePath('/admin');
       revalidatePath('/admin/orders');
       revalidatePath('/admin/pos');
-    } catch {}
+    } catch { }
 
     const timestamp = Date.now();
     return {
@@ -4306,7 +4306,7 @@ export async function syncAndVerifyAllReportsAction(): Promise<{
     revalidatePath('/admin');
     revalidatePath('/admin/orders');
     revalidatePath('/admin/pos');
-  } catch {}
+  } catch { }
 
   return {
     success: true,

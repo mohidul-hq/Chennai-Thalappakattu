@@ -608,7 +608,7 @@ export default function POSClient({
         if (latest) {
           setDynamicSettings(latest);
         }
-      } catch {}
+      } catch { }
     };
     refreshSettings();
 
@@ -790,7 +790,6 @@ export default function POSClient({
   const isLongPressTriggeredRef = useRef<boolean>(false);
   const lastEnterTapTimeRef = useRef<number>(0);
   const justAddedItemViaEnterRef = useRef<boolean>(false);
-  const isCtrlEnterActiveRef = useRef<boolean>(false);
   const [isHoldingEnterForBill, setIsHoldingEnterForBill] = useState<boolean>(false);
   const [enterActionToast, setEnterActionToast] = useState<{ message: string; type: 'kot' | 'bill' | 'hint' } | null>(null);
 
@@ -840,7 +839,7 @@ export default function POSClient({
               });
             }
           }
-        } catch {}
+        } catch { }
       });
     }
 
@@ -870,7 +869,7 @@ export default function POSClient({
             localStorage.setItem(key, JSON.stringify([clean, ...list].slice(0, 30)));
           }
         });
-      } catch {}
+      } catch { }
     }
   };
 
@@ -1525,7 +1524,7 @@ export default function POSClient({
         }
       });
       localStorage.setItem('hotel_pos_table_drafts', JSON.stringify(draftsObj));
-    } catch {}
+    } catch { }
   };
 
   // Custom Item Handlers
@@ -2276,24 +2275,24 @@ export default function POSClient({
 
       const kotData = (settlingOrderId && addonKotBatch)
         ? {
-            ...addonKotBatch,
-            tableNumber: finalTableNumber,
-            customerName: customerName.trim() || addonKotBatch.customerName || placedOrder.customerName || undefined,
-            waiterName: waiterName.trim() || addonKotBatch.waiterName || undefined,
-            items: baseKotItems,
-          }
+          ...addonKotBatch,
+          tableNumber: finalTableNumber,
+          customerName: customerName.trim() || addonKotBatch.customerName || placedOrder.customerName || undefined,
+          waiterName: waiterName.trim() || addonKotBatch.waiterName || undefined,
+          items: baseKotItems,
+        }
         : {
-            id: 'KOT-' + Date.now(),
-            batchNumber: 1,
-            timestamp: Date.now(),
-            orderId: placedOrder.id,
-            tableNumber: finalTableNumber,
-            tokenNumber: orderType === 'Takeaway' ? takeawayToken : undefined,
-            customerName: customerName.trim() || placedOrder.customerName || undefined,
-            waiterName: waiterName.trim() || undefined,
-            type: 'NEW' as const,
-            items: baseKotItems,
-          };
+          id: 'KOT-' + Date.now(),
+          batchNumber: 1,
+          timestamp: Date.now(),
+          orderId: placedOrder.id,
+          tableNumber: finalTableNumber,
+          tokenNumber: orderType === 'Takeaway' ? takeawayToken : undefined,
+          customerName: customerName.trim() || placedOrder.customerName || undefined,
+          waiterName: waiterName.trim() || undefined,
+          type: 'NEW' as const,
+          items: baseKotItems,
+        };
 
       const restaurantDetails = {
         name: settings?.restaurantName || 'Hotel',
@@ -2322,7 +2321,7 @@ export default function POSClient({
                 localStorage.setItem('hotel_pos_auto_printed_kot_batches', JSON.stringify(autoKotList.slice(-200)));
               }
               localStorage.setItem(`hotel_pos_print_lock_kot_${batchKey}`, (Date.now() + 86400000).toString());
-            } catch {}
+            } catch { }
 
             await PrinterService.printKOT(kotData, false, {
               ...settings?.printer,
@@ -2386,7 +2385,7 @@ export default function POSClient({
           if (val.cart.length > 0) draftsObj[key] = val;
         });
         localStorage.setItem('hotel_pos_table_drafts', JSON.stringify(draftsObj));
-      } catch {}
+      } catch { }
 
       if (orderType === 'Takeaway') {
         // Takeaway orders immediately clear cart for the next customer
@@ -2395,8 +2394,8 @@ export default function POSClient({
         setIsNewClientMode(false);
         getNextTakeawayTokenNumber().then((next: string) => {
           if (next) setTakeawayToken(next);
-        }).catch(() => {});
-        getOrders().then(setLiveOrders).catch(() => {});
+        }).catch(() => { });
+        getOrders().then(setLiveOrders).catch(() => { });
       } else if (status === 'Completed') {
         const justSettledId = settlingOrderId;
         setSettlingOrderId(null);
@@ -2420,7 +2419,7 @@ export default function POSClient({
           } else {
             setSuccessToast(`Table ${tableNumber} is now fully vacant!`);
           }
-        }).catch(() => {});
+        }).catch(() => { });
       } else {
         // Dine-In running order (KOT fired): order remains active on table
         if (placedOrder?.id) {
@@ -2506,17 +2505,18 @@ export default function POSClient({
       const isSearchFocused = target === searchInputRef.current;
       const isTokenFocused = target === tokenInputRef.current;
 
-      // 0a. Zero-Mouse Control+Enter Actions:
-      // - Ctrl + Hold Enter (500ms): Settle Bill & Print Invoice
-      // - Ctrl + Double Enter (<450ms): Fire KOT to Kitchen
-      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      // 0a. Zero-Mouse Enter Actions (Two Short Enters for KOT, Long Enter for Bill):
+      // - Long Enter (Hold for 500ms): Settle Bill & Print Invoice
+      // - Two Short Enters (<450ms): Fire KOT to Kitchen
+      if (e.key === 'Enter') {
         const isOtherInput = isTyping && target !== searchInputRef.current;
-        if (!isOtherInput && !isCustomItemModalOpen && !showShortcutsModal && !isTableSeatingModalOpen) {
+        const isSearchWithQuery = isSearchFocused && searchQuery.trim().length > 0;
+
+        if (!isOtherInput && !isSearchWithQuery && !isCustomItemModalOpen && !showShortcutsModal && !isTableSeatingModalOpen) {
           if (cart.length > 0) {
             e.preventDefault();
             if (e.repeat) return; // Ignore continuous OS key repetition
 
-            isCtrlEnterActiveRef.current = true;
             isLongPressTriggeredRef.current = false;
             setIsHoldingEnterForBill(true);
 
@@ -2528,11 +2528,11 @@ export default function POSClient({
               isLongPressTriggeredRef.current = true;
               setIsHoldingEnterForBill(false);
               if (!isSubmitting) {
-                showEnterToast('Bill & Settle Triggered! (Ctrl + Hold Enter)', 'bill');
+                showEnterToast('Bill & Settle Triggered! (Hold Enter)', 'bill');
                 handleSubmitOrder('Completed', 'bill');
               }
             }, 500);
-          } else {
+          } else if (!e.repeat) {
             e.preventDefault();
             showEnterToast('Cart is empty. Add dishes before printing Bill or KOT!', 'hint');
           }
@@ -2733,22 +2733,14 @@ export default function POSClient({
         }
         setIsHoldingEnterForBill(false);
 
-        // If long press (Bill) was triggered, clear flags and finish
+        // If long press (Hold Enter for Bill) was triggered, clear flags and finish
         if (isLongPressTriggeredRef.current) {
           isLongPressTriggeredRef.current = false;
           lastEnterTapTimeRef.current = 0;
-          isCtrlEnterActiveRef.current = false;
           return;
         }
 
-        // Only process Ctrl+Enter actions (if Ctrl was active during this Enter press)
-        if (!isCtrlEnterActiveRef.current && !e.ctrlKey && !e.metaKey) {
-          lastEnterTapTimeRef.current = 0;
-          return;
-        }
-        isCtrlEnterActiveRef.current = false;
-
-        // If this Enter press was used to add an item from search, do NOT count it towards KOT
+        // If this Enter press was used to add an item from food search, do NOT count it towards KOT
         if (justAddedItemViaEnterRef.current) {
           justAddedItemViaEnterRef.current = false;
           lastEnterTapTimeRef.current = 0;
@@ -2758,9 +2750,11 @@ export default function POSClient({
         const target = e.target as HTMLElement;
         const isTyping = ['INPUT', 'TEXTAREA', 'SELECT'].includes(target?.tagName);
         const isOtherInput = isTyping && target !== searchInputRef.current;
+        const isSearchWithQuery = target === searchInputRef.current && searchQuery.trim().length > 0;
 
         if (
           !isOtherInput &&
+          !isSearchWithQuery &&
           !isCustomItemModalOpen &&
           !showShortcutsModal &&
           !isTableSeatingModalOpen &&
@@ -2771,14 +2765,14 @@ export default function POSClient({
           const timeSinceLastTap = now - lastEnterTapTimeRef.current;
 
           if (timeSinceLastTap < 450 && lastEnterTapTimeRef.current > 0) {
-            // Double Enter with Ctrl detected! Fire KOT to Kitchen
+            // Two short Enters detected! Fire KOT to Kitchen
             lastEnterTapTimeRef.current = 0;
-            showEnterToast('KOT Fired to Kitchen! (Ctrl + Double Enter)', 'kot');
+            showEnterToast('KOT Fired to Kitchen! (Double Enter ↵ ↵)', 'kot');
             handleSubmitOrder('New', 'kot');
           } else {
-            // First tap with Ctrl: Record timestamp and give a friendly hint
+            // First short tap: Record timestamp and give a friendly hint
             lastEnterTapTimeRef.current = now;
-            showEnterToast('Hold Ctrl and tap Enter again for KOT, or Hold for Bill', 'hint');
+            showEnterToast('Tap Enter again for KOT, or Hold for Bill', 'hint');
           }
         }
       }
@@ -2893,8 +2887,8 @@ export default function POSClient({
               id="dinein-toggle-btn"
               onClick={() => handleOrderTypeChange('Dine-In')}
               className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${orderType === 'Dine-In'
-                  ? 'bg-card text-foreground shadow-xs font-bold ring-2 ring-primary ring-offset-2 dark:ring-offset-slate-900'
-                  : 'text-muted-foreground hover:text-foreground'
+                ? 'bg-card text-foreground shadow-xs font-bold ring-2 ring-primary ring-offset-2 dark:ring-offset-slate-900'
+                : 'text-muted-foreground hover:text-foreground'
                 }`}
             >
               <UtensilsCrossed className="w-3.5 h-3.5 text-primary" />
@@ -2904,8 +2898,8 @@ export default function POSClient({
               id="takeaway-toggle-btn"
               onClick={() => handleOrderTypeChange('Takeaway')}
               className={`px-3 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${orderType === 'Takeaway'
-                  ? 'bg-card text-foreground shadow-xs font-bold ring-2 ring-amber-500 ring-offset-2 dark:ring-offset-slate-900'
-                  : 'text-muted-foreground hover:text-foreground'
+                ? 'bg-card text-foreground shadow-xs font-bold ring-2 ring-amber-500 ring-offset-2 dark:ring-offset-slate-900'
+                : 'text-muted-foreground hover:text-foreground'
                 }`}
             >
               <ShoppingBag className="w-3.5 h-3.5 text-amber-600" />
@@ -2940,12 +2934,12 @@ export default function POSClient({
                       type="button"
                       onClick={() => handleSelectTable(t)}
                       className={`min-w-[44px] h-9 px-3 rounded-xl text-xs font-semibold transition-all shrink-0 flex items-center justify-center border cursor-pointer select-none font-mono ${isOccupied
-                          ? isSelected
-                            ? 'bg-red-600 text-white border-red-700 ring-2 ring-red-500 ring-offset-2 dark:ring-offset-slate-900 shadow-md scale-105'
-                            : 'bg-red-500 hover:bg-red-600 text-white border-red-600 shadow-xs'
-                          : isSelected
-                            ? 'bg-emerald-600 text-white border-emerald-700 ring-2 ring-emerald-500 ring-offset-2 dark:ring-offset-slate-900 shadow-md scale-105'
-                            : 'bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                        ? isSelected
+                          ? 'bg-red-600 text-white border-red-700 ring-2 ring-red-500 ring-offset-2 dark:ring-offset-slate-900 shadow-md scale-105'
+                          : 'bg-red-500 hover:bg-red-600 text-white border-red-600 shadow-xs'
+                        : isSelected
+                          ? 'bg-emerald-600 text-white border-emerald-700 ring-2 ring-emerald-500 ring-offset-2 dark:ring-offset-slate-900 shadow-md scale-105'
+                          : 'bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-600 shadow-xs'
                         }`}
                       title={`Table T${t} (${isOccupied ? `Occupied: ₹${tableTotal}` : 'Available'})`}
                     >
@@ -3073,8 +3067,8 @@ export default function POSClient({
             type="button"
             onClick={() => setIsTableSeatingModalOpen(true)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer shadow-2xs ${totalOccupiedTablesCount > 0
-                ? 'bg-[#c59b27]/15 border-[#c59b27]/40 text-[#c59b27] dark:text-[#e0b73c] hover:bg-[#c59b27]/25'
-                : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
+              ? 'bg-[#c59b27]/15 border-[#c59b27]/40 text-[#c59b27] dark:text-[#e0b73c] hover:bg-[#c59b27]/25'
+              : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
               }`}
             title="Open Floor Plan Manager (Alt+M)"
           >
@@ -3120,8 +3114,8 @@ export default function POSClient({
                     <div
                       key={clientOrd.id}
                       className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-xs transition-all shrink-0 ${isLoaded
-                          ? 'bg-primary text-primary-foreground border-primary font-bold shadow-2xs'
-                          : 'bg-muted hover:bg-muted/80 text-foreground border-border'
+                        ? 'bg-primary text-primary-foreground border-primary font-bold shadow-2xs'
+                        : 'bg-muted hover:bg-muted/80 text-foreground border-border'
                         }`}
                     >
                       <button
@@ -3273,8 +3267,8 @@ export default function POSClient({
           type="button"
           onClick={() => setMobileTab('catalog')}
           className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 cursor-pointer ${mobileTab === 'catalog'
-              ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
-              : 'text-muted-foreground hover:text-foreground'
+            ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
+            : 'text-muted-foreground hover:text-foreground'
             }`}
         >
           <UtensilsCrossed className="w-4 h-4 text-[#c59b27]" />
@@ -3284,8 +3278,8 @@ export default function POSClient({
           type="button"
           onClick={() => setMobileTab('cart')}
           className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-all flex items-center justify-center gap-2 relative cursor-pointer ${mobileTab === 'cart'
-              ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
-              : 'text-muted-foreground hover:text-foreground'
+            ? 'bg-card text-foreground shadow-xs ring-1 ring-border'
+            : 'text-muted-foreground hover:text-foreground'
             }`}
         >
           <ShoppingBag className="w-4 h-4 text-emerald-500" />
@@ -3385,8 +3379,8 @@ export default function POSClient({
                   type="button"
                   onClick={() => setDietaryFilter(dietaryFilter === 'Veg' ? 'all' : 'Veg')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${dietaryFilter === 'Veg'
-                      ? 'bg-emerald-600 text-white font-bold shadow-xs'
-                      : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10'
+                    ? 'bg-emerald-600 text-white font-bold shadow-xs'
+                    : 'text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10'
                     }`}
                   title={dietaryFilter === 'Veg' ? 'Veg filter active (click to reset)' : 'Filter Veg only'}
                 >
@@ -3398,8 +3392,8 @@ export default function POSClient({
                   type="button"
                   onClick={() => setDietaryFilter(dietaryFilter === 'Non-Veg' ? 'all' : 'Non-Veg')}
                   className={`px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${dietaryFilter === 'Non-Veg'
-                      ? 'bg-red-600 text-white font-bold shadow-xs'
-                      : 'text-red-700 dark:text-red-400 hover:bg-red-500/10'
+                    ? 'bg-red-600 text-white font-bold shadow-xs'
+                    : 'text-red-700 dark:text-red-400 hover:bg-red-500/10'
                     }`}
                   title={dietaryFilter === 'Non-Veg' ? 'Non-Veg filter active (click to reset)' : 'Filter Non-Veg only'}
                 >
@@ -3421,8 +3415,8 @@ export default function POSClient({
                     setDietaryFilter('all');
                   }}
                   className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer ${selectedCategory === 'all' && dietaryFilter === 'all'
-                      ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
-                      : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                    ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-muted'
                     }`}
                   title="Show all items across all categories"
                 >
@@ -3434,8 +3428,8 @@ export default function POSClient({
                     type="button"
                     onClick={() => setSelectedCategory(cat.id)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-all shrink-0 cursor-pointer ${selectedCategory === cat.id
-                        ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-muted'
+                      ? 'bg-primary text-primary-foreground font-semibold shadow-2xs'
+                      : 'text-muted-foreground hover:text-foreground hover:bg-muted'
                       }`}
                   >
                     {cat.name}
@@ -3502,10 +3496,10 @@ export default function POSClient({
                       id={`pos-catalog-item-${idx}`}
                       onClick={() => addToCart(item)}
                       className={`group border rounded-lg p-2 sm:p-2.5 bg-card flex flex-col justify-between cursor-pointer select-none transition-all shadow-2xs hover:border-primary hover:shadow-xs min-h-[82px] ${isHighlighted
-                          ? 'border-primary ring-2 ring-primary/20 bg-primary/5'
-                          : cartItem
-                            ? 'border-primary/60 ring-1 ring-primary/20 bg-primary/[0.03]'
-                            : 'border-border'
+                        ? 'border-primary ring-2 ring-primary/20 bg-primary/5'
+                        : cartItem
+                          ? 'border-primary/60 ring-1 ring-primary/20 bg-primary/[0.03]'
+                          : 'border-border'
                         }`}
                     >
                       <div>
@@ -3523,11 +3517,10 @@ export default function POSClient({
                             )}
                             {searchQuery.trim().length > 0 && filteredItems.length > 1 && idx < 9 && (
                               <span
-                                className={`font-mono text-[9px] font-bold px-1.5 py-0.2 rounded transition-colors ${
-                                  isHighlighted
-                                    ? 'bg-primary text-primary-foreground shadow-2xs'
-                                    : 'bg-primary/10 text-primary border border-primary/25'
-                                }`}
+                                className={`font-mono text-[9px] font-bold px-1.5 py-0.2 rounded transition-colors ${isHighlighted
+                                  ? 'bg-primary text-primary-foreground shadow-2xs'
+                                  : 'bg-primary/10 text-primary border border-primary/25'
+                                  }`}
                                 title={`Quick pick: type "${searchQuery.trim()} ${idx + 1}" or press Tab / Arrows`}
                               >
                                 {idx + 1}
@@ -3535,12 +3528,11 @@ export default function POSClient({
                             )}
                             {(item.code || item.id) && (
                               <span
-                                className={`font-mono text-[10px] font-bold px-1 py-0.2 rounded border transition-colors ${
-                                  (parsedSearch.codeFilter && (item.code === parsedSearch.codeFilter || String(item.code).startsWith(parsedSearch.codeFilter))) ||
+                                className={`font-mono text-[10px] font-bold px-1 py-0.2 rounded border transition-colors ${(parsedSearch.codeFilter && (item.code === parsedSearch.codeFilter || String(item.code).startsWith(parsedSearch.codeFilter))) ||
                                   parsedSearch.queryText === String(item.code)
-                                    ? 'bg-primary text-primary-foreground border-primary shadow-xs'
-                                    : 'bg-muted/70 text-muted-foreground/90 border-border/50'
-                                }`}
+                                  ? 'bg-primary text-primary-foreground border-primary shadow-xs'
+                                  : 'bg-muted/70 text-muted-foreground/90 border-border/50'
+                                  }`}
                               >
                                 #{item.code || item.id}
                               </span>
@@ -3647,8 +3639,8 @@ export default function POSClient({
                   return (
                     <span
                       className={`px-2.5 py-0.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border shadow-2xs shrink-0 select-none ${isOcc
-                          ? 'bg-[#c59b27]/15 border-[#c59b27]/40 text-[#c59b27] dark:text-[#e0b73c]'
-                          : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                        ? 'bg-[#c59b27]/15 border-[#c59b27]/40 text-[#c59b27] dark:text-[#e0b73c]'
+                        : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
                         }`}
                     >
                       <span className={`w-1.5 h-1.5 rounded-full ${isOcc ? 'bg-[#c59b27] animate-pulse' : 'bg-emerald-500'}`} />
@@ -3790,89 +3782,89 @@ export default function POSClient({
               cart.map(item => {
                 const itemKey = item.cartItemId || String(item.id);
                 return (
-                <div
-                  key={itemKey}
-                  className="bg-card border-2 border-border/80 hover:border-[#c59b27]/50 rounded-xl p-2.5 space-y-2 shadow-xs transition-all"
-                >
-                  {/* Item Title, FSSAI Dietary Badge, Prominent QTY Badge & Price */}
-                  <div className="flex items-start justify-between gap-2.5">
-                    <div className="flex items-start gap-2 flex-1 min-w-0">
-                      <span
-                        className={`w-3.5 h-3.5 rounded-xs border flex items-center justify-center p-0.5 shrink-0 mt-0.5 ${item.dietary === 'Veg' ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/30' : 'border-red-600 bg-red-50 dark:bg-red-950/30'
-                          }`}
-                        title={item.dietary || 'Non-Veg'}
-                      >
-                        <span className={`w-1.5 h-1.5 rounded-full ${item.dietary === 'Veg' ? 'bg-emerald-600' : 'bg-red-600'}`} />
-                      </span>
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <span className="inline-flex items-center justify-center font-mono font-medium text-xs px-2 py-0.5 rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-2xs border border-slate-700 dark:border-slate-300">
-                            [ {item.quantity}× ]
-                          </span>
-                          <span className="font-semibold text-sm text-foreground leading-snug break-words">
-                            {item.name}
-                          </span>
-                          {String(item.id).startsWith('custom-') && (
-                            <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25">
-                              Custom
+                  <div
+                    key={itemKey}
+                    className="bg-card border-2 border-border/80 hover:border-[#c59b27]/50 rounded-xl p-2.5 space-y-2 shadow-xs transition-all"
+                  >
+                    {/* Item Title, FSSAI Dietary Badge, Prominent QTY Badge & Price */}
+                    <div className="flex items-start justify-between gap-2.5">
+                      <div className="flex items-start gap-2 flex-1 min-w-0">
+                        <span
+                          className={`w-3.5 h-3.5 rounded-xs border flex items-center justify-center p-0.5 shrink-0 mt-0.5 ${item.dietary === 'Veg' ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/30' : 'border-red-600 bg-red-50 dark:bg-red-950/30'
+                            }`}
+                          title={item.dietary || 'Non-Veg'}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${item.dietary === 'Veg' ? 'bg-emerald-600' : 'bg-red-600'}`} />
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="inline-flex items-center justify-center font-mono font-medium text-xs px-2 py-0.5 rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-2xs border border-slate-700 dark:border-slate-300">
+                              [ {item.quantity}× ]
                             </span>
-                          )}
+                            <span className="font-semibold text-sm text-foreground leading-snug break-words">
+                              {item.name}
+                            </span>
+                            {String(item.id).startsWith('custom-') && (
+                              <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400 border border-amber-500/25">
+                                Custom
+                              </span>
+                            )}
+                          </div>
+                          <span className="text-xs font-semibold text-muted-foreground mt-0.5 block">
+                            ₹{item.price} each
+                          </span>
                         </div>
-                        <span className="text-xs font-semibold text-muted-foreground mt-0.5 block">
-                          ₹{item.price} each
+                      </div>
+
+                      <div className="text-right shrink-0">
+                        <span className="font-mono font-bold text-base text-slate-900 dark:text-slate-100 block leading-tight">
+                          ₹{(item.price * item.quantity).toFixed(2)}
                         </span>
                       </div>
                     </div>
 
-                    <div className="text-right shrink-0">
-                      <span className="font-mono font-bold text-base text-slate-900 dark:text-slate-100 block leading-tight">
-                        ₹{(item.price * item.quantity).toFixed(2)}
-                      </span>
+                    {/* Quantity Stepper, Cooking Note & Delete Button */}
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60">
+                      {/* Stepper with Large High-Contrast Buttons */}
+                      <div className="flex items-center bg-muted/80 rounded-lg p-0.5 border border-border/80 shrink-0">
+                        <button
+                          onClick={() => updateQuantity(itemKey, -1)}
+                          className="w-7 h-7 rounded-md bg-card hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-red-600 text-foreground flex items-center justify-center font-bold transition-colors shadow-xs"
+                          title="Decrease"
+                        >
+                          <Minus className="w-3.5 h-3.5" />
+                        </button>
+                        <span className="w-7 text-center text-xs font-semibold text-foreground">
+                          {item.quantity}
+                        </span>
+                        <button
+                          onClick={() => updateQuantity(itemKey, 1)}
+                          className="w-7 h-7 rounded-md bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 flex items-center justify-center font-bold transition-colors shadow-xs"
+                          title="Increase"
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+
+                      {/* Kitchen Note Input */}
+                      <input
+                        type="text"
+                        placeholder="Kitchen note..."
+                        value={item.notes || ''}
+                        onChange={e => updateItemNotes(itemKey, e.target.value)}
+                        className="flex-1 min-w-0 bg-background border border-border/80 rounded-lg px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
+                      />
+
+                      {/* Delete Item Button */}
+                      <button
+                        onClick={() => removeFromCart(itemKey)}
+                        className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0"
+                        title="Remove from cart"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
                     </div>
                   </div>
-
-                  {/* Quantity Stepper, Cooking Note & Delete Button */}
-                  <div className="flex items-center justify-between gap-2 pt-1 border-t border-border/60">
-                    {/* Stepper with Large High-Contrast Buttons */}
-                    <div className="flex items-center bg-muted/80 rounded-lg p-0.5 border border-border/80 shrink-0">
-                      <button
-                        onClick={() => updateQuantity(itemKey, -1)}
-                        className="w-7 h-7 rounded-md bg-card hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-red-600 text-foreground flex items-center justify-center font-bold transition-colors shadow-xs"
-                        title="Decrease"
-                      >
-                        <Minus className="w-3.5 h-3.5" />
-                      </button>
-                      <span className="w-7 text-center text-xs font-semibold text-foreground">
-                        {item.quantity}
-                      </span>
-                      <button
-                        onClick={() => updateQuantity(itemKey, 1)}
-                        className="w-7 h-7 rounded-md bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 flex items-center justify-center font-bold transition-colors shadow-xs"
-                        title="Increase"
-                      >
-                        <Plus className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-
-                    {/* Kitchen Note Input */}
-                    <input
-                      type="text"
-                      placeholder="Kitchen note..."
-                      value={item.notes || ''}
-                      onChange={e => updateItemNotes(itemKey, e.target.value)}
-                      className="flex-1 min-w-0 bg-background border border-border/80 rounded-lg px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
-                    />
-
-                    {/* Delete Item Button */}
-                    <button
-                      onClick={() => removeFromCart(itemKey)}
-                      className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0"
-                      title="Remove from cart"
-                    >
-                      <Trash2 className="w-4 h-4" />
-                    </button>
-                  </div>
-                </div>
                 );
               })
             )}
@@ -3915,11 +3907,10 @@ export default function POSClient({
                 <button
                   type="button"
                   onClick={() => setPackingFeeEnabled(!packingFeeEnabled)}
-                  className={`text-[10px] px-1.5 py-0.5 rounded border transition-colors cursor-pointer flex items-center gap-0.5 ml-1 ${
-                    packingFeeEnabled
-                      ? 'bg-amber-500/10 border-amber-500/40 text-amber-700 dark:text-amber-400 font-semibold'
-                      : 'bg-muted/40 border-border text-muted-foreground line-through opacity-70'
-                  }`}
+                  className={`text-[10px] px-1.5 py-0.5 rounded border transition-colors cursor-pointer flex items-center gap-0.5 ml-1 ${packingFeeEnabled
+                    ? 'bg-amber-500/10 border-amber-500/40 text-amber-700 dark:text-amber-400 font-semibold'
+                    : 'bg-muted/40 border-border text-muted-foreground line-through opacity-70'
+                    }`}
                   title="Click to toggle 5% takeaway parcel charge"
                 >
                   <span>📦 Parcel 5%: {packingFeeEnabled ? `+₹${packingCharge.toFixed(2)}` : 'Waived'}</span>
@@ -3934,9 +3925,8 @@ export default function POSClient({
                 <button
                   type="button"
                   onClick={() => setDiscountType('flat')}
-                  className={`px-1 py-0.2 rounded font-bold transition-colors cursor-pointer ${
-                    discountType === 'flat' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`px-1 py-0.2 rounded font-bold transition-colors cursor-pointer ${discountType === 'flat' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                    }`}
                   title="Flat ₹ discount"
                 >
                   ₹
@@ -3944,9 +3934,8 @@ export default function POSClient({
                 <button
                   type="button"
                   onClick={() => setDiscountType('percent')}
-                  className={`px-1 py-0.2 rounded font-bold transition-colors cursor-pointer ${
-                    discountType === 'percent' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
-                  }`}
+                  className={`px-1 py-0.2 rounded font-bold transition-colors cursor-pointer ${discountType === 'percent' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                    }`}
                   title="Percentage % discount"
                 >
                   %
@@ -3970,8 +3959,8 @@ export default function POSClient({
                 type="button"
                 onClick={() => setPaymentMode('Cash')}
                 className={`py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${paymentMode === 'Cash'
-                    ? 'bg-card text-foreground shadow-2xs font-bold'
-                    : 'text-muted-foreground hover:text-foreground'
+                  ? 'bg-card text-foreground shadow-2xs font-bold'
+                  : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
                 <Banknote className="w-3 h-3" />
@@ -3982,8 +3971,8 @@ export default function POSClient({
                 type="button"
                 onClick={() => setPaymentMode('UPI')}
                 className={`py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${paymentMode === 'UPI'
-                    ? 'bg-card text-foreground shadow-2xs font-bold'
-                    : 'text-muted-foreground hover:text-foreground'
+                  ? 'bg-card text-foreground shadow-2xs font-bold'
+                  : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
                 <QrCode className="w-3 h-3" />
@@ -3994,8 +3983,8 @@ export default function POSClient({
                 type="button"
                 onClick={() => setPaymentMode('Card')}
                 className={`py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${paymentMode === 'Card'
-                    ? 'bg-card text-foreground shadow-2xs font-bold'
-                    : 'text-muted-foreground hover:text-foreground'
+                  ? 'bg-card text-foreground shadow-2xs font-bold'
+                  : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
                 <CreditCard className="w-3 h-3" />
@@ -4013,8 +4002,8 @@ export default function POSClient({
                   }
                 }}
                 className={`py-1 rounded-md text-[11px] font-semibold flex items-center justify-center gap-1 transition-all cursor-pointer ${paymentMode === 'Split'
-                    ? 'bg-card text-foreground shadow-2xs font-bold'
-                    : 'text-muted-foreground hover:text-foreground'
+                  ? 'bg-card text-foreground shadow-2xs font-bold'
+                  : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
                 <Percent className="w-3 h-3" />
@@ -4115,8 +4104,8 @@ export default function POSClient({
               {changeDue !== null && (
                 <div
                   className={`text-[11px] px-2 py-0.5 rounded flex justify-between items-center ${changeDue >= 0
-                      ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold'
-                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 font-semibold'
+                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-semibold'
+                    : 'bg-amber-500/10 text-amber-700 dark:text-amber-300 font-semibold'
                     }`}
                 >
                   <span>{changeDue >= 0 ? 'Change to Return:' : 'Remaining Due:'}</span>
@@ -4133,11 +4122,11 @@ export default function POSClient({
               onClick={() => handleSubmitOrder('Completed', 'bill')}
               disabled={isSubmitting || cart.length === 0}
               className="w-full h-8.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer active:scale-[0.99] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
-              title={settlingOrderId ? "Settle bill and print customer invoice (Ctrl + Hold ↵ for 0.5s or F9)" : "Place order and print customer invoice (Ctrl + Hold ↵ for 0.5s or F9)"}
+              title={settlingOrderId ? "Settle bill and print customer invoice (Hold ↵ for 0.5s or F9)" : "Place order and print customer invoice (Hold ↵ for 0.5s or F9)"}
             >
               <Receipt className="w-3.5 h-3.5" />
               <span>{settlingOrderId ? 'Settle bill' : 'Place & Settle'}</span>
-              <span className="ml-1 px-1.5 py-0.2 bg-black/20 text-white text-[10px] rounded font-mono font-bold">Ctrl + Hold ↵</span>
+              <span className="ml-1 px-1.5 py-0.2 bg-black/20 text-white text-[10px] rounded font-mono font-bold">Hold ↵</span>
             </button>
 
             {/* Secondary Action Row: Fire KOT & Quick Cash */}
@@ -4146,11 +4135,11 @@ export default function POSClient({
                 onClick={() => handleSubmitOrder('New', 'kot')}
                 disabled={isSubmitting || cart.length === 0}
                 className="h-7 px-2 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-[11px] flex items-center justify-center gap-1 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
-                title={settlingOrderId ? "Send newly added items to kitchen KOT (Ctrl + ↵ ↵ Double Enter or F6)" : "Save order and print kitchen KOT (Ctrl + ↵ ↵ Double Enter or F6)"}
+                title={settlingOrderId ? "Send newly added items to kitchen KOT (↵ ↵ Double Enter or F6)" : "Save order and print kitchen KOT (↵ ↵ Double Enter or F6)"}
               >
                 <ChefHat className="w-3 h-3 text-amber-600" />
                 <span>{settlingOrderId ? 'Fire Add-on' : 'Fire KOT'}</span>
-                <span className="ml-0.5 px-1 py-0.2 bg-amber-500/15 text-amber-700 dark:text-amber-400 text-[9px] rounded font-mono font-bold">Ctrl + ↵ ↵</span>
+                <span className="ml-0.5 px-1 py-0.2 bg-amber-500/15 text-amber-700 dark:text-amber-400 text-[9px] rounded font-mono font-bold">↵ ↵</span>
               </button>
 
               <button
@@ -4268,9 +4257,9 @@ export default function POSClient({
             onClick={() => handleSubmitOrder('Completed', 'bill')}
             disabled={cart.length === 0 || isSubmitting}
             className="px-1.5 py-0.5 rounded bg-primary text-primary-foreground font-mono text-[10px] font-medium shrink-0 transition-opacity disabled:opacity-40 cursor-pointer flex items-center gap-1"
-            title="Settle Bill & Print (Ctrl + Hold Enter 0.5s or F9)"
+            title="Settle Bill & Print (Hold Enter 0.5s or F9)"
           >
-            <span className="font-semibold">Ctrl+Hold ↵</span> Bill
+            <span className="font-semibold">Hold ↵</span> Bill
           </button>
           <button
             type="button"
@@ -4286,9 +4275,9 @@ export default function POSClient({
             onClick={() => handleSubmitOrder('New', 'kot')}
             disabled={cart.length === 0 || isSubmitting}
             className="px-1.5 py-0.5 rounded bg-slate-800 text-white font-mono text-[10px] font-medium shrink-0 transition-opacity disabled:opacity-40 cursor-pointer flex items-center gap-1"
-            title="Fire KOT to Kitchen (Ctrl + Double Enter ↵ ↵ or F6)"
+            title="Fire KOT to Kitchen (Double Enter ↵ ↵ or F6)"
           >
-            <span className="font-semibold">Ctrl+↵ ↵</span> KOT
+            <span className="font-semibold">↵ ↵</span> KOT
           </button>
         </div>
         <button
@@ -4344,7 +4333,7 @@ export default function POSClient({
         </div>
       )}
 
-      {/* Visual Hold Progress Overlay for Long-Press Ctrl+Enter to Settle & Bill */}
+      {/* Visual Hold Progress Overlay for Long-Press Enter to Settle & Bill */}
       {isHoldingEnterForBill && (
         <div className="fixed inset-x-0 bottom-24 sm:bottom-16 z-50 flex justify-center pointer-events-none px-4 animate-in fade-in zoom-in-95 duration-100">
           <div className="bg-slate-900/95 text-white dark:bg-zinc-900/95 dark:text-zinc-100 px-5 py-3 rounded-2xl shadow-2xl border border-primary/50 flex items-center gap-3.5 backdrop-blur-md">
@@ -4354,11 +4343,11 @@ export default function POSClient({
             </div>
             <div>
               <div className="text-xs font-bold flex items-center gap-2">
-                <span>HOLDING CTRL+ENTER: Printing Bill & Settle...</span>
+                <span>HOLDING ENTER: Printing Bill & Settle...</span>
                 <span className="text-[10px] font-mono px-1.5 py-0.5 bg-primary/20 text-primary font-bold rounded">0.5s</span>
               </div>
               <p className="text-[10px] text-zinc-400 mt-0.5">
-                Release now to cancel • Ctrl + Double-tap Enter for Kitchen KOT
+                Release now to cancel • Double-tap Enter for Kitchen KOT
               </p>
             </div>
           </div>
@@ -4369,13 +4358,12 @@ export default function POSClient({
       {enterActionToast && (
         <div className="fixed top-14 left-1/2 -translate-x-1/2 z-50 pointer-events-none animate-in fade-in slide-in-from-top-2 duration-150">
           <div
-            className={`px-4 py-2 rounded-xl shadow-xl border flex items-center gap-2 text-xs font-bold backdrop-blur-md ${
-              enterActionToast.type === 'kot'
-                ? 'bg-amber-600/95 text-white border-amber-400/50 shadow-amber-900/20'
-                : enterActionToast.type === 'bill'
+            className={`px-4 py-2 rounded-xl shadow-xl border flex items-center gap-2 text-xs font-bold backdrop-blur-md ${enterActionToast.type === 'kot'
+              ? 'bg-amber-600/95 text-white border-amber-400/50 shadow-amber-900/20'
+              : enterActionToast.type === 'bill'
                 ? 'bg-emerald-600/95 text-white border-emerald-400/50 shadow-emerald-900/20'
                 : 'bg-slate-900/90 text-white border-slate-700/60 shadow-slate-900/20'
-            }`}
+              }`}
           >
             {enterActionToast.type === 'kot' ? (
               <ChefHat className="w-4 h-4 text-amber-200" />
@@ -4413,11 +4401,11 @@ export default function POSClient({
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-foreground font-semibold">Fire Kitchen KOT</span>
-                <kbd className="px-2 py-0.5 bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 rounded font-mono font-bold text-[11px]">Ctrl + ↵ ↵ (Double Enter)</kbd>
+                <kbd className="px-2 py-0.5 bg-amber-100 dark:bg-amber-950/80 text-amber-700 dark:text-amber-300 rounded font-mono font-bold text-[11px]">↵ ↵ (Double Enter)</kbd>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-foreground font-semibold">Settle & Print Bill</span>
-                <kbd className="px-2 py-0.5 bg-[#c59b27] text-slate-950 rounded font-mono font-bold text-[11px]">Ctrl + Hold ↵ (0.5s)</kbd>
+                <kbd className="px-2 py-0.5 bg-[#c59b27] text-slate-950 rounded font-mono font-bold text-[11px]">Hold ↵ (0.5s)</kbd>
               </div>
               <div className="flex justify-between items-center py-1 border-b border-border/40">
                 <span className="text-foreground font-semibold">Seat New Client on Table</span>
@@ -4571,8 +4559,8 @@ export default function POSClient({
                         if (customItemError) setCustomItemError('');
                       }}
                       className={`px-2 py-0.5 rounded-lg text-[11px] font-mono font-bold transition-all cursor-pointer border ${customItemPrice === amt
-                          ? 'bg-primary text-primary-foreground border-primary'
-                          : 'bg-muted/60 hover:bg-muted text-foreground border-border'
+                        ? 'bg-primary text-primary-foreground border-primary'
+                        : 'bg-muted/60 hover:bg-muted text-foreground border-border'
                         }`}
                     >
                       ₹{amt}
@@ -4615,8 +4603,8 @@ export default function POSClient({
                       type="button"
                       onClick={() => setCustomItemDietary('Veg')}
                       className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${customItemDietary === 'Veg'
-                          ? 'bg-emerald-600 text-white shadow-xs'
-                          : 'text-muted-foreground hover:text-foreground'
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
                         }`}
                     >
                       <span className={`w-2 h-2 rounded-full ${customItemDietary === 'Veg' ? 'bg-white' : 'bg-emerald-600'}`} />
@@ -4626,8 +4614,8 @@ export default function POSClient({
                       type="button"
                       onClick={() => setCustomItemDietary('Non-Veg')}
                       className={`flex-1 py-1.5 rounded-lg text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer ${customItemDietary === 'Non-Veg'
-                          ? 'bg-red-600 text-white shadow-xs'
-                          : 'text-muted-foreground hover:text-foreground'
+                        ? 'bg-red-600 text-white shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
                         }`}
                     >
                       <span className={`w-2 h-2 rounded-full ${customItemDietary === 'Non-Veg' ? 'bg-white' : 'bg-red-600'}`} />
