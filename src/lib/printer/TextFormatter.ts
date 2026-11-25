@@ -19,6 +19,11 @@ export class TextFormatter {
     return ' '.repeat(leftPad) + clean + ' '.repeat(rightPad);
   }
 
+  left(text: string): string {
+    const clean = this.sanitize(text);
+    return clean.padEnd(this.width, ' ').slice(0, this.width);
+  }
+
   leftRight(left: string, right: string): string {
     const cleanLeft = this.sanitize(left);
     const cleanRight = this.sanitize(right);

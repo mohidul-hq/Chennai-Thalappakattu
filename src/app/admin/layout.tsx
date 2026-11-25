@@ -93,6 +93,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       router.prefetch('/admin');
       router.prefetch('/admin/pos');
       router.prefetch('/admin/orders');
+      router.prefetch('/admin/reports');
       router.prefetch('/admin/floor');
       router.prefetch('/admin/menu-items');
       router.prefetch('/admin/categories');
@@ -255,6 +256,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { label: 'Dashboard', href: '/admin', icon: LayoutDashboard, shortcut: 'F1' },
     { label: 'POS Billing', href: '/admin/pos', icon: Calculator, shortcut: 'F2' },
     { label: 'Live Orders', href: '/admin/orders', icon: Bell, badge: pendingOrderCount, shortcut: 'F3' },
+    { label: 'Reports', href: '/admin/reports', icon: FileSpreadsheet, shortcut: 'F5' },
     { label: 'Floor Plan', href: '/admin/floor', icon: LayoutGrid, shortcut: 'F4' },
     { label: 'Menu Items', href: '/admin/menu-items', icon: UtensilsCrossed },
     { label: 'Categories', href: '/admin/categories', icon: Tags },
@@ -275,6 +277,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         return { title: 'POS Billing Terminal', icon: Receipt };
       case '/admin/orders':
         return { title: 'Live Kitchen Orders Queue', icon: Bell };
+      case '/admin/reports':
+        return { title: 'Sales & Business Reports', icon: FileSpreadsheet };
       case '/admin/menu-items':
         return { title: 'Menu Items Catalog', icon: UtensilsCrossed };
       case '/admin/categories':

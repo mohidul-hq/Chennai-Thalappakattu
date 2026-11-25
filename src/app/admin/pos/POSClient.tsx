@@ -44,6 +44,7 @@ import QRCode from 'qrcode';
 import {
   placeOrder,
   getNextInvoiceNumber,
+  getNextTakeawayTokenNumber,
   recordOrderPrint,
   getOrders,
   getLatestOrderTimestamp,
@@ -137,15 +138,22 @@ const consolidateOrderItems = (rawItems: any[]): POSOrderItem[] => {
   const map = new Map<string, POSOrderItem>();
   for (const it of rawItems || []) {
     if (it.isVoided) continue;
-    const key = `${it.id !== undefined ? it.id : ''}_${(it.name || '').toLowerCase().trim()}_${it.price}`;
+    // Strictly filter out promotional free items from editable cart items!
+    // Free promo items are previewed dynamically in the banner and calculated on the server.
+    if (it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')) continue;
+    const cleanId = it.id !== undefined && it.id !== null ? String(it.id) : '';
+    const cleanName = (it.name || '').toLowerCase().trim();
+    const priceNum = Number(it.price) || 0;
+    const key = `${cleanId}_${cleanName}_${priceNum}`;
     const ex = map.get(key);
     if (ex) {
       ex.quantity = (Number(ex.quantity) || 0) + (Number(it.quantity) || 1);
     } else {
       map.set(key, {
+        cartItemId: `item-${cleanId || Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
         id: it.id,
         name: it.name,
-        price: Number(it.price) || 0,
+        price: priceNum,
         quantity: Number(it.quantity) || 1,
         dietary: it.dietary,
         notes: it.notes || '',
@@ -578,7 +586,7 @@ export default function POSClient({
   initialItems,
   settings,
   nextInvoiceNo: initialInvoiceNo,
-  initialTakeawayToken = '1',
+  initialTakeawayToken = '001',
 }: POSClientProps) {
   // Settings values with robust defaults and live updates
   const [dynamicSettings, setDynamicSettings] = useState<any>(settings);
@@ -632,7 +640,7 @@ export default function POSClient({
   const [waiterName, setWaiterName] = useState<string>('');
 
   const [invoiceNo, setInvoiceNo] = useState<string>(initialInvoiceNo);
-  const [takeawayToken, setTakeawayToken] = useState<string>(initialTakeawayToken || '1');
+  const [takeawayToken, setTakeawayToken] = useState<string>(initialTakeawayToken || '001');
   const tokenInputRef = useRef<HTMLInputElement>(null);
   const tableInputRef = useRef<HTMLInputElement>(null);
   const waiterComboboxRef = useRef<WaiterComboboxHandle>(null);
@@ -711,6 +719,24 @@ export default function POSClient({
   const [dietaryFilter, setDietaryFilter] = useState<'all' | 'Veg' | 'Non-Veg'>('all');
   // Responsive view state for mobile/tablet screens (< lg)
   const [mobileTab, setMobileTab] = useState<'catalog' | 'cart'>('catalog');
+
+  // Multi-table isolated draft carts to prevent cross-table order leakage
+  interface TableDraft {
+    cart: POSOrderItem[];
+    customerName: string;
+    customerPhone: string;
+    waiterName: string;
+    settlingOrderId: string | null;
+    discountType: 'percent' | 'flat';
+    discountValue: number;
+  }
+  const tableDraftsRef = useRef<Map<string, TableDraft>>(new Map());
+
+  const getDraftKey = useCallback((type: 'Dine-In' | 'Takeaway', tbl: string) => {
+    if (type === 'Takeaway') return 'Takeaway';
+    const clean = String(tbl || '').toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
+    return `T${clean || '1'}`;
+  }, []);
 
   // Cart state
   const [cart, setCart] = useState<POSOrderItem[]>([]);
@@ -1075,7 +1101,7 @@ export default function POSClient({
     } catch { }
   };
 
-  // Restore draft cart from localStorage on mount and set dynamic page title
+  // Restore draft carts from localStorage on mount and set dynamic page title
   useEffect(() => {
     const hotelName = settings?.restaurantName?.trim() || 'FlowPOS';
     if (typeof document !== 'undefined') {
@@ -1085,38 +1111,107 @@ export default function POSClient({
       navigator.serviceWorker.register('/sw.js').catch(() => { });
     }
     try {
-      const savedDraft = localStorage.getItem('hotel_pos_draft_cart') || localStorage.getItem('shifa_pos_draft_cart');
-      if (savedDraft) {
-        const parsed = JSON.parse(savedDraft);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setCart(parsed);
+      // Clear legacy ambiguous global draft carts so stale/corrupted carts never reappear
+      localStorage.removeItem('hotel_pos_draft_cart');
+      localStorage.removeItem('shifa_pos_draft_cart');
+
+      const savedTableDrafts = localStorage.getItem('hotel_pos_table_drafts');
+      if (savedTableDrafts) {
+        const parsed = JSON.parse(savedTableDrafts);
+        if (parsed && typeof parsed === 'object') {
+          Object.entries(parsed).forEach(([k, v]: [string, any]) => {
+            if (v && Array.isArray(v.cart) && v.cart.length > 0) {
+              tableDraftsRef.current.set(k, v);
+            }
+          });
+          const initialKey = getDraftKey(orderType, tableNumber);
+          const initialDraft = tableDraftsRef.current.get(initialKey);
+          if (initialDraft && initialDraft.cart.length > 0) {
+            setCart(initialDraft.cart);
+            if (initialDraft.customerName) setCustomerName(initialDraft.customerName);
+            if (initialDraft.customerPhone) setCustomerPhone(initialDraft.customerPhone);
+            if (initialDraft.waiterName) setWaiterName(initialDraft.waiterName);
+          }
         }
       }
     } catch {
       // ignore
     }
-  }, [settings?.restaurantName]);
+  }, [settings?.restaurantName, getDraftKey, orderType, tableNumber]);
 
-  // Save draft cart on change
+  // Save isolated draft carts per table/takeaway
   useEffect(() => {
+    const currentKey = getDraftKey(orderType, tableNumber);
+    if (cart.length > 0 || customerName || customerPhone) {
+      tableDraftsRef.current.set(currentKey, {
+        cart,
+        customerName,
+        customerPhone,
+        waiterName,
+        settlingOrderId,
+        discountType,
+        discountValue,
+      });
+    } else {
+      tableDraftsRef.current.delete(currentKey);
+    }
     try {
-      localStorage.setItem('hotel_pos_draft_cart', JSON.stringify(cart));
+      const draftsObj: Record<string, any> = {};
+      tableDraftsRef.current.forEach((val, key) => {
+        if (val.cart.length > 0) {
+          draftsObj[key] = val;
+        }
+      });
+      localStorage.setItem('hotel_pos_table_drafts', JSON.stringify(draftsObj));
     } catch {
       // ignore
     }
-  }, [cart]);
+  }, [cart, customerName, customerPhone, waiterName, settlingOrderId, discountType, discountValue, orderType, tableNumber, getDraftKey]);
 
-  // Sync Takeaway table number
+  // Sync Takeaway table number and preserve isolated carts
   const handleOrderTypeChange = async (type: 'Dine-In' | 'Takeaway') => {
+    // 1. Preserve active cart draft before switching
+    const currentKey = getDraftKey(orderType, tableNumber);
+    if (cart.length > 0 || customerName || customerPhone) {
+      tableDraftsRef.current.set(currentKey, {
+        cart,
+        customerName,
+        customerPhone,
+        waiterName,
+        settlingOrderId,
+        discountType,
+        discountValue,
+      });
+    }
+
     setOrderType(type);
     if (type === 'Takeaway') {
       setTableNumber('Takeaway');
-      // Reset cart clean for fresh takeaway order
-      clearCart();
-      setCustomerName('');
-      setCustomerPhone('');
-      setSuccessToast('Switched to Takeaway — Cart reset');
-      setTimeout(() => setSuccessToast(''), 1500);
+      // Restore Takeaway draft if any exists, else clean cart
+      const takeawayDraft = tableDraftsRef.current.get('Takeaway');
+      if (takeawayDraft && takeawayDraft.cart.length > 0) {
+        setCart(takeawayDraft.cart);
+        setCustomerName(takeawayDraft.customerName);
+        setCustomerPhone(takeawayDraft.customerPhone);
+        setWaiterName(takeawayDraft.waiterName);
+        setSettlingOrderId(takeawayDraft.settlingOrderId);
+        setDiscountType(takeawayDraft.discountType);
+        setDiscountValue(takeawayDraft.discountValue);
+        setSuccessToast(`Takeaway Draft Restored (${takeawayDraft.cart.length} items)`);
+        setTimeout(() => setSuccessToast(''), 1500);
+      } else {
+        setCart([]);
+        setDiscountValue(0);
+        setCashTendered('');
+        setSplitCashAmount('');
+        setSplitUpiAmount('');
+        setSettlingOrderId(null);
+        setIsNewClientMode(false);
+        setCustomerName('');
+        setCustomerPhone('');
+        setSuccessToast('Switched to Takeaway — Clean cart ready');
+        setTimeout(() => setSuccessToast(''), 1500);
+      }
       try {
         const { getNextTakeawayTokenNumber } = await import('@/app/actions');
         const next = await getNextTakeawayTokenNumber();
@@ -1272,7 +1367,7 @@ export default function POSClient({
 
   // Fast keyboard navigation inside POS food search
   const handleSearchKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    // 0. Alt+ArrowLeft / Alt+ArrowRight or empty search Left / Right arrow keys switch tables/takeaway effortlessly
+    // 0. Alt+ArrowLeft / Alt+ArrowRight or Alt+[ / Alt+] switch tables/takeaway effortlessly
     if (e.altKey && (e.key === 'ArrowRight' || e.key === ']')) {
       e.preventDefault();
       e.stopPropagation();
@@ -1284,22 +1379,6 @@ export default function POSClient({
       e.stopPropagation();
       changeTableByDelta(-1);
       return;
-    }
-
-    // When food search query is empty, Left / Right arrow keys cycle tables effortlessly
-    if (!searchQuery.trim()) {
-      if (e.key === 'ArrowRight') {
-        e.preventDefault();
-        e.stopPropagation();
-        changeTableByDelta(1);
-        return;
-      }
-      if (e.key === 'ArrowLeft') {
-        e.preventDefault();
-        e.stopPropagation();
-        changeTableByDelta(-1);
-        return;
-      }
     }
 
     if (e.key === 'ArrowDown') {
@@ -1355,21 +1434,23 @@ export default function POSClient({
     }
   };
 
-  // Cart mutations with audio feedback
+  // Cart mutations with audio feedback and stable item tracking
   const addToCart = (item: any, qty = 1) => {
     const addQuantity = Math.max(1, qty);
     playAudioFeedback('add');
+    const targetIdStr = String(item.id);
     setCart(prev => {
-      const existing = prev.find(i => i.id === item.id);
+      const existing = prev.find(i => String(i.id) === targetIdStr && !i.isPromoFree);
       if (existing) {
         return prev.map(i =>
-          i.id === item.id ? { ...i, quantity: i.quantity + addQuantity } : i
+          i === existing ? { ...i, quantity: i.quantity + addQuantity } : i
         );
       }
       return [
         ...prev,
         {
           id: item.id,
+          cartItemId: `cart-${item.id}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
           name: item.name,
           price: item.price,
           quantity: addQuantity,
@@ -1380,16 +1461,18 @@ export default function POSClient({
     });
   };
 
-  const updateQuantity = (id: number | string, delta: number) => {
+  const updateQuantity = (targetKey: number | string, delta: number) => {
     if (delta > 0) {
       playAudioFeedback('add');
     } else {
       playAudioFeedback('remove');
     }
+    const keyStr = String(targetKey);
     setCart(prev => {
       return prev
         .map(i => {
-          if (i.id === id) {
+          const matches = (i.cartItemId && i.cartItemId === keyStr) || String(i.id) === keyStr;
+          if (matches) {
             const newQty = i.quantity + delta;
             return newQty > 0 ? { ...i, quantity: newQty } : null;
           }
@@ -1399,14 +1482,22 @@ export default function POSClient({
     });
   };
 
-  const removeFromCart = (id: number | string) => {
+  const removeFromCart = (targetKey: number | string) => {
     playAudioFeedback('remove');
-    setCart(prev => prev.filter(i => i.id !== id));
+    const keyStr = String(targetKey);
+    setCart(prev => prev.filter(i => {
+      const matches = (i.cartItemId && i.cartItemId === keyStr) || String(i.id) === keyStr;
+      return !matches;
+    }));
   };
 
-  const updateItemNotes = (id: number | string, notes: string) => {
+  const updateItemNotes = (targetKey: number | string, notes: string) => {
+    const keyStr = String(targetKey);
     setCart(prev =>
-      prev.map(i => (i.id === id ? { ...i, notes } : i))
+      prev.map(i => {
+        const matches = (i.cartItemId && i.cartItemId === keyStr) || String(i.id) === keyStr;
+        return matches ? { ...i, notes } : i;
+      })
     );
   };
 
@@ -1419,9 +1510,22 @@ export default function POSClient({
     setSplitUpiAmount('');
     setSettlingOrderId(null);
     setIsNewClientMode(false);
+    setCustomerName('');
+    setCustomerPhone('');
     setWaiterName('');
-    localStorage.removeItem('hotel_pos_draft_cart');
-    localStorage.removeItem('shifa_pos_draft_cart');
+    const currentKey = getDraftKey(orderType, tableNumber);
+    tableDraftsRef.current.delete(currentKey);
+    try {
+      localStorage.removeItem('hotel_pos_draft_cart');
+      localStorage.removeItem('shifa_pos_draft_cart');
+      const draftsObj: Record<string, any> = {};
+      tableDraftsRef.current.forEach((val, key) => {
+        if (val.cart.length > 0) {
+          draftsObj[key] = val;
+        }
+      });
+      localStorage.setItem('hotel_pos_table_drafts', JSON.stringify(draftsObj));
+    } catch {}
   };
 
   // Custom Item Handlers
@@ -1488,6 +1592,7 @@ export default function POSClient({
 
     const newCustomItem: POSOrderItem = {
       id: createdItemId,
+      cartItemId: `cart-custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       name,
       price: priceNum,
       quantity: qty,
@@ -1561,15 +1666,46 @@ export default function POSClient({
     }
     const cleanT = normalizeTableNumber(t);
     const currentClean = normalizeTableNumber(tableNumber);
-    if (cleanT && cleanT === currentClean && settlingOrderId) {
+    if (orderType === 'Dine-In' && cleanT && cleanT === currentClean && settlingOrderId) {
       return;
     }
 
-    const ordersOnT = activeOrdersByTable.get(cleanT) || [];
+    // 1. Preserve active draft for current table before switching
+    const currentKey = getDraftKey(orderType, tableNumber);
+    if (cart.length > 0 || customerName || customerPhone) {
+      tableDraftsRef.current.set(currentKey, {
+        cart,
+        customerName,
+        customerPhone,
+        waiterName,
+        settlingOrderId,
+        discountType,
+        discountValue,
+      });
+    }
 
+    const targetKey = `T${cleanT || t}`;
     setTableNumber(cleanT || t);
     setIsNewClientMode(false);
 
+    // 2. Check if there is an in-progress local draft for target table
+    const targetDraft = tableDraftsRef.current.get(targetKey);
+    if (targetDraft && targetDraft.cart.length > 0) {
+      setCart(targetDraft.cart);
+      setCustomerName(targetDraft.customerName);
+      setCustomerPhone(targetDraft.customerPhone);
+      setWaiterName(targetDraft.waiterName);
+      setSettlingOrderId(targetDraft.settlingOrderId);
+      setDiscountType(targetDraft.discountType);
+      setDiscountValue(targetDraft.discountValue);
+      setSuccessToast(`Restored Table ${targetKey} draft (${targetDraft.cart.length} items)`);
+      setTimeout(() => setSuccessToast(''), 1500);
+      playAudioFeedback('add');
+      return;
+    }
+
+    // 3. If no local draft, check if server has an active unsettled order on this table
+    const ordersOnT = activeOrdersByTable.get(cleanT) || [];
     if (ordersOnT.length >= 1) {
       handleLoadClientOrder(ordersOnT[0]);
       if (ordersOnT.length > 1) {
@@ -1577,11 +1713,16 @@ export default function POSClient({
         setTimeout(() => setSuccessToast(''), 3000);
       }
     } else {
-      // Switching to an Available table: reset cart completely clean so no previous table items leak over
-      clearCart();
+      // 4. Available clean table: completely fresh cart
+      setCart([]);
+      setDiscountValue(0);
+      setCashTendered('');
+      setSplitCashAmount('');
+      setSplitUpiAmount('');
+      setSettlingOrderId(null);
       setCustomerName('');
       setCustomerPhone('');
-      setSuccessToast(`Table T${cleanT || t} (Available) — Cart reset`);
+      setSuccessToast(`Table T${cleanT || t} (Available) — Cart ready`);
       setTimeout(() => setSuccessToast(''), 1500);
     }
     playAudioFeedback('add');
@@ -2163,49 +2304,53 @@ export default function POSClient({
         tagline: (settings as any)?.tagline || 'Delighting Our Guest With The True Taste Of Biryani',
       };
 
-      // Immediate silent print triggers (runs completely offline via local electronAPI or iframe)
+      // 1. Silent asynchronous print triggers in background (never blocks UI thread or freezes cashier)
       const kitchenPrinter = settings?.printer?.kitchenPrinterName || settings?.printer?.windowsPrinterName || '';
       const frontDeskPrinter = settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '';
 
       const batchNum = addonKotBatch ? (addonKotBatch.batchNumber || 1) : 1;
       const batchKey = addonKotBatch ? `${placedOrder.id}_b${batchNum}` : `${placedOrder.id}_initial`;
 
-      if (effectivePrintType === 'kot' || effectivePrintType === 'both') {
-        // Mark locally in localStorage immediately to prevent AdminBackgroundPrinter race condition!
-        markKotBatchAsPrinted(placedOrder.id, batchNum);
+      const triggerBackgroundPrinting = async () => {
         try {
-          const autoKotList = JSON.parse(localStorage.getItem('hotel_pos_auto_printed_kot_batches') || '[]');
-          if (!autoKotList.includes(batchKey)) {
-            autoKotList.push(batchKey);
-            localStorage.setItem('hotel_pos_auto_printed_kot_batches', JSON.stringify(autoKotList.slice(-200)));
+          if (effectivePrintType === 'kot' || effectivePrintType === 'both') {
+            markKotBatchAsPrinted(placedOrder.id, batchNum);
+            try {
+              const autoKotList = JSON.parse(localStorage.getItem('hotel_pos_auto_printed_kot_batches') || '[]');
+              if (!autoKotList.includes(batchKey)) {
+                autoKotList.push(batchKey);
+                localStorage.setItem('hotel_pos_auto_printed_kot_batches', JSON.stringify(autoKotList.slice(-200)));
+              }
+              localStorage.setItem(`hotel_pos_print_lock_kot_${batchKey}`, (Date.now() + 86400000).toString());
+            } catch {}
+
+            await PrinterService.printKOT(kotData, false, {
+              ...settings?.printer,
+              windowsPrinterName: kitchenPrinter,
+            });
+            if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => { });
           }
-          localStorage.setItem(`hotel_pos_print_lock_kot_${batchKey}`, (Date.now() + 86400000).toString());
-        } catch {
-          // ignore
-        }
 
-        PrinterService.printKOT(kotData, false, {
-          ...settings?.printer,
-          windowsPrinterName: kitchenPrinter,
-        });
-        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => { });
-      }
-
-      if (effectivePrintType === 'bill' || effectivePrintType === 'both') {
-        markBillAsPrinted(placedOrder.id, 1);
-        if (effectivePrintType === 'both' && settings?.printer?.frontDeskPrintMode === 'kot_and_bill') {
-          PrinterService.printKOTAndBill(kotData, placedOrder, restaurantDetails, {
-            ...settings?.printer,
-            windowsPrinterName: frontDeskPrinter,
-          });
-        } else {
-          PrinterService.printCustomerBill(placedOrder, restaurantDetails, false, {
-            ...settings?.printer,
-            windowsPrinterName: frontDeskPrinter,
-          });
+          if (effectivePrintType === 'bill' || effectivePrintType === 'both') {
+            markBillAsPrinted(placedOrder.id, 1);
+            if (effectivePrintType === 'both' && settings?.printer?.frontDeskPrintMode === 'kot_and_bill') {
+              await PrinterService.printKOTAndBill(kotData, placedOrder, restaurantDetails, {
+                ...settings?.printer,
+                windowsPrinterName: frontDeskPrinter,
+              });
+            } else {
+              await PrinterService.printCustomerBill(placedOrder, restaurantDetails, false, {
+                ...settings?.printer,
+                windowsPrinterName: frontDeskPrinter,
+              });
+            }
+            if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'bill').catch(() => { });
+          }
+        } catch (printErr) {
+          console.error('Background print error:', printErr);
         }
-        if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'bill').catch(() => { });
-      }
+      };
+      triggerBackgroundPrinting();
 
       const invTag = placedOrder.invoiceNo ? ` [Inv #${placedOrder.invoiceNo}]` : '';
       const toastMsg = isPlacedOffline
@@ -2232,32 +2377,52 @@ export default function POSClient({
         // ignore
       }
 
-      if (status === 'Completed') {
+      // 2. Clear table drafts to ensure old cart items never leak or reappear
+      const currentDraftKey = getDraftKey(orderType, tableNumber);
+      tableDraftsRef.current.delete(currentDraftKey);
+      try {
+        const draftsObj: Record<string, any> = {};
+        tableDraftsRef.current.forEach((val, key) => {
+          if (val.cart.length > 0) draftsObj[key] = val;
+        });
+        localStorage.setItem('hotel_pos_table_drafts', JSON.stringify(draftsObj));
+      } catch {}
+
+      if (orderType === 'Takeaway') {
+        // Takeaway orders immediately clear cart for the next customer
+        clearCart();
+        setSettlingOrderId(null);
+        setIsNewClientMode(false);
+        getNextTakeawayTokenNumber().then((next: string) => {
+          if (next) setTakeawayToken(next);
+        }).catch(() => {});
+        getOrders().then(setLiveOrders).catch(() => {});
+      } else if (status === 'Completed') {
         const justSettledId = settlingOrderId;
         setSettlingOrderId(null);
         setIsNewClientMode(false);
         clearCart();
         const cleanT = normalizeTableNumber(tableNumber);
-        const fresh = await getOrders();
-        setLiveOrders(fresh);
+        getOrders().then(fresh => {
+          setLiveOrders(fresh);
+          // Check if there are remaining seated clients on this table
+          const remainingOnT = fresh.filter((o: any) =>
+            !o.isSettled &&
+            o.status !== 'Cancelled' &&
+            !(o.status === 'Completed' && o.invoiceNo) &&
+            o.id !== justSettledId &&
+            normalizeTableNumber(o.tableNumber) === cleanT
+          );
 
-        // Check if there are remaining seated clients on this table
-        const remainingOnT = fresh.filter((o: any) =>
-          !o.isSettled &&
-          o.status !== 'Cancelled' &&
-          !(o.status === 'Completed' && o.invoiceNo) &&
-          o.id !== justSettledId &&
-          normalizeTableNumber(o.tableNumber) === cleanT
-        );
-
-        if (remainingOnT.length > 0) {
-          handleLoadClientOrder(remainingOnT[0]);
-          setSuccessToast(`Client settled! Switched to remaining client (${remainingOnT[0].customerName || 'Client'}) on Table ${tableNumber}.`);
-        } else {
-          setSuccessToast(`Table ${tableNumber} is now fully vacant!`);
-        }
+          if (remainingOnT.length > 0) {
+            handleLoadClientOrder(remainingOnT[0]);
+            setSuccessToast(`Client settled! Switched to remaining client (${remainingOnT[0].customerName || 'Client'}) on Table ${tableNumber}.`);
+          } else {
+            setSuccessToast(`Table ${tableNumber} is now fully vacant!`);
+          }
+        }).catch(() => {});
       } else {
-        // Order remains active on the table (running KOT or saved)
+        // Dine-In running order (KOT fired): order remains active on table
         if (placedOrder?.id) {
           setSettlingOrderId(placedOrder.id);
           setIsNewClientMode(false);
@@ -2280,6 +2445,10 @@ export default function POSClient({
       setTimeout(() => setSuccessToast(''), 4000);
     } finally {
       setIsSubmitting(false);
+      // Auto-return keyboard focus to food search input for seamless continuous punching
+      setTimeout(() => {
+        searchInputRef.current?.focus();
+      }, 50);
     }
   };
 
@@ -3618,9 +3787,11 @@ export default function POSClient({
                 </p>
               </div>
             ) : (
-              cart.map(item => (
+              cart.map(item => {
+                const itemKey = item.cartItemId || String(item.id);
+                return (
                 <div
-                  key={item.id}
+                  key={itemKey}
                   className="bg-card border-2 border-border/80 hover:border-[#c59b27]/50 rounded-xl p-2.5 space-y-2 shadow-xs transition-all"
                 >
                   {/* Item Title, FSSAI Dietary Badge, Prominent QTY Badge & Price */}
@@ -3665,7 +3836,7 @@ export default function POSClient({
                     {/* Stepper with Large High-Contrast Buttons */}
                     <div className="flex items-center bg-muted/80 rounded-lg p-0.5 border border-border/80 shrink-0">
                       <button
-                        onClick={() => updateQuantity(item.id, -1)}
+                        onClick={() => updateQuantity(itemKey, -1)}
                         className="w-7 h-7 rounded-md bg-card hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-red-600 text-foreground flex items-center justify-center font-bold transition-colors shadow-xs"
                         title="Decrease"
                       >
@@ -3675,7 +3846,7 @@ export default function POSClient({
                         {item.quantity}
                       </span>
                       <button
-                        onClick={() => updateQuantity(item.id, 1)}
+                        onClick={() => updateQuantity(itemKey, 1)}
                         className="w-7 h-7 rounded-md bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 flex items-center justify-center font-bold transition-colors shadow-xs"
                         title="Increase"
                       >
@@ -3688,13 +3859,13 @@ export default function POSClient({
                       type="text"
                       placeholder="Kitchen note..."
                       value={item.notes || ''}
-                      onChange={e => updateItemNotes(item.id, e.target.value)}
+                      onChange={e => updateItemNotes(itemKey, e.target.value)}
                       className="flex-1 min-w-0 bg-background border border-border/80 rounded-lg px-2.5 py-1 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
                     />
 
                     {/* Delete Item Button */}
                     <button
-                      onClick={() => removeFromCart(item.id)}
+                      onClick={() => removeFromCart(itemKey)}
                       className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0"
                       title="Remove from cart"
                     >
@@ -3702,7 +3873,8 @@ export default function POSClient({
                     </button>
                   </div>
                 </div>
-              ))
+                );
+              })
             )}
             {isOfferActive && (() => {
               const offerResult = calculateOpeningOffer(cart, true);

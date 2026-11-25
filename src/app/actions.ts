@@ -1532,6 +1532,59 @@ export async function getArchivedOrders(limit = 100): Promise<any[]> {
   return await getArchivedOrdersInternal(limit);
 }
 
+/**
+ * Public Server Action for fetching admin orders with date range filtering and historical lookup.
+ * Strictly requires verified admin session.
+ */
+export async function getAdminOrders(options?: {
+  dateRange?: 'today' | 'yesterday' | '7days' | '30days' | 'all';
+  limit?: number;
+}): Promise<any[]> {
+  await assertAdminSession();
+  const [active, archived] = await Promise.all([
+    getAllActiveOrders(true),
+    getArchivedOrdersInternal(options?.limit || 500),
+  ]);
+  const map = new Map<string, any>();
+  if (Array.isArray(active)) {
+    active.forEach((o) => {
+      if (o?.id) map.set(o.id, o);
+    });
+  }
+  if (Array.isArray(archived)) {
+    archived.forEach((o) => {
+      if (o?.id && !map.has(o.id)) map.set(o.id, o);
+    });
+  }
+  const all = Array.from(map.values()).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+
+  const range = options?.dateRange || 'today';
+  if (range === 'today') {
+    const todayKey = getBusinessDateKey();
+    return all.filter((o) => {
+      const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+      return orderDate === todayKey || (!o.isSettled && o.status !== 'Cancelled');
+    });
+  }
+  if (range === 'yesterday') {
+    const yesterdayDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const yKey = getBusinessDateKey(yesterdayDate.getTime());
+    return all.filter((o) => {
+      const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+      return orderDate === yKey;
+    });
+  }
+  if (range === '7days') {
+    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return all.filter((o) => Number(o.createdAt || 0) >= cutoff);
+  }
+  if (range === '30days') {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return all.filter((o) => Number(o.createdAt || 0) >= cutoff);
+  }
+  return all;
+}
+
 async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
   const timestamp = Date.now();
 
@@ -2044,13 +2097,18 @@ export async function placeOrderCore(
 
     // Security: Only verified POS cashiers/admins can complete or settle an order upon creation
     const isCompletedSale = isAdmin && (initialStatus === 'Completed' || Boolean(orderData.isSettled));
-    let assignedInvoice: string | undefined = undefined;
-    if (isCompletedSale) {
-      if (orderData.invoiceNo && !orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(orderData.invoiceNo).toUpperCase())) {
-        assignedInvoice = String(orderData.invoiceNo).trim();
-      } else {
-        assignedInvoice = await getNextInvoiceNumber();
-      }
+    
+    // Assign official persistent Invoice ID immediately to every order!
+    // Format: YY/MM/DD/XXXX (e.g. 26/11/25/0001)
+    let assignedInvoice = '';
+    const hasValidCustom = orderData.invoiceNo &&
+      !String(orderData.invoiceNo).startsWith('INV-OFF-') &&
+      !orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(orderData.invoiceNo).toUpperCase());
+
+    if (hasValidCustom) {
+      assignedInvoice = String(orderData.invoiceNo).trim();
+    } else {
+      assignedInvoice = await getNextInvoiceNumber();
     }
 
     let assignedTokenNumber: string | undefined = undefined;
@@ -2102,8 +2160,11 @@ export async function placeOrderCore(
         {
           id: `${orderId}-b1`,
           orderId,
+          invoiceNo: assignedInvoice,
           tableNumber: resolvedTableNumber,
           customerName: resolvedCustomerName,
+          customerPhone: orderData.customerPhone ? String(orderData.customerPhone).slice(0, 20).trim() : undefined,
+          notes: orderData.notes ? String(orderData.notes).slice(0, 300).trim() : undefined,
           waiterName: cleanWaiterName,
           tokenNumber: assignedTokenNumber,
           batchNumber: 1,
@@ -2765,14 +2826,22 @@ export async function updateRunningOrder(
       }
     }
 
+    if (!order.invoiceNo) {
+      order.invoiceNo = await getNextInvoiceNumber();
+    }
+
     let newBatch: any = null;
     if (newItemsForKot.length > 0) {
       newBatch = {
         id: `${order.id}-b${nextBatchNumber}`,
         orderId: order.id,
+        invoiceNo: order.invoiceNo,
         tableNumber: order.tableNumber || 'Table',
         customerName: order.customerName,
+        customerPhone: order.customerPhone,
+        notes: order.notes,
         waiterName: order.waiterName,
+        tokenNumber: order.tokenNumber,
         batchNumber: nextBatchNumber,
         timestamp,
         items: newItemsForKot,
@@ -3536,53 +3605,90 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
 
 const invoiceMutex = new AsyncMutex('invoice_sequence_lock');
 
+function formatInvoiceNumberCore(businessDateKey: string, seq: number): string {
+  const parts = businessDateKey.split('-');
+  const yy = (parts[0] || '26').slice(-2);
+  const mm = (parts[1] || '01').padStart(2, '0');
+  const dd = (parts[2] || '01').padStart(2, '0');
+  const numStr = String(Math.max(1, seq)).padStart(4, '0');
+  return `${yy}/${mm}/${dd}/${numStr}`;
+}
+
+function parseInvoiceSequenceCore(inv: any, targetBusinessDate?: string): number {
+  if (!inv) return 0;
+  const s = String(inv).trim();
+  // Strictly ignore temporary offline numbers
+  if (s.startsWith('INV-OFF-')) return 0;
+
+  // Match YY/MM/DD/XXXX
+  const dateMatch = s.match(/^(\d{2})\/(\d{2})\/(\d{2})\/(\d+)$/);
+  if (dateMatch) {
+    if (targetBusinessDate) {
+      const parts = targetBusinessDate.split('-');
+      const expYy = (parts[0] || '').slice(-2);
+      const expMm = (parts[1] || '').padStart(2, '0');
+      const expDd = (parts[2] || '').padStart(2, '0');
+      if (dateMatch[1] === expYy && dateMatch[2] === expMm && dateMatch[3] === expDd) {
+        return parseInt(dateMatch[4], 10) || 0;
+      }
+      return 0;
+    }
+    return parseInt(dateMatch[4], 10) || 0;
+  }
+
+  // Legacy INV-XXX backward compatibility
+  const legacyMatch = s.match(/^INV-(?:.*-)?(\d+)$/i);
+  if (legacyMatch) {
+    const num = parseInt(legacyMatch[1], 10);
+    if (!isNaN(num) && num > 0 && num < 10000000) return num;
+  }
+  return 0;
+}
+
+export async function formatInvoiceNumber(businessDateKey: string, seq: number): Promise<string> {
+  return formatInvoiceNumberCore(businessDateKey, seq);
+}
+
+export async function parseInvoiceSequence(inv: any, targetBusinessDate?: string): Promise<number> {
+  return parseInvoiceSequenceCore(inv, targetBusinessDate);
+}
+
 export async function getNextInvoiceNumber(): Promise<string> {
   await assertAdminSession();
   return await invoiceMutex.runExclusive(async () => {
+    const businessDateKey = getBusinessDateKey();
     const orders = await getOrdersInternal();
     let maxSeq = 0;
 
-    const parseInvoiceNum = (inv: any): number => {
-      if (!inv) return 0;
-      const s = String(inv).trim();
-      // Strictly ignore temporary offline numbers
-      if (s.startsWith('INV-OFF-')) return 0;
-      const match = s.match(/^INV-(?:.*-)?(\d+)$/i);
-      if (match) {
-        const num = parseInt(match[1], 10);
-        if (!isNaN(num) && num > 0 && num < 10000000) return num;
-      }
-      return 0;
-    };
-
     for (const o of orders) {
-      const num = parseInvoiceNum(o?.invoiceNo);
+      const num = parseInvoiceSequenceCore(o?.invoiceNo, businessDateKey);
       if (num > maxSeq) maxSeq = num;
     }
 
     // Check recent archive as well to ensure continuous monotonically increasing invoice sequence
     try {
-      const archived = await getArchivedOrdersInternal(20);
+      const archived = await getArchivedOrdersInternal(50);
       for (const a of archived) {
-        const num = parseInvoiceNum(a?.invoiceNo);
+        const num = parseInvoiceSequenceCore(a?.invoiceNo, businessDateKey);
         if (num > maxSeq) maxSeq = num;
       }
     } catch {
       // ignore
     }
 
+    let allocatedSeq = maxSeq + 1;
+
     // 1. Distributed Redis atomic increment if configured
     if (redis) {
       try {
-        const counterKey = `${getRedisPrefix()}:invoice_sequence`;
+        const counterKey = `${getRedisPrefix()}:invoice_sequence:${businessDateKey}`;
         const current = await redis.get(counterKey);
-        if (maxSeq === 0 && current && parseInt(current, 10) > 0) {
-          await redis.set(counterKey, '0');
-        } else if (!current || parseInt(current, 10) < maxSeq) {
+        if (!current || parseInt(current, 10) < maxSeq) {
           await redis.set(counterKey, maxSeq.toString());
         }
         const nextSeq = await redis.incr(counterKey);
-        return `INV-${nextSeq.toString().padStart(3, '0')}`;
+        allocatedSeq = Math.max(Number(nextSeq) || 1, allocatedSeq);
+        return formatInvoiceNumberCore(businessDateKey, allocatedSeq);
       } catch {
         // fallback
       }
@@ -3593,42 +3699,26 @@ export async function getNextInvoiceNumber(): Promise<string> {
       try {
         const db = await getMongoDb();
         if (db) {
-          // If system has 0 invoice records anywhere (clean Day 1 start), reset counter to 0 so next is INV-001
-          if (maxSeq === 0) {
-            const existingDoc = await db.collection('counters').findOne({ outletId: getActiveOutletId(), name: 'invoice_sequence' });
-            if (existingDoc && (existingDoc.seq || 0) > 0) {
-              await db.collection('counters').updateOne(
-                { outletId: getActiveOutletId(), name: 'invoice_sequence' },
-                { $set: { seq: 0 } }
-              );
-            }
-          } else {
-            await db.collection('counters').updateOne(
-              { outletId: getActiveOutletId(), name: 'invoice_sequence', seq: { $lt: maxSeq } },
-              { $set: { seq: maxSeq } }
-            );
-          }
           const counterDoc = await db.collection('counters').findOneAndUpdate(
-            { outletId: getActiveOutletId(), name: 'invoice_sequence' },
+            { outletId: getActiveOutletId(), name: `invoice_sequence_${businessDateKey}` },
             { $inc: { seq: 1 } },
             { upsert: true, returnDocument: 'after' }
           );
-          const finalSeq = counterDoc?.seq || (maxSeq + 1);
-          return `INV-${finalSeq.toString().padStart(3, '0')}`;
+          const mongoSeq = counterDoc?.value?.seq || (counterDoc as any)?.seq || 1;
+          allocatedSeq = Math.max(Number(mongoSeq) || 1, allocatedSeq);
+          return formatInvoiceNumberCore(businessDateKey, allocatedSeq);
         }
       } catch (mErr) {
         console.warn('[MongoDB] atomic invoice counter fallback:', mErr);
       }
     }
 
-    const seq = (maxSeq + 1).toString().padStart(3, '0');
-    return `INV-${seq}`;
+    return formatInvoiceNumberCore(businessDateKey, allocatedSeq);
   });
 }
 
 /**
  * Resets the invoice sequence counter in MongoDB Atlas, Redis, and local caches.
- * Setting targetSeq to 0 ensures the next invoice starts cleanly at INV-001.
  * Strictly requires verified admin session.
  */
 export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
@@ -3639,10 +3729,11 @@ export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
   await assertAdminSession();
   const outletId = getActiveOutletId();
   const cleanSeq = Math.max(0, Math.floor(Number(targetSeq) || 0));
+  const businessDateKey = getBusinessDateKey();
 
   if (redis) {
     try {
-      const counterKey = `${getRedisPrefix()}:invoice_sequence`;
+      const counterKey = `${getRedisPrefix()}:invoice_sequence:${businessDateKey}`;
       await redis.set(counterKey, cleanSeq.toString());
     } catch (rErr) {
       console.warn('Redis resetInvoiceSequence warning:', rErr);
@@ -3654,21 +3745,22 @@ export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
       const db = await getMongoDb();
       if (db) {
         await db.collection('counters').updateOne(
-          { outletId, name: 'invoice_sequence' },
+          { outletId, name: `invoice_sequence_${businessDateKey}` },
           { $set: { seq: cleanSeq } },
           { upsert: true }
         );
       }
     } catch (mErr) {
-      console.error('[MongoDB] resetInvoiceSequence error:', mErr);
+      console.warn('MongoDB resetInvoiceSequence warning:', mErr);
     }
   }
 
-  const nextSeq = (cleanSeq + 1).toString().padStart(3, '0');
+  const nextSeq = cleanSeq + 1;
+  const nextInvoiceNo = formatInvoiceNumberCore(businessDateKey, nextSeq);
   return {
     success: true,
-    nextInvoiceNumber: `INV-${nextSeq}`,
-    message: `Invoice sequence successfully reset to ${cleanSeq}. Next customer bill will be INV-${nextSeq}.`,
+    nextInvoiceNumber: nextInvoiceNo,
+    message: `Invoice sequence successfully reset for ${businessDateKey}. Next invoice will be ${nextInvoiceNo}.`,
   };
 }
 
@@ -3681,9 +3773,9 @@ function formatTakeawayToken(seq: number | string): string {
   const digits = cleanStr.replace(/\D/g, '');
   const num = parseInt(digits, 10);
   if (!isNaN(num) && num > 0) {
-    return `#${String(num).padStart(2, '0')}`;
+    return String(num).padStart(3, '0');
   }
-  return '#01';
+  return '001';
 }
 
 export async function peekNextTakeawayTokenNumber(): Promise<string> {
@@ -3712,7 +3804,7 @@ export async function peekNextTakeawayTokenNumber(): Promise<string> {
               maxTodayToken = num;
             }
           }
-          const match = String(o.tableNumber || '').match(/#(\d+)/);
+          const match = String(o.tableNumber || '').match(/#?(\d+)/);
           if (match) {
             const num = parseInt(match[1], 10);
             if (!isNaN(num) && num > maxTodayToken) {
@@ -3739,7 +3831,7 @@ export async function peekNextTakeawayTokenNumber(): Promise<string> {
 
     return formatTakeawayToken(maxTodayToken + 1);
   } catch {
-    return '#01';
+    return '001';
   }
 }
 

@@ -220,7 +220,7 @@ export class PrinterService {
           lines.push(formatter.divider('='));
           lines.push(
             formatter.leftRight(
-              `Order: ${resolvedKot.orderId}${isAddon ? ` (R#${resolvedKot.batchNumber})` : ''}`,
+              `Order: ${resolvedKot.invoiceNo || resolvedKot.orderId}${isAddon ? ` (R#${resolvedKot.batchNumber})` : ''}`,
               new Date(resolvedKot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             )
           );
@@ -231,6 +231,12 @@ export class PrinterService {
                 resolvedKot.waiterName ? `Server: ${resolvedKot.waiterName}` : ''
               )
             );
+          }
+          if (resolvedKot.customerPhone) {
+            lines.push(formatter.left(`Phone: ${resolvedKot.customerPhone}`));
+          }
+          if (resolvedKot.notes) {
+            lines.push(formatter.left(`Note: ${resolvedKot.notes}`));
           }
           lines.push(formatter.center(`TABLE: ${resolvedKot.tableNumber}${resolvedKot.customerName ? ` (GUEST: ${resolvedKot.customerName.toUpperCase()})` : ''}`));
           lines.push(formatter.divider('-'));

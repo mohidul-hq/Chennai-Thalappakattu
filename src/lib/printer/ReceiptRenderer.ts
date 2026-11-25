@@ -112,7 +112,7 @@ export class ReceiptRenderer {
         <!-- Order ID, Time & Server -->
         <div style="font-size: ${is58mm ? '9.5px' : '10.5px'}; font-weight: 700; line-height: 1.3; margin: 2px 0;">
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span>Order: <strong>#${escapeHtml(kot.orderId || kot.id || 'N/A')}</strong> ${isRunning ? `(R#${escapeHtml(String(kot.batchNumber))})` : ''}</span>
+            <span>Order / Inv: <strong>#${escapeHtml(kot.invoiceNo || kot.orderId || kot.id || 'N/A')}</strong> ${isRunning ? `(R#${escapeHtml(String(kot.batchNumber))})` : ''}</span>
             <span>${timeStr} &bull; ${dateStr}</span>
           </div>
           ${kot.waiterName ? `
@@ -120,18 +120,34 @@ export class ReceiptRenderer {
             Server / Waiter: <strong>${escapeHtml(kot.waiterName)}</strong>
           </div>
           ` : ''}
+          ${kot.customerPhone ? `
+          <div style="margin-top: 1px; font-size: 0.95em;">
+            Phone: <strong>${escapeHtml(kot.customerPhone)}</strong>
+          </div>
+          ` : ''}
+          ${kot.notes ? `
+          <div style="margin-top: 2px; font-size: 0.9em; font-weight: 800; border: 1px dashed #000000; padding: 2px 4px; border-radius: 2px;">
+            Order Note: ${escapeHtml(kot.notes)}
+          </div>
+          ` : ''}
         </div>
 
         <!-- Compact Table & High-Contrast Guest Box -->
-        <div style="border: 2px solid #000000; border-radius: 5px; padding: 3px 4px; margin: 3px 0; text-align: center; background: #ffffff;">
-          <div style="font-size: ${is58mm ? '8.5px' : '9.5px'}; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: #000000;">
+        <div style="border: 1.5px solid #000000; border-radius: 4px; padding: 3px 4px; margin: 3px 0; text-align: center; background: #ffffff;">
+          <div style="font-size: ${is58mm ? '8px' : '9px'}; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: #000000;">
             ${isTakeaway ? 'TAKEAWAY ORDER' : 'DINE-IN TABLE'}
           </div>
-          <div style="font-size: ${is58mm ? '18px' : '22px'}; font-weight: 900; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
-            ${isTakeaway ? (kot.tokenNumber ? `TOKEN ${String(kot.tokenNumber).startsWith('#') ? escapeHtml(String(kot.tokenNumber)) : `#${escapeHtml(String(kot.tokenNumber))}`}` : (kot.tableNumber && kot.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(kot.tableNumber).toUpperCase() : 'TAKEAWAY')) : `TABLE ${escapeHtml(kot.tableNumber || '1')}`}
+          ${isTakeaway ? `
+          <div style="font-size: ${is58mm ? '13px' : '15px'}; font-weight: 800; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
+            ${kot.tokenNumber ? `TOKEN ${String(kot.tokenNumber).startsWith('#') ? escapeHtml(String(kot.tokenNumber)) : `#${escapeHtml(String(kot.tokenNumber))}`}` : (kot.tableNumber && kot.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(kot.tableNumber).toUpperCase() : 'TAKEAWAY')}
           </div>
+          ` : `
+          <div style="font-size: ${is58mm ? '14px' : '16px'}; font-weight: 800; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
+            TABLE ${escapeHtml(kot.tableNumber || '1')}
+          </div>
+          `}
           ${kot.customerName ? `
-          <div style="margin-top: 2px; font-size: ${is58mm ? '11.5px' : '13px'}; font-weight: 900; border-top: 1.5px solid #000000; padding-top: 2px; color: #000000; letter-spacing: 0.3px; text-transform: uppercase;">
+          <div style="margin-top: 2px; font-size: ${is58mm ? '10.5px' : '11.5px'}; font-weight: 800; border-top: 1px solid #000000; padding-top: 2px; color: #000000; letter-spacing: 0.3px; text-transform: uppercase;">
             GUEST / CLIENT: <strong>${escapeHtml(kot.customerName)}</strong>
           </div>
           ` : ''}

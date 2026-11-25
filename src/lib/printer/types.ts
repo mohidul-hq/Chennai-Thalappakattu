@@ -61,9 +61,12 @@ export interface KOTBatch {
   batchNumber: number;
   timestamp: number;
   orderId: string;
+  invoiceNo?: string;
   tableNumber: string;
   tokenNumber?: string | number;
   customerName?: string;
+  customerPhone?: string;
+  notes?: string;
   waiterName?: string;
   type: 'NEW' | 'RUNNING' | 'CANCEL';
   items: KOTItem[];
@@ -75,6 +78,7 @@ export interface KOTBatch {
 }
 
 export interface POSOrderItem {
+  cartItemId?: string;
   id: number | string;
   name: string;
   price: number;
