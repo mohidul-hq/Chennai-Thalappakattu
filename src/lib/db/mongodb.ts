@@ -35,8 +35,8 @@ export function getMongoClientPromise(): Promise<MongoClient> | null {
   if (process.env.NODE_ENV === 'development') {
     if (!globalWithMongo._mongoClientPromise) {
       const client = new MongoClient(uri, {
-        maxPoolSize: 10,
-        minPoolSize: 1,
+        maxPoolSize: 50,
+        minPoolSize: 5,
         connectTimeoutMS: 5000,
         serverSelectionTimeoutMS: 5000,
         socketTimeoutMS: 15000,
@@ -47,8 +47,8 @@ export function getMongoClientPromise(): Promise<MongoClient> | null {
   } else {
     if (!clientPromise) {
       const client = new MongoClient(uri, {
-        maxPoolSize: 10,
-        minPoolSize: 1,
+        maxPoolSize: 50,
+        minPoolSize: 5,
         connectTimeoutMS: 5000,
         serverSelectionTimeoutMS: 5000,
         socketTimeoutMS: 15000,

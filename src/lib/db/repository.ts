@@ -237,7 +237,11 @@ export async function getMongoActiveOrders(
   }
 }
 
-export async function saveMongoActiveOrders(outletId: string, orders: any[]): Promise<boolean> {
+export async function saveMongoActiveOrders(
+  outletId: string,
+  orders: any[],
+  changedOrders?: any[]
+): Promise<boolean> {
   if (!Array.isArray(orders)) {
     console.warn('[Repository] saveMongoActiveOrders rejected: non-array orders supplied');
     return false;
@@ -247,8 +251,14 @@ export async function saveMongoActiveOrders(outletId: string, orders: any[]): Pr
   if (!db) return false;
 
   try {
-    if (orders.length > 0) {
-      const ops = orders
+    // High-performance selective write: if specific changed orders are specified,
+    // only upsert those documents to minimize network bandwidth and database write latency.
+    const targetOrders = (Array.isArray(changedOrders) && changedOrders.length > 0)
+      ? changedOrders
+      : orders;
+
+    if (targetOrders.length > 0) {
+      const ops = targetOrders
         .filter((o) => o?.id)
         .map((o) => ({
           replaceOne: {
@@ -265,9 +275,6 @@ export async function saveMongoActiveOrders(outletId: string, orders: any[]): Pr
         await db.collection('orders_active').bulkWrite(ops, { ordered: false });
       }
     }
-    // NEVER DELETE PAST ORDERS:
-    // Past orders are permanently preserved in the database.
-    // Live orders section filters by date when fetching.
     return true;
   } catch (err) {
     console.error('[Repository] saveMongoActiveOrders error:', err);
