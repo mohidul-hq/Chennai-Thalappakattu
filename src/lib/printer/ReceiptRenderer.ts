@@ -128,7 +128,7 @@ export class ReceiptRenderer {
             ${isTakeaway ? 'TAKEAWAY ORDER' : 'DINE-IN TABLE'}
           </div>
           <div style="font-size: ${is58mm ? '18px' : '22px'}; font-weight: 900; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
-            ${isTakeaway ? (kot.tokenNumber ? `TOKEN #${escapeHtml(String(kot.tokenNumber))}` : (kot.tableNumber && kot.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(kot.tableNumber).toUpperCase() : 'TAKEAWAY')) : `TABLE ${escapeHtml(kot.tableNumber || '1')}`}
+            ${isTakeaway ? (kot.tokenNumber ? `TOKEN ${String(kot.tokenNumber).startsWith('#') ? escapeHtml(String(kot.tokenNumber)) : `#${escapeHtml(String(kot.tokenNumber))}`}` : (kot.tableNumber && kot.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(kot.tableNumber).toUpperCase() : 'TAKEAWAY')) : `TABLE ${escapeHtml(kot.tableNumber || '1')}`}
           </div>
           ${kot.customerName ? `
           <div style="margin-top: 2px; font-size: ${is58mm ? '11.5px' : '13px'}; font-weight: 900; border-top: 1.5px solid #000000; padding-top: 2px; color: #000000; letter-spacing: 0.3px; text-transform: uppercase;">

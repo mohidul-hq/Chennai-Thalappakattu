@@ -23,6 +23,7 @@ import {
   Clock,
   Flame,
   ArrowRight,
+  ShoppingBag,
 } from 'lucide-react';
 import { trackVisitor, placeOrder } from '@/app/actions';
 import FoodCookingScreen, { CookingOrderData, formatTableDisplay } from '@/components/FoodCookingScreen';
@@ -326,6 +327,7 @@ export default function MenuClient({
 
   const [cart, setCart] = useState<any[]>([]);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [orderType, setOrderType] = useState<'Dine-In' | 'Takeaway'>('Dine-In');
   const [tableNumber, setTableNumber] = useState(_urlTable);
   const [customerName, setCustomerName] = useState('');
   const [nameError, setNameError] = useState('');
@@ -492,6 +494,9 @@ export default function MenuClient({
         setActiveOrderToken(session.trackingToken || '');
         if (session.tableNumber && !urlTable) {
           setTableNumber(session.tableNumber);
+          if (String(session.tableNumber).toLowerCase().includes('takeaway') || (session as any).orderType === 'Takeaway') {
+            setOrderType('Takeaway');
+          }
         }
       }
     }
@@ -594,20 +599,27 @@ export default function MenuClient({
     saveCartToStorage([]);
   };
 
+  const isTakeaway = orderType === 'Takeaway';
   const getCartCount = () => cart.reduce((acc, i) => acc + i.quantity, 0);
   const getCartTotal = () => cart.reduce((acc, i) => acc + (i.price * i.quantity), 0);
+  const getPackingCharge = () => isTakeaway ? Math.round((getCartTotal() * 0.05) * 100) / 100 : 0;
+  const getCartPayableTotal = () => Math.round((getCartTotal() + getPackingCharge()) * 100) / 100;
   const getCartItemQuantity = (id: number) => cart.find(i => i.id === id)?.quantity || 0;
 
   const handlePlaceOrder = async () => {
     if (isSubmitting || isSubmittingRef.current) return;
-    if (!tableNumber.trim()) {
+    const isTakeawayOrder = orderType === 'Takeaway';
+    if (!isTakeawayOrder && !tableNumber.trim()) {
       alert('Please enter your Table Number.');
       return;
     }
 
     const cleanCustomerName = sanitizeCustomerName(customerName).trim();
     if (!cleanCustomerName || cleanCustomerName.length < 2) {
-      setNameError('Please enter your name (minimum 2 characters) so our staff can identify your table and bill.');
+      setNameError(isTakeawayOrder
+        ? 'Please enter your name (minimum 2 characters) for your takeaway parcel pickup.'
+        : 'Please enter your name (minimum 2 characters) so our staff can identify your table and bill.'
+      );
       setIsCheckoutOpen(true);
       return;
     }
@@ -623,17 +635,22 @@ export default function MenuClient({
     isSubmittingRef.current = true;
     setIsSubmitting(true);
     const deviceId = getOrCreateCustomerDeviceId();
-    const finalTable = (tableNumber.trim() || activeOrderData?.tableNumber || '').trim();
+    const finalTable = isTakeawayOrder ? 'Takeaway' : (tableNumber.trim() || activeOrderData?.tableNumber || '').trim();
     const isCancelled = activeOrderData?.status === 'Cancelled';
     const effectiveOrderId = isCancelled ? undefined : (activeOrderId || undefined);
+    const packingCharge = isTakeawayOrder ? Math.round((getCartTotal() * 0.05) * 100) / 100 : 0;
+    const finalTotal = Math.round((getCartTotal() + packingCharge) * 100) / 100;
+
     const orderData = {
+      orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
       tableNumber: finalTable,
       customerName: cleanCustomerName,
       existingOrderId: effectiveOrderId,
       activeOrderId: effectiveOrderId,
       deviceId,
       items: cart,
-      totalAmount: getCartTotal(),
+      packingCharge,
+      totalAmount: finalTotal,
     };
 
     try {
@@ -688,6 +705,8 @@ export default function MenuClient({
           orderId: newOrderId,
           trackingToken: newToken,
           tableNumber: finalTable,
+          tokenNumber: res.order?.tokenNumber || (existingSession ? existingSession.tokenNumber : undefined),
+          orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
           placedAt: initialPlacedAt,
           rounds: currentRounds,
         };
@@ -729,16 +748,19 @@ export default function MenuClient({
           setActiveOrderData({
             ...activeOrderData,
             items: existingList,
-            totalAmount: (Number(activeOrderData.totalAmount) || 0) + getCartTotal(),
+            totalAmount: (Number(activeOrderData.totalAmount) || 0) + finalTotal,
           });
         } else {
           setActiveOrderData({
             id: newOrderId,
             tableNumber: finalTable,
+            tokenNumber: res.order?.tokenNumber,
+            orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
+            packingCharge,
             status: 'New',
             createdAt: Date.now(),
             items: [...cart],
-            totalAmount: getCartTotal(),
+            totalAmount: finalTotal,
           });
         }
 
@@ -2065,42 +2087,94 @@ export default function MenuClient({
                   )}
                 </div>
 
-                {/* Table Identification (Essential Only) */}
-                <div className="bg-white dark:bg-[#141416] border border-border/80 rounded-2xl p-4 dish-card-shadow mb-4">
-                  <label className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider mb-2 text-foreground">
-                    <Utensils className="w-4 h-4 text-[#FF5722]" />
-                    <span>Table Number</span>
-                    <span className="text-rose-500">*</span>
-                    {tableFromUrl && (
-                      <span className="ml-auto flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
-                        <Lock className="w-2.5 h-2.5" /> QR Code Scanned
-                      </span>
-                    )}
-                  </label>
+                {/* Order Type Selector: Dine-In vs Takeaway */}
+                <div className="bg-[#f3f4f6] dark:bg-[#18181b] p-1.5 rounded-2xl flex items-center mb-4 border border-border/70">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrderType('Dine-In');
+                      if (tableNumber === 'Takeaway') setTableNumber(_urlTable || '');
+                    }}
+                    className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer tap-target-44 ${
+                      orderType === 'Dine-In'
+                        ? 'bg-white dark:bg-[#27272a] text-foreground shadow-sm ring-1 ring-black/5 dark:ring-white/10'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <Utensils className="w-3.5 h-3.5 text-[#FF5722]" />
+                    <span>Dine-In (Table)</span>
+                  </button>
 
-                  <input
-                    type="text"
-                    value={tableNumber}
-                    onChange={(e) => {
-                      setTableNumber(e.target.value);
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrderType('Takeaway');
+                      setTableNumber('Takeaway');
                       setTableFromUrl(false);
                     }}
-                    placeholder="e.g. Table 4, Takeaway"
-                    readOnly={tableFromUrl}
-                    className={`w-full bg-[#f9fafb] dark:bg-[#09090b] border rounded-xl px-4 py-3 outline-none transition-all font-bold text-[15px] ${
-                      tableFromUrl
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 cursor-default'
-                        : 'text-foreground border-border focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/20'
+                    className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer tap-target-44 ${
+                      orderType === 'Takeaway'
+                        ? 'bg-white dark:bg-[#27272a] text-foreground shadow-sm ring-1 ring-black/5 dark:ring-white/10'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
-                  />
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5 text-[#FF5722]" />
+                    <span>Takeaway (Parcel)</span>
+                  </button>
+                </div>
 
-                  {/* Guest Name / Seat for shared tables */}
-                  <div className="mt-3">
+                {/* Table Identification or Takeaway Notice */}
+                <div className="bg-white dark:bg-[#141416] border border-border/80 rounded-2xl p-4 dish-card-shadow mb-4">
+                  {orderType === 'Takeaway' ? (
+                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 mb-3 flex items-start gap-2.5">
+                      <ShoppingBag className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
+                      <div className="text-xs">
+                        <p className="font-extrabold text-foreground text-xs">Takeaway Parcel Order</p>
+                        <p className="text-muted-foreground text-[11px] mt-0.5 leading-relaxed">
+                          No table number required. You will receive an official pickup Token Number (e.g. #01) to collect your order at the counter.
+                        </p>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <label className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider mb-2 text-foreground">
+                        <Utensils className="w-4 h-4 text-[#FF5722]" />
+                        <span>Table Number</span>
+                        <span className="text-rose-500">*</span>
+                        {tableFromUrl && (
+                          <span className="ml-auto flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                            <Lock className="w-2.5 h-2.5" /> QR Code Scanned
+                          </span>
+                        )}
+                      </label>
+
+                      <input
+                        type="text"
+                        value={tableNumber}
+                        onChange={(e) => {
+                          setTableNumber(e.target.value);
+                          setTableFromUrl(false);
+                        }}
+                        placeholder="e.g. Table 4"
+                        readOnly={tableFromUrl}
+                        className={`w-full bg-[#f9fafb] dark:bg-[#09090b] border rounded-xl px-4 py-3 outline-none transition-all font-bold text-[15px] ${
+                          tableFromUrl
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 cursor-default'
+                            : 'text-foreground border-border focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/20'
+                        }`}
+                      />
+                    </>
+                  )}
+
+                  {/* Guest Name */}
+                  <div className={orderType === 'Takeaway' ? '' : 'mt-3'}>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] font-bold text-foreground flex items-center gap-1">
                         <span>Your Name</span>
                         <span className="text-red-500 font-bold">*</span>
-                        <span className="text-[10px] text-muted-foreground font-normal">(Required for table bill &amp; staff identification)</span>
+                        <span className="text-[10px] text-muted-foreground font-normal">
+                          {orderType === 'Takeaway' ? '(For parcel pickup callout)' : '(Required for table bill & staff identification)'}
+                        </span>
                       </label>
                       <span className={`text-[10px] font-mono ${customerName.length >= 28 ? 'text-amber-500 font-bold' : 'text-muted-foreground'}`}>
                         {customerName.length}/30
@@ -2135,6 +2209,12 @@ export default function MenuClient({
                         <span>Round #{(activeOrderData?.totalRounds || 1) + 1} New Items</span>
                         <span className="font-mono font-bold text-foreground">+₹{getCartTotal()}</span>
                       </div>
+                      {isTakeaway && (
+                        <div className="flex justify-between items-center text-xs text-muted-foreground">
+                          <span>Takeaway Packing (5%)</span>
+                          <span className="font-mono font-bold text-foreground">+₹{getPackingCharge().toFixed(2)}</span>
+                        </div>
+                      )}
                       <div className="flex justify-between items-center text-xs text-muted-foreground">
                         <span>Current Running Bill ({activeOrderData?.totalRounds || 1} Rounds)</span>
                         <span className="font-mono font-bold text-foreground">₹{activeOrderData?.totalAmount}</span>
@@ -2142,16 +2222,28 @@ export default function MenuClient({
                       <div className="border-t border-border pt-2 flex justify-between items-center text-foreground font-black text-base">
                         <span>Combined Total</span>
                         <span className="text-[#FF5722] text-xl font-black font-mono">
-                          ₹{(Number(activeOrderData?.totalAmount) || 0) + getCartTotal()}
+                          ₹{((Number(activeOrderData?.totalAmount) || 0) + getCartPayableTotal()).toFixed(2)}
                         </span>
                       </div>
                     </div>
                   ) : (
-                    <div className="flex justify-between items-center text-foreground font-black text-base">
-                      <span>Total Amount</span>
-                      <span className="text-[#FF5722] text-xl font-black font-mono">
-                        ₹{getCartTotal()}
-                      </span>
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>Items Subtotal</span>
+                        <span className="font-mono font-bold text-foreground">₹{getCartTotal()}</span>
+                      </div>
+                      {isTakeaway && (
+                        <div className="flex justify-between items-center text-xs text-muted-foreground">
+                          <span>Takeaway Packing / Parcel Charge (5%)</span>
+                          <span className="font-mono font-bold text-foreground">+₹{getPackingCharge().toFixed(2)}</span>
+                        </div>
+                      )}
+                      <div className="border-t border-border/80 pt-2 flex justify-between items-center text-foreground font-black text-base">
+                        <span>Total Payable</span>
+                        <span className="text-[#FF5722] text-xl font-black font-mono">
+                          ₹{getCartPayableTotal().toFixed(2)}
+                        </span>
+                      </div>
                     </div>
                   )}
 
@@ -2186,12 +2278,12 @@ export default function MenuClient({
                     </>
                   ) : hasActiveOrder ? (
                     <>
-                      <span>Add as Round #{(activeOrderData?.totalRounds || 1) + 1} (+₹{getCartTotal()})</span>
+                      <span>Add as Round #{(activeOrderData?.totalRounds || 1) + 1} (+₹{getCartPayableTotal().toFixed(2)})</span>
                       <Sparkles className="w-5 h-5 shrink-0" />
                     </>
                   ) : (
                     <>
-                      <span>Confirm Order &mdash; ₹{getCartTotal()}</span>
+                      <span>Confirm Order &mdash; ₹{getCartPayableTotal().toFixed(2)}</span>
                       <ArrowRight className="w-5 h-5 shrink-0" />
                     </>
                   )}

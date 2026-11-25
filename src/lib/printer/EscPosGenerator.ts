@@ -150,7 +150,8 @@ export class EscPosGenerator {
     this.align('center');
     this.doubleHeight(true).bold(true);
     if (kot.tokenNumber) {
-      this.line(`TOKEN: #${kot.tokenNumber}`);
+      const cleanTk = String(kot.tokenNumber).startsWith('#') ? kot.tokenNumber : `#${kot.tokenNumber}`;
+      this.line(`TOKEN: ${cleanTk}`);
     } else {
       this.line(`TABLE: ${kot.tableNumber}`);
     }

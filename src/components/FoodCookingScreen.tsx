@@ -16,6 +16,7 @@ import {
   Heart,
   Share2,
   ShoppingCart,
+  ShoppingBag,
   Check,
 } from 'lucide-react';
 import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
@@ -23,6 +24,9 @@ import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLog
 export interface CookingOrderData {
   id: string;
   tableNumber: string;
+  tokenNumber?: string;
+  orderType?: string;
+  packingCharge?: number;
   status?: string;
   invoiceNo?: string;
   createdAt?: number | string;
@@ -42,14 +46,21 @@ export interface CookingOrderData {
   kotBatches?: any[];
 }
 
-export function formatTableDisplay(tableNum?: string): string {
+export function formatTableDisplay(tableNum?: string, tokenNum?: string): string {
+  if (tokenNum) {
+    const cleanTk = String(tokenNum).startsWith('#') ? tokenNum : `#${tokenNum}`;
+    return `Takeaway ${cleanTk}`;
+  }
   if (!tableNum) return 'Dine-in';
   const clean = String(tableNum).trim();
   const lower = clean.toLowerCase();
   if (['na', 'n/a', 'none', 'undefined', 'null', ''].includes(lower)) {
     return 'Dine-in';
   }
-  if (lower.includes('takeaway')) return 'Takeaway';
+  if (lower.includes('takeaway')) {
+    const match = clean.match(/#\d+/);
+    return match ? `Takeaway ${match[0]}` : 'Takeaway';
+  }
   const numOnly = clean.replace(/^table\s*[-#:]*/i, '').trim();
   return numOnly ? `Table ${numOnly}` : 'Dine-in';
 }
@@ -123,7 +134,7 @@ export default function FoodCookingScreen({
     .filter(i => !i.isVoided)
     .reduce((acc, i) => acc + (Number(i.quantity) || 1), 0);
 
-  const displayTable = formatTableDisplay(order.tableNumber);
+  const displayTable = formatTableDisplay(order.tableNumber, order.tokenNumber);
 
   const isCancelled = String(order.status || '').toLowerCase().trim() === 'cancelled';
 
@@ -180,7 +191,25 @@ export default function FoodCookingScreen({
       </div>
 
       {/* Main Scrollable Body */}
-      <div className="p-5 overflow-y-auto space-y-6 text-center">
+      <div className="p-5 overflow-y-auto space-y-5 text-center">
+
+        {/* Takeaway Pickup Token Banner */}
+        {order.tokenNumber && !isCancelled && (
+          <div className="mx-auto max-w-xs p-3 rounded-2xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border border-amber-500/30 flex items-center justify-between shadow-2xs">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-black">
+                <ShoppingBag className="w-4 h-4" />
+              </div>
+              <div className="text-left">
+                <p className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground">Pickup Token</p>
+                <p className="text-lg font-black font-mono text-foreground tracking-tight">{order.tokenNumber}</p>
+              </div>
+            </div>
+            <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300 bg-amber-500/20 border border-amber-500/30 px-2 py-0.5 rounded-full">
+              Show at Counter
+            </span>
+          </div>
+        )}
 
         {/* --- ANIMATED FOOD ORDER & PACKING TRACKING VISUAL --- */}
         {isCancelled ? (

@@ -3377,10 +3377,10 @@
     "fssai": "1020045504879",
     "printer": {
       "paperWidth": "80mm",
-      "autoPrintKot": false,
+      "autoPrintKot": true,
       "autoPrintTandoor": false,
-      "autoPrintFrontDesk": false,
-      "autoBillDelayMinutes": 1,
+      "autoPrintFrontDesk": true,
+      "autoBillDelayMinutes": 0,
       "frontDeskPrintMode": "bill_only",
       "kitchenPrinterName": "",
       "tandoorPrinterName": "",

@@ -1890,6 +1890,7 @@ export async function placeOrderCore(
         tableNumber: activeOrderToMerge.tableNumber || cleanTable,
         customerName: activeOrderToMerge.customerName || cleanCustomerName,
         waiterName: cleanWaiterName || activeOrderToMerge.waiterName || undefined,
+        tokenNumber: activeOrderToMerge.tokenNumber || undefined,
         batchNumber: nextBatchNumber,
         timestamp,
         items: sanitizedItems.map((it: any) => ({ ...it, batchNumber: nextBatchNumber, isAddon: true })),
@@ -2052,13 +2053,23 @@ export async function placeOrderCore(
       }
     }
 
+    let assignedTokenNumber: string | undefined = undefined;
+    if (isTakeawayOrder) {
+      assignedTokenNumber = await allocateTakeawayToken(orderData.tokenNumber);
+    }
+
+    const resolvedOrderType: 'Takeaway' | 'Dine-In' = isTakeawayOrder ? 'Takeaway' : (orderData.orderType || 'Dine-In');
+    const resolvedTableNumber = isTakeawayOrder
+      ? (assignedTokenNumber ? `Takeaway ${assignedTokenNumber}` : 'Takeaway')
+      : cleanTable;
+
     const newOrder = {
       id: orderId,
       source: isPosOrder ? 'pos' : 'customer',
       isPosOrder,
       isCustomerOrder: !isPosOrder,
       invoiceNo: assignedInvoice,
-      tokenNumber: orderData.tokenNumber ? String(orderData.tokenNumber).trim() : undefined,
+      tokenNumber: assignedTokenNumber,
       isSettled: isCompletedSale,
       settledAt: isCompletedSale ? timestamp : undefined,
       paymentMode: isCompletedSale && orderData.paymentMode ? String(orderData.paymentMode).trim() : 'Pending',
@@ -2072,8 +2083,8 @@ export async function placeOrderCore(
       taxAmount,
       roundOff,
       totalAmount,
-      orderType: orderData.orderType || (isTakeawayOrder ? 'Takeaway' : 'Dine-In'),
-      tableNumber: cleanTable,
+      orderType: resolvedOrderType,
+      tableNumber: resolvedTableNumber,
       customerName: resolvedCustomerName,
       waiterName: cleanWaiterName,
       customerPhone: orderData.customerPhone ? String(orderData.customerPhone).slice(0, 20).trim() : undefined,
@@ -2091,10 +2102,10 @@ export async function placeOrderCore(
         {
           id: `${orderId}-b1`,
           orderId,
-          tableNumber: cleanTable,
+          tableNumber: resolvedTableNumber,
           customerName: resolvedCustomerName,
           waiterName: cleanWaiterName,
-          tokenNumber: orderData.tokenNumber ? String(orderData.tokenNumber).trim() : undefined,
+          tokenNumber: assignedTokenNumber,
           batchNumber: 1,
           timestamp,
           items: initialItemsWithBatch,
@@ -2125,12 +2136,14 @@ export async function placeOrderCore(
         id: newOrder.id,
         tokenNumber: newOrder.tokenNumber,
         tableNumber: newOrder.tableNumber,
+        orderType: newOrder.orderType,
         customerName: newOrder.customerName,
         status: newOrder.status,
         createdAt: newOrder.createdAt,
         items: newOrder.items,
         subtotal: newOrder.subtotal,
         discountAmount: newOrder.discountAmount || 0,
+        packingCharge: newOrder.packingCharge || 0,
         taxAmount: newOrder.taxAmount,
         roundOff: newOrder.roundOff,
         totalAmount: newOrder.totalAmount,
@@ -3395,6 +3408,9 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
         id: order.id,
         invoiceNo: order.invoiceNo || undefined,
         tableNumber: order.tableNumber || '',
+        tokenNumber: order.tokenNumber || undefined,
+        orderType: order.orderType || (String(order.tableNumber || '').toLowerCase().includes('takeaway') ? 'Takeaway' : 'Dine-In'),
+        customerName: order.customerName || undefined,
         status: order.status || 'New',
         createdAt: order.createdAt || Date.now(),
         updatedAt: order.updatedAt || order.createdAt || Date.now(),
@@ -3406,10 +3422,13 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
           dietary: item.dietary,
           notes: item.notes,
           batchNumber: item.batchNumber,
+          isPromoFree: item.isPromoFree,
         })),
+        promotion: order.promotion || undefined,
         totalAmount: order.totalAmount || 0,
         subtotal: order.subtotal || order.totalAmount || 0,
         discountAmount: order.discountAmount || 0,
+        packingCharge: order.packingCharge || 0,
         taxAmount: order.taxAmount || 0,
         roundOff: order.roundOff || 0,
         paymentMode: order.paymentMode || undefined,
@@ -3655,43 +3674,155 @@ export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
 
 // ==========================================
 
-export async function getNextTakeawayTokenNumber(): Promise<string> {
-  await assertAdminSession();
+const takeawayTokenMutex = new AsyncMutex('takeaway_token_lock');
+
+export function formatTakeawayToken(seq: number | string): string {
+  const cleanStr = String(seq || '').trim();
+  const digits = cleanStr.replace(/\D/g, '');
+  const num = parseInt(digits, 10);
+  if (!isNaN(num) && num > 0) {
+    return `#${String(num).padStart(2, '0')}`;
+  }
+  return '#01';
+}
+
+export async function peekNextTakeawayTokenNumber(): Promise<string> {
   try {
-    const orders = await getOrdersInternal();
+    const businessDateKey = getBusinessDateKey();
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const startOfTodayMs = today.getTime();
 
+    const orders = await getOrdersInternal();
     let maxTodayToken = 0;
+
     for (const o of orders) {
       if (!o) continue;
-      const orderTime = o.createdAt || 0;
-      if (orderTime >= startOfTodayMs) {
+      const orderTime = Number(o.createdAt) || 0;
+      const orderBusinessDate = o.businessDateKey || getBusinessDateKey(orderTime);
+      const isToday = orderBusinessDate === businessDateKey || orderTime >= startOfTodayMs;
+
+      if (isToday) {
         const isTk = String(o.orderType || '').toLowerCase().includes('takeaway') ||
                      String(o.tableNumber || '').toLowerCase().includes('takeaway');
         if (isTk) {
           if (o.tokenNumber) {
-            const parsed = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
-            if (!isNaN(parsed) && parsed > maxTodayToken) {
-              maxTodayToken = parsed;
+            const num = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
+            if (!isNaN(num) && num > maxTodayToken) {
+              maxTodayToken = num;
             }
           }
           const match = String(o.tableNumber || '').match(/#(\d+)/);
           if (match) {
-            const parsed = parseInt(match[1], 10);
-            if (!isNaN(parsed) && parsed > maxTodayToken) {
-              maxTodayToken = parsed;
+            const num = parseInt(match[1], 10);
+            if (!isNaN(num) && num > maxTodayToken) {
+              maxTodayToken = num;
             }
           }
         }
       }
     }
 
-    return String(maxTodayToken + 1);
+    if (isMongoConfigured()) {
+      try {
+        const db = await getMongoDb();
+        if (db) {
+          const doc = await db.collection('counters').findOne({ name: `takeaway_token_${businessDateKey}` });
+          if (doc && typeof doc.seq === 'number' && doc.seq > maxTodayToken) {
+            maxTodayToken = doc.seq;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    return formatTakeawayToken(maxTodayToken + 1);
   } catch {
-    return '1';
+    return '#01';
   }
+}
+
+export async function allocateTakeawayToken(customToken?: string): Promise<string> {
+  return await takeawayTokenMutex.runExclusive(async () => {
+    // If a valid custom token was provided (e.g. from POS cashier explicit input), format and sanitize it
+    if (customToken && String(customToken).trim()) {
+      return formatTakeawayToken(customToken);
+    }
+
+    const businessDateKey = getBusinessDateKey();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const startOfTodayMs = today.getTime();
+
+    const orders = await getOrdersInternal();
+    let maxTodayToken = 0;
+
+    for (const o of orders) {
+      if (!o) continue;
+      const orderTime = Number(o.createdAt) || 0;
+      const orderBusinessDate = o.businessDateKey || getBusinessDateKey(orderTime);
+      const isToday = orderBusinessDate === businessDateKey || orderTime >= startOfTodayMs;
+
+      if (isToday) {
+        const isTk = String(o.orderType || '').toLowerCase().includes('takeaway') ||
+                     String(o.tableNumber || '').toLowerCase().includes('takeaway');
+        if (isTk) {
+          if (o.tokenNumber) {
+            const num = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
+            if (!isNaN(num) && num > maxTodayToken) {
+              maxTodayToken = num;
+            }
+          }
+          const match = String(o.tableNumber || '').match(/#(\d+)/);
+          if (match) {
+            const num = parseInt(match[1], 10);
+            if (!isNaN(num) && num > maxTodayToken) {
+              maxTodayToken = num;
+            }
+          }
+        }
+      }
+    }
+
+    let allocatedSeq = maxTodayToken + 1;
+
+    // Distributed MongoDB atomic increment if configured
+    if (isMongoConfigured()) {
+      try {
+        const db = await getMongoDb();
+        if (db) {
+          const counterDoc = await db.collection('counters').findOneAndUpdate(
+            { name: `takeaway_token_${businessDateKey}` },
+            { $inc: { seq: 1 }, $setOnInsert: { createdAt: new Date() } },
+            { upsert: true, returnDocument: 'after' }
+          );
+          const mongoSeq = counterDoc?.value?.seq || (counterDoc as any)?.seq || 1;
+          allocatedSeq = Math.max(mongoSeq, allocatedSeq);
+        }
+      } catch (err) {
+        console.warn('MongoDB takeaway token counter fallback:', err);
+      }
+    }
+
+    // Distributed Redis atomic increment if configured
+    if (redis) {
+      try {
+        const counterKey = `${getRedisPrefix()}:takeaway_token:${businessDateKey}`;
+        const redisSeq = await redis.incr(counterKey);
+        allocatedSeq = Math.max(Number(redisSeq) || 1, allocatedSeq);
+      } catch {
+        // fallback
+      }
+    }
+
+    return formatTakeawayToken(allocatedSeq);
+  });
+}
+
+export async function getNextTakeawayTokenNumber(): Promise<string> {
+  await assertAdminSession();
+  return await peekNextTakeawayTokenNumber();
 }
 
 // 2:00 AM NIGHT SHIFT & 7-DAY Z-REPORT SYSTEM
