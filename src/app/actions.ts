@@ -3676,7 +3676,7 @@ export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
 
 const takeawayTokenMutex = new AsyncMutex('takeaway_token_lock');
 
-export function formatTakeawayToken(seq: number | string): string {
+function formatTakeawayToken(seq: number | string): string {
   const cleanStr = String(seq || '').trim();
   const digits = cleanStr.replace(/\D/g, '');
   const num = parseInt(digits, 10);
