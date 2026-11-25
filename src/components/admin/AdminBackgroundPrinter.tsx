@@ -24,6 +24,10 @@ import OutageCatchUpModal from '@/components/admin/OutageCatchUpModal';
 const PREPARATION_AUTO_COMPLETE_MS = 15 * 60 * 1000; // 15 mins cooking duration
 const FAST_POLL_INTERVAL_MS = 2000; // 2s polling ensures auto-printing within 2-4 seconds (< 15s)
 
+// Order age threshold before treating as an "outage" (slow systems may genuinely take longer)
+// Raised from 90s → 3 minutes to avoid false outage modals on slow connections
+const OUTAGE_AGE_THRESHOLD_MS = 3 * 60 * 1000;
+
 export default function AdminBackgroundPrinter() {
   const isPollingRef = useRef(false);
   const lastTimestampRef = useRef('0');
@@ -330,7 +334,7 @@ export default function AdminBackgroundPrinter() {
         const isFirstPoll = prevTimestamp === '0';
         const hasNewOrderOnServer = currentTimestamp !== prevTimestamp;
 
-        const isPeriodicSweep = isAnyAuto && pollCountRef.current % 10 === 0;
+        const isPeriodicSweep = isAnyAuto && pollCountRef.current % 5 === 0;
 
         if (isFirstPoll || hasNewOrderOnServer || autoPrintJustEnabled || forceSweep || isPeriodicSweep) {
           const freshOrders = await getOrders();
@@ -371,9 +375,10 @@ export default function AdminBackgroundPrinter() {
               // Check for Major Outage: multiple orders OR orders older than 90s OR reconnection flag
               const hasDelayedOrders = initialKotOrders.some((o) => {
                 const ageMs = now - (Number(o.createdAt) || now);
-                return ageMs >= 90 * 1000; // >= 90 seconds old
+                return ageMs >= OUTAGE_AGE_THRESHOLD_MS;
               });
-              const isMajorOutage = initialKotOrders.length >= 2 || hasDelayedOrders || wasOfflineRef.current;
+              // Only treat as major outage if 3+ orders OR genuinely old orders OR was offline
+              const isMajorOutage = initialKotOrders.length >= 3 || hasDelayedOrders || wasOfflineRef.current;
 
               if (isMajorOutage && !isCatchUpModalOpen) {
                 // TIER 2: Major Outage -> Freeze auto-print and ask Cashier via Modal

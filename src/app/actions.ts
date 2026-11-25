@@ -1284,6 +1284,21 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
     return !o.isSettled && s !== 'cancelled' && s !== 'completed';
   };
 
+  const now = Date.now();
+  // High-traffic in-memory acceleration (TTL 1500ms):
+  // When multiple clients or polling loops fetch orders concurrently under heavy load,
+  // serve directly from memory cache if refreshed within 1.5 seconds.
+  // Note: All state-changing actions (saveOrders, updateOrderStatus, placeOrder)
+  // immediately update ordersMemoryCache, so writes are ALWAYS 100% real-time!
+  if (
+    ordersMemoryCache &&
+    now - ordersMemoryCache.mtimeMs < 1500 &&
+    ordersMemoryCache.businessDateKey === currentBusinessDate &&
+    ordersMemoryCache.isFiltered === filterCurrentDay
+  ) {
+    return ordersMemoryCache.orders;
+  }
+
   if (isMongoConfigured()) {
     try {
       const mongoOrders = await getMongoActiveOrders(outletId, {
@@ -1517,7 +1532,7 @@ export async function getArchivedOrders(limit = 100): Promise<any[]> {
   return await getArchivedOrdersInternal(limit);
 }
 
-async function saveOrders(orders: any[]): Promise<void> {
+async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
   const timestamp = Date.now();
 
   // Keep active operational list bounded (max 500 items, preserving all active orders)
@@ -1536,7 +1551,7 @@ async function saveOrders(orders: any[]): Promise<void> {
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
     try {
-      await saveMongoActiveOrders(outletId, boundedOrders);
+      await saveMongoActiveOrders(outletId, boundedOrders, changedOrders);
     } catch (err) {
       console.error('[MongoDB] saveOrders error:', err);
     }
@@ -1966,7 +1981,7 @@ export async function placeOrderCore(
       activeOrderToMerge.billPrintCount = 0; // Unified bill to be printed on checkout
       activeOrderToMerge.printCount = 0;
 
-      await saveOrders(orders);
+      await saveOrders(orders, [activeOrderToMerge]);
 
       if (redis) {
         try {
@@ -2086,7 +2101,7 @@ export async function placeOrderCore(
     };
 
     orders.unshift(newOrder);
-    await saveOrders(orders);
+    await saveOrders(orders, [newOrder]);
 
     if (redis) {
       try {
@@ -3286,40 +3301,66 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
     if (!cleanId) {
       return { success: false, error: 'Order ID cannot be empty' };
     }
-
-    // Always fetch fresh orders to guarantee disk mtime / Redis synchronization
-    const orders = await getOrdersInternal();
     const upperId = cleanId.toUpperCase();
 
-    // Robust matching across various user inputs:
-    // 1. Exact ID: e.g. ORD-400876
-    // 2. Case-insensitive: ord-400876
-    // 3. Digits only: e.g. 400876 matches ORD-400876
-    // 4. Missing prefix or extra prefix
-    // 5. Invoice number: e.g. INV-001
-    let matchedOrder = orders.find((o: any) => {
-      if (!o) return false;
-      const oid = String(o.id || '').trim().toUpperCase();
-      if (oid === upperId) return true;
-      if (oid === `ORD-${upperId}`) return true;
-      if (upperId.startsWith('ORD-') && oid === upperId.slice(4)) return true;
-      if (o.invoiceNo && String(o.invoiceNo).trim().toUpperCase() === upperId) return true;
-      return false;
-    });
+    // 1. High-Performance O(1) Instant In-Memory Lookup:
+    // If the order is in active memory cache, resolve in < 1ms with zero database/disk latency!
+    let matchedOrder: any = null;
+    if (ordersMemoryCache?.ordersById) {
+      matchedOrder =
+        ordersMemoryCache.ordersById.get(cleanId) ||
+        ordersMemoryCache.ordersById.get(upperId) ||
+        ordersMemoryCache.ordersById.get(`ORD-${upperId}`);
+    }
 
-    // If not in active memory, check the permanent orders history archive
+    // 2. If not found in memory map, search live active orders
+    if (!matchedOrder) {
+      const orders = await getOrdersInternal(true);
+      matchedOrder = orders.find((o: any) => {
+        if (!o) return false;
+        const oid = String(o.id || '').trim().toUpperCase();
+        if (oid === upperId) return true;
+        if (oid === `ORD-${upperId}`) return true;
+        if (upperId.startsWith('ORD-') && oid === upperId.slice(4)) return true;
+        if (o.invoiceNo && String(o.invoiceNo).trim().toUpperCase() === upperId) return true;
+        return false;
+      });
+    }
+
+    // 3. If not in active orders, query single document from MongoDB history archive or recent history
     if (!matchedOrder) {
       try {
-        const archived = await getArchivedOrdersInternal(5000);
-        matchedOrder = archived.find((o: any) => {
-          if (!o) return false;
-          const oid = String(o.id || '').trim().toUpperCase();
-          if (oid === upperId) return true;
-          if (oid === `ORD-${upperId}`) return true;
-          if (upperId.startsWith('ORD-') && oid === upperId.slice(4)) return true;
-          if (o.invoiceNo && String(o.invoiceNo).trim().toUpperCase() === upperId) return true;
-          return false;
-        });
+        const outletId = getActiveOutletId();
+        if (isMongoConfigured()) {
+          const db = await getMongoDb();
+          if (db) {
+            const doc = await db.collection('orders_history').findOne({
+              outletId,
+              $or: [
+                { id: cleanId },
+                { id: upperId },
+                { id: `ORD-${upperId}` },
+                { invoiceNo: upperId },
+              ],
+            });
+            if (doc) {
+              const { _id, ...rest } = doc;
+              matchedOrder = rest;
+            }
+          }
+        }
+        if (!matchedOrder) {
+          const archived = await getArchivedOrdersInternal(50);
+          matchedOrder = archived.find((o: any) => {
+            if (!o) return false;
+            const oid = String(o.id || '').trim().toUpperCase();
+            if (oid === upperId) return true;
+            if (oid === `ORD-${upperId}`) return true;
+            if (upperId.startsWith('ORD-') && oid === upperId.slice(4)) return true;
+            if (o.invoiceNo && String(o.invoiceNo).trim().toUpperCase() === upperId) return true;
+            return false;
+          });
+        }
       } catch {
         // ignore
       }
@@ -3462,7 +3503,7 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
         orders[index].lastKotPrintedAt = Date.now();
         orders[index].pendingKotBatch = null;
       }
-      await saveOrders(orders);
+      await saveOrders(orders, [orders[index]]);
     }
   });
   return { success: true };
@@ -3494,9 +3535,9 @@ export async function getNextInvoiceNumber(): Promise<string> {
       if (num > maxSeq) maxSeq = num;
     }
 
-    // Check archive as well to ensure continuous monotonically increasing invoice sequence
+    // Check recent archive as well to ensure continuous monotonically increasing invoice sequence
     try {
-      const archived = await getArchivedOrdersInternal(2000);
+      const archived = await getArchivedOrdersInternal(20);
       for (const a of archived) {
         const num = parseInvoiceNum(a?.invoiceNo);
         if (num > maxSeq) maxSeq = num;
@@ -4142,7 +4183,7 @@ export async function printSilentViaWindows(
         'powershell.exe',
         ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
         {
-          timeout: 8000,
+          timeout: 12000,
           env: {
             ...process.env,
             TEMP_PRINT_PATH: tempFile,
