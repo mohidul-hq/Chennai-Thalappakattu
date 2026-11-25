@@ -64,6 +64,7 @@ export class ReceiptRenderer {
           <td style="width: 78%; vertical-align: middle; padding: 3px 0 3px 6px; color: #000000;">
             <div style="font-size: ${is58mm ? '12px' : '13.5px'}; font-weight: 900; line-height: 1.2; word-break: break-word;">
               ${escapeHtml(item.name)}
+              ${(item.isPromoFree || String(item.name || '').includes('(FREE PROMO)')) ? `<span style="display: inline-block; font-size: ${is58mm ? '9px' : '10px'}; font-weight: 900; background: #000000; color: #ffffff; padding: 1px 4px; border-radius: 2px; margin-left: 4px; vertical-align: middle;">★ FREE OFFER</span>` : ''}
             </div>
             ${item.notes
             ? `<div style="font-weight: 800; font-size: ${is58mm ? '9px' : '10px'}; margin-top: 1.5px; padding: 1px 4px; border: 1px solid #000000; border-radius: 2px; display: inline-block; background: #ffffff;">

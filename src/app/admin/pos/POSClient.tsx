@@ -2128,12 +2128,34 @@ export default function POSClient({
         ? 'bill'
         : printType;
 
+      // Guarantee that free promotional items are always included in KOT so kitchen staff prepares them
+      const baseKotItems = (settlingOrderId && addonKotBatch && addonKotBatch.items)
+        ? [...addonKotBatch.items]
+        : ((placedOrder.items && placedOrder.items.length > 0) ? [...placedOrder.items] : [...cart]);
+
+      const hasPromoInKot = baseKotItems.some(
+        (it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
+      );
+      if (!hasPromoInKot && placedOrder.promotion && Number(placedOrder.promotion.freeQuantity) > 0) {
+        baseKotItems.push({
+          id: placedOrder.promotion.eligibleItemId || 10,
+          name: `${placedOrder.promotion.eligibleItemName || 'Chicken Dum Biryani'} (FREE PROMO)`,
+          price: 0,
+          quantity: Number(placedOrder.promotion.freeQuantity),
+          dietary: 'Non-Veg',
+          kitchen: 'Normal',
+          isPromoFree: true,
+          notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+        });
+      }
+
       const kotData = (settlingOrderId && addonKotBatch)
         ? {
             ...addonKotBatch,
             tableNumber: finalTableNumber,
             customerName: customerName.trim() || addonKotBatch.customerName || placedOrder.customerName || undefined,
             waiterName: waiterName.trim() || addonKotBatch.waiterName || undefined,
+            items: baseKotItems,
           }
         : {
             id: 'KOT-' + Date.now(),
@@ -2145,7 +2167,7 @@ export default function POSClient({
             customerName: customerName.trim() || placedOrder.customerName || undefined,
             waiterName: waiterName.trim() || undefined,
             type: 'NEW' as const,
-            items: cart,
+            items: baseKotItems,
           };
 
       const restaurantDetails = {

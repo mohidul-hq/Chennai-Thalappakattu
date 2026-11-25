@@ -1980,6 +1980,9 @@ export async function placeOrderCore(
       activeOrderToMerge.pendingKotBatch = newBatch;
       activeOrderToMerge.billPrintCount = 0; // Unified bill to be printed on checkout
       activeOrderToMerge.printCount = 0;
+      activeOrderToMerge.source = 'customer';
+      activeOrderToMerge.isCustomerOrder = true;
+      activeOrderToMerge.isPosOrder = false;
 
       await saveOrders(orders, [activeOrderToMerge]);
 
@@ -2051,6 +2054,9 @@ export async function placeOrderCore(
 
     const newOrder = {
       id: orderId,
+      source: isPosOrder ? 'pos' : 'customer',
+      isPosOrder,
+      isCustomerOrder: !isPosOrder,
       invoiceNo: assignedInvoice,
       tokenNumber: orderData.tokenNumber ? String(orderData.tokenNumber).trim() : undefined,
       isSettled: isCompletedSale,

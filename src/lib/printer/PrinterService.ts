@@ -59,6 +59,38 @@ export class PrinterService {
   ): Promise<{ success: boolean; message?: string }> {
     const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
 
+    // GUARANTEE: Grand Opening promotional free items must ALWAYS appear on Kitchen KOTs
+    // so kitchen chefs know to prepare the extra complimentary plates!
+    const rawKotItems = Array.isArray(kot.items) ? [...kot.items] : [];
+    const hasPromoFreeItem = rawKotItems.some(
+      (it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
+    );
+
+    if (!hasPromoFreeItem) {
+      const paidBiryaniQty = rawKotItems
+        .filter(
+          (it: any) =>
+            !it.isPromoFree &&
+            !String(it.name || '').includes('(FREE PROMO)') &&
+            (Number(it.id) === 10 || String(it.name || '').trim().toLowerCase() === 'chicken dum biryani')
+        )
+        .reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0);
+      const freeBiryaniQty = Math.floor(paidBiryaniQty / 2);
+
+      if (freeBiryaniQty > 0) {
+        rawKotItems.push({
+          id: 10,
+          name: 'Chicken Dum Biryani (FREE PROMO)',
+          quantity: freeBiryaniQty,
+          dietary: 'Non-Veg',
+          kitchen: 'Normal',
+          isPromoFree: true,
+          notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+        });
+      }
+    }
+    const resolvedKot: KOTBatch = { ...kot, items: rawKotItems };
+
     const normalEnabled = overrideConfig?.kitchenPrinterEnabled !== undefined
       ? Boolean(overrideConfig.kitchenPrinterEnabled)
       : config.kitchenPrinterEnabled !== false;
@@ -67,11 +99,11 @@ export class PrinterService {
       ? Boolean(overrideConfig.tandoorPrinterEnabled)
       : config.tandoorPrinterEnabled !== false;
 
-    if (kot.kitchenStation === 'Normal' && !normalEnabled) {
+    if (resolvedKot.kitchenStation === 'Normal' && !normalEnabled) {
       return { success: false, message: 'Normal Kitchen printer is toggled OFF in settings.' };
     }
 
-    if (kot.kitchenStation === 'Tandoor' && !tandoorEnabled) {
+    if (resolvedKot.kitchenStation === 'Tandoor' && !tandoorEnabled) {
       return { success: false, message: 'Tandoor Kitchen printer is toggled OFF in settings.' };
     }
 
@@ -87,15 +119,15 @@ export class PrinterService {
     );
 
     // Multi-Kitchen Split: If Tandoor printer is configured and station not explicitly tagged
-    if (hasTandoorPrinter && !kot.kitchenStation && !overrideConfig?.skipMultiKitchenSplit) {
-      const { normalItems, tandoorItems } = splitKOTItemsByStation(kot.items || []);
+    if (hasTandoorPrinter && !resolvedKot.kitchenStation && !overrideConfig?.skipMultiKitchenSplit) {
+      const { normalItems, tandoorItems } = splitKOTItemsByStation(resolvedKot.items || []);
 
       if (normalItems.length > 0 && tandoorItems.length > 0) {
         // 1. Normal Kitchen Ticket (if enabled)
         let normalRes: { success: boolean; message?: string } = { success: true, message: '' };
         if (normalEnabled) {
           normalRes = await this.printKOT(
-            { ...kot, items: normalItems, kitchenStation: 'Normal' },
+            { ...resolvedKot, items: normalItems, kitchenStation: 'Normal' },
             isDuplicate,
             {
               ...config,
@@ -111,7 +143,7 @@ export class PrinterService {
         let tandoorRes: { success: boolean; message?: string } = { success: true, message: '' };
         if (tandoorEnabled) {
           tandoorRes = await this.printKOT(
-            { ...kot, items: tandoorItems, kitchenStation: 'Tandoor' },
+            { ...resolvedKot, items: tandoorItems, kitchenStation: 'Tandoor' },
             isDuplicate,
             {
               ...config,
@@ -127,7 +159,7 @@ export class PrinterService {
         };
       } else if (tandoorItems.length > 0 && tandoorEnabled) {
         return this.printKOT(
-          { ...kot, items: tandoorItems, kitchenStation: 'Tandoor' },
+          { ...resolvedKot, items: tandoorItems, kitchenStation: 'Tandoor' },
           isDuplicate,
           {
             ...config,
@@ -137,7 +169,7 @@ export class PrinterService {
         );
       } else if (normalItems.length > 0 && normalEnabled) {
         return this.printKOT(
-          { ...kot, items: normalItems, kitchenStation: 'Normal' },
+          { ...resolvedKot, items: normalItems, kitchenStation: 'Normal' },
           isDuplicate,
           {
             ...config,
@@ -153,7 +185,7 @@ export class PrinterService {
     const result = await this.enqueuePrint(async () => {
       const targetPrinter = overrideConfig?.windowsPrinterName !== undefined
         ? overrideConfig.windowsPrinterName
-        : (kot.kitchenStation === 'Tandoor'
+        : (resolvedKot.kitchenStation === 'Tandoor'
             ? (config.tandoorPrinterName || config.kitchenPrinterName || config.windowsPrinterName || '')
             : (config.kitchenPrinterName || config.windowsPrinterName || ''));
 
@@ -161,7 +193,7 @@ export class PrinterService {
         // 1. If running in Electron desktop client (.exe), use native silent printing (zero popups)
         const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI?.isElectron);
         if (isElectron) {
-          const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
+          const html = ReceiptRenderer.renderKOTHtml(resolvedKot, isDuplicate, config.paperWidth);
           const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
           return { success };
         }
@@ -173,8 +205,8 @@ export class PrinterService {
         if (useWindows) {
           const formatter = new TextFormatter(config.paperWidth);
           const lines: string[] = [];
-          if (kot.isCatchUp || (kot.elapsedMinutes && kot.elapsedMinutes >= 3)) {
-            const mins = kot.elapsedMinutes || Math.max(1, Math.round((Date.now() - kot.timestamp) / 60000));
+          if (resolvedKot.isCatchUp || (resolvedKot.elapsedMinutes && resolvedKot.elapsedMinutes >= 3)) {
+            const mins = resolvedKot.elapsedMinutes || Math.max(1, Math.round((Date.now() - resolvedKot.timestamp) / 60000));
             lines.push(formatter.divider('='));
             lines.push(formatter.center('*** OFFLINE CATCH-UP TICKET ***'));
             lines.push(formatter.center('*** ORDER PLACED ' + mins + 'M AGO ***'));
@@ -182,49 +214,49 @@ export class PrinterService {
             lines.push(formatter.divider('='));
           }
           if (isDuplicate) lines.push(formatter.center('*** DUPLICATE KOT ***'));
-          if (kot.kitchenStation === 'Tandoor') {
+          if (resolvedKot.kitchenStation === 'Tandoor') {
             lines.push(formatter.divider('='));
             lines.push(formatter.center('*** TANDOOR KITCHEN ***'));
             lines.push(formatter.divider('='));
-          } else if (kot.kitchenStation === 'Normal') {
+          } else if (resolvedKot.kitchenStation === 'Normal') {
             lines.push(formatter.divider('='));
             lines.push(formatter.center('*** NORMAL KITCHEN ***'));
             lines.push(formatter.divider('='));
           }
-          const isAddon = kot.type === 'RUNNING' || kot.batchNumber > 1 || Boolean(kot.isAddon);
+          const isAddon = resolvedKot.type === 'RUNNING' || resolvedKot.batchNumber > 1 || Boolean(resolvedKot.isAddon);
           if (isAddon) {
-            lines.push(formatter.center(`*** ADD-ON KOT (ROUND #${kot.batchNumber}) ***`));
-            lines.push(formatter.center(`* MERGED INTO ORDER ${kot.orderId} *`));
-            lines.push(formatter.center(`* NEW ITEMS ONLY - TABLE ${kot.tableNumber} *`));
-          } else if (kot.type === 'CANCEL') {
+            lines.push(formatter.center(`*** ADD-ON KOT (ROUND #${resolvedKot.batchNumber}) ***`));
+            lines.push(formatter.center(`* MERGED INTO ORDER ${resolvedKot.orderId} *`));
+            lines.push(formatter.center(`* NEW ITEMS ONLY - TABLE ${resolvedKot.tableNumber} *`));
+          } else if (resolvedKot.type === 'CANCEL') {
             lines.push(formatter.center('*** CANCELLED KOT ***'));
           } else {
-            lines.push(formatter.center(`KITCHEN TICKET #${kot.batchNumber}`));
+            lines.push(formatter.center(`KITCHEN TICKET #${resolvedKot.batchNumber}`));
           }
           lines.push(formatter.divider('='));
           lines.push(
             formatter.leftRight(
-              `Order: ${kot.orderId}${isAddon ? ` (R#${kot.batchNumber})` : ''}`,
-              new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              `Order: ${resolvedKot.orderId}${isAddon ? ` (R#${resolvedKot.batchNumber})` : ''}`,
+              new Date(resolvedKot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             )
           );
-          if (kot.waiterName || kot.customerName) {
+          if (resolvedKot.waiterName || resolvedKot.customerName) {
             lines.push(
               formatter.leftRight(
-                kot.customerName ? `Guest: ${kot.customerName}` : '',
-                kot.waiterName ? `Server: ${kot.waiterName}` : ''
+                resolvedKot.customerName ? `Guest: ${resolvedKot.customerName}` : '',
+                resolvedKot.waiterName ? `Server: ${resolvedKot.waiterName}` : ''
               )
             );
           }
-          lines.push(formatter.center(`TABLE: ${kot.tableNumber}${kot.customerName ? ` (GUEST: ${kot.customerName.toUpperCase()})` : ''}`));
+          lines.push(formatter.center(`TABLE: ${resolvedKot.tableNumber}${resolvedKot.customerName ? ` (GUEST: ${resolvedKot.customerName.toUpperCase()})` : ''}`));
           lines.push(formatter.divider('-'));
           lines.push(formatter.leftRight(isAddon ? ' QTY  ADD-ON ITEM' : ' QTY  ITEM', 'NOTES'));
           lines.push(formatter.divider('-'));
-          for (const item of kot.items) {
+          for (const item of resolvedKot.items) {
             lines.push(...formatter.formatKOTItemRow(item.name, item.quantity, item.notes));
           }
           lines.push(formatter.divider('='));
-          lines.push(formatter.center(isAddon ? `Add-on Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}` : `Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`));
+          lines.push(formatter.center(isAddon ? `Add-on Items: ${resolvedKot.items.reduce((acc, i) => acc + i.quantity, 0)}` : `Total Items: ${resolvedKot.items.reduce((acc, i) => acc + i.quantity, 0)}`));
           lines.push('\r\n\r\n');
           const winRes = await printSilentViaWindows(lines.join('\r\n'), targetPrinter);
           if (winRes.success) return winRes;
@@ -233,20 +265,20 @@ export class PrinterService {
 
         if (config.engine === 'bluetooth') {
           const generator = new EscPosGenerator(config);
-          const bytes = generator.buildKOT(kot, isDuplicate);
+          const bytes = generator.buildKOT(resolvedKot, isDuplicate);
           await WebBluetoothDriver.print(bytes);
           return { success: true };
         }
 
         if (config.engine === 'usb') {
           const generator = new EscPosGenerator(config);
-          const bytes = generator.buildKOT(kot, isDuplicate);
+          const bytes = generator.buildKOT(resolvedKot, isDuplicate);
           await WebUsbDriver.print(bytes);
           return { success: true };
         }
 
         // Universal Driverless Print (only for universal engine)
-        const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
+        const html = ReceiptRenderer.renderKOTHtml(resolvedKot, isDuplicate, config.paperWidth);
         const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
         return { success };
       } catch (err: any) {
@@ -255,7 +287,7 @@ export class PrinterService {
           return { success: false, message: err.message || 'Windows direct print failed' };
         }
         try {
-          const html = ReceiptRenderer.renderKOTHtml(kot, isDuplicate, config.paperWidth);
+          const html = ReceiptRenderer.renderKOTHtml(resolvedKot, isDuplicate, config.paperWidth);
           const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
           return { success, message: 'Printed via Universal Print' };
         } catch (fallbackErr: any) {

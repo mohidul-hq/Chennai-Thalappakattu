@@ -184,6 +184,25 @@ export default function AdminBackgroundPrinter() {
   };
 
   /**
+   * Auto KOT & Auto Bill must ONLY operate for customer-placed orders (QR menu, mobile UI, customer portal).
+   * Cashier / Admin orders created or settled in the POS terminal must NEVER be automatically printed
+   * by background sweeps — they strictly obey the cashier's explicit manual button choices.
+   */
+  const isAutoPrintEligibleCustomerOrder = (order: any): boolean => {
+    if (!order) return false;
+    // Explicit POS / Admin order flags -> NEVER auto-print via background sweeps
+    if (order.isPosOrder === true || order.source === 'pos' || order.source === 'admin') {
+      return false;
+    }
+    // Explicit Customer / QR / Online flags -> Eligible for background auto-print
+    if (order.isCustomerOrder === true || order.source === 'customer' || order.source === 'qr' || order.source === 'online') {
+      return true;
+    }
+    // Fallback: customer orders placed from table/device have deviceId and are not POS orders
+    return Boolean(order.deviceId && !order.invoiceNo && !order.isSettled);
+  };
+
+  /**
    * Helper to print a single initial KOT ticket with error handling & lock management
    */
   const printSingleKot = async (order: any, isCatchUp = false, elapsedMinutes = 0): Promise<boolean> => {
@@ -193,6 +212,28 @@ export default function AdminBackgroundPrinter() {
     const lockKey = `${order.id}_initial`;
 
     if (!tryAcquirePrintLock(lockKey, 'kot')) return false;
+
+    const rawKotItems = (order.items || []).map((it: any) => ({
+      id: it.id,
+      name: it.name,
+      quantity: it.quantity,
+      notes: it.notes,
+      dietary: it.dietary,
+      isPromoFree: Boolean(it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')),
+    }));
+
+    // Ensure Grand Opening promotional free items are ALWAYS visible to the kitchen on KOT!
+    const hasPromo = rawKotItems.some((it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)'));
+    if (!hasPromo && order.promotion && Number(order.promotion.freeQuantity) > 0) {
+      rawKotItems.push({
+        id: order.promotion.eligibleItemId || 10,
+        name: `${order.promotion.eligibleItemName || 'Chicken Dum Biryani'} (FREE PROMO)`,
+        quantity: Number(order.promotion.freeQuantity),
+        notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+        dietary: 'Non-Veg',
+        isPromoFree: true,
+      });
+    }
 
     const initialBatch: KOTBatch = {
       id: `${order.id}-b1`,
@@ -204,13 +245,7 @@ export default function AdminBackgroundPrinter() {
       waiterName: order.waiterName || undefined,
       tokenNumber: order.tokenNumber,
       type: 'NEW',
-      items: (order.items || []).map((it: any) => ({
-        id: it.id,
-        name: it.name,
-        quantity: it.quantity,
-        notes: it.notes,
-        dietary: it.dietary,
-      })),
+      items: rawKotItems,
       isCatchUp,
       elapsedMinutes,
     };
@@ -353,8 +388,10 @@ export default function AdminBackgroundPrinter() {
 
             // A. Initial Order KOTs (orders with 0 KOT prints)
             // Shift-level freshness: never drop orders because 15 mins passed!
+            // Exclusively for customer-placed orders — Cashier POS orders are handled manually!
             const initialKotOrders = merged.filter((order) => {
               if (!order || !order.id) return false;
+              if (!isAutoPrintEligibleCustomerOrder(order)) return false;
               const createdAt = Number(order.createdAt) || now;
               const orderDate = order.businessDateKey || getBusinessDateKey(createdAt);
               const isCurrentShift = orderDate === currentBusinessDate;
@@ -408,8 +445,10 @@ export default function AdminBackgroundPrinter() {
             }
 
             // B. Add-On Batch KOTs (orders with pendingKotBatch from running tables/devices)
+            // Exclusively for customer-placed orders
             const addonKotOrders = merged.filter((order) => {
               if (!order || !order.id || !order.pendingKotBatch) return false;
+              if (!isAutoPrintEligibleCustomerOrder(order)) return false;
               const isActive = order.status !== 'Completed' && order.status !== 'Cancelled';
               const batchNum = order.pendingKotBatch.batchNumber || 2;
               const batchKey = `${order.id}_b${batchNum}`;
@@ -445,6 +484,7 @@ export default function AdminBackgroundPrinter() {
                   dietary: it.dietary,
                   batchNumber: batchNum,
                   isAddon: true,
+                  isPromoFree: Boolean(it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')),
                 })),
               };
 
@@ -476,8 +516,10 @@ export default function AdminBackgroundPrinter() {
             const frontDeskPrinter = cfg.frontDeskPrinterName || cfg.windowsPrinterName || '';
             const delayMs = autoBillDelayMinutes * 60 * 1000;
 
+            // Exclusively for customer-placed orders — Cashier POS orders are handled manually!
             const unprintedEligibleOrders = merged.filter((order) => {
               if (!order || !order.id) return false;
+              if (!isAutoPrintEligibleCustomerOrder(order)) return false;
               const createdAt = Number(order.createdAt) || now;
               const orderDate = order.businessDateKey || getBusinessDateKey(createdAt);
               const isCurrentShift = orderDate === currentBusinessDate;
