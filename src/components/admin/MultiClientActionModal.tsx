@@ -55,8 +55,11 @@ export default function MultiClientActionModal({
   const [splitUpi, setSplitUpi] = useState<string>('');
   const [shouldPrint, setShouldPrint] = useState<boolean>(true);
 
+  const cleanCurrent = String(tableNumber || '').trim().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '');
+  const displayTable = cleanCurrent ? ('T' + cleanCurrent) : String(tableNumber || '');
+
   // Transfer state
-  const [targetTable, setTargetTable] = useState<string>('1');
+  const [targetTable, setTargetTable] = useState<string>(cleanCurrent === '1' ? '2' : '1');
 
   // Rename state
   const primaryOrder = orders[0] || null;
@@ -167,7 +170,7 @@ export default function MultiClientActionModal({
               {type === 'rename' && <Edit3 className="w-5 h-5" />}
             </div>
             <div>
-              <h3 className="font-black text-foreground text-base">
+              <h3 className="font-semibold text-foreground text-base">
                 {title || (
                   type === 'settle'
                     ? isMulti
@@ -230,8 +233,8 @@ export default function MultiClientActionModal({
                   ))}
                 </div>
                 <div className="border-t border-border pt-2 flex items-center justify-between">
-                  <span className="font-black text-sm text-foreground">Total to Settle:</span>
-                  <span className="font-mono font-black text-lg text-emerald-600 dark:text-emerald-400">
+                  <span className="font-semibold text-sm text-foreground">Total to Settle:</span>
+                  <span className="font-mono font-semibold tabular-nums text-lg text-emerald-600 dark:text-emerald-400">
                     ₹{totalAmount}
                   </span>
                 </div>
@@ -324,7 +327,7 @@ export default function MultiClientActionModal({
                   type="button"
                   onClick={handleSettleSubmit}
                   disabled={isSubmitting}
-                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-black transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-1.5"
+                  className="px-5 py-2.5 bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl text-xs font-semibold transition-colors shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
                   <span>{isSubmitting ? 'Settling...' : `Confirm & Settle ₹${totalAmount}`}</span>
@@ -337,7 +340,7 @@ export default function MultiClientActionModal({
           {type === 'transfer' && (
             <div className="space-y-4">
               <p className="text-xs text-muted-foreground">
-                Move <strong>{primaryOrder?.customerName || 'this client'}</strong> (Order: {primaryOrder?.id}) from <strong>Table {tableNumber}</strong> to:
+                Move <strong>{primaryOrder?.customerName || 'this client'}</strong> (Order: {primaryOrder?.id}) from <strong>{displayTable}</strong> to:
               </p>
 
               <div>
@@ -346,7 +349,7 @@ export default function MultiClientActionModal({
                 </label>
                 <div className="grid grid-cols-5 gap-2 max-h-48 overflow-y-auto p-1">
                   {tablesList.map(t => {
-                    const isCurrent = t === tableNumber;
+                    const isCurrent = t === cleanCurrent;
                     const isSelected = targetTable === t;
                     return (
                       <button
@@ -383,8 +386,8 @@ export default function MultiClientActionModal({
                 <button
                   type="button"
                   onClick={handleTransferSubmit}
-                  disabled={isSubmitting || targetTable === tableNumber}
-                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-1.5"
+                  disabled={isSubmitting || targetTable === cleanCurrent}
+                  className="px-5 py-2.5 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold transition-colors shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
                   <ArrowRightLeft className="w-4 h-4" />
                   <span>{isSubmitting ? 'Transferring...' : `Move to Table ${targetTable}`}</span>
@@ -441,7 +444,7 @@ export default function MultiClientActionModal({
                   type="button"
                   onClick={handleRenameSubmit}
                   disabled={isSubmitting || !newName.trim()}
-                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-black transition-all shadow-md active:scale-95 cursor-pointer flex items-center gap-1.5"
+                  className="px-5 py-2.5 bg-purple-600 hover:bg-purple-700 text-white rounded-xl text-xs font-semibold transition-colors shadow-xs cursor-pointer flex items-center gap-1.5"
                 >
                   <Check className="w-4 h-4" />
                   <span>{isSubmitting ? 'Updating...' : 'Save Name'}</span>

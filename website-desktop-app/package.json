@@ -27,6 +27,7 @@
     "appId": "com.flowpos.posdesktop",
     "productName": "FlowPOS",
     "copyright": "Copyright © 2026 FlowPOS",
+    "compression": "maximum",
     "directories": {
       "output": "dist"
     },

@@ -30,6 +30,8 @@ export interface MenuItemDocument {
   description?: string;
   isSpecial?: boolean;
   sortOrder?: number;
+  code?: string;
+  kitchen?: 'Normal' | 'Tandoor' | string;
 }
 
 export interface OrderItem {
@@ -38,12 +40,14 @@ export interface OrderItem {
   price: number;
   quantity: number;
   dietary?: string;
+  kitchen?: 'Normal' | 'Tandoor' | string;
   notes?: string;
   batchNumber?: number;
   isAddon?: boolean;
   isVoided?: boolean;
   addedAt?: number;
   updatedAt?: number;
+  isPromoFree?: boolean;
 }
 
 export interface OrderDocument {
@@ -73,6 +77,7 @@ export interface OrderDocument {
   deviceId?: string;
   trackingToken?: string;
   customerName?: string;
+  waiterName?: string;
   idempotencyKey?: string;
   idempotencyKeys?: string[];
   kotBatches?: any[];
@@ -80,9 +85,13 @@ export interface OrderDocument {
   isMerged?: boolean;
   mergedIntoOrderId?: string;
   kotPrintCount?: number;
+  kotPrinted?: boolean;
+  lastKotPrintedAt?: number;
   pendingKotBatch?: any;
   printCount?: number;
   billPrintCount?: number;
+  billPrinted?: boolean;
+  lastBillPrintedAt?: number;
   businessDateKey: string;
   source?: 'pos' | 'customer' | 'online';
 }

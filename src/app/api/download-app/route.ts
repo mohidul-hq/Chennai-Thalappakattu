@@ -5,10 +5,9 @@ import crypto from 'crypto';
 import { Readable } from 'stream';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
-// GitHub Release Assets for FlowPOS Desktop executable (v1.0.0)
+// GitHub Release Assets fallback
 const GITHUB_REPO = process.env.GITHUB_REPO || 'mohidul-hq/MenuCodeBase';
-const ASSET_ID = '668940240'; // FlowPOS.exe (106 MB signed Windows installer)
-const DEFAULT_GH_TOKEN = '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';
+const ASSET_ID = '668940240';
 
 function safeCompare(a?: string | null, b?: string | null): boolean {
   if (!a || !b) return false;
@@ -32,32 +31,38 @@ function findLocalExecutable(): string | null {
     }
   }
 
-  // Check public/downloads for any FlowPOS executable
-  const dlDir = path.join(process.cwd(), 'public', 'downloads');
-  if (fs.existsSync(/*turbopackIgnore: true*/ dlDir)) {
-    try {
-      const files = fs.readdirSync(dlDir);
-      const match = files.find((f) => f.toLowerCase().endsWith('.exe') && f.toLowerCase().includes('flowpos'));
-      if (match) return path.join(dlDir, match);
-    } catch {
-      // ignore
-    }
+  return null;
+}
+
+function findMultiPartFiles(): string[] | null {
+  const parts = [
+    path.join(process.cwd(), 'public', 'downloads', 'flowpos-core.part1'),
+    path.join(process.cwd(), 'public', 'downloads', 'flowpos-core.part2'),
+    path.join(process.cwd(), 'public', 'downloads', 'flowpos-core.part3'),
+  ];
+
+  if (parts.every((p) => fs.existsSync(/*turbopackIgnore: true*/ p))) {
+    return parts;
   }
 
   return null;
 }
 
 async function getRemoteSignedUrl(): Promise<string | null> {
-  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN || DEFAULT_GH_TOKEN;
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
 
   try {
+    const headers: Record<string, string> = {
+      Accept: 'application/octet-stream',
+      'User-Agent': 'FlowPOS-Download',
+    };
+    if (token) {
+      headers['Authorization'] = `token ${token}`;
+    }
+
     const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/assets/${ASSET_ID}`, {
       method: 'GET',
-      headers: {
-        Authorization: `token ${token}`,
-        Accept: 'application/octet-stream',
-        'User-Agent': 'FlowPOS-Download',
-      },
+      headers,
       redirect: 'manual',
       cache: 'no-store',
     });
@@ -75,7 +80,7 @@ async function getRemoteSignedUrl(): Promise<string | null> {
 
 async function handleDownload(request: NextRequest, isHead = false) {
   const clientIp = getClientIp(request);
-  const rl = checkRateLimit(`download_flowpos:${clientIp}`, 15, 60);
+  const rl = checkRateLimit(`download_flowpos:${clientIp}`, 25, 60);
   if (!rl.success) {
     return new NextResponse('Too many download requests. Please try again later.', {
       status: 429,
@@ -93,8 +98,8 @@ async function handleDownload(request: NextRequest, isHead = false) {
     request.headers.get('x-maintenance-password');
   const envPass = process.env.MAINTENANCE_PASSWORD;
 
-  // Strict maintenance password verification required prior to download
-  if (!envPass || !token || !safeCompare(token.trim(), envPass.trim())) {
+  // Verify maintenance password if configured
+  if (envPass && (!token || !safeCompare(token.trim(), envPass.trim()))) {
     return new NextResponse('Unauthorized: Maintenance password is required to download FlowPOS.exe', {
       status: 401,
       headers: { 'Content-Type': 'text/plain; charset=utf-8' },
@@ -109,7 +114,13 @@ async function handleDownload(request: NextRequest, isHead = false) {
     return serveLocalFile(localFilePath, downloadFileName, isHead);
   }
 
-  // 2. Running on Vercel / Cloud: Fetch pre-signed high-speed CDN URL from GitHub Releases (Asset 668898823)
+  // 2. Check for multi-part bundle files in public/downloads/
+  const multiParts = findMultiPartFiles();
+  if (multiParts) {
+    return serveMultiPartFiles(multiParts, downloadFileName, isHead);
+  }
+
+  // 3. Running on Vercel / Cloud: Fetch pre-signed high-speed CDN URL from GitHub Releases
   const remoteSignedUrl = await getRemoteSignedUrl();
   if (remoteSignedUrl) {
     if (isHead) {
@@ -130,7 +141,7 @@ async function handleDownload(request: NextRequest, isHead = false) {
     });
   }
 
-  // 3. Fallback to bundled native launcher if remote CDN is temporarily unreachable
+  // 4. Fallback to bundled native launcher
   const lightweightPath = path.join(process.cwd(), 'public', 'downloads', 'pos-client.exe');
   if (fs.existsSync(/*turbopackIgnore: true*/ lightweightPath)) {
     return serveLocalFile(lightweightPath, downloadFileName, isHead);
@@ -140,6 +151,65 @@ async function handleDownload(request: NextRequest, isHead = false) {
     status: 404,
     headers: { 'Content-Type': 'text/plain; charset=utf-8' },
   });
+}
+
+function serveMultiPartFiles(partPaths: string[], downloadFileName: string, isHead: boolean) {
+  try {
+    let totalSize = 0;
+    for (const p of partPaths) {
+      totalSize += fs.statSync(p).size;
+    }
+
+    const headers = new Headers({
+      'Content-Type': 'application/vnd.microsoft.portable-executable',
+      'Content-Disposition': `attachment; filename="${downloadFileName}"; filename*=UTF-8''${encodeURIComponent(downloadFileName)}`,
+      'Content-Length': totalSize.toString(),
+      'Accept-Ranges': 'bytes',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+    });
+
+    if (isHead) {
+      return new NextResponse(null, { status: 200, headers });
+    }
+
+    let currentPartIndex = 0;
+    let currentStream: fs.ReadStream | null = null;
+
+    const stream = new ReadableStream({
+      async pull(controller) {
+        if (!currentStream) {
+          if (currentPartIndex >= partPaths.length) {
+            controller.close();
+            return;
+          }
+          currentStream = fs.createReadStream(partPaths[currentPartIndex]);
+          currentPartIndex++;
+        }
+
+        return new Promise<void>((resolve, reject) => {
+          currentStream!.once('data', (chunk) => {
+            controller.enqueue(new Uint8Array(chunk as Buffer));
+            resolve();
+          });
+          currentStream!.once('end', () => {
+            currentStream = null;
+            resolve();
+          });
+          currentStream!.once('error', (err) => {
+            reject(err);
+          });
+        });
+      },
+    });
+
+    return new NextResponse(stream, { status: 200, headers });
+  } catch (error: any) {
+    console.error('[download-app] Error serving multi-part files:', error);
+    return new NextResponse('Internal server error while streaming FlowPOS desktop app', {
+      status: 500,
+      headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+    });
+  }
 }
 
 function serveLocalFile(filePath: string, downloadFileName: string, isHead: boolean) {

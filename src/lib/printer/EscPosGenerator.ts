@@ -71,6 +71,27 @@ export class EscPosGenerator {
     return this;
   }
 
+  qrCode(data: string, size = 6): this {
+    if (!data) return this;
+    // Model 2: GS ( k 04 00 31 41 32 00
+    this.buffer.push(0x1d, 0x28, 0x6b, 0x04, 0x00, 0x31, 0x41, 0x32, 0x00);
+    // Module size: GS ( k 03 00 31 43 size
+    this.buffer.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x43, Math.min(16, Math.max(1, size)));
+    // Error correction Level M: GS ( k 03 00 31 45 31
+    this.buffer.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x45, 0x31);
+    // Store data: GS ( k pL pH 31 50 30 d1...dk
+    const strLen = data.length + 3;
+    const pL = strLen % 256;
+    const pH = Math.floor(strLen / 256);
+    this.buffer.push(0x1d, 0x28, 0x6b, pL, pH, 0x31, 0x50, 0x30);
+    for (let i = 0; i < data.length; i++) {
+      this.buffer.push(data.charCodeAt(i));
+    }
+    // Print QR: GS ( k 03 00 31 51 30
+    this.buffer.push(0x1d, 0x28, 0x6b, 0x03, 0x00, 0x31, 0x51, 0x30);
+    return this;
+  }
+
   getBytes(): Uint8Array {
     return new Uint8Array(this.buffer);
   }
@@ -83,6 +104,16 @@ export class EscPosGenerator {
 
     // Header
     this.align('center');
+    if (kot.isCatchUp || (kot.elapsedMinutes && kot.elapsedMinutes >= 3)) {
+      const mins = kot.elapsedMinutes || Math.max(1, Math.round((Date.now() - kot.timestamp) / 60000));
+      this.bold(true).doubleHeight(true);
+      this.line('*** OFFLINE CATCH-UP TICKET ***');
+      this.doubleHeight(false);
+      this.line('*** ORDER PLACED ' + mins + 'M AGO ***');
+      this.line('*** VERIFY BEFORE COOKING ***');
+      this.line(this.formatter.divider('='));
+      this.bold(false);
+    }
     if (isDuplicate) {
       this.bold(true).line('*** DUPLICATE KOT ***').bold(false);
     }
@@ -105,12 +136,31 @@ export class EscPosGenerator {
     // Order Info
     this.align('left');
     this.line(this.formatter.leftRight(`Order ID: ${kot.orderId}${isAddon ? ` (R#${kot.batchNumber})` : ''}`, new Date(kot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
-    
-    // Large Table Number
+    if (kot.waiterName || kot.customerName) {
+      if (kot.waiterName && kot.customerName) {
+        this.line(this.formatter.leftRight(`Waiter: ${kot.waiterName}`, `Guest: ${kot.customerName}`));
+      } else if (kot.waiterName) {
+        this.line(`Waiter: ${kot.waiterName}`);
+      } else {
+        this.line(`Guest: ${kot.customerName}`);
+      }
+    }
+
+    // Moderately Sized Table Number (Double-height, readable without wasting paper)
     this.align('center');
-    this.doubleSize(true).bold(true);
-    this.line(`TABLE: ${kot.tableNumber}`);
-    this.doubleSize(false).bold(false);
+    this.doubleHeight(true).bold(true);
+    if (kot.tokenNumber) {
+      const cleanTk = String(kot.tokenNumber).startsWith('#') ? kot.tokenNumber : `#${kot.tokenNumber}`;
+      this.line(`TOKEN: ${cleanTk}`);
+    } else {
+      this.line(`TABLE: ${kot.tableNumber}`);
+    }
+    this.doubleHeight(false).bold(false);
+    if (kot.customerName && !kot.tokenNumber) {
+      this.bold(true);
+      this.line(`GUEST: ${kot.customerName.toUpperCase()}`);
+      this.bold(false);
+    }
     this.line(this.formatter.divider('-'));
 
     // Items
@@ -132,7 +182,7 @@ export class EscPosGenerator {
     this.line(this.formatter.divider('='));
     this.align('center');
     this.line(isAddon ? `Add-on Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}` : `Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`);
-    this.feed(3);
+    this.feed(2);
 
     if (this.config.autoCut) {
       this.cut();
@@ -156,12 +206,11 @@ export class EscPosGenerator {
 
     // Header
     this.align('center');
-    if (isDuplicate) {
-      this.bold(true).line('*** DUPLICATE RECEIPT ***').bold(false);
-    }
     this.bold(true).doubleHeight(true);
     this.line(restaurantDetails.name || 'Hotel POS');
     this.doubleHeight(false).bold(false);
+    this.line('"Delighting Our Guest With The True Taste Of Biryani"');
+    this.line(this.formatter.divider('-'));
 
     if (restaurantDetails.address) {
       const addressLines = this.formatter.wrapText(restaurantDetails.address, this.formatter.width);
@@ -176,8 +225,43 @@ export class EscPosGenerator {
     if (restaurantDetails.fssai || this.config.fssai) {
       this.line(`FSSAI: ${restaurantDetails.fssai || this.config.fssai}`);
     }
+    this.line(this.formatter.divider('-'));
+    this.bold(true).line(isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE').bold(false);
 
-    const activeBillItems = (order.items || []).filter(item => !item.isVoided);
+    const activeBillItems = [...(order.items || [])].filter(item => !item.isVoided);
+
+    // Ensure promotional free items from confirmed promotion snapshot are always present on the bill
+    if (order.promotion && Number(order.promotion.freeQuantity) > 0) {
+      const hasPromoItem = activeBillItems.some(
+        it => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
+      );
+      if (!hasPromoItem) {
+        if (Array.isArray(order.promotion.items) && order.promotion.items.length > 0) {
+          for (const itemSnap of order.promotion.items) {
+            if (itemSnap.freeQuantity > 0) {
+              activeBillItems.push({
+                id: itemSnap.eligibleItemId,
+                name: `${itemSnap.eligibleItemName} (FREE PROMO)`,
+                price: 0,
+                quantity: Number(itemSnap.freeQuantity),
+                isPromoFree: true,
+                notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+              } as any);
+            }
+          }
+        } else {
+          activeBillItems.push({
+            id: order.promotion.eligibleItemId || 10,
+            name: `${order.promotion.eligibleItemName || 'Chicken Dum Biryani'} (FREE PROMO)`,
+            price: 0,
+            quantity: Number(order.promotion.freeQuantity),
+            isPromoFree: true,
+            notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+          } as any);
+        }
+      }
+    }
+
     const isMergedBill = Boolean(
       order.isMerged ||
       (Array.isArray(order.kotBatches) && order.kotBatches.length > 1) ||
@@ -194,11 +278,10 @@ export class EscPosGenerator {
     );
 
     if (isMergedBill) {
-      this.bold(true).line(`*** MERGED BILL (${totalRounds} ROUNDS) ***`).bold(false);
-      this.line('(Consolidated same-device orders)');
+      this.line(`[Merged Bill: ${totalRounds} Rounds]`);
     }
 
-    this.line(this.formatter.divider('='));
+    this.line(this.formatter.divider('-'));
 
     // Bill Info
     this.align('left');
@@ -209,28 +292,32 @@ export class EscPosGenerator {
       this.line(this.formatter.leftRight(`Invoice: #${order.invoiceNo}`, dateLabel));
       this.line(this.formatter.leftRight(`Order ID: ${order.id}`, timeLabel));
     } else {
-      this.line(this.formatter.leftRight(`Order ID: ${order.id}`, dateLabel));
-      this.line(this.formatter.leftRight('Status: Unsettled Bill', timeLabel));
+      this.line(this.formatter.leftRight(`Order ID: ${order.id}`, `${dateLabel} ${timeLabel}`));
     }
-    
-    const tableLabel = order.tableNumber.toLowerCase().includes('takeaway') 
-      ? 'Type: Takeaway' 
-      : `Table: ${order.tableNumber}`;
-    const customerLabel = order.customerName ? `Cust: ${order.customerName}` : '';
-    this.line(this.formatter.leftRight(tableLabel, customerLabel));
 
-    const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
+    const tableLabel = order.tableNumber.toLowerCase().includes('takeaway')
+      ? (order.tokenNumber ? `Type: Takeaway (#${order.tokenNumber})` : 'Type: Takeaway')
+      : `Table: ${order.tableNumber}`;
+    const waiterLabel = order.waiterName ? `Waiter: ${order.waiterName}` : '';
+    this.line(this.formatter.leftRight(tableLabel, waiterLabel));
+    if (order.customerName && order.customerName.toLowerCase() !== 'guest') {
+      this.line(`Cust: ${order.customerName}`);
+    }
+
+    const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number; isPromoFree?: boolean }>();
     for (const item of activeBillItems) {
       const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
       const existing = consolidatedMap.get(key);
       if (existing) {
         existing.quantity += (Number(item.quantity) || 1);
+        if (item.isPromoFree) existing.isPromoFree = true;
       } else {
         consolidatedMap.set(key, {
           id: item.id,
           name: item.name,
           quantity: Number(item.quantity) || 1,
           price: Number(item.price) || 0,
+          isPromoFree: Boolean(item.isPromoFree),
         });
       }
     }
@@ -243,40 +330,66 @@ export class EscPosGenerator {
 
     this.line(this.formatter.divider('-'));
 
-    // Table Header
+    // Table Header - Exact Column Order: 1. Rate, 2. Quantity, 3. Amount
     this.bold(true);
     if (this.formatter.width === 32) {
-      this.line(this.formatter.leftRight('ITEM                QTY', 'AMOUNT'));
+      this.line(this.formatter.leftRight('RATE      QTY', 'AMOUNT'));
     } else {
-      this.line(this.formatter.leftRight('ITEM                    QTY  RATE', 'AMOUNT'));
+      this.line('ITEM'.padEnd(25, ' ') + 'RATE'.padStart(8, ' ') + 'QTY'.padStart(5, ' ') + 'AMOUNT'.padStart(10, ' '));
     }
     this.bold(false);
     this.line(this.formatter.divider('-'));
 
-    // Consolidated item rows
+    const isTaxExempt = order.taxAmount === 0 && order.taxRatePercent === 0;
+
+    // Consolidated item rows displaying calculated base price (Rate & Amount)
     for (const item of consolidatedBillItems) {
+      const menuPrice = Number(item.price) || 0;
+      const baseRate = isTaxExempt ? menuPrice : Math.round((menuPrice / 1.05) * 100) / 100;
+      const baseAmt = Math.round((baseRate * item.quantity) * 100) / 100;
+
       const rows = this.formatter.formatItemRow(
         item.name,
         item.quantity,
-        item.price,
-        item.price * item.quantity
+        baseRate,
+        baseAmt
       );
       for (const r of rows) this.line(r);
     }
 
     this.line(this.formatter.divider('-'));
 
-    // Totals
-    // Totals
-    const subtotal = Number(order.subtotal || 0);
+    // Totals - GST Inclusive Pricing (5%) & Default Round-Off = Rs.0.00
+    const computedBaseSubtotal = consolidatedBillItems.reduce((acc, i) => {
+      const menuP = Number(i.price) || 0;
+      const bRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
+      return acc + Math.round((bRate * i.quantity) * 100) / 100;
+    }, 0);
+
+    const menuSum = consolidatedBillItems.reduce((acc, i) => acc + ((Number(i.price) || 0) * i.quantity), 0);
     const discount = Number(order.discountAmount || 0);
-    const taxAmount = Number(order.taxAmount || 0);
-    const exactTotal = Math.round((subtotal - discount + taxAmount) * 100) / 100;
-    const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
-    const defaultRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
-    const defaultGrandTotal = Math.floor(exactTotal);
-    const finalGrandTotal = order.totalAmount !== undefined && order.totalAmount !== null ? Number(order.totalAmount) : defaultGrandTotal;
-    const roundOff = order.roundOff !== undefined && order.roundOff !== null ? Number(order.roundOff) : defaultRoundOff;
+    const packingCharge = (order.packingCharge !== undefined && order.packingCharge !== null)
+      ? Number(order.packingCharge)
+      : (String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway'
+        ? Math.round((Math.max(0, menuSum - discount) * 0.05) * 100) / 100
+        : 0);
+
+    const expectedGrandTotal = Math.max(0, Math.round((menuSum - discount + packingCharge) * 100) / 100);
+    const finalGrandTotal = (order.totalAmount !== undefined && order.totalAmount !== null && Number(order.totalAmount) > 0)
+      ? Number(order.totalAmount)
+      : expectedGrandTotal;
+
+    const subtotal = (order.subtotal !== undefined && order.subtotal !== null && Number(order.subtotal) > 0 && Number(order.subtotal) <= finalGrandTotal && !isTaxExempt)
+      ? Number(order.subtotal)
+      : (isTaxExempt ? expectedGrandTotal : Math.round(computedBaseSubtotal * 100) / 100);
+
+    const taxableAmount = Math.max(0, subtotal - discount);
+    const taxAmount = isTaxExempt
+      ? 0
+      : Math.max(0, Math.round((finalGrandTotal - taxableAmount - packingCharge) * 100) / 100);
+
+    // Default Round-Off is Rs.0.00
+    const roundOff = (order.roundOff !== undefined && order.roundOff !== null) ? Number(order.roundOff) : 0;
 
     this.align('left');
     this.line(this.formatter.leftRight('Subtotal:', `Rs.${subtotal.toFixed(2)}`));
@@ -285,50 +398,61 @@ export class EscPosGenerator {
       this.line(this.formatter.leftRight('Discount:', `-Rs.${discount.toFixed(2)}`));
     }
 
+    if (packingCharge > 0) {
+      this.line(this.formatter.leftRight('Takeaway Packing (5%):', `+Rs.${packingCharge.toFixed(2)}`));
+    }
+
     if (taxAmount > 0) {
       this.line(this.formatter.leftRight('GST (5%):', `+Rs.${taxAmount.toFixed(2)}`));
       this.line(this.formatter.leftRight('  CGST (2.5%):', `Rs.${(taxAmount / 2).toFixed(2)}`));
       this.line(this.formatter.leftRight('  SGST (2.5%):', `Rs.${(taxAmount / 2).toFixed(2)}`));
     }
 
-    if (roundOff !== 0) {
-      const roundLabel = roundOff < 0 ? 'Less: Round Off:' : 'Add: Round Off:';
-      const roundVal = roundOff < 0 ? `-Rs.${Math.abs(roundOff).toFixed(2)}` : `+Rs.${roundOff.toFixed(2)}`;
-      this.line(this.formatter.leftRight(roundLabel, roundVal));
-    } else {
-      this.line(this.formatter.leftRight('Round Off:', 'Rs.0.00'));
-    }
+    const roundLabel = roundOff < 0 ? 'Less: Round Off:' : roundOff > 0 ? 'Add: Round Off:' : 'Less: Round Off:';
+    const roundVal = roundOff === 0 ? 'Rs.0.00' : (roundOff < 0 ? `-Rs.${Math.abs(roundOff).toFixed(2)}` : `+Rs.${roundOff.toFixed(2)}`);
+    this.line(this.formatter.leftRight(roundLabel, roundVal));
 
     this.line(this.formatter.divider('='));
 
     // Grand Total (Big)
     this.bold(true).doubleHeight(true);
-    this.line(this.formatter.leftRight('GRAND TOTAL:', `Rs.${finalGrandTotal.toFixed(2)}`));
+    this.line(this.formatter.leftRight('NET TOTAL:', `Rs.${finalGrandTotal.toFixed(2)}`));
     this.doubleHeight(false).bold(false);
 
-    this.line(this.formatter.divider('-'));
-
-    // Payment Info
-    this.align('center');
-    this.bold(true);
-    if (order.paymentMode === 'Split' && order.splitPayment) {
-      this.line(`Payment: SPLIT (Cash: Rs.${order.splitPayment.cashAmount} + UPI: Rs.${order.splitPayment.upiAmount})`);
-      this.line(`Status: ${order.status === 'Completed' ? 'PAID' : 'DUE'}`);
-    } else {
-      const payModeStr = String(order.paymentMode || 'Pending').toUpperCase();
-      this.line(`Payment: ${payModeStr} (${order.status === 'Completed' ? 'PAID' : 'DUE'})`);
+    if ((order as any).promotion && (order as any).promotion.promoDiscount > 0) {
+      this.line(this.formatter.divider('-'));
+      this.bold(true);
+      this.line(this.formatter.center(`YOU SAVED Rs.${Number((order as any).promotion.promoDiscount).toFixed(2)}!`));
+      this.line(this.formatter.center('Grand Opening: Buy 2 Get 1 FREE'));
+      this.bold(false);
     }
-    this.bold(false);
 
-    // 5-Star Rating Section
     this.line(this.formatter.divider('-'));
-    this.align('center');
-    this.line('* * * * *');
-    this.bold(true);
-    this.line('PLEASE RATE US 5 STARS!');
-    this.bold(false);
-    this.line('We love serving you!');
-    this.line(this.formatter.divider('-'));
+
+
+
+    // Dynamic UPI Payment QR Code for Bluetooth / USB ESC/POS
+    if (this.config.upiId) {
+      const isSplitPayment = order.paymentMode === 'Split' || Boolean(order.splitPayment && Number(order.splitPayment.upiAmount) > 0);
+      const splitUpiVal = isSplitPayment && order.splitPayment ? Number(order.splitPayment.upiAmount || 0) : null;
+      const targetUpiAmount = splitUpiVal !== null ? splitUpiVal : Number(order.totalAmount || 0);
+
+      if (targetUpiAmount > 0) {
+        const upiUrl = `upi://pay?pa=${encodeURIComponent(this.config.upiId)}&pn=${encodeURIComponent(
+          restaurantDetails.name || 'Hotel POS'
+        )}&am=${targetUpiAmount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Order-${order.id}`)}`;
+
+        this.line(this.formatter.divider('-'));
+        this.align('center');
+        this.bold(true);
+        this.line(isSplitPayment ? `UPI SHARE: Rs.${targetUpiAmount.toFixed(2)}` : 'SCAN & PAY WITH ANY UPI');
+        this.bold(false);
+        this.qrCode(upiUrl, this.formatter.width === 32 ? 5 : 6);
+        this.line('GPay / PhonePe / Paytm / BHIM');
+        this.line(`UPI ID: ${this.config.upiId}`);
+        this.line(this.formatter.divider('-'));
+      }
+    }
 
     // Footer custom messages
     if (this.config.footerMessage) {
@@ -338,7 +462,7 @@ export class EscPosGenerator {
       this.line('Thank you! Visit us again!');
     }
 
-    this.feed(3);
+    this.feed(2);
     if (this.config.autoCut) {
       this.cut();
     }

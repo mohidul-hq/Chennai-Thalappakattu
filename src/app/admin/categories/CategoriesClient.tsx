@@ -70,8 +70,8 @@ function SortableCategoryRow({ cat, onEdit, onDelete }: { cat: any, onEdit: (c: 
             <GripVertical className="w-5 h-5" />
           </div>
           <div className="min-w-0">
-            <h3 className="font-extrabold text-sm text-foreground truncate">{cat.name}</h3>
-            <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-bold border shadow-2xs ${
+            <h3 className="font-semibold text-sm text-foreground truncate">{cat.name}</h3>
+            <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-medium border shadow-2xs ${
               cat.status === 'Active'
                 ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400 border-emerald-500/30'
                 : 'bg-muted text-muted-foreground border-border'
@@ -105,7 +105,7 @@ function SortableCategoryRow({ cat, onEdit, onDelete }: { cat: any, onEdit: (c: 
           <GripVertical className="w-5 h-5" />
         </div>
         
-        <div className="font-bold text-base text-foreground">{cat.name}</div>
+        <div className="font-medium text-sm text-foreground">{cat.name}</div>
         
         <div className="text-center">
           <span className="bg-muted text-muted-foreground px-2.5 py-1 rounded-full text-xs font-medium">
@@ -259,7 +259,7 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
       <div className="bg-card border border-border/80 rounded-2xl shadow-xs flex flex-col overflow-hidden relative">
         {isReordering && (
           <div className="absolute inset-0 bg-background/60 backdrop-blur-xs z-10 flex items-center justify-center">
-            <span className="bg-card shadow-xl px-4 py-2.5 rounded-full text-xs font-black tracking-wide animate-pulse border border-border text-foreground">
+            <span className="bg-card shadow-md px-4 py-2 rounded-full text-xs font-medium border border-border text-foreground">
               Saving sequence...
             </span>
           </div>
@@ -267,9 +267,9 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
         
         <div className="w-full">
           <div className="w-full">
-            <div className="hidden sm:grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-4 border-b border-border/80 bg-muted/40 text-[10px] font-black text-muted-foreground uppercase tracking-wider">
+            <div className="hidden sm:grid grid-cols-[60px_1fr_100px_100px_120px] gap-4 p-3.5 border-b border-border/80 bg-muted/40 text-xs font-medium text-muted-foreground">
               <div className="text-center">Order</div>
-              <div>Category Name</div>
+              <div>Category name</div>
               <div className="text-center">Items</div>
               <div className="text-center">Status</div>
               <div className="text-right pr-2">Actions</div>
@@ -305,7 +305,7 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4">
           <div className="bg-card w-full max-w-sm rounded-2xl shadow-2xl border border-border overflow-hidden flex flex-col animate-in zoom-in-95 duration-150">
             <div className="px-5 py-4 border-b border-border flex justify-between items-center bg-muted/30">
-              <h2 className="text-base font-black text-foreground">
+              <h2 className="text-base font-semibold text-foreground">
                 {editingCat ? 'Edit Category' : 'Add Category'}
               </h2>
               <button 
@@ -348,7 +348,7 @@ export default function CategoriesClient({ initialCategories }: { initialCategor
                 </button>
                 <button 
                   type="submit" 
-                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-sm transition-all active:scale-95 cursor-pointer"
+                  className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-semibold shadow-xs transition-colors cursor-pointer"
                 >
                   Save Category
                 </button>

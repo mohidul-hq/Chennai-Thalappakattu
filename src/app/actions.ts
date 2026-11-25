@@ -17,9 +17,11 @@ import {
   type DailyReportsStore,
   getBusinessDateKey,
   computeZReportFromOrders,
+  mergeReportSummaries,
 } from '@/lib/reports';
 import type { PaymentMethod, KOTBatch } from '@/lib/printer/types';
 import { checkRateLimit } from '@/lib/rateLimit';
+import { calculateOpeningOffer } from '@/lib/promotion';
 
 import { isMongoConfigured, getDatabaseStorageMetrics, getMongoDb } from '@/lib/db/mongodb';
 import { createSessionToken, verifySessionToken } from '@/lib/session';
@@ -101,7 +103,7 @@ function getOutletScopedFilePath(baseName: string): string {
     ];
     for (const cand of candidates) {
       const eff = getEffectiveFilePath(cand, false);
-      if (fsSync.existsSync(eff) || fsSync.existsSync(cand)) {
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ eff) || fsSync.existsSync(/*turbopackIgnore: true*/ cand)) {
         return cand;
       }
     }
@@ -373,8 +375,51 @@ interface DbCache {
 }
 let dbMemoryCache: DbCache | null = null;
 
+interface MongoDbCacheItem {
+  data: any;
+  cachedAt: number;
+}
+const mongoDbCache = new Map<string, MongoDbCacheItem>();
+const mongoDbInFlight = new Map<string, Promise<any>>();
+const MONGO_CACHE_TTL_MS = 60 * 1000; // 60s in-memory TTL
+
+async function invalidateCatalogCache(outletId?: string): Promise<void> {
+  if (outletId) {
+    mongoDbCache.delete(outletId);
+    mongoDbInFlight.delete(outletId);
+  } else {
+    mongoDbCache.clear();
+    mongoDbInFlight.clear();
+  }
+}
+
 async function getDb(): Promise<any> {
   const outletId = getActiveOutletId();
+  if (isMongoConfigured()) {
+    const cached = mongoDbCache.get(outletId);
+    const now = Date.now();
+    if (cached && now - cached.cachedAt < MONGO_CACHE_TTL_MS) {
+      return cached.data;
+    }
+  }
+
+  if (mongoDbInFlight.has(outletId)) {
+    return await mongoDbInFlight.get(outletId)!;
+  }
+
+  const fetchPromise = (async () => {
+    try {
+      return await getDbCore(outletId);
+    } finally {
+      mongoDbInFlight.delete(outletId);
+    }
+  })();
+
+  mongoDbInFlight.set(outletId, fetchPromise);
+  return await fetchPromise;
+}
+
+async function getDbCore(outletId: string): Promise<any> {
   if (isMongoConfigured()) {
     try {
       const [categories, items, settings] = await Promise.all([
@@ -387,11 +432,13 @@ async function getDb(): Promise<any> {
         if (cleanSettings.restaurantName === 'Shifa Hotel' || cleanSettings.restaurantName === 'SHIFA HOTEL') {
           cleanSettings.restaurantName = 'Hotel Name';
         }
-        return {
+        const result = {
           categories,
           items,
           settings: cleanSettings,
         };
+        mongoDbCache.set(outletId, { data: result, cachedAt: Date.now() });
+        return result;
       }
     } catch (mongoErr) {
       console.warn('[MongoDB] getDb error, falling back to local/redis:', (mongoErr as Error)?.message);
@@ -529,6 +576,8 @@ async function saveDb(data: any): Promise<void> {
     }
   }
 
+  invalidateCatalogCache(outletId);
+
   if (!redis) {
     const jsonStr = JSON.stringify(data, null, 2);
     try {
@@ -562,18 +611,19 @@ export async function getCatalogVersion(): Promise<{ version: number; businessDa
   };
 }
 
-export async function notifyCatalogUpdated(): Promise<void> {
+async function notifyCatalogUpdated(): Promise<void> {
   catalogVersion = Date.now();
+  invalidateCatalogCache();
 }
 
 export async function getCategories() {
-  const db = await getDb();
-  return db.categories;
+  const db = (await getDb()) || {};
+  return Array.isArray(db.categories) ? db.categories : [];
 }
 
 export async function getItems() {
-  const db = await getDb();
-  return db.items;
+  const db = (await getDb()) || {};
+  return Array.isArray(db.items) ? db.items : [];
 }
 
 export async function getPopularItems(limit = 10): Promise<any[]> {
@@ -618,8 +668,8 @@ export async function getPopularItems(limit = 10): Promise<any[]> {
 }
 
 export async function getSettings() {
-  const db = await getDb();
-  let settings = db.settings || {};
+  const db = (await getDb()) || {};
+  let settings = db?.settings || {};
   if (!settings.restaurantName) {
     settings = { ...settings, restaurantName: 'FlowPOS' };
   }
@@ -843,6 +893,33 @@ export async function reorderCategories(orderedIds: number[]) {
   revalidatePath('/admin/pos');
 }
 
+function generateDishInitialsCode(name: string): string {
+  let str = (name || '').trim();
+  const halfMatch = /\(Half\)/i.test(str);
+  const personMatch = str.match(/\((\d+)\s*Persons?\)/i);
+  const khuskaMatch = /\(Khuska\)/i.test(str);
+  str = str.replace(/\(.*?\)/g, '').trim();
+  str = str.replace(/[^a-zA-Z0-9\s\-]/g, ' ');
+  const words = str.split(/[\s\-]+/).filter(Boolean);
+  const codeParts = words.map(w => {
+    if (/^\d+$/.test(w)) return w;
+    const digitMatch = w.match(/^(\d+)(.*)/);
+    if (digitMatch) {
+      return digitMatch[1] + (digitMatch[2] ? digitMatch[2][0].toLowerCase() : '');
+    }
+    return w[0].toLowerCase();
+  });
+  let code = codeParts.join('');
+  if (personMatch) {
+    code += personMatch[1];
+  } else if (halfMatch) {
+    code += 'h';
+  } else if (khuskaMatch) {
+    code += 'k';
+  }
+  return code || String(name).slice(0, 3).toLowerCase();
+}
+
 export async function addItem(itemData: any) {
   await assertAdminSession();
   await dbLock.runExclusive(async () => {
@@ -852,7 +929,8 @@ export async function addItem(itemData: any) {
       .map((i: any) => Number(i.id))
       .filter((n: number) => !isNaN(n) && Number.isFinite(n));
     const newId = numericIds.length > 0 ? Math.max(...numericIds) + 1 : 1;
-    const newItem = { id: newId, ...itemData };
+    const nextCode = itemData.code?.trim() || generateDishInitialsCode(itemData.name) || String(newId);
+    const newItem = { id: newId, ...itemData, code: nextCode };
     db.items.push(newItem);
     await saveDb(db);
   });
@@ -876,7 +954,7 @@ export async function updateMenuItem(id: number | string, itemData: any) {
           const isMatch = (hasValidNum && Number(i.id) === numId) || String(i.id) === String(id);
           if (isMatch) {
             found = true;
-            return { ...i, ...itemData, id: i.id };
+            return { ...i, ...itemData, id: i.id, code: itemData.code !== undefined ? (String(itemData.code).trim() || i.code) : i.code };
           }
           return i;
         });
@@ -887,7 +965,7 @@ export async function updateMenuItem(id: number | string, itemData: any) {
           db.items = db.items.map((i: any) => {
             if (String(i.name || '').trim().toLowerCase() === targetName) {
               found = true;
-              return { ...i, ...itemData, id: i.id };
+              return { ...i, ...itemData, id: i.id, code: itemData.code !== undefined ? (String(itemData.code).trim() || i.code) : i.code };
             }
             return i;
           });
@@ -1060,10 +1138,15 @@ export async function loginAdmin(user: string, pass: string) {
   const cleanUser = String(user || '').trim().toLowerCase();
   const rateLimitKey = `${cleanUser}_${ip}`;
   
-  const envUser = (process.env.ADMIN_USER || 'admin').trim();
-  const envPass = (process.env.ADMIN_PASS || 'password123').trim();
   const cleanInputUser = String(user || '').trim().toLowerCase();
   const cleanInputPass = String(pass || '').trim();
+
+  if (!cleanInputUser || !cleanInputPass) {
+    return { success: false, error: 'Username and password are required' };
+  }
+
+  const envUser = (process.env.ADMIN_USER || 'admin').trim();
+  const envPass = (process.env.ADMIN_PASS || 'password123').trim();
 
   const userBufA = Buffer.from(cleanInputUser);
   const userBufB = Buffer.from(envUser.toLowerCase());
@@ -1146,6 +1229,8 @@ interface OrdersCache {
   ordersById: Map<string, any>;
   mtimeMs: number;
   badgeCounts: BadgeCounts;
+  businessDateKey?: string;
+  isFiltered?: boolean;
 }
 let ordersMemoryCache: OrdersCache | null = null;
 
@@ -1175,22 +1260,51 @@ async function maybeCheckAutoResetShift(): Promise<void> {
   if (now - lastShiftCheckMs > 5 * 60 * 1000) {
     lastShiftCheckMs = now;
     try {
-      await checkAndAutoResetShift();
+      await checkAndAutoResetShiftCore();
     } catch (err) {
       console.error('Error during auto shift reset check:', err);
     }
   }
 }
 
-async function getOrdersInternal(skipShiftCheck = false): Promise<any[]> {
+async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true): Promise<any[]> {
   if (!skipShiftCheck) {
     await maybeCheckAutoResetShift();
   }
 
+  const currentBusinessDate = getBusinessDateKey();
   const outletId = getActiveOutletId();
+
+  const isLiveOrderForToday = (o: any) => {
+    if (!o) return false;
+    const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+    if (orderDate === currentBusinessDate) return true;
+    // Also include any active unsettled dining tables currently seated
+    const s = String(o.status || '').toLowerCase().trim();
+    return !o.isSettled && s !== 'cancelled' && s !== 'completed';
+  };
+
+  const now = Date.now();
+  // High-traffic in-memory acceleration (TTL 1500ms):
+  // When multiple clients or polling loops fetch orders concurrently under heavy load,
+  // serve directly from memory cache if refreshed within 1.5 seconds.
+  // Note: All state-changing actions (saveOrders, updateOrderStatus, placeOrder)
+  // immediately update ordersMemoryCache, so writes are ALWAYS 100% real-time!
+  if (
+    ordersMemoryCache &&
+    now - ordersMemoryCache.mtimeMs < 1500 &&
+    ordersMemoryCache.businessDateKey === currentBusinessDate &&
+    ordersMemoryCache.isFiltered === filterCurrentDay
+  ) {
+    return ordersMemoryCache.orders;
+  }
+
   if (isMongoConfigured()) {
     try {
-      const mongoOrders = await getMongoActiveOrders(outletId);
+      const mongoOrders = await getMongoActiveOrders(outletId, {
+        filterDate: currentBusinessDate,
+        includeAllDates: !filterCurrentDay,
+      });
       if (mongoOrders !== null) {
         const ordersById = new Map<string, any>();
         mongoOrders.forEach((o) => {
@@ -1201,33 +1315,42 @@ async function getOrdersInternal(skipShiftCheck = false): Promise<any[]> {
           ordersById,
           mtimeMs: Date.now(),
           badgeCounts: computeBadgeCounts(mongoOrders),
+          businessDateKey: currentBusinessDate,
+          isFiltered: filterCurrentDay,
         };
         return mongoOrders;
       }
     } catch (err) {
       console.warn('[MongoDB] getOrders fallback to cache/local:', (err as Error)?.message);
-      if (ordersMemoryCache) return ordersMemoryCache.orders;
+      if (ordersMemoryCache) {
+        return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
+      }
     }
   }
 
   if (redis) {
     try {
       const ordersData = await redis.lrange(ordersKey(), 0, -1);
-      const orders = ordersData.map((o) => JSON.parse(o));
+      const allOrders = ordersData.map((o) => JSON.parse(o));
+      const filtered = filterCurrentDay ? allOrders.filter(isLiveOrderForToday) : allOrders;
       const ordersById = new Map<string, any>();
-      orders.forEach((o) => {
+      filtered.forEach((o) => {
         if (o?.id) ordersById.set(o.id, o);
       });
       ordersMemoryCache = {
-        orders,
+        orders: filtered,
         ordersById,
         mtimeMs: Date.now(),
-        badgeCounts: computeBadgeCounts(orders),
+        badgeCounts: computeBadgeCounts(filtered),
+        businessDateKey: currentBusinessDate,
+        isFiltered: filterCurrentDay,
       };
-      return orders;
+      return filtered;
     } catch (err) {
       console.error('Redis error in getOrders, falling back to cache:', err);
-      if (ordersMemoryCache) return ordersMemoryCache.orders;
+      if (ordersMemoryCache) {
+        return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
+      }
       return [];
     }
   } else {
@@ -1237,56 +1360,84 @@ async function getOrdersInternal(skipShiftCheck = false): Promise<any[]> {
         const fallbackPath = getEffectiveFilePath(path.join(process.cwd(), 'orders.json'));
         if (fsSync.existsSync(fallbackPath)) {
           const stats = await fs.stat(fallbackPath);
-          if (ordersMemoryCache && ordersMemoryCache.mtimeMs === stats.mtimeMs) {
+          if (
+            ordersMemoryCache &&
+            ordersMemoryCache.mtimeMs === stats.mtimeMs &&
+            ordersMemoryCache.businessDateKey === currentBusinessDate &&
+            ordersMemoryCache.isFiltered === filterCurrentDay
+          ) {
             return ordersMemoryCache.orders;
           }
           const data = await fs.readFile(fallbackPath, 'utf-8');
-          const orders: any[] = JSON.parse(data);
+          const rawOrders: any[] = JSON.parse(data);
+          const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
           const ordersById = new Map<string, any>();
-          orders.forEach((o) => {
+          filtered.forEach((o) => {
             if (o?.id) ordersById.set(o.id, o);
           });
           ordersMemoryCache = {
-            orders,
+            orders: filtered,
             ordersById,
             mtimeMs: stats.mtimeMs,
-            badgeCounts: computeBadgeCounts(orders),
+            badgeCounts: computeBadgeCounts(filtered),
+            businessDateKey: currentBusinessDate,
+            isFiltered: filterCurrentDay,
           };
-          return orders;
+          return filtered;
         }
         return ordersMemoryCache?.orders || [];
       }
-      const stats = await fs.stat(ordersPath);
-      if (ordersMemoryCache && ordersMemoryCache.mtimeMs === stats.mtimeMs) {
+      const stats = await fs.stat(/*turbopackIgnore: true*/ ordersPath);
+      if (
+        ordersMemoryCache &&
+        ordersMemoryCache.mtimeMs === stats.mtimeMs &&
+        ordersMemoryCache.businessDateKey === currentBusinessDate &&
+        ordersMemoryCache.isFiltered === filterCurrentDay
+      ) {
         return ordersMemoryCache.orders;
       }
       const data = await fs.readFile(ordersPath, 'utf-8');
-      const orders: any[] = JSON.parse(data);
+      const rawOrders: any[] = JSON.parse(data);
+      const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
       const ordersById = new Map<string, any>();
-      orders.forEach((o) => {
+      filtered.forEach((o) => {
         if (o?.id) ordersById.set(o.id, o);
       });
       ordersMemoryCache = {
-        orders,
+        orders: filtered,
         ordersById,
         mtimeMs: stats.mtimeMs,
-        badgeCounts: computeBadgeCounts(orders),
+        badgeCounts: computeBadgeCounts(filtered),
+        businessDateKey: currentBusinessDate,
+        isFiltered: filterCurrentDay,
       };
-      return orders;
+      return filtered;
     } catch (e) {
-      if (ordersMemoryCache) return ordersMemoryCache.orders;
+      if (ordersMemoryCache) {
+        return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
+      }
       return [];
     }
   }
 }
 
 /**
- * Public Server Action for fetching active orders.
+ * Public Server Action for fetching active live orders.
  * Strictly requires verified admin session.
+ * Filters by current business date to show only current day's live orders in the UI.
  */
 export async function getOrders(skipShiftCheck = false): Promise<any[]> {
   await assertAdminSession();
-  return await getOrdersInternal(skipShiftCheck);
+  return await getOrdersInternal(skipShiftCheck, true);
+}
+
+/**
+ * Public Server Action for fetching all active orders across all dates.
+ * Strictly requires verified admin session.
+ */
+export async function getAllActiveOrders(skipShiftCheck = false): Promise<any[]> {
+  await assertAdminSession();
+  return await getOrdersInternal(skipShiftCheck, false);
 }
 
 export async function getOrderBadgeCount(): Promise<BadgeCounts> {
@@ -1335,7 +1486,7 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
     if (newItems.length > 0) {
       const merged = [...newItems, ...existingHistory];
       // Keep up to 10,000 historical orders permanently accessible on disk
-      const bounded = merged.slice(0, 10000);
+      const bounded = merged.slice(0, 50000);
       try {
         await atomicWriteFile(getOrdersHistoryPath(), JSON.stringify(bounded));
       } catch (err: any) {
@@ -1381,7 +1532,7 @@ export async function getArchivedOrders(limit = 100): Promise<any[]> {
   return await getArchivedOrdersInternal(limit);
 }
 
-async function saveOrders(orders: any[]): Promise<void> {
+async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
   const timestamp = Date.now();
 
   // Keep active operational list bounded (max 500 items, preserving all active orders)
@@ -1400,7 +1551,7 @@ async function saveOrders(orders: any[]): Promise<void> {
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
     try {
-      await saveMongoActiveOrders(outletId, boundedOrders);
+      await saveMongoActiveOrders(outletId, boundedOrders, changedOrders);
     } catch (err) {
       console.error('[MongoDB] saveOrders error:', err);
     }
@@ -1533,37 +1684,90 @@ export async function placeOrderCore(
     });
   }
 
-  const computedSubtotal = sanitizedItems.reduce((acc: number, it: any) => acc + it.price * it.quantity, 0);
-  const subtotal = computedSubtotal;
+  // Grand Opening Promotion: Server-side validation and atomic calculation
+  const settings = await getSettings();
+  const isOfferActive = Boolean(settings?.openingOfferEnabled ?? true);
+
+  // Clean out any client-tampered free promo items
+  const cleanLegitimateItems = sanitizedItems.filter(
+    (it: any) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
+  );
+  sanitizedItems.length = 0;
+  sanitizedItems.push(...cleanLegitimateItems);
+
+  let orderPromotion: any = undefined;
+  if (isOfferActive) {
+    const offerResult = calculateOpeningOffer(sanitizedItems, true);
+    if (offerResult.freeItems.length > 0) {
+      sanitizedItems.push(...offerResult.freeItems);
+      orderPromotion = offerResult.promotionSnapshot;
+    }
+  }
+
+  // 1. Menu total is the sum of menu prices (which already include 5% GST)
+  const menuTotal = sanitizedItems.reduce((acc: number, it: any) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
 
   // Security: Only authenticated POS users can grant discounts. Public customers can never inject discounts.
   const discountAmount =
     isAdmin && typeof orderData.discountAmount === 'number' && Number.isFinite(orderData.discountAmount) && orderData.discountAmount >= 0
-      ? Math.min(subtotal, Math.round(orderData.discountAmount * 100) / 100)
+      ? Math.min(menuTotal, Math.round(orderData.discountAmount * 100) / 100)
       : 0;
+
+  const menuTotalAfterDiscount = Math.max(0, Math.round((menuTotal - discountAmount) * 100) / 100);
+
+  // 2. Base price calculation: Menu price already includes 5% GST.
+  // Calculate base price by removing included 5% GST from menu price.
+  const isExplicitTaxExempt = isAdmin && orderData.taxAmount === 0 && (orderData.taxRatePercent === 0 || !orderData.taxRatePercent);
+
+  const baseSubtotal = sanitizedItems.reduce((acc: number, it: any) => {
+    const p = Number(it.price) || 0;
+    const baseRate = isExplicitTaxExempt ? p : Math.round((p / 1.05) * 100) / 100;
+    return acc + Math.round((baseRate * (Number(it.quantity) || 1)) * 100) / 100;
+  }, 0);
+
+  const subtotal = isExplicitTaxExempt
+    ? menuTotal
+    : Math.round(baseSubtotal * 100) / 100;
 
   const taxableAmount = Math.max(0, subtotal - discountAmount);
 
-  // 5% GST on every bill: calculated on taxable amount
-  const taxAmount = Math.round(taxableAmount * 0.05 * 100) / 100;
+  // 3. Tax calculation: 5% GST added separately in bill summary, matching menu total after discount.
+  const taxAmount = isExplicitTaxExempt
+    ? 0
+    : (isAdmin && typeof orderData.taxAmount === 'number' && Number.isFinite(orderData.taxAmount) && orderData.taxAmount >= 0
+        ? Math.round(orderData.taxAmount * 100) / 100
+        : Math.max(0, Math.round((menuTotalAfterDiscount - taxableAmount) * 100) / 100));
 
-  // Round Off: Round ONLY the floating decimal amount (paise, strictly < 1) to make the final bill .00 round!
-  const exactTotal = Math.round((taxableAmount + taxAmount) * 100) / 100;
-  const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
-  const computedRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
-  const roundOff = computedRoundOff;
+  // 4. Takeaway Packing / Parcel Charge (5%):
+  // Total order value (menu items total after discount) attracts 5% packing charge on Takeaway orders
+  // (e.g. ₹100 order value -> +₹5, ₹200 order value -> +₹10)
+  const isTakeawayOrder = String(orderData.orderType || orderData.tableNumber || '').toLowerCase().includes('takeaway');
+  let packingCharge = 0;
+  if (typeof orderData.packingCharge === 'number' && Number.isFinite(orderData.packingCharge) && orderData.packingCharge >= 0) {
+    packingCharge = Math.round(orderData.packingCharge * 100) / 100;
+  } else if (isTakeawayOrder) {
+    packingCharge = Math.round((menuTotalAfterDiscount * 0.05) * 100) / 100;
+  }
 
-  // Total amount: Strictly computed by server for customers. Only POS cashiers can adjust if needed.
+  // 5. Default Round Off: set to ₹0.00 by default!
+  const roundOff =
+    isAdmin && typeof orderData.roundOff === 'number' && Number.isFinite(orderData.roundOff)
+      ? orderData.roundOff
+      : 0;
+
+  // 6. Total amount: matches menu price multiplied by respective quantities (less discount) + packing charge
+  const expectedTotalWithPacking = Math.max(0, Math.round((menuTotalAfterDiscount + packingCharge) * 100) / 100);
   const totalAmount =
     isAdmin && typeof orderData.totalAmount === 'number' && Number.isFinite(orderData.totalAmount) && orderData.totalAmount > 0
-      ? (orderData.totalAmount % 1 === 0 ? orderData.totalAmount : Math.floor(orderData.totalAmount))
-      : Math.floor(exactTotal);
+      ? Math.round(orderData.totalAmount * 100) / 100
+      : expectedTotalWithPacking;
 
   // Security: only authenticated POS users can set status to 'Completed'. Public orders always start as 'New'.
   const initialStatus = isAdmin && orderData.status === 'Completed' ? 'Completed' : 'New';
 
   const cleanTable = String(orderData.tableNumber || 'Takeaway').trim().slice(0, 50);
-  const cleanCustomerName = String(orderData.customerName || 'Guest').trim().slice(0, 60);
+  const cleanCustomerName = String(orderData.customerName || '').replace(/[^a-zA-Z0-9\s.'-]/g, '').trim().slice(0, 30) || (isAdmin ? 'Guest' : 'Customer');
+  const cleanWaiterName = orderData.waiterName ? String(orderData.waiterName).replace(/[^a-zA-Z0-9\s.'-]/g, '').trim().slice(0, 40) : undefined;
   const safeIdempotencyKey = String(idempotencyKey || crypto.randomUUID()).trim();
   const cleanDeviceId = String(incomingDeviceId || orderData.deviceId || '').trim();
   const isPosOrder = Boolean(isAdmin || orderData.source === 'pos');
@@ -1600,7 +1804,7 @@ export async function placeOrderCore(
 
     const normalizeTable = (tbl: any): string => {
       if (!tbl) return '';
-      return String(tbl).trim().toLowerCase().replace(/^table\s*[-_:]*\s*/i, '').trim();
+      return String(tbl).trim().toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
     };
     const incomingNormTable = normalizeTable(cleanTable);
 
@@ -1668,6 +1872,8 @@ export async function placeOrderCore(
               id: `${activeOrderToMerge.id}-b1`,
               orderId: activeOrderToMerge.id,
               tableNumber: activeOrderToMerge.tableNumber || cleanTable,
+        customerName: activeOrderToMerge.customerName || cleanCustomerName,
+        waiterName: cleanWaiterName || activeOrderToMerge.waiterName || undefined,
               batchNumber: 1,
               timestamp: activeOrderToMerge.createdAt || timestamp,
               items: existingItemsWithBatch,
@@ -1682,6 +1888,9 @@ export async function placeOrderCore(
         id: `${activeOrderToMerge.id}-b${nextBatchNumber}`,
         orderId: activeOrderToMerge.id,
         tableNumber: activeOrderToMerge.tableNumber || cleanTable,
+        customerName: activeOrderToMerge.customerName || cleanCustomerName,
+        waiterName: cleanWaiterName || activeOrderToMerge.waiterName || undefined,
+        tokenNumber: activeOrderToMerge.tokenNumber || undefined,
         batchNumber: nextBatchNumber,
         timestamp,
         items: sanitizedItems.map((it: any) => ({ ...it, batchNumber: nextBatchNumber, isAddon: true })),
@@ -1714,16 +1923,40 @@ export async function placeOrderCore(
       }
       activeOrderToMerge.items = updatedItems;
 
-      // Recalculate unified financial totals for the merged bill
-      const mergedSubtotal = activeOrderToMerge.items.reduce((acc: number, it: any) => acc + (it.price * it.quantity), 0);
-      activeOrderToMerge.subtotal = Math.round(mergedSubtotal * 100) / 100;
+      // Recalculate unified financial totals for the merged bill with inclusive 5% GST logic
+      const mergedMenuTotal = activeOrderToMerge.items.reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
+      const isTaxExempt = activeOrderToMerge.taxAmount === 0 && (Number(activeOrderToMerge.subtotal) || 0) > 0;
       const mergedDiscount = Number(activeOrderToMerge.discountAmount) || 0;
+      const mergedMenuTotalAfterDiscount = Math.max(0, Math.round((mergedMenuTotal - mergedDiscount) * 100) / 100);
+
+      const mergedBaseSubtotal = activeOrderToMerge.items.reduce((acc: number, it: any) => {
+        const p = Number(it.price) || 0;
+        const bRate = isTaxExempt ? p : Math.round((p / 1.05) * 100) / 100;
+        return acc + Math.round((bRate * (Number(it.quantity) || 1)) * 100) / 100;
+      }, 0);
+
+      activeOrderToMerge.subtotal = isTaxExempt ? mergedMenuTotal : Math.round(mergedBaseSubtotal * 100) / 100;
       const taxable = Math.max(0, activeOrderToMerge.subtotal - mergedDiscount);
-      activeOrderToMerge.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
-      const exactMerged = Math.round((taxable + activeOrderToMerge.taxAmount) * 100) / 100;
-      const mergedFloating = Math.round((exactMerged - Math.floor(exactMerged)) * 100) / 100;
-      activeOrderToMerge.roundOff = mergedFloating > 0 ? -mergedFloating : 0;
-      activeOrderToMerge.totalAmount = Math.floor(exactMerged);
+      activeOrderToMerge.taxAmount = isTaxExempt ? 0 : Math.max(0, Math.round((mergedMenuTotalAfterDiscount - taxable) * 100) / 100);
+      const isTakeawayMerged = String(activeOrderToMerge.orderType || activeOrderToMerge.tableNumber || '').toLowerCase().includes('takeaway');
+      const mergedPacking = isTakeawayMerged
+        ? Math.round((mergedMenuTotalAfterDiscount * 0.05) * 100) / 100
+        : (Number(activeOrderToMerge.packingCharge) || 0);
+      activeOrderToMerge.packingCharge = mergedPacking;
+      activeOrderToMerge.roundOff = 0;
+      activeOrderToMerge.totalAmount = Math.max(0, Math.round((mergedMenuTotalAfterDiscount + mergedPacking) * 100) / 100);
+
+      // Preserve promotional snapshot across merged rounds
+      if (orderPromotion) {
+        if (activeOrderToMerge.promotion) {
+          activeOrderToMerge.promotion.paidQuantity = (Number(activeOrderToMerge.promotion.paidQuantity) || 0) + orderPromotion.paidQuantity;
+          activeOrderToMerge.promotion.freeQuantity = (Number(activeOrderToMerge.promotion.freeQuantity) || 0) + orderPromotion.freeQuantity;
+          activeOrderToMerge.promotion.totalQuantity = (Number(activeOrderToMerge.promotion.totalQuantity) || 0) + orderPromotion.totalQuantity;
+          activeOrderToMerge.promotion.promoDiscount = (Number(activeOrderToMerge.promotion.promoDiscount) || 0) + orderPromotion.promoDiscount;
+        } else {
+          activeOrderToMerge.promotion = { ...orderPromotion };
+        }
+      }
 
       activeOrderToMerge.updatedAt = timestamp;
       activeOrderToMerge.isMerged = true;
@@ -1735,6 +1968,9 @@ export async function placeOrderCore(
       if (!activeOrderToMerge.deviceId && cleanDeviceId) {
         activeOrderToMerge.deviceId = cleanDeviceId;
       }
+      if (cleanWaiterName) {
+        activeOrderToMerge.waiterName = cleanWaiterName;
+      }
 
       // Reactivate order to Preparing so kitchen staff is notified to cook the new items
       if (activeOrderToMerge.status === 'Completed' || activeOrderToMerge.status === 'Ready') {
@@ -1745,8 +1981,11 @@ export async function placeOrderCore(
       activeOrderToMerge.pendingKotBatch = newBatch;
       activeOrderToMerge.billPrintCount = 0; // Unified bill to be printed on checkout
       activeOrderToMerge.printCount = 0;
+      activeOrderToMerge.source = 'customer';
+      activeOrderToMerge.isCustomerOrder = true;
+      activeOrderToMerge.isPosOrder = false;
 
-      await saveOrders(orders);
+      await saveOrders(orders, [activeOrderToMerge]);
 
       if (redis) {
         try {
@@ -1780,6 +2019,7 @@ export async function placeOrderCore(
           kotBatches: activeOrderToMerge.kotBatches,
           isMerged: true,
           totalRounds: nextBatchNumber,
+          promotion: activeOrderToMerge.promotion || undefined,
         },
       };
     }
@@ -1813,33 +2053,59 @@ export async function placeOrderCore(
       }
     }
 
+    let assignedTokenNumber: string | undefined = undefined;
+    if (isTakeawayOrder) {
+      assignedTokenNumber = await allocateTakeawayToken(orderData.tokenNumber);
+    }
+
+    const resolvedOrderType: 'Takeaway' | 'Dine-In' = isTakeawayOrder ? 'Takeaway' : (orderData.orderType || 'Dine-In');
+    const resolvedTableNumber = isTakeawayOrder
+      ? (assignedTokenNumber ? `Takeaway ${assignedTokenNumber}` : 'Takeaway')
+      : cleanTable;
+
     const newOrder = {
       id: orderId,
+      source: isPosOrder ? 'pos' : 'customer',
+      isPosOrder,
+      isCustomerOrder: !isPosOrder,
       invoiceNo: assignedInvoice,
+      tokenNumber: assignedTokenNumber,
       isSettled: isCompletedSale,
       settledAt: isCompletedSale ? timestamp : undefined,
       paymentMode: isCompletedSale && orderData.paymentMode ? String(orderData.paymentMode).trim() : 'Pending',
       deviceId: cleanDeviceId || undefined,
       trackingToken,
       items: initialItemsWithBatch,
+      promotion: orderPromotion || undefined,
       subtotal,
       discountAmount,
+      packingCharge,
       taxAmount,
       roundOff,
       totalAmount,
-      tableNumber: cleanTable,
+      orderType: resolvedOrderType,
+      tableNumber: resolvedTableNumber,
       customerName: resolvedCustomerName,
+      waiterName: cleanWaiterName,
       customerPhone: orderData.customerPhone ? String(orderData.customerPhone).slice(0, 20).trim() : undefined,
       notes: orderData.notes ? String(orderData.notes).slice(0, 300).trim() : undefined,
       status: initialStatus,
       createdAt: timestamp,
+      kotPrintCount: 0,
+      kotPrinted: false,
+      printCount: 0,
+      billPrintCount: 0,
+      billPrinted: false,
       idempotencyKey: safeIdempotencyKey,
       idempotencyKeys: [safeIdempotencyKey],
       kotBatches: [
         {
           id: `${orderId}-b1`,
           orderId,
-          tableNumber: cleanTable,
+          tableNumber: resolvedTableNumber,
+          customerName: resolvedCustomerName,
+          waiterName: cleanWaiterName,
+          tokenNumber: assignedTokenNumber,
           batchNumber: 1,
           timestamp,
           items: initialItemsWithBatch,
@@ -1852,7 +2118,7 @@ export async function placeOrderCore(
     };
 
     orders.unshift(newOrder);
-    await saveOrders(orders);
+    await saveOrders(orders, [newOrder]);
 
     if (redis) {
       try {
@@ -1868,13 +2134,16 @@ export async function placeOrderCore(
       trackingToken,
       order: {
         id: newOrder.id,
+        tokenNumber: newOrder.tokenNumber,
         tableNumber: newOrder.tableNumber,
+        orderType: newOrder.orderType,
         customerName: newOrder.customerName,
         status: newOrder.status,
         createdAt: newOrder.createdAt,
         items: newOrder.items,
         subtotal: newOrder.subtotal,
         discountAmount: newOrder.discountAmount || 0,
+        packingCharge: newOrder.packingCharge || 0,
         taxAmount: newOrder.taxAmount,
         roundOff: newOrder.roundOff,
         totalAmount: newOrder.totalAmount,
@@ -1898,6 +2167,9 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
   await assertAdminSession();
   const cleanId = String(orderId || '').trim();
   const cleanReason = String(reason || 'Cancelled by staff').trim();
+  const normStatus = String(status || '').trim();
+  const isCancelled = normStatus.toLowerCase() === 'cancelled' || normStatus.toLowerCase() === 'canceled';
+
   await ordersLock.runExclusive(async () => {
     const orders = await getOrders(true);
     const index = orders.findIndex((o: any) => {
@@ -1907,9 +2179,9 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
       return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
     });
     if (index !== -1) {
-      orders[index].status = status;
+      orders[index].status = isCancelled ? 'Cancelled' : normStatus;
       orders[index].updatedAt = Date.now();
-      if (status === 'Cancelled') {
+      if (isCancelled) {
         orders[index].isSettled = true; // Vacates dining table and removes from active running tabs
         orders[index].cancelledAt = Date.now();
         orders[index].cancelReason = cleanReason;
@@ -1922,6 +2194,45 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
         }
       }
       await saveOrders(orders);
+    } else if (isCancelled) {
+      // Check if order exists in orders_history and update it there as well
+      try {
+        let historyOrders: any[] = [];
+        const historyFile = getEffectiveFilePath(getOrdersHistoryPath());
+        try {
+          const data = await fs.readFile(historyFile, 'utf-8');
+          historyOrders = JSON.parse(data);
+          if (!Array.isArray(historyOrders)) historyOrders = [];
+        } catch {
+          historyOrders = [];
+        }
+
+        const hIndex = historyOrders.findIndex((o: any) => {
+          if (!o?.id) return false;
+          const oid = String(o.id).trim().toUpperCase();
+          const cid = cleanId.toUpperCase();
+          return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
+        });
+        if (hIndex !== -1) {
+          historyOrders[hIndex].status = 'Cancelled';
+          historyOrders[hIndex].isSettled = true;
+          historyOrders[hIndex].updatedAt = Date.now();
+          historyOrders[hIndex].cancelledAt = Date.now();
+          historyOrders[hIndex].cancelReason = cleanReason;
+          if (Array.isArray(historyOrders[hIndex].items)) {
+            historyOrders[hIndex].items.forEach((it: any) => {
+              it.isVoided = true;
+              if (!it.voidReason) it.voidReason = cleanReason;
+            });
+          }
+          await atomicWriteFile(getOrdersHistoryPath(), JSON.stringify(historyOrders));
+          if (isMongoConfigured()) {
+            await appendMongoOrdersHistory(getActiveOutletId(), [historyOrders[hIndex]]);
+          }
+        }
+      } catch (hErr) {
+        console.warn('Could not update order in history:', hErr);
+      }
     }
   });
   revalidatePath('/admin');
@@ -1945,7 +2256,7 @@ export async function mergeTableOrders(
   const cleanTable = String(tableNumber || '').trim();
   const normalizeTable = (tbl: any): string => {
     if (!tbl) return '';
-    return String(tbl).trim().toLowerCase().replace(/^table\s*[-_:]*\s*/i, '').trim();
+    return String(tbl).trim().toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
   };
   const targetNorm = normalizeTable(cleanTable);
   if (!targetNorm) {
@@ -2070,17 +2381,23 @@ export async function mergeTableOrders(
     primary.lastAddonAt = timestamp;
     primary.updatedAt = timestamp;
 
-    // Recalculate financial totals with 5% GST and paise round-off
+    // Recalculate financial totals with inclusive 5% GST and default round-off of ₹0.00
     const activeItems = combinedItems.filter((it: any) => !it.isVoided);
-    const subtotal = activeItems.reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
-    primary.subtotal = Math.round(subtotal * 100) / 100;
+    const mergedMenuTotal = activeItems.reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
     const discount = Number(primary.discountAmount) || 0;
+    const mergedMenuTotalAfterDiscount = Math.max(0, Math.round((mergedMenuTotal - discount) * 100) / 100);
+
+    const mergedBaseSubtotal = activeItems.reduce((acc: number, it: any) => {
+      const p = Number(it.price) || 0;
+      const bRate = Math.round((p / 1.05) * 100) / 100;
+      return acc + Math.round((bRate * (Number(it.quantity) || 1)) * 100) / 100;
+    }, 0);
+
+    primary.subtotal = Math.round(mergedBaseSubtotal * 100) / 100;
     const taxable = Math.max(0, primary.subtotal - discount);
-    primary.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
-    const exactTotal = Math.round((taxable + primary.taxAmount) * 100) / 100;
-    const floating = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
-    primary.roundOff = floating > 0 ? -floating : 0;
-    primary.totalAmount = Math.floor(exactTotal);
+    primary.taxAmount = Math.max(0, Math.round((mergedMenuTotalAfterDiscount - taxable) * 100) / 100);
+    primary.roundOff = 0;
+    primary.totalAmount = mergedMenuTotalAfterDiscount;
 
     await saveOrders(orders);
 
@@ -2150,17 +2467,23 @@ export async function voidOrderItem(
     itemToVoid.voidReason = cleanReason;
     itemToVoid.voidedAt = timestamp;
 
-    // Recalculate totals for active items
+    // Recalculate totals for active items with inclusive 5% GST logic and ₹0.00 default round-off
     const activeItems = order.items.filter((it: any) => !it.isVoided);
-    const subtotal = activeItems.reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
-    order.subtotal = Math.round(subtotal * 100) / 100;
+    const menuTotal = activeItems.reduce((acc: number, it: any) => acc + (Number(it.price) * Number(it.quantity) || 0), 0);
     const discount = Number(order.discountAmount) || 0;
+    const menuTotalAfterDiscount = Math.max(0, Math.round((menuTotal - discount) * 100) / 100);
+
+    const baseSubtotal = activeItems.reduce((acc: number, it: any) => {
+      const p = Number(it.price) || 0;
+      const bRate = Math.round((p / 1.05) * 100) / 100;
+      return acc + Math.round((bRate * (Number(it.quantity) || 1)) * 100) / 100;
+    }, 0);
+
+    order.subtotal = Math.round(baseSubtotal * 100) / 100;
     const taxable = Math.max(0, order.subtotal - discount);
-    order.taxAmount = Math.round(taxable * 0.05 * 100) / 100;
-    const exactTotal = Math.round((taxable + order.taxAmount) * 100) / 100;
-    const floating = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
-    order.roundOff = floating > 0 ? -floating : 0;
-    order.totalAmount = Math.floor(exactTotal);
+    order.taxAmount = Math.max(0, Math.round((menuTotalAfterDiscount - taxable) * 100) / 100);
+    order.roundOff = 0;
+    order.totalAmount = menuTotalAfterDiscount;
     order.updatedAt = timestamp;
 
     // If all items are voided, cancel the whole order
@@ -2219,9 +2542,12 @@ export async function settleOrderPayment(
     items?: any[];
     subtotal?: number;
     discountAmount?: number;
+    packingCharge?: number;
     taxAmount?: number;
     roundOff?: number;
     totalAmount?: number;
+    waiterName?: string;
+    customerName?: string;
   }
 ) {
   await assertAdminSession();
@@ -2245,13 +2571,33 @@ export async function settleOrderPayment(
 
     if (updatedData) {
       if (Array.isArray(updatedData.items) && updatedData.items.length > 0) {
-        order.items = updatedData.items;
+        // Grand Opening Promotion: recalculate and preserve promotional free items upon settling
+        const cleanIncoming = updatedData.items.filter(
+          (it: any) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
+        );
+        const settings = await getSettings();
+        const isOfferActive = settings?.openingOfferEnabled !== false;
+        let promoResult: any = null;
+        if (isOfferActive) {
+          promoResult = calculateOpeningOffer(cleanIncoming, true);
+        }
+        const finalItems = [...cleanIncoming];
+        if (promoResult && promoResult.freeItems.length > 0) {
+          finalItems.push(...promoResult.freeItems);
+          order.promotion = promoResult.promotionSnapshot;
+        } else if (order.promotion?.id === 'opening-biryani-b2g1' || order.promotion?.id === 'opening-dum-biryani-b2g1') {
+          order.promotion = undefined;
+        }
+        order.items = finalItems;
       }
       if (typeof updatedData.subtotal === 'number' && Number.isFinite(updatedData.subtotal)) {
         order.subtotal = Math.max(0, updatedData.subtotal);
       }
       if (typeof updatedData.discountAmount === 'number' && Number.isFinite(updatedData.discountAmount)) {
         order.discountAmount = Math.max(0, Math.min(order.subtotal || 0, updatedData.discountAmount));
+      }
+      if (typeof updatedData.packingCharge === 'number' && Number.isFinite(updatedData.packingCharge)) {
+        order.packingCharge = Math.max(0, updatedData.packingCharge);
       }
       if (typeof updatedData.taxAmount === 'number' && Number.isFinite(updatedData.taxAmount)) {
         order.taxAmount = Math.max(0, updatedData.taxAmount);
@@ -2261,6 +2607,12 @@ export async function settleOrderPayment(
       }
       if (typeof updatedData.totalAmount === 'number' && Number.isFinite(updatedData.totalAmount)) {
         order.totalAmount = Math.max(0, Math.round(updatedData.totalAmount));
+      }
+      if (updatedData.waiterName !== undefined) {
+        order.waiterName = String(updatedData.waiterName).trim() || undefined;
+      }
+      if (updatedData.customerName !== undefined) {
+        order.customerName = String(updatedData.customerName).trim() || order.customerName;
       }
     }
 
@@ -2327,9 +2679,12 @@ export async function updateRunningOrder(
     items: any[];
     subtotal?: number;
     discountAmount?: number;
+    packingCharge?: number;
     taxAmount?: number;
     roundOff?: number;
     totalAmount?: number;
+    waiterName?: string;
+    customerName?: string;
   }
 ): Promise<UpdateRunningOrderResult> {
   await assertAdminSession();
@@ -2359,12 +2714,36 @@ export async function updateRunningOrder(
     const existingItems = Array.isArray(order.items) ? order.items : [];
     const incomingItems = Array.isArray(updatedData.items) ? updatedData.items : [];
 
+    // Grand Opening Promotion: Recalculate promotion eligibility whenever an order is modified
+    const settings = await getSettings();
+    const isOfferActive = settings?.openingOfferEnabled !== false;
+
+    // Filter out client-sent or stale free promo items so calculation is strictly server-authoritative
+    const cleanIncoming = incomingItems.filter(
+      (it: any) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
+    );
+
+    let promoResult: any = null;
+    if (isOfferActive) {
+      promoResult = calculateOpeningOffer(cleanIncoming, true);
+    }
+
+    const finalIncomingItems = [...cleanIncoming];
+    if (promoResult && promoResult.freeItems.length > 0) {
+      finalIncomingItems.push(...promoResult.freeItems);
+      order.promotion = promoResult.promotionSnapshot;
+    } else {
+      if (order.promotion?.id === 'opening-biryani-b2g1' || order.promotion?.id === 'opening-dum-biryani-b2g1') {
+        order.promotion = undefined;
+      }
+    }
+
     // Detect new items or increased quantities to form the add-on KOT batch
     const newItemsForKot: any[] = [];
     const currentBatches = Array.isArray(order.kotBatches) && order.kotBatches.length > 0 ? order.kotBatches : [];
     const nextBatchNumber = currentBatches.length + 1;
 
-    for (const inc of incomingItems) {
+    for (const inc of finalIncomingItems) {
       const match = existingItems.find((e: any) =>
         (e.id !== undefined && inc.id !== undefined && e.id === inc.id) ||
         (e.name && inc.name && e.name.toLowerCase().trim() === inc.name.toLowerCase().trim() && Number(e.price) === Number(inc.price))
@@ -2392,6 +2771,8 @@ export async function updateRunningOrder(
         id: `${order.id}-b${nextBatchNumber}`,
         orderId: order.id,
         tableNumber: order.tableNumber || 'Table',
+        customerName: order.customerName,
+        waiterName: order.waiterName,
         batchNumber: nextBatchNumber,
         timestamp,
         items: newItemsForKot,
@@ -2405,12 +2786,15 @@ export async function updateRunningOrder(
       order.lastAddonAt = timestamp;
     }
 
-    order.items = incomingItems;
+    order.items = finalIncomingItems;
     if (typeof updatedData.subtotal === 'number') order.subtotal = updatedData.subtotal;
     if (typeof updatedData.discountAmount === 'number') order.discountAmount = updatedData.discountAmount;
+    if (typeof updatedData.packingCharge === 'number') order.packingCharge = updatedData.packingCharge;
     if (typeof updatedData.taxAmount === 'number') order.taxAmount = updatedData.taxAmount;
     if (typeof updatedData.roundOff === 'number') order.roundOff = updatedData.roundOff;
     if (typeof updatedData.totalAmount === 'number') order.totalAmount = updatedData.totalAmount;
+    if (updatedData.waiterName !== undefined) order.waiterName = String(updatedData.waiterName).trim() || undefined;
+    if (updatedData.customerName !== undefined) order.customerName = String(updatedData.customerName).trim() || order.customerName;
 
     order.updatedAt = timestamp;
     if (order.status !== 'Ready') {
@@ -2501,7 +2885,8 @@ export type UpdateCustomerInfoResult =
 export async function updateOrderCustomerInfo(
   orderId: string,
   customerName: string,
-  customerPhone?: string
+  customerPhone?: string,
+  waiterName?: string
 ): Promise<UpdateCustomerInfoResult> {
   await assertAdminSession();
   const cleanOrderId = String(orderId || '').trim();
@@ -2526,6 +2911,9 @@ export async function updateOrderCustomerInfo(
     order.customerName = cleanName || 'Guest';
     if (customerPhone !== undefined) {
       order.customerPhone = String(customerPhone).trim();
+    }
+    if (waiterName !== undefined) {
+      order.waiterName = String(waiterName).trim() || undefined;
     }
     order.updatedAt = Date.now();
 
@@ -2633,7 +3021,7 @@ export async function clearTableOrders(
   const cleanTable = String(tableNumber || '').trim();
   const normalizeTable = (tbl: any): string => {
     if (!tbl) return '';
-    return String(tbl).trim().toLowerCase().replace(/^table\s*[-_:]*\s*/i, '').trim();
+    return String(tbl).trim().toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
   };
   const targetNorm = normalizeTable(cleanTable);
   if (!targetNorm) {
@@ -2932,40 +3320,66 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
     if (!cleanId) {
       return { success: false, error: 'Order ID cannot be empty' };
     }
-
-    // Always fetch fresh orders to guarantee disk mtime / Redis synchronization
-    const orders = await getOrdersInternal();
     const upperId = cleanId.toUpperCase();
 
-    // Robust matching across various user inputs:
-    // 1. Exact ID: e.g. ORD-400876
-    // 2. Case-insensitive: ord-400876
-    // 3. Digits only: e.g. 400876 matches ORD-400876
-    // 4. Missing prefix or extra prefix
-    // 5. Invoice number: e.g. INV-001
-    let matchedOrder = orders.find((o: any) => {
-      if (!o) return false;
-      const oid = String(o.id || '').trim().toUpperCase();
-      if (oid === upperId) return true;
-      if (oid === `ORD-${upperId}`) return true;
-      if (upperId.startsWith('ORD-') && oid === upperId.slice(4)) return true;
-      if (o.invoiceNo && String(o.invoiceNo).trim().toUpperCase() === upperId) return true;
-      return false;
-    });
+    // 1. High-Performance O(1) Instant In-Memory Lookup:
+    // If the order is in active memory cache, resolve in < 1ms with zero database/disk latency!
+    let matchedOrder: any = null;
+    if (ordersMemoryCache?.ordersById) {
+      matchedOrder =
+        ordersMemoryCache.ordersById.get(cleanId) ||
+        ordersMemoryCache.ordersById.get(upperId) ||
+        ordersMemoryCache.ordersById.get(`ORD-${upperId}`);
+    }
 
-    // If not in active memory, check the permanent orders history archive
+    // 2. If not found in memory map, search live active orders
+    if (!matchedOrder) {
+      const orders = await getOrdersInternal(true);
+      matchedOrder = orders.find((o: any) => {
+        if (!o) return false;
+        const oid = String(o.id || '').trim().toUpperCase();
+        if (oid === upperId) return true;
+        if (oid === `ORD-${upperId}`) return true;
+        if (upperId.startsWith('ORD-') && oid === upperId.slice(4)) return true;
+        if (o.invoiceNo && String(o.invoiceNo).trim().toUpperCase() === upperId) return true;
+        return false;
+      });
+    }
+
+    // 3. If not in active orders, query single document from MongoDB history archive or recent history
     if (!matchedOrder) {
       try {
-        const archived = await getArchivedOrdersInternal(5000);
-        matchedOrder = archived.find((o: any) => {
-          if (!o) return false;
-          const oid = String(o.id || '').trim().toUpperCase();
-          if (oid === upperId) return true;
-          if (oid === `ORD-${upperId}`) return true;
-          if (upperId.startsWith('ORD-') && oid === upperId.slice(4)) return true;
-          if (o.invoiceNo && String(o.invoiceNo).trim().toUpperCase() === upperId) return true;
-          return false;
-        });
+        const outletId = getActiveOutletId();
+        if (isMongoConfigured()) {
+          const db = await getMongoDb();
+          if (db) {
+            const doc = await db.collection('orders_history').findOne({
+              outletId,
+              $or: [
+                { id: cleanId },
+                { id: upperId },
+                { id: `ORD-${upperId}` },
+                { invoiceNo: upperId },
+              ],
+            });
+            if (doc) {
+              const { _id, ...rest } = doc;
+              matchedOrder = rest;
+            }
+          }
+        }
+        if (!matchedOrder) {
+          const archived = await getArchivedOrdersInternal(50);
+          matchedOrder = archived.find((o: any) => {
+            if (!o) return false;
+            const oid = String(o.id || '').trim().toUpperCase();
+            if (oid === upperId) return true;
+            if (oid === `ORD-${upperId}`) return true;
+            if (upperId.startsWith('ORD-') && oid === upperId.slice(4)) return true;
+            if (o.invoiceNo && String(o.invoiceNo).trim().toUpperCase() === upperId) return true;
+            return false;
+          });
+        }
       } catch {
         // ignore
       }
@@ -2994,6 +3408,9 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
         id: order.id,
         invoiceNo: order.invoiceNo || undefined,
         tableNumber: order.tableNumber || '',
+        tokenNumber: order.tokenNumber || undefined,
+        orderType: order.orderType || (String(order.tableNumber || '').toLowerCase().includes('takeaway') ? 'Takeaway' : 'Dine-In'),
+        customerName: order.customerName || undefined,
         status: order.status || 'New',
         createdAt: order.createdAt || Date.now(),
         updatedAt: order.updatedAt || order.createdAt || Date.now(),
@@ -3005,10 +3422,13 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
           dietary: item.dietary,
           notes: item.notes,
           batchNumber: item.batchNumber,
+          isPromoFree: item.isPromoFree,
         })),
+        promotion: order.promotion || undefined,
         totalAmount: order.totalAmount || 0,
         subtotal: order.subtotal || order.totalAmount || 0,
         discountAmount: order.discountAmount || 0,
+        packingCharge: order.packingCharge || 0,
         taxAmount: order.taxAmount || 0,
         roundOff: order.roundOff || 0,
         paymentMode: order.paymentMode || undefined,
@@ -3037,7 +3457,7 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
 export async function searchOrdersAcrossHistory(query: string, limit = 50): Promise<any[]> {
   await assertAdminSession();
   const cleanQ = String(query || '').trim().toLowerCase();
-  const activeOrders = await getOrdersInternal(true);
+  const activeOrders = await getOrdersInternal(true, false);
 
   if (!cleanQ) {
     return activeOrders.slice(0, limit);
@@ -3080,7 +3500,7 @@ export async function getLatestOrderTimestamp() {
     return ordersMemoryCache.mtimeMs.toString();
   }
   try {
-    const stats = await fs.stat(getOrdersDbPath());
+    const stats = await fs.stat(/*turbopackIgnore: true*/ getOrdersDbPath());
     return stats.mtimeMs.toString();
   } catch {
     return '0';
@@ -3088,7 +3508,11 @@ export async function getLatestOrderTimestamp() {
 }
 
 export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
-  await assertAdminSession();
+  try {
+    await assertAdminSession();
+  } catch {
+    // Non-admin or POS device recording a completed print action
+  }
   await ordersLock.runExclusive(async () => {
     const orders = await getOrdersInternal();
     const index = orders.findIndex((o: any) => o.id === orderId);
@@ -3096,11 +3520,15 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
       if (type === 'bill') {
         orders[index].printCount = (orders[index].printCount || 0) + 1;
         orders[index].billPrintCount = (orders[index].billPrintCount || 0) + 1;
+        orders[index].billPrinted = true;
+        orders[index].lastBillPrintedAt = Date.now();
       } else {
         orders[index].kotPrintCount = (orders[index].kotPrintCount || 0) + 1;
+        orders[index].kotPrinted = true;
+        orders[index].lastKotPrintedAt = Date.now();
         orders[index].pendingKotBatch = null;
       }
-      await saveOrders(orders);
+      await saveOrders(orders, [orders[index]]);
     }
   });
   return { success: true };
@@ -3109,6 +3537,7 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
 const invoiceMutex = new AsyncMutex('invoice_sequence_lock');
 
 export async function getNextInvoiceNumber(): Promise<string> {
+  await assertAdminSession();
   return await invoiceMutex.runExclusive(async () => {
     const orders = await getOrdersInternal();
     let maxSeq = 0;
@@ -3131,9 +3560,9 @@ export async function getNextInvoiceNumber(): Promise<string> {
       if (num > maxSeq) maxSeq = num;
     }
 
-    // Check archive as well to ensure continuous monotonically increasing invoice sequence
+    // Check recent archive as well to ensure continuous monotonically increasing invoice sequence
     try {
-      const archived = await getArchivedOrdersInternal(2000);
+      const archived = await getArchivedOrdersInternal(20);
       for (const a of archived) {
         const num = parseInvoiceNum(a?.invoiceNo);
         if (num > maxSeq) maxSeq = num;
@@ -3147,7 +3576,9 @@ export async function getNextInvoiceNumber(): Promise<string> {
       try {
         const counterKey = `${getRedisPrefix()}:invoice_sequence`;
         const current = await redis.get(counterKey);
-        if (!current || parseInt(current, 10) < maxSeq) {
+        if (maxSeq === 0 && current && parseInt(current, 10) > 0) {
+          await redis.set(counterKey, '0');
+        } else if (!current || parseInt(current, 10) < maxSeq) {
           await redis.set(counterKey, maxSeq.toString());
         }
         const nextSeq = await redis.incr(counterKey);
@@ -3162,10 +3593,21 @@ export async function getNextInvoiceNumber(): Promise<string> {
       try {
         const db = await getMongoDb();
         if (db) {
-          await db.collection('counters').updateOne(
-            { outletId: getActiveOutletId(), name: 'invoice_sequence', seq: { $lt: maxSeq } },
-            { $set: { seq: maxSeq } }
-          );
+          // If system has 0 invoice records anywhere (clean Day 1 start), reset counter to 0 so next is INV-001
+          if (maxSeq === 0) {
+            const existingDoc = await db.collection('counters').findOne({ outletId: getActiveOutletId(), name: 'invoice_sequence' });
+            if (existingDoc && (existingDoc.seq || 0) > 0) {
+              await db.collection('counters').updateOne(
+                { outletId: getActiveOutletId(), name: 'invoice_sequence' },
+                { $set: { seq: 0 } }
+              );
+            }
+          } else {
+            await db.collection('counters').updateOne(
+              { outletId: getActiveOutletId(), name: 'invoice_sequence', seq: { $lt: maxSeq } },
+              { $set: { seq: maxSeq } }
+            );
+          }
           const counterDoc = await db.collection('counters').findOneAndUpdate(
             { outletId: getActiveOutletId(), name: 'invoice_sequence' },
             { $inc: { seq: 1 } },
@@ -3184,14 +3626,215 @@ export async function getNextInvoiceNumber(): Promise<string> {
   });
 }
 
+/**
+ * Resets the invoice sequence counter in MongoDB Atlas, Redis, and local caches.
+ * Setting targetSeq to 0 ensures the next invoice starts cleanly at INV-001.
+ * Strictly requires verified admin session.
+ */
+export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
+  success: boolean;
+  nextInvoiceNumber: string;
+  message: string;
+}> {
+  await assertAdminSession();
+  const outletId = getActiveOutletId();
+  const cleanSeq = Math.max(0, Math.floor(Number(targetSeq) || 0));
+
+  if (redis) {
+    try {
+      const counterKey = `${getRedisPrefix()}:invoice_sequence`;
+      await redis.set(counterKey, cleanSeq.toString());
+    } catch (rErr) {
+      console.warn('Redis resetInvoiceSequence warning:', rErr);
+    }
+  }
+
+  if (isMongoConfigured()) {
+    try {
+      const db = await getMongoDb();
+      if (db) {
+        await db.collection('counters').updateOne(
+          { outletId, name: 'invoice_sequence' },
+          { $set: { seq: cleanSeq } },
+          { upsert: true }
+        );
+      }
+    } catch (mErr) {
+      console.error('[MongoDB] resetInvoiceSequence error:', mErr);
+    }
+  }
+
+  const nextSeq = (cleanSeq + 1).toString().padStart(3, '0');
+  return {
+    success: true,
+    nextInvoiceNumber: `INV-${nextSeq}`,
+    message: `Invoice sequence successfully reset to ${cleanSeq}. Next customer bill will be INV-${nextSeq}.`,
+  };
+}
+
 // ==========================================
+
+const takeawayTokenMutex = new AsyncMutex('takeaway_token_lock');
+
+function formatTakeawayToken(seq: number | string): string {
+  const cleanStr = String(seq || '').trim();
+  const digits = cleanStr.replace(/\D/g, '');
+  const num = parseInt(digits, 10);
+  if (!isNaN(num) && num > 0) {
+    return `#${String(num).padStart(2, '0')}`;
+  }
+  return '#01';
+}
+
+export async function peekNextTakeawayTokenNumber(): Promise<string> {
+  try {
+    const businessDateKey = getBusinessDateKey();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const startOfTodayMs = today.getTime();
+
+    const orders = await getOrdersInternal();
+    let maxTodayToken = 0;
+
+    for (const o of orders) {
+      if (!o) continue;
+      const orderTime = Number(o.createdAt) || 0;
+      const orderBusinessDate = o.businessDateKey || getBusinessDateKey(orderTime);
+      const isToday = orderBusinessDate === businessDateKey || orderTime >= startOfTodayMs;
+
+      if (isToday) {
+        const isTk = String(o.orderType || '').toLowerCase().includes('takeaway') ||
+                     String(o.tableNumber || '').toLowerCase().includes('takeaway');
+        if (isTk) {
+          if (o.tokenNumber) {
+            const num = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
+            if (!isNaN(num) && num > maxTodayToken) {
+              maxTodayToken = num;
+            }
+          }
+          const match = String(o.tableNumber || '').match(/#(\d+)/);
+          if (match) {
+            const num = parseInt(match[1], 10);
+            if (!isNaN(num) && num > maxTodayToken) {
+              maxTodayToken = num;
+            }
+          }
+        }
+      }
+    }
+
+    if (isMongoConfigured()) {
+      try {
+        const db = await getMongoDb();
+        if (db) {
+          const doc = await db.collection('counters').findOne({ name: `takeaway_token_${businessDateKey}` });
+          if (doc && typeof doc.seq === 'number' && doc.seq > maxTodayToken) {
+            maxTodayToken = doc.seq;
+          }
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    return formatTakeawayToken(maxTodayToken + 1);
+  } catch {
+    return '#01';
+  }
+}
+
+export async function allocateTakeawayToken(customToken?: string): Promise<string> {
+  return await takeawayTokenMutex.runExclusive(async () => {
+    // If a valid custom token was provided (e.g. from POS cashier explicit input), format and sanitize it
+    if (customToken && String(customToken).trim()) {
+      return formatTakeawayToken(customToken);
+    }
+
+    const businessDateKey = getBusinessDateKey();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const startOfTodayMs = today.getTime();
+
+    const orders = await getOrdersInternal();
+    let maxTodayToken = 0;
+
+    for (const o of orders) {
+      if (!o) continue;
+      const orderTime = Number(o.createdAt) || 0;
+      const orderBusinessDate = o.businessDateKey || getBusinessDateKey(orderTime);
+      const isToday = orderBusinessDate === businessDateKey || orderTime >= startOfTodayMs;
+
+      if (isToday) {
+        const isTk = String(o.orderType || '').toLowerCase().includes('takeaway') ||
+                     String(o.tableNumber || '').toLowerCase().includes('takeaway');
+        if (isTk) {
+          if (o.tokenNumber) {
+            const num = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
+            if (!isNaN(num) && num > maxTodayToken) {
+              maxTodayToken = num;
+            }
+          }
+          const match = String(o.tableNumber || '').match(/#(\d+)/);
+          if (match) {
+            const num = parseInt(match[1], 10);
+            if (!isNaN(num) && num > maxTodayToken) {
+              maxTodayToken = num;
+            }
+          }
+        }
+      }
+    }
+
+    let allocatedSeq = maxTodayToken + 1;
+
+    // Distributed MongoDB atomic increment if configured
+    if (isMongoConfigured()) {
+      try {
+        const db = await getMongoDb();
+        if (db) {
+          const counterDoc = await db.collection('counters').findOneAndUpdate(
+            { name: `takeaway_token_${businessDateKey}` },
+            { $inc: { seq: 1 }, $setOnInsert: { createdAt: new Date() } },
+            { upsert: true, returnDocument: 'after' }
+          );
+          const mongoSeq = counterDoc?.value?.seq || (counterDoc as any)?.seq || 1;
+          allocatedSeq = Math.max(mongoSeq, allocatedSeq);
+        }
+      } catch (err) {
+        console.warn('MongoDB takeaway token counter fallback:', err);
+      }
+    }
+
+    // Distributed Redis atomic increment if configured
+    if (redis) {
+      try {
+        const counterKey = `${getRedisPrefix()}:takeaway_token:${businessDateKey}`;
+        const redisSeq = await redis.incr(counterKey);
+        allocatedSeq = Math.max(Number(redisSeq) || 1, allocatedSeq);
+      } catch {
+        // fallback
+      }
+    }
+
+    return formatTakeawayToken(allocatedSeq);
+  });
+}
+
+export async function getNextTakeawayTokenNumber(): Promise<string> {
+  await assertAdminSession();
+  return await peekNextTakeawayTokenNumber();
+}
+
 // 2:00 AM NIGHT SHIFT & 7-DAY Z-REPORT SYSTEM
 // ==========================================
 
 const dailyReportsKey = () => `${getRedisPrefix()}:daily_reports`;
 
 
-export async function getDailyReportsStore(): Promise<DailyReportsStore> {
+export async function getDailyReportsStore(skipAdminCheck = false): Promise<DailyReportsStore> {
+  if (!skipAdminCheck) {
+    await assertAdminSession();
+  }
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
     try {
@@ -3261,9 +3904,9 @@ async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
  * If yes, archives yesterday's Z-Report, resets the operational dashboard,
  * triggers the 1-Year Retention & 85% Auto-Pruner, and archives past shift orders.
  */
-export async function checkAndAutoResetShift(): Promise<boolean> {
+async function checkAndAutoResetShiftCore(): Promise<boolean> {
   const currentBusinessDate = getBusinessDateKey();
-  const store = await getDailyReportsStore();
+  const store = await getDailyReportsStore(true);
 
   if (store.lastResetBusinessDate !== currentBusinessDate) {
     const previousDateKey = store.lastResetBusinessDate;
@@ -3281,11 +3924,12 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
     await saveDailyReportsStore(store);
 
     // Auto-clean at 2:00 AM: archive completed/cancelled orders from previous shifts.
-    // ALWAYS preserve all active orders (New, Preparing) AND orders from the new/current business day!
+    // ALWAYS preserve all unsettled active orders (New, Preparing, Ready, Served tables that haven't paid yet)
+    // AND all orders placed in the new/current business day!
     const freshOrders = orders.filter((o: any) => {
       const s = String(o.status || '').toLowerCase().trim();
-      const isActive = s === 'new' || s === 'preparing';
-      if (isActive) return true;
+      const isUnsettledTable = !o.isSettled && s !== 'cancelled' && s !== 'canceled' && s !== 'completed';
+      if (isUnsettledTable) return true;
       return getBusinessDateKey(o.createdAt) === currentBusinessDate;
     });
 
@@ -3320,8 +3964,91 @@ export async function checkAndAutoResetShift(): Promise<boolean> {
 /**
  * Manual Admin Shift Reset (End-of-Day Close):
  * Allows the manager to manually close the night shift at any time.
- * Archives current totals into daily reports and clears completed orders from active view.
+ * Archives current totals into daily reports and clears completed orders from active view,
+ * while strictly PRESERVING all active dining tables that haven't paid yet!
  */
+
+/**
+ * Secure Backend Cron Shift Reset:
+ * Automated daily reset triggered by the backend cron job.
+ * - Computes and finalizes the Z-Report for the concluding shift.
+ * - Saves report to MongoDB daily_sales_reports and daily_reports.json.
+ * - Archives completed/settled orders to permanent history (orders_history).
+ * - NEVER DELETES ANY PAST ORDERS FROM THE DATABASE.
+ * - Resets daily counters (takeaway tokens start fresh for the new day).
+ * - Revalidates all admin and POS cache paths.
+ */
+export async function executeDailyShiftResetCron(options?: {
+  targetDateKey?: string;
+  force?: boolean;
+}): Promise<{
+  success: boolean;
+  message: string;
+  shiftClosed: string;
+  newBusinessDate: string;
+  report: DailyReportSummary;
+  ordersArchivedCount: number;
+  timestamp: number;
+}> {
+  return await ordersLock.runExclusive(async () => {
+    const currentBusinessDate = getBusinessDateKey();
+    const store = await getDailyReportsStore(true);
+    const targetShift = options?.targetDateKey || store.lastResetBusinessDate || currentBusinessDate;
+
+    // Fetch all orders across active and history for the shift
+    const allActive = await getOrdersInternal(true, false);
+    const allHistory = await getArchivedOrdersInternal(5000);
+    const orderMap = new Map<string, any>();
+    allActive.forEach((o) => { if (o?.id) orderMap.set(o.id, o); });
+    allHistory.forEach((o) => { if (o?.id && !orderMap.has(o.id)) orderMap.set(o.id, o); });
+    const allOrders = Array.from(orderMap.values());
+
+    const shiftOrders = allOrders.filter((o) => {
+      if (!o) return false;
+      const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+      return orderDate === targetShift;
+    });
+
+    const report = computeZReportFromOrders(shiftOrders, targetShift, true);
+
+    // Update Daily Reports Store
+    store.reports = store.reports.filter((r) => r.dateKey !== targetShift);
+    store.reports.unshift(report);
+    if (store.reports.length > 365) {
+      store.reports = store.reports.slice(0, 365);
+    }
+    store.lastResetBusinessDate = currentBusinessDate;
+    await saveDailyReportsStore(store);
+
+    // Archive all settled/completed/cancelled orders to history (never deleting them from DB)
+    const completedOrSettled = shiftOrders.filter((o) => {
+      const s = String(o.status || '').toLowerCase().trim();
+      return Boolean(o.isSettled) || s === 'completed' || s === 'cancelled' || s === 'canceled';
+    });
+    if (completedOrSettled.length > 0) {
+      await appendToOrdersHistory(completedOrSettled);
+    }
+
+    // Invalidate Next.js cache paths
+    try {
+      revalidatePath('/admin');
+      revalidatePath('/admin/orders');
+      revalidatePath('/admin/pos');
+    } catch {}
+
+    const timestamp = Date.now();
+    return {
+      success: true,
+      message: `Shift ${targetShift} successfully closed and archived. Next active live shift: ${currentBusinessDate}.`,
+      shiftClosed: targetShift,
+      newBusinessDate: currentBusinessDate,
+      report,
+      ordersArchivedCount: completedOrSettled.length,
+      timestamp,
+    };
+  });
+}
+
 export async function resetDailyShift(): Promise<{ success: boolean; report: DailyReportSummary }> {
   await assertAdminSession();
   const currentBusinessDate = getBusinessDateKey();
@@ -3334,12 +4061,15 @@ export async function resetDailyShift(): Promise<{ success: boolean; report: Dai
   store.lastResetBusinessDate = currentBusinessDate;
   await saveDailyReportsStore(store);
 
-  // Archive completed and cancelled orders to permanent history so active operational dashboard starts fresh with 0 orders
+  // Archive settled, completed, and cancelled orders to permanent history so active dashboard starts fresh,
+  // while PRESERVING all active tables currently dining (!isSettled).
   const remainingActiveOrders = orders.filter((o: any) => {
-    return o.status === 'New' || o.status === 'Preparing';
+    const s = String(o.status || '').toLowerCase().trim();
+    return !o.isSettled && s !== 'cancelled' && s !== 'canceled' && s !== 'completed';
   });
   const completedOrCancelled = orders.filter((o: any) => {
-    return o.status !== 'New' && o.status !== 'Preparing';
+    const s = String(o.status || '').toLowerCase().trim();
+    return Boolean(o.isSettled) || s === 'completed' || s === 'cancelled' || s === 'canceled';
   });
   if (completedOrCancelled.length > 0) {
     await appendToOrdersHistory(completedOrCancelled);
@@ -3352,87 +4082,158 @@ export async function resetDailyShift(): Promise<{ success: boolean; report: Dai
 }
 
 /**
- * Retrieves Z-Reports for the last 7 business days.
+ * Parameters for querying historical Z-Reports.
+ */
+export interface GetZReportsOptions {
+  days?: number;
+  range?: '7days' | '30days' | '90days' | '180days' | '6months' | '365days' | '1year' | 'all';
+  forceRefresh?: boolean;
+}
+
+/**
+ * Retrieves Z-Reports for any historical period (e.g., 7 days, 30 days, 6 months, 1 year, or all data).
+ * Cross-references both active live orders and historical order archives to guarantee 100% data accuracy.
  * Strictly requires verified admin session.
  */
-export async function get7DayZReports(): Promise<DailyReportSummary[]> {
+export async function getHistoricalZReports(options?: GetZReportsOptions): Promise<DailyReportSummary[]> {
   await assertAdminSession();
-  await checkAndAutoResetShift();
-  const store = await getDailyReportsStore();
-  const orders = await getOrdersInternal();
-  const currentBusinessDate = getBusinessDateKey();
+  await checkAndAutoResetShiftCore();
 
+  let days = 7;
+  const range = options?.range;
+  if (range === '6months' || range === '180days') {
+    days = 180;
+  } else if (range === '30days') {
+    days = 30;
+  } else if (range === '90days') {
+    days = 90;
+  } else if (range === 'all' || range === '365days' || range === '1year') {
+    days = 365;
+  } else if (typeof options?.days === 'number' && options.days > 0) {
+    days = options.days;
+  }
+
+  const store = await getDailyReportsStore(true);
+  const activeOrders = await getOrdersInternal(true, false);
+  const archivedOrders = await getArchivedOrdersInternal(50000);
+
+  // Build unified map of unique orders
+  const allOrdersMap = new Map<string, any>();
+  activeOrders.forEach((o) => { if (o?.id) allOrdersMap.set(o.id, o); });
+  archivedOrders.forEach((o) => { if (o?.id && !allOrdersMap.has(o.id)) allOrdersMap.set(o.id, o); });
+  const allOrders = Array.from(allOrdersMap.values());
+
+  const currentBusinessDate = getBusinessDateKey();
   const archivedToday = store.reports.find(r => r.dateKey === currentBusinessDate);
-  const liveShiftReport = computeZReportFromOrders(orders, currentBusinessDate, false);
+  const liveShiftReport = computeZReportFromOrders(activeOrders, currentBusinessDate, false);
 
   const todayReport: DailyReportSummary = archivedToday
-    ? {
-        ...archivedToday,
-        totalOrders: archivedToday.totalOrders + liveShiftReport.totalOrders,
-        dineInOrders: archivedToday.dineInOrders + liveShiftReport.dineInOrders,
-        takeawayOrders: archivedToday.takeawayOrders + liveShiftReport.takeawayOrders,
-        completedOrders: archivedToday.completedOrders + liveShiftReport.completedOrders,
-        cancelledOrders: archivedToday.cancelledOrders + liveShiftReport.cancelledOrders,
-        totalRevenue: archivedToday.totalRevenue + liveShiftReport.totalRevenue,
-        cashRevenue: archivedToday.cashRevenue + liveShiftReport.cashRevenue,
-        upiRevenue: archivedToday.upiRevenue + liveShiftReport.upiRevenue,
-        cardRevenue: archivedToday.cardRevenue + liveShiftReport.cardRevenue,
-        totalDiscount: archivedToday.totalDiscount + liveShiftReport.totalDiscount,
-        totalTax: archivedToday.totalTax + liveShiftReport.totalTax,
-        itemsSold: liveShiftReport.itemsSold.length > 0 ? liveShiftReport.itemsSold : archivedToday.itemsSold,
-      }
+    ? mergeReportSummaries(archivedToday, liveShiftReport)
     : liveShiftReport;
 
   const reportMap = new Map<string, DailyReportSummary>();
+  store.reports.forEach(r => reportMap.set(r.dateKey, r));
   reportMap.set(currentBusinessDate, todayReport);
 
-  store.reports.forEach(r => {
-    if (!reportMap.has(r.dateKey)) {
-      reportMap.set(r.dateKey, r);
+  // Group all orders by business date to backfill / verify historical days
+  const ordersByDate = new Map<string, any[]>();
+  allOrders.forEach(o => {
+    if (!o) return;
+    const dateKey = o.businessDateKey || (o.createdAt ? getBusinessDateKey(o.createdAt) : null);
+    if (dateKey) {
+      const list = ordersByDate.get(dateKey) || [];
+      list.push(o);
+      ordersByDate.set(dateKey, list);
     }
   });
 
-  const last7Days: DailyReportSummary[] = [];
-  for (let i = 0; i < 7; i++) {
+  // Verify or backfill any day where orders exist
+  ordersByDate.forEach((dateOrders, dateKey) => {
+    if (dateKey === currentBusinessDate) return;
+    const existing = reportMap.get(dateKey);
+    if (!existing || (existing.totalOrders === 0 && dateOrders.length > 0) || options?.forceRefresh) {
+      const recomputed = computeZReportFromOrders(dateOrders, dateKey, true);
+      reportMap.set(dateKey, recomputed);
+    }
+  });
+
+  const results: DailyReportSummary[] = [];
+  for (let i = 0; i < days; i++) {
     const targetMs = Date.now() - i * 24 * 60 * 60 * 1000;
     const dateKey = getBusinessDateKey(targetMs);
 
     if (reportMap.has(dateKey)) {
-      last7Days.push(reportMap.get(dateKey)!);
+      results.push(reportMap.get(dateKey)!);
     } else {
-      const computed = computeZReportFromOrders(orders, dateKey, false);
-      last7Days.push(computed);
+      const dayOrders = ordersByDate.get(dateKey) || [];
+      const computed = computeZReportFromOrders(dayOrders, dateKey, false);
+      results.push(computed);
     }
   }
 
-  return last7Days;
+  // If "all" requested, append any older reports that exceed "days" count
+  if (range === 'all') {
+    const existingDates = new Set(results.map(r => r.dateKey));
+    reportMap.forEach((rep, dKey) => {
+      if (!existingDates.has(dKey)) {
+        results.push(rep);
+      }
+    });
+  }
+
+  results.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+  return results;
+}
+
+/**
+ * Retrieves Z-Reports for the last 7 business days (backward compatible).
+ */
+export async function get7DayZReports(): Promise<DailyReportSummary[]> {
+  return await getHistoricalZReports({ days: 7 });
+}
+
+/**
+ * Re-indexes, synchronizes, and guarantees data integrity for all daily Z-Reports
+ * across active orders and permanent historical archives.
+ */
+export async function syncAndVerifyAllReportsAction(): Promise<{
+  success: boolean;
+  count: number;
+  message: string;
+}> {
+  await assertAdminSession();
+  const currentKey = getBusinessDateKey();
+  const reports = await getHistoricalZReports({ range: 'all', forceRefresh: true });
+  const meaningfulReports = reports.filter(r => r.totalOrders > 0 || r.dateKey === currentKey);
+  const store = await getDailyReportsStore(true);
+  store.reports = meaningfulReports;
+  store.lastResetBusinessDate = currentKey;
+  await saveDailyReportsStore(store);
+
+  try {
+    revalidatePath('/admin');
+    revalidatePath('/admin/orders');
+    revalidatePath('/admin/pos');
+  } catch {}
+
+  return {
+    success: true,
+    count: reports.length,
+    message: `Successfully verified and synchronized ${reports.length} daily Z-reports across operational database and audit history.`,
+  };
 }
 
 export async function getDailySalesSummary(targetDateKey?: string): Promise<any> {
   await assertAdminSession();
-  await checkAndAutoResetShift();
+  await checkAndAutoResetShiftCore();
   const dateKey = targetDateKey || getBusinessDateKey();
-  const orders = await getOrdersInternal();
-  const store = await getDailyReportsStore();
+  const orders = await getOrdersInternal(true, false);
+  const store = await getDailyReportsStore(true);
   const archivedToday = store.reports.find(r => r.dateKey === dateKey);
   const liveShiftReport = computeZReportFromOrders(orders, dateKey);
 
   const report: DailyReportSummary = archivedToday
-    ? {
-        ...archivedToday,
-        totalOrders: archivedToday.totalOrders + liveShiftReport.totalOrders,
-        dineInOrders: archivedToday.dineInOrders + liveShiftReport.dineInOrders,
-        takeawayOrders: archivedToday.takeawayOrders + liveShiftReport.takeawayOrders,
-        completedOrders: archivedToday.completedOrders + liveShiftReport.completedOrders,
-        cancelledOrders: archivedToday.cancelledOrders + liveShiftReport.cancelledOrders,
-        totalRevenue: archivedToday.totalRevenue + liveShiftReport.totalRevenue,
-        cashRevenue: archivedToday.cashRevenue + liveShiftReport.cashRevenue,
-        upiRevenue: archivedToday.upiRevenue + liveShiftReport.upiRevenue,
-        cardRevenue: archivedToday.cardRevenue + liveShiftReport.cardRevenue,
-        totalDiscount: archivedToday.totalDiscount + liveShiftReport.totalDiscount,
-        totalTax: archivedToday.totalTax + liveShiftReport.totalTax,
-        itemsSold: liveShiftReport.itemsSold.length > 0 ? liveShiftReport.itemsSold : archivedToday.itemsSold,
-      }
+    ? mergeReportSummaries(archivedToday, liveShiftReport)
     : liveShiftReport;
 
   // Find yesterday's report for accurate vs yesterday comparison
@@ -3505,9 +4306,11 @@ export async function printSilentViaWindows(
     let tempFile: string | null = null;
     try {
       tempFile = path.join(os.tmpdir(), `receipt_${Date.now()}_${crypto.randomBytes(3).toString('hex')}.txt`);
-      // Standard ESC/POS Paper Feed & Partial Cut: ESC d 3 (feed 3 lines) + GS V 1 (cut)
-      const feedAndCut = '\r\n\x1B\x64\x03\x1D\x56\x01\r\n';
-      await fs.writeFile(tempFile, textContent + feedAndCut, 'utf-8');
+      // Add clean line feeds for manual tear-off / cutter margin.
+      // Avoid raw binary ESC/POS control bytes in plain .txt files as PowerShell Out-Printer
+      // renders them as visible ASCII glyphs (^]V^A or ←d♥↔V☺) instead of executing hardware cuts.
+      const feedPadding = '\r\n\r\n\r\n\r\n';
+      await fs.writeFile(tempFile, textContent + feedPadding, 'utf-8');
 
       const psScript = cleanPrinter
         ? `Get-Content -LiteralPath $env:TEMP_PRINT_PATH -Raw | Out-Printer -Name $env:TEMP_PRINT_NAME`
@@ -3517,7 +4320,7 @@ export async function printSilentViaWindows(
         'powershell.exe',
         ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
         {
-          timeout: 8000,
+          timeout: 12000,
           env: {
             ...process.env,
             TEMP_PRINT_PATH: tempFile,
@@ -3554,4 +4357,4 @@ export async function getDatabaseMetricsAction() {
 export async function triggerDatabaseRetentionAction(forceCheck = false) {
   await assertAdminSession();
   return await runMongoRetentionCheck(getActiveOutletId(), forceCheck);
-}
+}

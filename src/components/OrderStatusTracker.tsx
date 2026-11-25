@@ -19,13 +19,19 @@ import {
   Volume2,
   VolumeX,
   Copy,
+  ShoppingBag,
   Check,
   UserCheck
 } from 'lucide-react';
+import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 
 export interface OrderStatusData {
   id: string;
   tableNumber: string;
+  tokenNumber?: string;
+  orderType?: string;
+  customerName?: string;
+  packingCharge?: number;
   status: 'New' | 'Preparing' | 'Completed' | 'Cancelled' | string;
   invoiceNo?: string;
   createdAt: number | string;
@@ -38,6 +44,7 @@ export interface OrderStatusData {
     batchNumber?: number;
     isVoided?: boolean;
     isAddon?: boolean;
+    isPromoFree?: boolean;
   }>;
   totalAmount: number;
   kotPrintCount?: number;
@@ -65,8 +72,8 @@ export default function OrderStatusTracker({
   onClose,
   onClearOrder,
   onTrackAnother,
-  restaurantName = 'Hotel POS',
-  restaurantPhone = '+919933205840',
+  restaurantName = 'Chennai Thalappakattu',
+  restaurantPhone = '+91 9531976493',
   isModal = false,
   onOrderMore,
   onStatusUpdate,
@@ -239,11 +246,17 @@ export default function OrderStatusTracker({
     currentStageIndex = -1;
   }
 
-  const tableLabel = order?.tableNumber
-    ? order.tableNumber.toLowerCase().includes('takeaway')
-      ? 'Takeaway'
-      : (!isNaN(Number(order.tableNumber.trim())) ? `Table ${order.tableNumber}` : order.tableNumber)
-    : 'Your Order';
+  const isTakeaway = Boolean(
+    order?.orderType === 'Takeaway' ||
+    (order?.tableNumber && order.tableNumber.toLowerCase().includes('takeaway')) ||
+    order?.tokenNumber
+  );
+
+  const tableLabel = isTakeaway
+    ? (order?.tokenNumber ? `Takeaway ${order.tokenNumber}` : 'Takeaway')
+    : (order?.tableNumber
+        ? (!isNaN(Number(order.tableNumber.trim())) ? `Table ${order.tableNumber}` : order.tableNumber)
+        : 'Your Order');
 
   const handleShare = () => {
     const shareUrl = typeof window !== 'undefined'
@@ -306,6 +319,14 @@ export default function OrderStatusTracker({
               <ArrowLeft className="w-4 h-4" />
             </Link>
           )}
+
+          <div className="w-9 h-9 rounded-xl overflow-hidden border border-border/80 shadow-2xs bg-white dark:bg-[#18181b] shrink-0 flex items-center justify-center p-0.5">
+            <img
+              src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
+              alt="Logo"
+              className="w-full h-full object-contain rounded-lg"
+            />
+          </div>
 
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -456,6 +477,24 @@ export default function OrderStatusTracker({
                     {currentStageIndex === 0 && <Clock className="w-6 h-6" />}
                   </div>
                 </div>
+
+                {/* Takeaway Pickup Token Card */}
+                {isTakeaway && order.tokenNumber && currentStageIndex !== -1 && (
+                  <div className="mt-3.5 p-3.5 rounded-2xl bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-amber-500/10 border border-amber-500/30 flex items-center justify-between shadow-2xs">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-400 flex items-center justify-center font-black shrink-0">
+                        <ShoppingBag className="w-4.5 h-4.5" />
+                      </div>
+                      <div>
+                        <p className="text-[10px] uppercase font-bold tracking-wider text-muted-foreground">Takeaway Pickup Token</p>
+                        <p className="text-xl font-black font-mono text-foreground tracking-tight">{order.tokenNumber}</p>
+                      </div>
+                    </div>
+                    <span className="text-[10px] font-bold text-amber-800 dark:text-amber-300 bg-amber-500/20 border border-amber-500/30 px-2.5 py-1 rounded-full shrink-0">
+                      Show at Counter
+                    </span>
+                  </div>
+                )}
 
                 {/* Status Metadata Bar */}
                 <div className="mt-4 pt-3 border-t border-border/60 flex items-center justify-between text-[11px] text-muted-foreground font-medium">
@@ -636,6 +675,13 @@ export default function OrderStatusTracker({
                       ))}
                     </div>
 
+                    {Boolean(order.packingCharge && order.packingCharge > 0) && (
+                      <div className="pt-2 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
+                        <span>Takeaway Packing (5%)</span>
+                        <span className="font-mono font-bold text-foreground">+₹{Number(order.packingCharge).toFixed(2)}</span>
+                      </div>
+                    )}
+
                     <div className="pt-2.5 border-t border-border/60 flex items-center justify-between text-xs">
                       <span className="font-bold text-foreground">Total Bill</span>
                       <span className="text-sm font-extrabold text-primary">₹{order.totalAmount}</span>
@@ -643,7 +689,7 @@ export default function OrderStatusTracker({
 
                     {/* 5% GST Disclaimer in very small size text */}
                     <p className="text-[10px] text-muted-foreground/80 pt-1 text-right font-medium">
-                      5% GST will be added to the total order value.
+                      Prices are inclusive of 5% GST.
                     </p>
 
                     {/* Order Reference Pill */}

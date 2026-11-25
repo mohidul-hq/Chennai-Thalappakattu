@@ -20,6 +20,7 @@ export interface OfflineOrder {
   subtotal: number;
   discountAmount?: number;
   discountPercent?: number;
+  packingCharge?: number;
   taxRatePercent?: number;
   taxAmount?: number;
   roundOff?: number;

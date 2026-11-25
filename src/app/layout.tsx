@@ -71,12 +71,12 @@ export default async function RootLayout({
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "Restaurant",
-    "name": settings?.restaurantName?.trim() || "FlowPOS",
+    "name": settings?.restaurantName?.trim() || "Chennai Thalappakattu",
     "image": settings?.frontPageImage || "https://images.unsplash.com/photo-1631515243349-e0cb75fb8d3a",
-    "telephone": settings?.phone || "+919933205840",
+    "telephone": settings?.phone || "+91 9531976493",
     "address": {
       "@type": "PostalAddress",
-      "streetAddress": settings?.address || "Opp. Mahindra Showroom, Bathu Basti, Garacharma, Sri Vijaya Puram, South Andaman"
+      "streetAddress": settings?.address || "Opp. TVS Showroom, Bathu Basti, Garacharma, Sri Vijaya Puram, South Andaman 744105"
     },
   };
 

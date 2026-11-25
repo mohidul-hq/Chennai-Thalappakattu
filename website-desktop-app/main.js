@@ -514,26 +514,33 @@ function createViews() {
   });
   mainWindow.contentView.addChildView(posView);
 
-  // Keep Swiggy links & navigations strictly WITHIN the app:
+  // Enable seamless embedding of Swiggy Partner portal inside FlowPOS
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    const responseHeaders = { ...details.responseHeaders };
+    delete responseHeaders['x-frame-options'];
+    delete responseHeaders['X-Frame-Options'];
+    delete responseHeaders['content-security-policy'];
+    delete responseHeaders['Content-Security-Policy'];
+    callback({ responseHeaders });
+  });
+
+  session.defaultSession.webRequest.onBeforeSendHeaders((details, callback) => {
+    const headers = { ...details.requestHeaders };
+    if (details.url && details.url.includes('swiggy.com')) {
+      headers['User-Agent'] = CHROME_DESKTOP_UA;
+    }
+    callback({ requestHeaders: headers });
+  });
+
+  // Handle external popups from posView safely:
   posView.webContents.setWindowOpenHandler(({ url }) => {
     const lowerUrl = (url || '').toLowerCase();
     if (lowerUrl.includes('swiggy')) {
-      setActiveTab('swiggy');
+      openPopoutWindow('swiggy');
       return { action: 'deny' };
     }
     shell.openExternal(url);
     return { action: 'deny' };
-  });
-
-  posView.webContents.on('will-navigate', (event, url) => {
-    try {
-      const lowerUrl = (url || '').toLowerCase();
-      if (lowerUrl.includes('/admin/swiggy') || lowerUrl.includes('swiggy.com')) {
-        event.preventDefault();
-        setActiveTab('swiggy');
-        return;
-      }
-    } catch {}
   });
 
   // 2. Swiggy Restaurant Partner View (Persistent isolated session)
@@ -687,14 +694,26 @@ function setActiveTab(tabId) {
   appConfig.currentTab = tabId;
   saveConfig(appConfig);
 
-  // Auto-reload Swiggy if view was never loaded, blank, or on an invalid URL
-  if (tabId === 'swiggy' && swiggyView && !swiggyView.webContents.isDestroyed()) {
-    const curUrl = swiggyView.webContents.getURL() || '';
-    if (!curUrl || curUrl === 'about:blank') {
-      const targetSwiggyUrl = appConfig.swiggyUrl || 'https://partner.swiggy.com';
-      swiggyView.webContents.loadURL(targetSwiggyUrl).catch((err) => {
-        console.warn('Auto-reload Swiggy failed:', err.message);
-      });
+  // Navigate posView seamlessly to keep FlowPOS sidebar visible
+  if (tabId === 'swiggy') {
+    let baseOrigin = 'http://localhost:3000';
+    try {
+      baseOrigin = new URL(posView?.webContents?.getURL() || appConfig.url || 'http://localhost:3000').origin;
+    } catch {}
+    if (posView && !posView.webContents.isDestroyed()) {
+      posView.webContents.loadURL(`${baseOrigin}/admin/swiggy`);
+    }
+    activeTab = 'pos'; // posView displays /admin/swiggy with full sidebar!
+  } else if (tabId === 'pos') {
+    let baseOrigin = 'http://localhost:3000';
+    try {
+      baseOrigin = new URL(posView?.webContents?.getURL() || appConfig.url || 'http://localhost:3000').origin;
+    } catch {}
+    if (posView && !posView.webContents.isDestroyed()) {
+      const cur = posView.webContents.getURL() || '';
+      if (!cur.includes('/admin/pos')) {
+        posView.webContents.loadURL(`${baseOrigin}/admin/pos`);
+      }
     }
   }
 

@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setPrinter: (name) => ipcRenderer.send('set-printer', name),
   launchOfflineMode: () => ipcRenderer.send('launch-offline-mode'),
   switchTab: (tabId) => ipcRenderer.send('shell:switch-tab', tabId),
+  popoutSwiggy: () => ipcRenderer.send('shell:popout', 'swiggy'),
   onServerStatus: (callback) => {
     const handler = (event, data) => callback(data);
     ipcRenderer.on('server-status', handler);
@@ -22,4 +23,9 @@ window.addEventListener('DOMContentLoaded', () => {
   window.print = () => {
     ipcRenderer.send('print-window-silent');
   };
+  if (typeof window.prompt !== 'function' || window.prompt.toString().includes('[native code]')) {
+    window.prompt = (message, defaultVal) => {
+      return defaultVal || 'Confirmed';
+    };
+  }
 });

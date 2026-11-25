@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>FlowPOS — High-Speed Restaurant POS & Management System</title>
+  <meta name="description" content="FlowPOS is a modern, aerodynamic restaurant point-of-sale system built for speed. Sub-second keyboard billing, 100% offline resilience, instant KOT printing, and dynamic UPI QR settlement.">
+  <meta name="keywords" content="Restaurant POS, Point of Sale, KOT Printing, Kitchen Display System, Offline POS, Thermal Printer, UPI QR Billing">
+  
+  <!-- OpenGraph / Social Meta -->
+  <meta property="og:title" content="FlowPOS — High-Speed Restaurant POS & Management Platform">
+  <meta property="og:description" content="The restaurant POS that never slows down. Sub-second billing, dual-persistence offline engine, and instant thermal printing.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="assets/images/hero-img.webp">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="assets/images/icon.png">
+
+  <!-- Google Fonts: Plus Jakarta Sans & JetBrains Mono -->
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+
+  <!-- Design System CSS -->
+  <link rel="stylesheet" href="styles/main.css">
+</head>
+<body>
+
+  <!-- Top Announcement Bar -->
+  <aside class="announcement-bar" role="complementary" aria-label="Product announcement">
+    <span class="announcement-badge">v2.0 Enterprise</span>
+    <span>Dual-persistence offline engine and silent ESC/POS thermal print spooler are live</span>
+    <a href="#problems" class="announcement-link">See problems we solve &rarr;</a>
+  </aside>
+
+  <!-- Sticky Site Header -->
+  <header class="site-header">
+    <div class="container nav-container">
+      <a href="#" class="brand-wrapper" aria-label="FlowPOS home">
+        <img src="assets/images/flowpos-logo.png" alt="FlowPOS logo" class="brand-logo-img">
+        <span class="brand-name">Flow<span>POS</span></span>
+        <span class="brand-tag">Enterprise</span>
+      </a>
+
+      <!-- Desktop Nav -->
+      <nav class="nav-menu" aria-label="Primary navigation">
+        <a href="#problems" class="nav-link">Problems solved</a>
+        <a href="#features" class="nav-link">Features</a>
+        <a href="#hardware" class="nav-link">Hardware</a>
+        <a href="#comparison" class="nav-link">Comparison</a>
+        <a href="#pricing" class="nav-link">Pricing</a>
+        <a href="#faq" class="nav-link">FAQ</a>
+      </nav>
+
+      <!-- Header Actions -->
+      <div class="nav-actions">
+        <button id="theme-toggle-btn" class="theme-toggle-btn" aria-label="Toggle color theme" title="Toggle color theme">
+          <span id="theme-toggle-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </span>
+        </button>
+
+        <button class="btn btn-primary btn-sm trigger-demo-modal">Book 15-min demo</button>
+
+        <!-- Mobile Hamburger Toggle -->
+        <button id="hamburger-btn" class="hamburger-btn" aria-expanded="false" aria-controls="mobile-drawer" aria-label="Toggle navigation menu">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Mobile Drawer Menu -->
+  <div id="mobile-drawer" class="mobile-drawer" role="navigation" aria-label="Mobile navigation">
+    <a href="#problems" class="mobile-nav-link">Problems solved</a>
+    <a href="#features" class="mobile-nav-link">Features</a>
+    <a href="#hardware" class="mobile-nav-link">Hardware</a>
+    <a href="#comparison" class="mobile-nav-link">Comparison</a>
+    <a href="#pricing" class="mobile-nav-link">Pricing</a>
+    <a href="#faq" class="mobile-nav-link">FAQ</a>
+    <div style="margin-top: 12px;">
+      <button class="btn btn-primary trigger-demo-modal" style="width: 100%;">Schedule guided demo</button>
+    </div>
+  </div>
+
+  <main>
+    <!-- ==========================================================================
+         Hero Section
+         ========================================================================== -->
+    <section class="hero-section">
+      <div class="container hero-grid">
+        <div class="hero-copy">
+          <div class="pill-badge">
+            <span class="live-indicator-dot"></span>
+            Zero cloud lockout · Keyboard-first speed
+          </div>
+
+          <h1 class="hero-title">
+            The Point of Sale that <span class="highlight-gold">never stops</span> during rush hour
+          </h1>
+
+          <p class="hero-subtitle">
+            Sub-second keyboard checkout, 100% offline uptime, silent ESC/POS thermal printing, and dynamic UPI QR billing. Engineered for busy restaurants that cannot afford billing counter freezes.
+          </p>
+
+          <div class="hero-cta-group">
+            <button class="btn btn-primary btn-lg trigger-demo-modal">
+              <span>Book 15-minute demo</span>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+            </button>
+            <a href="#problems" class="btn btn-secondary btn-lg">
+              <span>See problems solved</span>
+            </a>
+          </div>
+
+          <div class="hero-proof-bar">
+            <div class="proof-item">
+              <span class="proof-number">&lt; 0.4s</span>
+              <span class="proof-label">Cashier punch speed</span>
+            </div>
+            <div class="proof-item">
+              <span class="proof-number">100%</span>
+              <span class="proof-label">Offline counter uptime</span>
+            </div>
+            <div class="proof-item">
+              <span class="proof-number">0%</span>
+              <span class="proof-label">Commission fee</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Hero Visual: Clean Desktop Terminal Frame with Real App Screenshot -->
+        <div class="hero-visual">
+          <div class="hero-terminal-frame">
+            <div class="terminal-header">
+              <div class="terminal-controls">
+                <span class="terminal-dot dot-red"></span>
+                <span class="terminal-dot dot-amber"></span>
+                <span class="terminal-dot dot-green"></span>
+              </div>
+              <div class="terminal-title">Terminal 01 · Express Billing Counter</div>
+              <div class="terminal-status-chip">
+                <span class="live-indicator-dot"></span>
+                <span>Offline ready</span>
+              </div>
+            </div>
+
+            <div class="hero-terminal-body">
+              <img src="assets/images/hero-img.webp" alt="FlowPOS restaurant management cashier console" class="app-preview-img" loading="eager" width="1200" height="750">
+              <div class="hero-floating-badge">
+                <span class="key-badge">F2</span> Search · <span class="key-badge">F4</span> Settle · <span class="key-badge">Enter</span> Print
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==========================================================================
+         Section: The Problems FlowPOS Solves (CORE VALUE PROPOSITION)
+         ========================================================================== -->
+    <section id="problems" class="section" style="background: var(--bg-surface); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle);">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-eyebrow">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+            Operational challenges
+          </div>
+          <h2 class="section-title">Built to solve the 6 biggest restaurant billing bottlenecks</h2>
+          <p class="section-desc">
+            Every second lost at the billing counter cuts your table turnover and frustrates guests. Here is how FlowPOS eliminates everyday operational points of failure:
+          </p>
+        </div>
+
+        <div class="problems-grid">
+          <!-- Card 1 -->
+          <div class="problem-card">
+            <div class="problem-card-header">
+              <span class="problem-pain-pill">
+                <span class="pain-dot"></span> The problem
+              </span>
+              <span class="problem-num">01</span>
+            </div>
+            <h3 class="problem-title">Internet outages freeze counter billing</h3>
+            <p class="problem-pain-text">
+              Cloud-only POS systems spin endlessly and freeze when Wi-Fi drops or broadband fails during dinner rush. Cashiers cannot bill, tables wait, lines form, and customers walk out.
+            </p>
+            <div class="solution-box">
+              <div class="solution-tag">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                The FlowPOS solution
+              </div>
+              <div class="solution-headline">100% offline-first engine</div>
+              <div class="solution-text">
+                Orders write atomically to local disk with sub-millisecond speed. Your counter never freezes, and sales automatically sync to MongoDB Atlas when internet returns.
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 2 -->
+          <div class="problem-card">
+            <div class="problem-card-header">
+              <span class="problem-pain-pill">
+                <span class="pain-dot"></span> The problem
+              </span>
+              <span class="problem-num">02</span>
+            </div>
+            <h3 class="problem-title">Slow cashier checkout & counter queues</h3>
+            <p class="problem-pain-text">
+              Tapping through 10+ nested screens and scrolling slow touch menus during a 200-order rush slows down checkout to 40+ seconds per customer, causing long queues.
+            </p>
+            <div class="solution-box">
+              <div class="solution-tag">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                The FlowPOS solution
+              </div>
+              <div class="solution-headline">Sub-second keyboard shortcuts</div>
+              <div class="solution-text">
+                Cashiers hit <span class="key-badge">F2</span> for instant fuzzy dish search, select item, press <span class="key-badge">F4</span> to settle, and hit <span class="key-badge">Enter</span> to print in under 0.4 seconds.
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 3 -->
+          <div class="problem-card">
+            <div class="problem-card-header">
+              <span class="problem-pain-pill">
+                <span class="pain-dot"></span> The problem
+              </span>
+              <span class="problem-num">03</span>
+            </div>
+            <h3 class="problem-title">Kitchen delays & lost food chits</h3>
+            <p class="problem-pain-text">
+              Waiters walking handwritten paper tickets to the kitchen leads to lost slips, missed dish modifications, and loud kitchen arguments during peak dining hours.
+            </p>
+            <div class="solution-box">
+              <div class="solution-tag">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                The FlowPOS solution
+              </div>
+              <div class="solution-headline">Headless instant KOT & digital KDS</div>
+              <div class="solution-text">
+                Silent ESC/POS binary printing sends orders to kitchen thermal printers in 0.2s without print preview popups, plus real-time Kitchen Display screens with timers.
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 4 -->
+          <div class="problem-card">
+            <div class="problem-card-header">
+              <span class="problem-pain-pill">
+                <span class="pain-dot"></span> The problem
+              </span>
+              <span class="problem-num">04</span>
+            </div>
+            <h3 class="problem-title">Expensive proprietary hardware lock-in</h3>
+            <p class="problem-pain-text">
+              Legacy POS vendors force you to buy expensive proprietary machines at inflated prices and charge high recurring device rental fees that eat into restaurant profits.
+            </p>
+            <div class="solution-box">
+              <div class="solution-tag">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                The FlowPOS solution
+              </div>
+              <div class="solution-headline">Zero hardware lock-in</div>
+              <div class="solution-text">
+                Works on any standard Windows 10/11 PC, laptop, touch terminal, or tablet with any standard USB, LAN, or Bluetooth thermal receipt printer.
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 5 -->
+          <div class="problem-card">
+            <div class="problem-card-header">
+              <span class="problem-pain-pill">
+                <span class="pain-dot"></span> The problem
+              </span>
+              <span class="problem-num">05</span>
+            </div>
+            <h3 class="problem-title">Midnight cash leaks & GST headaches</h3>
+            <p class="problem-pain-text">
+              Closing the store at 11 PM involves hours of manual bill tallying, cash vs UPI mismatching, and painful GST tax filing errors at month-end.
+            </p>
+            <div class="solution-box">
+              <div class="solution-tag">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                The FlowPOS solution
+              </div>
+              <div class="solution-headline">Automated 2:00 AM Z-reports</div>
+              <div class="solution-text">
+                Shift data automatically compiles into tamper-proof daily sales archives with full cash and UPI breakdown plus one-click GST tax reports.
+              </div>
+            </div>
+          </div>
+
+          <!-- Card 6 -->
+          <div class="problem-card">
+            <div class="problem-card-header">
+              <span class="problem-pain-pill">
+                <span class="pain-dot"></span> The problem
+              </span>
+              <span class="problem-num">06</span>
+            </div>
+            <h3 class="problem-title">Cashier payment errors & disputed bills</h3>
+            <p class="problem-pain-text">
+              Cashiers manually type invoice totals into card machines or rely on static QR standees, causing amount entry errors, disputed tabs, and revenue leakage.
+            </p>
+            <div class="solution-box">
+              <div class="solution-tag">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                The FlowPOS solution
+              </div>
+              <div class="solution-headline">Dynamic exact-amount UPI QR</div>
+              <div class="solution-text">
+                Each receipt prints a dynamic UPI QR with the exact invoice total locked in. Customers scan via GPay, PhonePe, or Paytm and pay the exact amount.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==========================================================================
+         Section: Core Capabilities (FEATURES)
+         ========================================================================== -->
+    <section id="features" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-eyebrow">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2v20"/><path d="m17 5-5-3-5 3"/><path d="m17 19-5 3-5-3"/></svg>
+            Core capabilities
+          </div>
+          <h2 class="section-title">Everything you need to run your floor and counter</h2>
+          <p class="section-desc">
+            No unnecessary bloatware or complicated settings. Only the essential tools that keep orders moving fast and accurately.
+          </p>
+        </div>
+
+        <div class="features-grid">
+          <!-- Feature 1 -->
+          <div class="card">
+            <div class="hw-icon-wrapper">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 3a3 3 0 0 0-3 3v12a3 3 0 0 0 3 3 3 3 0 0 0 3-3 3 3 0 0 0-3-3H6a3 3 0 0 0-3 3 3 3 0 0 0 3 3 3 3 0 0 0 3-3V6a3 3 0 0 0-3-3 3 3 0 0 0-3 3 3 3 0 0 0 3 3h12a3 3 0 0 0 3-3 3 3 0 0 0-3-3z"/></svg>
+            </div>
+            <h3 style="font-size: 1.125rem; font-weight: 600; color: var(--text-primary); margin-bottom: 8px;">Keyboard-first cashier billing</h3>
+            <p style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.6;">
+              Trained cashiers never need to touch a mouse. Hit <span class="key-badge">F2</span> for instant fuzzy dish search, select item, press <span class="key-badge">F4</span> to trigger UPI/Cash settlement, and hit <span class="key-badge">Enter</span> to cut the bill.
+            </p>
+          </div>
+
+          <!-- Feature 2 -->
+          <div class="card">
+            <div class="hw-icon-wrapper">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="8" height="4" x="8" y="2" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>
+            </div>
+            <h3 style="font-size: 1.125rem; font-weight: 600; color: var(--text-primary); margin-bottom: 8px;">Headless thermal print spooler</h3>
+            <p style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.6;">
+              Zero annoying browser print preview popups. Native binary spooling routes KOTs instantly to kitchen stations and customer invoices to 80mm/58mm thermal printers over LAN, USB, or Bluetooth.
+            </p>
+          </div>
+
+          <!-- Feature 3 -->
+          <div class="card">
+            <div class="hw-icon-wrapper">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="14" x="2" y="5" rx="2"/><line x1="2" x2="22" y1="10" y2="10"/></svg>
+            </div>
+            <h3 style="font-size: 1.125rem; font-weight: 600; color: var(--text-primary); margin-bottom: 8px;">Dynamic UPI QR on receipt</h3>
+            <p style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.6;">
+              Encodes your verified VPA with the exact invoice amount directly into the QR code printed at the bottom of the bill. Customers scan with GPay, PhonePe, or Paytm with zero manual amount typing.
+            </p>
+          </div>
+
+          <!-- Feature 4 -->
+          <div class="card">
+            <div class="hw-icon-wrapper">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg>
+            </div>
+            <h3 style="font-size: 1.125rem; font-weight: 600; color: var(--text-primary); margin-bottom: 8px;">Visual table & floor layout</h3>
+            <p style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.6;">
+              Color-coded floor plan shows live table states (Available, Running KOT, Bill Printed) at a single glance. Staff instantly see which tables are ready for new guests or awaiting bill settlement.
+            </p>
+          </div>
+
+          <!-- Feature 5 -->
+          <div class="card">
+            <div class="hw-icon-wrapper">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3h7v7H3z"/><path d="M14 3h7v7h-7z"/><path d="M14 14h7v7h-7z"/><path d="M3 14h7v7H3z"/></svg>
+            </div>
+            <h3 style="font-size: 1.125rem; font-weight: 600; color: var(--text-primary); margin-bottom: 8px;">Contactless dine-in QR menu</h3>
+            <p style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.6;">
+              Guests scan table standees, browse the live menu with dietary filters, and place orders directly. Automatically generates printable branded acrylic table standee posters in one click.
+            </p>
+          </div>
+
+          <!-- Feature 6 -->
+          <div class="card">
+            <div class="hw-icon-wrapper">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" x2="12" y1="20" y2="10"/><line x1="18" x2="18" y1="20" y2="4"/><line x1="6" x2="6" y1="20" y2="16"/></svg>
+            </div>
+            <h3 style="font-size: 1.125rem; font-weight: 600; color: var(--text-primary); margin-bottom: 8px;">Automated 2 AM Z-reports & GST</h3>
+            <p style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.6;">
+              At 02:00 AM daily rollover, shift data automatically locks into permanent audit records. GST splits, cash reconciliation, and UPI audit logs are preserved for a full year.
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==========================================================================
+         Section: Hardware Ecosystem
+         ========================================================================== -->
+    <section id="hardware" class="section" style="background: var(--bg-surface); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle);">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-eyebrow">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
+            Hardware freedom
+          </div>
+          <h2 class="section-title">Runs on the hardware you already own</h2>
+          <p class="section-desc">
+            No forced proprietary hardware contracts. FlowPOS runs on any standard Windows PC, touch POS terminal, Android tablet, or iPad.
+          </p>
+        </div>
+
+        <div class="hardware-grid">
+          <div class="hardware-card">
+            <div class="hw-icon-wrapper">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
+            </div>
+            <h3 class="hw-title">Billing terminals & PCs</h3>
+            <p class="hw-desc">Deploy as a standalone native Windows desktop app (<code class="mono" style="font-size:0.75rem;">.exe</code>) or modern browser PWA.</p>
+            <div class="hw-spec-tags">
+              <span class="hw-tag">Windows 10 / 11</span>
+              <span class="hw-tag">Posiflex Touch</span>
+              <span class="hw-tag">Sunmi T2</span>
+              <span class="hw-tag">iPads</span>
+              <span class="hw-tag">Android Tablets</span>
+            </div>
+          </div>
+
+          <div class="hardware-card">
+            <div class="hw-icon-wrapper">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect width="12" height="8" x="6" y="14"/></svg>
+            </div>
+            <h3 class="hw-title">Thermal printers</h3>
+            <p class="hw-desc">Direct support for standard 80mm and 58mm thermal receipt printers without vendor locks.</p>
+            <div class="hw-spec-tags">
+              <span class="hw-tag">Epson TM Series</span>
+              <span class="hw-tag">TVS RP-3200</span>
+              <span class="hw-tag">Rongta</span>
+              <span class="hw-tag">NGX</span>
+              <span class="hw-tag">Xprinter</span>
+            </div>
+          </div>
+
+          <div class="hardware-card">
+            <div class="hw-icon-wrapper">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/></svg>
+            </div>
+            <h3 class="hw-title">Peripherals & scanners</h3>
+            <p class="hw-desc">Plug-and-play integration with cash drawers, handheld barcode scanners, and customer displays.</p>
+            <div class="hw-spec-tags">
+              <span class="hw-tag">RJ11 Cash Drawers</span>
+              <span class="hw-tag">Honeywell Scanners</span>
+              <span class="hw-tag">Zebra</span>
+              <span class="hw-tag">Dual-Screen Displays</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==========================================================================
+         Section: Honest Comparison Table
+         ========================================================================== -->
+    <section id="comparison" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-eyebrow">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 16v1a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v1"/><path d="M18 8h4a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-4"/><circle cx="8" cy="12" r="2"/></svg>
+            System comparison
+          </div>
+          <h2 class="section-title">Built different from legacy POS software</h2>
+          <p class="section-desc">
+            Compare FlowPOS against old Windows ERP software and generic cloud tablet subscriptions.
+          </p>
+        </div>
+
+        <div class="comparison-table-wrapper">
+          <table class="comparison-table">
+            <thead>
+              <tr>
+                <th>Capability</th>
+                <th class="highlight-col" style="width: 32%;">FlowPOS Enterprise</th>
+                <th style="width: 25%;">Legacy Windows POS (Tally/ERP)</th>
+                <th style="width: 25%;">Generic Cloud Tablet Apps</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td class="feature-name">Broadband outage resilience</td>
+                <td class="highlight-cell">100% Zero-lockout local engine</td>
+                <td>Works offline but no cloud sync</td>
+                <td class="negative-cell">Freezes or locks out completely</td>
+              </tr>
+              <tr>
+                <td class="feature-name">Cashier input speed</td>
+                <td class="highlight-cell">&lt; 0.4s Keyboard shortcuts (F2/F4)</td>
+                <td>Keyboard shortcuts but complex menus</td>
+                <td class="negative-cell">Slow touchscreen tapping (20+ taps)</td>
+              </tr>
+              <tr>
+                <td class="feature-name">Thermal printing architecture</td>
+                <td class="highlight-cell">Headless binary ESC/POS (0.2s silent)</td>
+                <td>Windows spooler (requires driver setup)</td>
+                <td class="negative-cell">Annoying browser print popup boxes</td>
+              </tr>
+              <tr>
+                <td class="feature-name">Customer QR dine-in ordering</td>
+                <td class="highlight-cell">Built-in QR menu & standee generator</td>
+                <td class="negative-cell">Not supported</td>
+                <td>Expensive paid add-on module</td>
+              </tr>
+              <tr>
+                <td class="feature-name">Hardware freedom</td>
+                <td class="highlight-cell">Any PC, laptop, tablet, or printer</td>
+                <td>Locked to specific Windows desktop</td>
+                <td class="negative-cell">Forces proprietary expensive hardware</td>
+              </tr>
+              <tr>
+                <td class="feature-name">Order commission fees</td>
+                <td class="highlight-cell">0% (Keep 100% of revenue)</td>
+                <td>0% (High annual maintenance)</td>
+                <td class="negative-cell">2% to 5% commission cuts</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==========================================================================
+         Section: Transparent Pricing Plans
+         ========================================================================== -->
+    <section id="pricing" class="section" style="background: var(--bg-surface); border-top: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle);">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-eyebrow">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/></svg>
+            Predictable pricing
+          </div>
+          <h2 class="section-title">Transparent plans with zero commission cuts</h2>
+          <p class="section-desc">
+            We charge zero percent commission on your orders. Keep 100% of your restaurant revenue.
+          </p>
+        </div>
+
+        <div class="pricing-grid">
+          <!-- Tier 1 -->
+          <div class="pricing-card">
+            <div class="pricing-tier-name">Counter Starter</div>
+            <div class="pricing-tier-desc">Ideal for takeaway counters, bakeries, cafes, and quick-service outlets.</div>
+            <div class="pricing-amount">
+              <span class="price-currency">₹</span>
+              <span class="price-val">999</span>
+              <span class="price-period">/ month billed annually</span>
+            </div>
+            <ul class="pricing-features-list">
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>1 Cashier POS billing terminal</span>
+              </li>
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Full offline fallback architecture</span>
+              </li>
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Dynamic UPI QR & thermal KOT</span>
+              </li>
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Daily 2:00 AM Z-reports & GST</span>
+              </li>
+            </ul>
+            <button class="btn btn-secondary trigger-demo-modal" style="width: 100%;">Get started</button>
+          </div>
+
+          <!-- Tier 2 (Featured) -->
+          <div class="pricing-card featured">
+            <div class="pricing-featured-badge">Most popular for dine-in</div>
+            <div class="pricing-tier-name">Full-Service Pro</div>
+            <div class="pricing-tier-desc">Complete restaurant suite for busy dine-in venues and multi-station kitchens.</div>
+            <div class="pricing-amount">
+              <span class="price-currency">₹</span>
+              <span class="price-val">1,999</span>
+              <span class="price-period">/ month billed annually</span>
+            </div>
+            <ul class="pricing-features-list">
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Everything in Starter + up to 3 cashiers</span>
+              </li>
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Interactive floor & table flow management</span>
+              </li>
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Contactless QR menu + standee generator</span>
+              </li>
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Kitchen Display System (KDS) screen routing</span>
+              </li>
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Headless binary Windows spooler app (.exe)</span>
+              </li>
+            </ul>
+            <button class="btn btn-primary trigger-demo-modal" style="width: 100%;">Start 14-day free trial</button>
+          </div>
+
+          <!-- Tier 3 -->
+          <div class="pricing-card">
+            <div class="pricing-tier-name">Multi-Branch Fleet</div>
+            <div class="pricing-tier-desc">Designed for franchise restaurant chains and multi-outlet hospitality brands.</div>
+            <div class="pricing-amount">
+              <span class="price-currency">₹</span>
+              <span class="price-val">4,499</span>
+              <span class="price-period">/ month billed annually</span>
+            </div>
+            <ul class="pricing-features-list">
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Unlimited outlets & terminals</span>
+              </li>
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Centralized master management portal</span>
+              </li>
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Cross-branch sales & tax aggregation</span>
+              </li>
+              <li class="pricing-feature-item">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="20 6 9 17 4 12"/></svg>
+                <span>Dedicated priority WhatsApp support</span>
+              </li>
+            </ul>
+            <button class="btn btn-secondary trigger-demo-modal" style="width: 100%;">Contact enterprise sales</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==========================================================================
+         Section: Frequently Asked Questions
+         ========================================================================== -->
+    <section id="faq" class="section">
+      <div class="container">
+        <div class="section-header">
+          <div class="section-eyebrow">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><line x1="12" x2="12.01" y1="17" y2="17"/></svg>
+            Common questions
+          </div>
+          <h2 class="section-title">Everything you need to know about FlowPOS</h2>
+          <p class="section-desc">
+            Clear, straightforward answers about FlowPOS deployment, offline behavior, and hardware setup.
+          </p>
+        </div>
+
+        <div class="faq-grid">
+          <div class="faq-item open">
+            <button class="faq-question-btn" aria-expanded="true" aria-controls="faq-ans-1">
+              <span>What happens if the restaurant broadband goes down during peak dinner rush?</span>
+              <svg class="faq-toggle-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="faq-ans-1" class="faq-answer-panel" role="region">
+              FlowPOS operates with zero-lockout dual persistence. When internet connectivity drops, cashier billing does not stop or show an error modal. Orders are immediately committed locally using an in-process atomic file engine and thermal KOTs print without delay. As soon as connectivity is restored, the offline queue syncs back to MongoDB Atlas in the background.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-question-btn" aria-expanded="false" aria-controls="faq-ans-2">
+              <span>Do I need to buy expensive proprietary hardware from you?</span>
+              <svg class="faq-toggle-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="faq-ans-2" class="faq-answer-panel" role="region">
+              No. FlowPOS works with standard ESC/POS 80mm and 58mm thermal printers (Epson, TVS, Rongta, NGX, Xprinter) and runs on any modern Windows 10/11 PC, laptop, touch-screen POS machine, iPad, or Android tablet. We provide the native Windows desktop package (<code class="mono" style="font-size:0.75rem;">FlowPOS.exe</code>) ready for download.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-question-btn" aria-expanded="false" aria-controls="faq-ans-3">
+              <span>How does the dynamic UPI QR code work on thermal receipts?</span>
+              <svg class="faq-toggle-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="faq-ans-3" class="faq-answer-panel" role="region">
+              FlowPOS encodes your verified UPI VPA along with the exact invoice amount and bill number directly into the QR code printed at the bottom of the customer bill and on cashier displays. The customer scans using GPay, PhonePe, or Paytm—no manual typing of amounts, eliminating billing errors.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-question-btn" aria-expanded="false" aria-controls="faq-ans-4">
+              <span>Can kitchen staff see orders on a screen instead of paper prints?</span>
+              <svg class="faq-toggle-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="faq-ans-4" class="faq-answer-panel" role="region">
+              Yes. FlowPOS includes a dedicated real-time Kitchen Display System (KDS) route that can run on an inexpensive kitchen Android tablet or wall-mounted monitor with audio chimes for new incoming tickets and color-coded preparation timers.
+            </div>
+          </div>
+
+          <div class="faq-item">
+            <button class="faq-question-btn" aria-expanded="false" aria-controls="faq-ans-5">
+              <span>How long does onboarding and menu setup take?</span>
+              <svg class="faq-toggle-icon" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="6 9 12 15 18 9"/></svg>
+            </button>
+            <div id="faq-ans-5" class="faq-answer-panel" role="region">
+              You can be live within 15 minutes. Our onboarding tool imports your existing menu from spreadsheets, Excel, or PDF menus automatically, configures your printer IP or USB ports, and lets your staff practice with sample orders immediately.
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==========================================================================
+         Section: Bottom Call To Action Banner
+         ========================================================================== -->
+    <section class="section">
+      <div class="container">
+        <div class="cta-banner">
+          <div class="pill-badge" style="margin-bottom: 16px;">
+            <span class="live-indicator-dot"></span>
+            Ready to upgrade your billing counter?
+          </div>
+          <h2 class="cta-banner-title">Cut checkout lines and accelerate table turnover</h2>
+          <p class="cta-banner-subtitle">
+            Experience why busy restaurants trust FlowPOS during dinner rushes. Get a 15-minute walkthrough or test the system with your own menu today.
+          </p>
+          <div style="display: flex; gap: 14px; justify-content: center; flex-wrap: wrap;">
+            <button class="btn btn-primary btn-lg trigger-demo-modal">Book 15-minute demo</button>
+            <a href="https://wa.me/919999999999?text=Hi%2C%20I%20would%20like%20a%20demo%20of%20FlowPOS" target="_blank" rel="noopener noreferrer" class="btn btn-secondary btn-lg">
+              <span>Chat on WhatsApp</span>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==========================================================================
+       Site Footer
+       ========================================================================== -->
+  <footer class="site-footer">
+    <div class="container">
+      <div class="footer-top">
+        <div>
+          <div class="brand-wrapper" style="margin-bottom: 16px;">
+            <img src="assets/images/flowpos-logo.png" alt="FlowPOS logo" class="brand-logo-img">
+            <span class="brand-name">Flow<span>POS</span></span>
+          </div>
+          <p style="font-size: 0.875rem; color: var(--text-secondary); line-height: 1.6; max-width: 320px; margin-bottom: 16px;">
+            The aerodynamic restaurant POS and management platform engineered for speed, offline resilience, and zero checkout delays.
+          </p>
+          <div style="display: inline-flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 0.75rem; color: var(--accent-emerald);">
+            <span class="live-indicator-dot"></span>
+            All operational systems nominal (99.99%)
+          </div>
+        </div>
+
+        <div>
+          <div class="footer-col-title">Product</div>
+          <ul class="footer-links">
+            <li><a href="#problems" class="footer-link">Problems solved</a></li>
+            <li><a href="#features" class="footer-link">Keyboard POS terminal</a></li>
+            <li><a href="#features" class="footer-link">Offline engine</a></li>
+            <li><a href="#features" class="footer-link">Table floor plan</a></li>
+            <li><a href="#hardware" class="footer-link">ESC/POS thermal spooler</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <div class="footer-col-title">Operations</div>
+          <ul class="footer-links">
+            <li><a href="#comparison" class="footer-link">System comparison</a></li>
+            <li><a href="#pricing" class="footer-link">Transparent pricing</a></li>
+            <li><a href="#hardware" class="footer-link">Hardware compatibility</a></li>
+            <li><a href="#faq" class="footer-link">Frequently asked questions</a></li>
+          </ul>
+        </div>
+
+        <div>
+          <div class="footer-col-title">Direct Contact</div>
+          <ul class="footer-links">
+            <li><span style="font-size: 0.875rem; color: var(--text-secondary);">Direct WhatsApp desk:</span></li>
+            <li><a href="https://wa.me/919999999999?text=Hi%2C%20I%20would%20like%20a%20demo%20of%20FlowPOS" target="_blank" rel="noopener noreferrer" class="footer-link" style="color: var(--accent-gold); font-weight: 500;">+91 (Direct Restaurant Desk)</a></li>
+            <li><span style="font-size: 0.875rem; color: var(--text-secondary); margin-top: 8px; display: block;">Architected & developed by:</span></li>
+            <li><span style="font-size: 0.875rem; font-weight: 600; color: var(--text-primary);">Mohidul Haque</span></li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="footer-bottom">
+        <div>&copy; 2026 FlowPOS Enterprise. All rights reserved.</div>
+        <div style="display: flex; gap: 20px;">
+          <a href="#" class="footer-link">Privacy policy</a>
+          <a href="#" class="footer-link">Terms of service</a>
+          <a href="#" class="footer-link">Security whitepaper</a>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ==========================================================================
+       Modal: Book 15-Minute Demo
+       ========================================================================== -->
+  <div id="demo-modal" class="modal-overlay" role="dialog" aria-modal="true" aria-labelledby="demo-modal-title">
+    <div class="modal-card">
+      <button class="modal-close-btn" aria-label="Close dialog">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" x2="6" y1="6" y2="18"/><line x1="6" x2="18" y1="6" y2="18"/></svg>
+      </button>
+
+      <div class="pill-badge" style="margin-bottom: 12px;">15-minute setup</div>
+      <h3 id="demo-modal-title" class="modal-title">Schedule a guided walkthrough</h3>
+      <p class="modal-desc">See FlowPOS live on your own hardware or test our offline resilience test suite with your menu.</p>
+
+      <form id="demo-request-form">
+        <div class="form-group">
+          <label for="demo-rest-name" class="form-label">Restaurant or brand name</label>
+          <input type="text" id="demo-rest-name" class="form-input" placeholder="e.g. Thalappakattu Grand / Cafe Spice" autocomplete="organization" required>
+        </div>
+
+        <div class="form-group">
+          <label for="demo-phone" class="form-label">WhatsApp or phone number</label>
+          <input type="tel" id="demo-phone" class="form-input" placeholder="+91 98765 43210" autocomplete="tel" required>
+        </div>
+
+        <div class="form-group">
+          <label for="demo-outlets" class="form-label">Number of outlets</label>
+          <select id="demo-outlets" class="form-input" style="background: var(--bg-card);">
+            <option value="1">1 Outlet (Single counter or dine-in)</option>
+            <option value="2-5">2 to 5 Outlets</option>
+            <option value="5+">6+ Multi-branch chain</option>
+          </select>
+        </div>
+
+        <button type="submit" class="btn btn-primary" style="width: 100%; margin-top: 8px;">Schedule onboarding call</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Interactive Scripts -->
+  <script src="scripts/main.js"></script>
+</body>
+</html>

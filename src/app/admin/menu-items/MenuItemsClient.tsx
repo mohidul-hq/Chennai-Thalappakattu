@@ -1,10 +1,11 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Plus, Search, Filter, Edit, Trash2, UtensilsCrossed, Flame, WifiOff } from 'lucide-react';
+import { Plus, Search, Trash2, UtensilsCrossed, Flame, Edit, X, Upload, Image as ImageIcon, Check, ChevronDown } from 'lucide-react';
 import Image from 'next/image';
 import { addItem, updateMenuItem, deleteItem, uploadImage } from '@/app/actions';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
+import { isTandoorItem } from '@/lib/printer/kitchenRouting';
 
 const shimmer = (w: number, h: number) => `
 <svg width="${w}" height="${h}" version="1.1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
@@ -27,6 +28,29 @@ const toBase64 = (str: string) =>
 
 const shimmerDataUrl = `data:image/svg+xml;base64,${toBase64(shimmer(400, 300))}`;
 
+function generateDishInitials(name: string): string {
+  let str = (name || '').trim();
+  const halfMatch = /\(Half\)/i.test(str);
+  const personMatch = str.match(/\((\d+)\s*Persons?\)/i);
+  const khuskaMatch = /\(Khuska\)/i.test(str);
+  str = str.replace(/\(.*?\)/g, '').trim();
+  str = str.replace(/[^a-zA-Z0-9\s\-]/g, ' ');
+  const words = str.split(/[\s\-]+/).filter(Boolean);
+  const codeParts = words.map(w => {
+    if (/^\d+$/.test(w)) return w;
+    const digitMatch = w.match(/^(\d+)(.*)/);
+    if (digitMatch) {
+      return digitMatch[1] + (digitMatch[2] ? digitMatch[2][0].toLowerCase() : '');
+    }
+    return w[0].toLowerCase();
+  });
+  let code = codeParts.join('');
+  if (personMatch) code += personMatch[1];
+  else if (halfMatch) code += 'h';
+  else if (khuskaMatch) code += 'k';
+  return code;
+}
+
 export default function MenuItemsClient({ initialItems, categories }: { initialItems: any[], categories: any[] }) {
   const [items, setItems] = useState<any[]>(() => {
     if (Array.isArray(initialItems) && initialItems.length > 0) return initialItems;
@@ -45,6 +69,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
       }
     }
   }, [initialItems, categories]);
+
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<any>(null);
   const [isUploading, setIsUploading] = useState(false);
@@ -52,40 +77,66 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   
   // Form State
   const [name, setName] = useState('');
+  const [code, setCode] = useState('');
   const [categoryId, setCategoryId] = useState(categories[0]?.id || 1);
   const [price, setPrice] = useState('');
+  const [kitchen, setKitchen] = useState('');
   const [dietary, setDietary] = useState('Veg');
   const [status, setStatus] = useState('Available');
   const [image, setImage] = useState('');
   const [description, setDescription] = useState('');
   const [isSpecial, setIsSpecial] = useState(false);
   const [isPopular, setIsPopular] = useState(false);
+  const [onlineOrdering, setOnlineOrdering] = useState(true);
+  const [swiggyPartner, setSwiggyPartner] = useState(true);
+  const [prepTime, setPrepTime] = useState('15 min');
+  const [availableDays, setAvailableDays] = useState<Record<string, boolean>>({
+    Mon: true, Tue: true, Wed: true, Thu: true, Fri: true, Sat: true, Sun: true,
+  });
+  const [modifiers, setModifiers] = useState<Record<string, boolean>>({
+    'Extra spicy': false, 'Add onion': false, 'Add cheese': false,
+  });
+  const [savedConfirmation, setSavedConfirmation] = useState(false);
 
   const openAddModal = () => {
     setEditingItem(null);
     setName('');
+    setCode('');
     setCategoryId(categories[0]?.id || 1);
     setPrice('');
+    setKitchen('');
     setDietary('Veg');
     setStatus('Available');
     setImage('');
     setDescription('');
     setIsSpecial(false);
     setIsPopular(false);
+    setOnlineOrdering(true);
+    setSwiggyPartner(true);
+    setPrepTime('15 min');
+    setAvailableDays({ Mon: true, Tue: true, Wed: true, Thu: true, Fri: true, Sat: true, Sun: true });
+    setModifiers({ 'Extra spicy': false, 'Add onion': false, 'Add cheese': false });
     setIsModalOpen(true);
   };
 
   const openEditModal = (item: any) => {
     setEditingItem(item);
     setName(item.name || '');
+    setCode(item.code ? String(item.code) : String(item.id || ''));
     setCategoryId(item.categoryId || categories[0]?.id || 1);
     setPrice(item.price ? item.price.toString() : '');
+    setKitchen(item.kitchen || '');
     setDietary(item.dietary || 'Veg');
     setStatus(item.status || 'Available');
     setImage(item.image || '');
     setDescription(item.description || '');
     setIsSpecial(item.isSpecial || false);
     setIsPopular(item.isPopular || false);
+    setOnlineOrdering(true);
+    setSwiggyPartner(true);
+    setPrepTime('15 min');
+    setAvailableDays({ Mon: true, Tue: true, Wed: true, Thu: true, Fri: true, Sat: true, Sun: true });
+    setModifiers({ 'Extra spicy': false, 'Add onion': false, 'Add cheese': false });
     setIsModalOpen(true);
   };
 
@@ -97,6 +148,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     try {
       const payload = {
         name,
+        code: code.trim() || undefined,
         categoryId: Number(categoryId),
         price: Number(price),
         dietary,
@@ -105,6 +157,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
         description,
         isSpecial,
         isPopular,
+        kitchen: kitchen || undefined,
       };
 
       if (editingItem) {
@@ -112,11 +165,13 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
         setItems(items.map(i => i.id === editingItem.id ? { ...i, ...payload } : i));
       } else {
         const newId = items.length > 0 ? Math.max(...items.map(i => i.id)) + 1 : 1;
-        const newItem = { id: newId, ...payload };
+        const newItem = { id: newId, ...payload, code: code.trim() || String(newId) };
         await addItem(payload);
         setItems([...items, newItem]);
       }
       setIsModalOpen(false);
+      setSavedConfirmation(true);
+      window.setTimeout(() => setSavedConfirmation(false), 2400);
     } catch (err: any) {
       alert("Error saving item: " + (err.message || 'Unknown error'));
       console.error(err);
@@ -124,6 +179,19 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
       setIsSaving(false);
     }
   };
+
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const handleKeyboard = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setIsModalOpen(false);
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
+        event.preventDefault();
+        void handleSave(event as unknown as React.FormEvent);
+      }
+    };
+    window.addEventListener('keydown', handleKeyboard);
+    return () => window.removeEventListener('keydown', handleKeyboard);
+  }, [isModalOpen, name, code, categoryId, price, dietary, status, image, description, isSpecial, isPopular]);
 
   const handleDelete = async (id: number) => {
     if (confirm('Are you sure you want to delete this item?')) {
@@ -214,7 +282,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
               )}
               {item.status === 'Unavailable' && (
                 <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center">
-                  <span className="bg-rose-500 text-white px-3 py-1 rounded-full text-xs font-black tracking-wide shadow-sm">
+                  <span className="bg-rose-500 text-white px-3 py-1 rounded-full text-xs font-semibold shadow-sm">
                     Out of Stock
                   </span>
                 </div>
@@ -222,12 +290,12 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
               {/* Dietary & Popular Pill Top Right */}
               <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
                 {item.isPopular && (
-                  <span className="px-2 py-0.5 rounded-md text-[10px] font-black uppercase shadow-xs flex items-center gap-1 backdrop-blur-md bg-orange-950/80 text-orange-300 border border-orange-500/40">
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-medium shadow-xs flex items-center gap-1 backdrop-blur-md bg-orange-950/80 text-orange-300 border border-orange-500/40">
                     <Flame className="w-3 h-3 text-orange-400 fill-orange-400" />
                     Popular
                   </span>
                 )}
-                <span className={`px-2 py-0.5 rounded-md text-[10px] font-black uppercase shadow-xs flex items-center gap-1 backdrop-blur-md ${
+                <span className={`px-2 py-0.5 rounded-md text-[10px] font-medium shadow-xs flex items-center gap-1 backdrop-blur-md ${
                   item.dietary === 'Veg' 
                     ? 'bg-emerald-950/80 text-emerald-300 border border-emerald-500/40' 
                     : 'bg-rose-950/80 text-rose-300 border border-rose-500/40'
@@ -240,7 +308,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
 
             <div className="p-4 flex flex-col flex-1">
               <div className="flex items-start justify-between gap-2">
-                <h3 className="font-extrabold text-base leading-snug flex items-center gap-1.5 text-foreground">
+                <h3 className="font-semibold text-base leading-snug flex items-center gap-1.5 text-foreground">
                   <span className="truncate">{item.name}</span>
                   {item.isSpecial && (
                     <span className="text-amber-500 shrink-0" title="Today's Special">
@@ -250,15 +318,28 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                     </span>
                   )}
                 </h3>
-                <span className="font-black font-mono text-base text-foreground shrink-0">
+                <span className="font-semibold font-mono tabular-nums text-base text-foreground shrink-0">
                   ₹{item.price}
                 </span>
               </div>
 
               <div className="flex items-center gap-2 mt-2">
-                <span className="bg-muted text-muted-foreground text-[10px] px-2 py-0.5 rounded-md font-bold uppercase tracking-wider border border-border/60">
+                <span className="bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] px-2 py-0.5 rounded-md font-mono font-medium border border-blue-500/20">
+                  #{item.code || item.id}
+                </span>
+                <span className="bg-muted text-muted-foreground text-[10px] px-2 py-0.5 rounded-md font-medium border border-border/60">
                   {getCategoryName(item.categoryId)}
                 </span>
+                {isTandoorItem({ ...item, categoryName: getCategoryName(item.categoryId) }) ? (
+                  <span className="bg-orange-500/10 text-orange-600 dark:text-orange-400 text-[10px] px-2 py-0.5 rounded-md font-medium border border-orange-500/20 flex items-center gap-1">
+                    <Flame className="w-2.5 h-2.5 fill-current" />
+                    Tandoor
+                  </span>
+                ) : (
+                  <span className="bg-amber-500/10 text-amber-700 dark:text-amber-300 text-[10px] px-2 py-0.5 rounded-md font-medium border border-amber-500/20">
+                    Normal
+                  </span>
+                )}
                 {item.description && (
                   <p className="text-[11px] text-muted-foreground truncate max-w-[150px]">
                     {item.description}
@@ -317,106 +398,251 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
         ))}
       </div>
 
-      {/* Modal */}
+      {savedConfirmation && (
+        <div className="fixed right-5 top-5 z-[60] flex items-center gap-2 rounded-lg bg-emerald-600 px-4 py-3 text-sm font-semibold text-white shadow-lg">
+          <Check className="h-4 w-4" /> Changes saved
+        </div>
+      )}
+
       {isModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-3 sm:p-4">
-          <div className="bg-card w-full max-w-lg rounded-2xl shadow-2xl border border-border overflow-hidden flex flex-col max-h-[90dvh] animate-in zoom-in-95 duration-150">
-            <div className="px-5 py-4 border-b border-border flex justify-between items-center bg-muted/30 shrink-0">
-              <h2 className="text-base font-black text-foreground">{editingItem ? 'Edit Item' : 'Add New Item'}</h2>
-              <button onClick={() => setIsModalOpen(false)} className="text-muted-foreground hover:text-foreground text-xl cursor-pointer p-1 rounded-md leading-none">&times;</button>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-[fadeIn_0.15s_ease-out]">
+          <div 
+            className="fixed inset-0" 
+            onClick={() => setIsModalOpen(false)} 
+          />
+          <form 
+            onSubmit={handleSave} 
+            className="relative w-full max-w-[540px] bg-white dark:bg-card rounded-2xl sm:rounded-3xl shadow-2xl border border-slate-100 dark:border-border overflow-hidden flex flex-col my-auto max-h-[92vh] z-10 animate-[scaleIn_0.15s_ease-out]"
+          >
+            {/* Modal Header */}
+            <div className="px-6 pt-6 pb-2 sm:px-7 sm:pt-7 sm:pb-3 flex items-center justify-between shrink-0">
+              <h2 className="text-lg font-semibold text-slate-900 dark:text-foreground tracking-tight">
+                {editingItem ? 'Edit Item' : 'Add Item'}
+              </h2>
+              <button 
+                type="button" 
+                onClick={() => setIsModalOpen(false)} 
+                className="text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-muted transition-colors cursor-pointer" 
+                aria-label="Close"
+              >
+                <X className="w-5 h-5" />
+              </button>
             </div>
-            <form onSubmit={handleSave} className="flex-1 overflow-y-auto p-5 sm:p-6 flex flex-col gap-4">
-              <div className="grid gap-1.5">
-                <label className="text-xs font-bold text-foreground">Name</label>
-                <input required value={name} onChange={e => setName(e.target.value)} type="text" className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs" />
-              </div>
-              
-              <div className="grid grid-cols-2 gap-3 sm:gap-4">
-                <div className="grid gap-1.5">
-                  <label className="text-xs font-bold text-foreground">Price (₹)</label>
-                  <input required value={price} onChange={e => setPrice(e.target.value)} type="number" className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs" />
+
+            {/* Scrollable Form Body */}
+            <div className="px-6 sm:px-7 py-3 overflow-y-auto space-y-4">
+              {/* Row 1: Dish Name & Dish Code */}
+              <div className="grid grid-cols-1 sm:grid-cols-[1.4fr_1fr] gap-3.5 sm:gap-4">
+                <div>
+                  <label className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground block mb-1.5">
+                    Dish Name
+                  </label>
+                  <input 
+                    required 
+                    value={name} 
+                    onChange={e => {
+                      const newName = e.target.value;
+                      setName(newName);
+                      if (!editingItem && (!code || code === generateDishInitials(name))) {
+                        setCode(generateDishInitials(newName));
+                      }
+                    }} 
+                    placeholder="Dish Name" 
+                    className="w-full rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-background px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-foreground placeholder:text-muted-foreground/50 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs" 
+                  />
                 </div>
-                <div className="grid gap-1.5">
-                  <label className="text-xs font-bold text-foreground">Category</label>
-                  <select value={categoryId} onChange={e => setCategoryId(Number(e.target.value))} className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs cursor-pointer">
+                <div>
+                  <label className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground block mb-1.5">
+                    Dish Code
+                  </label>
+                  <input 
+                    value={code} 
+                    onChange={e => setCode(e.target.value.toLowerCase())} 
+                    placeholder="e.g. bc" 
+                    className="w-full rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-background px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-foreground placeholder:text-muted-foreground/50 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs" 
+                  />
+                </div>
+              </div>
+
+              {/* Row 2: Price (₹) & Category */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+                <div>
+                  <label className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground block mb-1.5">
+                    Price (₹)
+                  </label>
+                  <input 
+                    required 
+                    type="number" 
+                    min="0" 
+                    step="any"
+                    value={price} 
+                    onChange={e => setPrice(e.target.value)} 
+                    placeholder="190" 
+                    className="w-full rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-background px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-foreground placeholder:text-muted-foreground/50 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs" 
+                  />
+                </div>
+                <div>
+                  <label className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground block mb-1.5">
+                    Category
+                  </label>
+                  <select 
+                    value={categoryId} 
+                    onChange={e => setCategoryId(Number(e.target.value))} 
+                    className="w-full rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-background px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs cursor-pointer"
+                  >
                     {categories.map(c => (
-                      <option key={c.id} value={c.id}>{c.name}</option>
+                      <option key={c.id} value={c.id}>
+                        {c.name.toUpperCase()}
+                      </option>
                     ))}
                   </select>
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3 sm:gap-4">
-                <div className="grid gap-1.5">
-                  <label className="text-xs font-bold text-foreground">Dietary</label>
-                  <select value={dietary} onChange={e => setDietary(e.target.value)} className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs cursor-pointer">
-                    <option>Veg</option>
-                    <option>Non-Veg</option>
+              {/* Row 3: Dietary & Status */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-4">
+                <div>
+                  <label className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground block mb-1.5">
+                    Dietary
+                  </label>
+                  <select 
+                    value={dietary} 
+                    onChange={e => setDietary(e.target.value)} 
+                    className="w-full rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-background px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-foreground outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs cursor-pointer"
+                  >
+                    <option value="Non-Veg">Non-Veg</option>
+                    <option value="Veg">Veg</option>
                   </select>
                 </div>
-                <div className="grid gap-1.5">
-                  <label className="text-xs font-bold text-foreground">Status</label>
-                  <select value={status} onChange={e => setStatus(e.target.value)} className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs cursor-pointer">
-                    <option>Available</option>
-                    <option>Unavailable</option>
+                <div>
+                  <label className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground block mb-1.5">
+                    Status
+                  </label>
+                  <select 
+                    value={status} 
+                    onChange={e => setStatus(e.target.value)} 
+                    className="w-full rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-background px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-foreground outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs cursor-pointer"
+                  >
+                    <option value="Available">Available</option>
+                    <option value="Unavailable">Unavailable</option>
                   </select>
                 </div>
               </div>
 
-              <div className="grid gap-1.5">
-                <label className="text-xs font-bold text-foreground">Image URL</label>
-                <div className="flex gap-2">
-                  <input value={image} onChange={e => setImage(e.target.value)} type="text" placeholder="https://..." className="flex-1 border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-semibold outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 shadow-2xs placeholder:text-muted-foreground" />
-                  <label className={`flex items-center justify-center px-3.5 border border-border rounded-xl text-xs font-bold cursor-pointer hover:bg-muted transition-colors shrink-0 shadow-2xs ${isUploading ? 'opacity-50 pointer-events-none' : ''}`}>
-                    {isUploading ? 'Uploading...' : 'Upload'}
+              {/* Row 3.5: Kitchen Station */}
+              <div>
+                <label className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground block mb-1.5">
+                  Kitchen Station
+                </label>
+                <select 
+                  value={kitchen} 
+                  onChange={e => setKitchen(e.target.value)} 
+                  className="w-full rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-background px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-foreground outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs cursor-pointer"
+                >
+                  <option value="">Auto-Detect (Normal / Tandoor)</option>
+                  <option value="Normal">Normal Kitchen (Curries, Rice, Chinese)</option>
+                  <option value="Tandoor">Tandoor Kitchen (Tandoori, Breads, Kebabs)</option>
+                </select>
+              </div>
+
+              {/* Row 4: Image URL with inline Upload button */}
+              <div>
+                <label className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground block mb-1.5">
+                  Image URL
+                </label>
+                <div className="flex items-center gap-2.5">
+                  <input 
+                    type="text"
+                    value={image} 
+                    onChange={e => setImage(e.target.value)} 
+                    placeholder="https://..." 
+                    className="flex-1 min-w-0 rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-background px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-foreground placeholder:text-muted-foreground/50 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs" 
+                  />
+                  <label className={`shrink-0 flex items-center justify-center px-5 py-2.5 rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-muted/40 hover:bg-slate-50 dark:hover:bg-muted text-slate-900 dark:text-foreground font-bold text-xs sm:text-sm cursor-pointer transition-colors shadow-2xs ${isUploading ? 'opacity-50 pointer-events-none' : ''}`}>
                     <input 
                       type="file" 
                       accept="image/*" 
                       className="hidden" 
-                      onChange={async (e) => {
+                      onChange={async e => {
                         const file = e.target.files?.[0];
-                        if (file) {
-                          setIsUploading(true);
-                          const formData = new FormData();
-                          formData.append('file', file);
-                          try {
-                            const url = await uploadImage(formData);
-                            setImage(url);
-                          } catch (err) {
-                            alert('Failed to upload image');
-                          }
+                        if (!file) return;
+                        setIsUploading(true);
+                        const formData = new FormData();
+                        formData.append('file', file);
+                        try {
+                          const url = await uploadImage(formData);
+                          setImage(url);
+                        } catch {
+                          alert('Failed to upload image');
+                        } finally {
                           setIsUploading(false);
                         }
-                      }}
+                      }} 
                     />
+                    <span>{isUploading ? 'Uploading...' : 'Upload'}</span>
                   </label>
                 </div>
               </div>
 
-              <div className="grid gap-1.5">
-                <label className="text-xs font-bold text-foreground">Description</label>
-                <textarea value={description} onChange={e => setDescription(e.target.value)} rows={3} className="border border-border rounded-xl px-3 py-2 bg-background text-foreground text-xs font-medium outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 resize-none placeholder:text-muted-foreground shadow-2xs" />
+              {/* Row 5: Description */}
+              <div>
+                <label className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground block mb-1.5">
+                  Description
+                </label>
+                <textarea 
+                  rows={3} 
+                  value={description} 
+                  onChange={e => setDescription(e.target.value)} 
+                  placeholder="A savoury restaurant favourite prepared with aromatic seasoning for a satisfying and flavourful meal." 
+                  className="w-full resize-none rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-background px-3.5 sm:px-4 py-2.5 text-xs sm:text-sm font-medium text-slate-900 dark:text-foreground placeholder:text-muted-foreground/50 outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600 transition-all shadow-2xs leading-relaxed" 
+                />
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 py-1">
-                <div className="flex items-center gap-2.5">
-                  <input type="checkbox" id="isSpecial" checked={isSpecial} onChange={e => setIsSpecial(e.target.checked)} className="w-4 h-4 accent-amber-500 rounded" />
-                  <label htmlFor="isSpecial" className="text-xs font-bold cursor-pointer text-foreground">Mark as "Today's Special"</label>
-                </div>
-                <div className="flex items-center gap-2.5">
-                  <input type="checkbox" id="isPopular" checked={isPopular} onChange={e => setIsPopular(e.target.checked)} className="w-4 h-4 accent-orange-500 rounded" />
-                  <label htmlFor="isPopular" className="text-xs font-bold cursor-pointer text-foreground">Mark as "Popular Dish" (Top 10)</label>
-                </div>
+              {/* Row 6: Checkboxes */}
+              <div className="flex flex-wrap items-center gap-6 pt-1">
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input 
+                    type="checkbox" 
+                    checked={isSpecial} 
+                    onChange={e => setIsSpecial(e.target.checked)} 
+                    className="h-4.5 w-4.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" 
+                  />
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground">
+                    Mark as &quot;Today&apos;s Special&quot;
+                  </span>
+                </label>
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input 
+                    type="checkbox" 
+                    checked={isPopular} 
+                    onChange={e => setIsPopular(e.target.checked)} 
+                    className="h-4.5 w-4.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" 
+                  />
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground">
+                    Mark as &quot;Popular Dish&quot; (Top 10)
+                  </span>
+                </label>
               </div>
+            </div>
 
-              <div className="pt-3 border-t border-border mt-auto flex justify-end gap-2.5 shrink-0">
-                <button type="button" onClick={() => setIsModalOpen(false)} disabled={isSaving} className="px-4 py-2 border border-border rounded-xl text-xs font-bold hover:bg-muted disabled:opacity-50 cursor-pointer">Cancel</button>
-                <button type="submit" disabled={isSaving} className="px-4 py-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl text-xs font-black shadow-sm disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer transition-all active:scale-95">
-                  {isSaving ? 'Saving...' : 'Save Item'}
-                </button>
-              </div>
-            </form>
-          </div>
+            {/* Modal Footer Buttons */}
+            <div className="px-6 sm:px-7 pt-4 pb-6 sm:pb-7 flex items-center justify-end gap-3 shrink-0">
+              <button 
+                type="button" 
+                onClick={() => setIsModalOpen(false)} 
+                className="px-6 py-2.5 rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-muted/40 hover:bg-slate-50 dark:hover:bg-muted text-slate-900 dark:text-foreground font-bold text-xs sm:text-sm transition-colors cursor-pointer shadow-2xs"
+              >
+                Cancel
+              </button>
+              <button 
+                type="submit" 
+                disabled={isSaving} 
+                className="px-6 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs sm:text-sm shadow-md transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {isSaving ? 'Saving...' : 'Save Item'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
     </div>

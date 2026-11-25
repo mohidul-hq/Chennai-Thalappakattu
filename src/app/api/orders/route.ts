@@ -109,8 +109,22 @@ export async function POST(req: NextRequest) {
     if (orderData.tableNumber) {
       orderData.tableNumber = String(orderData.tableNumber).slice(0, 50).replace(/[<>'"]/g, '').trim();
     }
-    if (orderData.customerName) {
-      orderData.customerName = String(orderData.customerName).slice(0, 60).replace(/[<>'"]/g, '').trim();
+
+    // Security: Mandatory & strictly sanitized customer name for table QR / public orders
+    const rawCustomerName = String(orderData.customerName || '').replace(/[^a-zA-Z0-9\s.'-]/g, '').slice(0, 30).trim();
+    if (!isAdmin) {
+      if (!rawCustomerName || rawCustomerName.length < 2) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Customer name is required (minimum 2 characters, letters and numbers only) so staff can identify your table and bill.',
+          },
+          { status: 400 }
+        );
+      }
+      orderData.customerName = rawCustomerName;
+    } else {
+      orderData.customerName = rawCustomerName || 'Guest';
     }
 
     const result = await placeOrderCore(orderData, idempotencyKey, isAdmin, deviceId);

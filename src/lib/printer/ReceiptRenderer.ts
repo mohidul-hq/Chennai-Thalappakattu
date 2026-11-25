@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import { POSOrder, KOTBatch, DailySalesReport, PaperWidth, PrinterConfig } from './types';
+import { RESTAURANT_LOGO_THERMAL_BASE64, RESTAURANT_LOGO_THERMAL_URL } from '@/lib/restaurantLogo';
 
 function escapeHtml(unsafe: any): string {
   if (unsafe === null || unsafe === undefined) return '';
@@ -28,8 +29,8 @@ export class ReceiptRenderer {
       )}&am=${amount.toFixed(2)}&cu=INR&tn=${encodeURIComponent(`Order-${orderId}`)}`;
 
       return await QRCode.toDataURL(upiUrl, {
-        width: 130,
-        margin: 1,
+        width: 360,
+        margin: 2,
         errorCorrectionLevel: 'M',
         color: {
           dark: '#000000',
@@ -46,25 +47,31 @@ export class ReceiptRenderer {
    * Renders HTML for Kitchen Order Ticket (KOT).
    */
   static renderKOTHtml(kot: KOTBatch, isDuplicate = false, paperWidth: PaperWidth = '80mm'): string {
+    const is58mm = paperWidth === '58mm';
     const isRunning = kot.type === 'RUNNING' || kot.batchNumber > 1 || Boolean(kot.isAddon);
     const isCancel = kot.type === 'CANCEL';
+    const isTakeaway = String(kot.tableNumber || '').toLowerCase().includes('takeaway') || Boolean(kot.tokenNumber);
 
     const itemRows = kot.items
       .map(
         item => `
-        <tr style="border-bottom: 1px dashed #999;">
-          <td style="width: 32%; vertical-align: middle; padding: 5px 0;">
-            <span style="display: inline-block; font-size: 1.35em; font-weight: 900; border: 2px solid #000; padding: 2px 8px; border-radius: 4px; font-family: monospace; letter-spacing: 0.5px;">
+        <tr style="border-bottom: 1px dashed #000000;">
+          <td style="width: 22%; vertical-align: middle; padding: 3px 0; text-align: center;">
+            <span style="display: inline-block; font-size: ${is58mm ? '13px' : '15px'}; font-weight: 900; border: 1.5px solid #000000; color: #000000; padding: 1px 4px; border-radius: 3px; font-variant-numeric: tabular-nums; line-height: 1.1; min-width: 26px; text-align: center;">
               ${escapeHtml(item.quantity)}×
             </span>
           </td>
-          <td style="width: 68%; font-weight: 800; font-size: 1.1em; vertical-align: middle; padding: 5px 0;">
-            ${escapeHtml(item.name)}
-            ${
-              item.notes
-                ? `<div style="font-weight: 600; font-size: 0.85em; font-style: italic; margin-top: 2px; color: #333;">* Note: ${escapeHtml(item.notes)}</div>`
-                : ''
-            }
+          <td style="width: 78%; vertical-align: middle; padding: 3px 0 3px 6px; color: #000000;">
+            <div style="font-size: ${is58mm ? '12px' : '13.5px'}; font-weight: 900; line-height: 1.2; word-break: break-word;">
+              ${escapeHtml(item.name)}
+              ${(item.isPromoFree || String(item.name || '').includes('(FREE PROMO)')) ? `<span style="display: inline-block; font-size: ${is58mm ? '9px' : '10px'}; font-weight: 900; background: #000000; color: #ffffff; padding: 1px 4px; border-radius: 2px; margin-left: 4px; vertical-align: middle;">★ FREE OFFER</span>` : ''}
+            </div>
+            ${item.notes
+            ? `<div style="font-weight: 800; font-size: ${is58mm ? '9px' : '10px'}; margin-top: 1.5px; padding: 1px 4px; border: 1px solid #000000; border-radius: 2px; display: inline-block; background: #ffffff;">
+                    NOTE: ${escapeHtml(item.notes)}
+                  </div>`
+            : ''
+          }
           </td>
         </tr>
       `
@@ -75,43 +82,66 @@ export class ReceiptRenderer {
     const dateStr = new Date(kot.timestamp).toLocaleDateString();
 
     return `
-      <div class="kot-receipt">
-        ${isDuplicate ? '<div class="center bold" style="font-size: 1.1em; margin-bottom: 4px;">*** DUPLICATE KOT ***</div>' : ''}
-        
-        <div class="center bold double-size" style="${isRunning ? 'background: #000; color: #fff; padding: 4px 6px; border-radius: 4px;' : ''}">
-          ${isCancel ? '*** CANCELLED KOT ***' : isRunning ? `*** ADD-ON KOT (ROUND #${escapeHtml(kot.batchNumber)}) ***` : `KITCHEN TICKET #${escapeHtml(kot.batchNumber)}`}
+      <div class="kot-receipt" style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing: antialiased; color: #000000; line-height: 1.25; padding: 0 2px; box-sizing: border-box;">
+        ${kot.isCatchUp || (kot.elapsedMinutes && kot.elapsedMinutes >= 3) ? `
+        <div style="border: 1.5px solid #000000; border-radius: 3px; padding: 2px 4px; margin-bottom: 3px; font-weight: 900; background: #ffffff; text-align: center; font-size: ${is58mm ? '9px' : '10px'}; line-height: 1.2;">
+          *** OFFLINE CATCH-UP (${kot.elapsedMinutes || Math.max(1, Math.round((Date.now() - kot.timestamp) / 60000))}M AGO) - VERIFY BEFORE COOKING ***
+        </div>` : ''}
+        ${isDuplicate ? `<div class="center bold" style="font-size: ${is58mm ? '11px' : '12px'}; margin-bottom: 2px; letter-spacing: 0.5px;">*** DUPLICATE KOT ***</div>` : ''}
+        ${kot.kitchenStation === 'Tandoor' ? `
+        <div class="center bold" style="background: #000000; color: #ffffff; padding: 2px 4px; border-radius: 3px; margin-bottom: 3px; font-size: ${is58mm ? '11px' : '12.5px'}; letter-spacing: 1px; text-transform: uppercase;">
+          *** TANDOOR KITCHEN ***
+        </div>
+        ` : kot.kitchenStation === 'Normal' ? `
+        <div class="center bold" style="background: #000000; color: #ffffff; padding: 2px 4px; border-radius: 3px; margin-bottom: 3px; font-size: ${is58mm ? '11px' : '12.5px'}; letter-spacing: 1px; text-transform: uppercase;">
+          *** NORMAL KITCHEN ***
+        </div>
+        ` : ''}
+        <div class="center bold" style="font-size: ${is58mm ? '13px' : '14.5px'}; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase; margin: 2px 0; ${isRunning ? 'background: #000000; color: #ffffff; padding: 2px 4px; border-radius: 3px;' : ''}">
+          ${isCancel ? '*** CANCELLED KOT ***' : isRunning ? `ADD-ON KOT (ROUND #${escapeHtml(String(kot.batchNumber))})` : `KITCHEN TICKET #${escapeHtml(String(kot.batchNumber))}`}
         </div>
         
         ${isRunning ? `
-        <div class="center bold" style="font-size: 0.95em; margin: 4px 0 2px 0; color: #111;">
-          * MERGED ITEMS FOR TABLE ${escapeHtml(kot.tableNumber)} *
-        </div>
-        <div class="center" style="font-size: 0.8em; color: #555; margin-bottom: 4px;">
-          (Add-on order placed from same device within 1 hour)
+        <div class="center bold" style="font-size: ${is58mm ? '9px' : '10px'}; margin: 1px 0; color: #000000;">
+          * MERGED FOR TABLE ${escapeHtml(kot.tableNumber)} (Within 1 hr) *
         </div>
         ` : ''}
 
-        <div class="divider-double"></div>
+        <div style="border-top: 1.5px solid #000000; margin: 3px 0;"></div>
 
-        <div style="display: flex; justify-content: space-between; font-size: 0.95em;">
-          <span>Order ID: <strong>${escapeHtml(kot.orderId || kot.id || 'N/A')}</strong> ${isRunning ? `(Round #${escapeHtml(kot.batchNumber)})` : ''}</span>
-          <span>${timeStr} | ${dateStr}</span>
-        </div>
-
-        <div class="center" style="margin: 8px 0;">
-          <div style="font-size: 0.85em; text-transform: uppercase; letter-spacing: 1px;">TABLE NUMBER</div>
-          <div class="double-size bold" style="font-size: 26px; padding: 2px 0;">
-            ${escapeHtml(kot.tableNumber || '1')}
+        <!-- Order ID, Time & Server -->
+        <div style="font-size: ${is58mm ? '9.5px' : '10.5px'}; font-weight: 700; line-height: 1.3; margin: 2px 0;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span>Order: <strong>#${escapeHtml(kot.orderId || kot.id || 'N/A')}</strong> ${isRunning ? `(R#${escapeHtml(String(kot.batchNumber))})` : ''}</span>
+            <span>${timeStr} &bull; ${dateStr}</span>
           </div>
+          ${kot.waiterName ? `
+          <div style="margin-top: 1px; font-size: 0.95em; text-transform: uppercase;">
+            Server / Waiter: <strong>${escapeHtml(kot.waiterName)}</strong>
+          </div>
+          ` : ''}
         </div>
 
-        <div class="divider-dash"></div>
+        <!-- Compact Table & High-Contrast Guest Box -->
+        <div style="border: 2px solid #000000; border-radius: 5px; padding: 3px 4px; margin: 3px 0; text-align: center; background: #ffffff;">
+          <div style="font-size: ${is58mm ? '8.5px' : '9.5px'}; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: #000000;">
+            ${isTakeaway ? 'TAKEAWAY ORDER' : 'DINE-IN TABLE'}
+          </div>
+          <div style="font-size: ${is58mm ? '18px' : '22px'}; font-weight: 900; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
+            ${isTakeaway ? (kot.tokenNumber ? `TOKEN ${String(kot.tokenNumber).startsWith('#') ? escapeHtml(String(kot.tokenNumber)) : `#${escapeHtml(String(kot.tokenNumber))}`}` : (kot.tableNumber && kot.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(kot.tableNumber).toUpperCase() : 'TAKEAWAY')) : `TABLE ${escapeHtml(kot.tableNumber || '1')}`}
+          </div>
+          ${kot.customerName ? `
+          <div style="margin-top: 2px; font-size: ${is58mm ? '11.5px' : '13px'}; font-weight: 900; border-top: 1.5px solid #000000; padding-top: 2px; color: #000000; letter-spacing: 0.3px; text-transform: uppercase;">
+            GUEST / CLIENT: <strong>${escapeHtml(kot.customerName)}</strong>
+          </div>
+          ` : ''}
+        </div>
 
-        <table style="margin-top: 4px;">
+        <table style="width: 100%; border-collapse: collapse; table-layout: fixed; margin-top: 3px;">
           <thead>
-            <tr style="border-bottom: 1.5px solid #000;">
-              <th class="left" style="padding-bottom: 4px; width: 32%;">QTY</th>
-              <th class="left" style="padding-bottom: 4px; width: 68%;">ITEM & NOTES ${isRunning ? '(NEWLY ADDED)' : ''}</th>
+            <tr style="border-top: 1.5px solid #000000; border-bottom: 1.5px solid #000000; font-size: ${is58mm ? '10px' : '11px'}; font-weight: 900; color: #000000;">
+              <th style="width: 22%; text-align: center; padding: 3px 0;">QTY</th>
+              <th style="width: 78%; text-align: left; padding: 3px 0 3px 6px;">ITEM ${isRunning ? '(NEW)' : ''}</th>
             </tr>
           </thead>
           <tbody>
@@ -119,10 +149,13 @@ export class ReceiptRenderer {
           </tbody>
         </table>
 
-        <div class="divider-double"></div>
-
-        <div class="center bold" style="margin-top: 4px;">
-          ${isRunning ? `Add-on Items This Round: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}` : `Total Items: ${kot.items.reduce((acc, i) => acc + i.quantity, 0)}`}
+        <div style="border-top: 1.5px solid #000000; border-bottom: 1.5px solid #000000; padding: 3px 0; margin-top: 3px;">
+          <div style="display: flex; justify-content: space-between; align-items: center; font-size: ${is58mm ? '11px' : '12px'}; font-weight: 900;">
+            <span>${isRunning ? 'Add-on Items This Round:' : 'TOTAL ITEMS:'}</span>
+            <span style="font-size: ${is58mm ? '13px' : '15px'}; font-weight: 900; font-variant-numeric: tabular-nums; border: 1.5px solid #000000; padding: 1px 6px; border-radius: 3px;">
+              ${kot.items.reduce((acc, i) => acc + (Number(i.quantity) || 1), 0)}
+            </span>
+          </div>
         </div>
       </div>
     `;
@@ -139,6 +172,7 @@ export class ReceiptRenderer {
       phone?: string;
       gstin?: string;
       fssai?: string;
+      tagline?: string;
     },
     config: Partial<PrinterConfig> = {},
     isDuplicate = false
@@ -152,17 +186,43 @@ export class ReceiptRenderer {
       ? await this.generateUpiQrDataUrl(config.upiId, restaurantDetails.name, targetUpiAmount, order.id)
       : null;
 
-    const subtotal = Number(order.subtotal || 0);
     const discount = Number(order.discountAmount || 0);
-    const taxAmount = Number(order.taxAmount || 0);
-    const exactTotal = Math.round((subtotal - discount + taxAmount) * 100) / 100;
-    const floatingPaise = Math.round((exactTotal - Math.floor(exactTotal)) * 100) / 100;
-    const defaultRoundOff = floatingPaise > 0 ? -floatingPaise : 0;
-    const defaultGrandTotal = Math.floor(exactTotal);
-    const finalGrandTotal = order.totalAmount !== undefined && order.totalAmount !== null ? Number(order.totalAmount) : defaultGrandTotal;
-    const roundOff = order.roundOff !== undefined && order.roundOff !== null ? Number(order.roundOff) : defaultRoundOff;
+    const isTaxExempt = order.taxAmount === 0 && order.taxRatePercent === 0;
 
-    const activeBillItems = (order.items || []).filter(item => !item.isVoided);
+    const activeBillItems = [...(order.items || [])].filter(item => !item.isVoided);
+
+    // Ensure promotional free items from confirmed promotion snapshot are always present on the bill
+    if (order.promotion && Number(order.promotion.freeQuantity) > 0) {
+      const hasPromoItem = activeBillItems.some(
+        it => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
+      );
+      if (!hasPromoItem) {
+        if (Array.isArray(order.promotion.items) && order.promotion.items.length > 0) {
+          for (const itemSnap of order.promotion.items) {
+            if (itemSnap.freeQuantity > 0) {
+              activeBillItems.push({
+                id: itemSnap.eligibleItemId,
+                name: `${itemSnap.eligibleItemName} (FREE PROMO)`,
+                price: 0,
+                quantity: Number(itemSnap.freeQuantity),
+                isPromoFree: true,
+                notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+              } as any);
+            }
+          }
+        } else {
+          activeBillItems.push({
+            id: order.promotion.eligibleItemId || 10,
+            name: `${order.promotion.eligibleItemName || 'Chicken Dum Biryani'} (FREE PROMO)`,
+            price: 0,
+            quantity: Number(order.promotion.freeQuantity),
+            isPromoFree: true,
+            notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+          } as any);
+        }
+      }
+    }
+
     const isMergedBill = Boolean(
       order.isMerged ||
       (Array.isArray(order.kotBatches) && order.kotBatches.length > 1) ||
@@ -179,13 +239,14 @@ export class ReceiptRenderer {
     );
 
     // Consolidate bill items so identical dishes appear as a single row with combined quantity
-    const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number; isAddon?: boolean }>();
+    const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number; isAddon?: boolean; isPromoFree?: boolean }>();
     for (const item of activeBillItems) {
       const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
       const existing = consolidatedMap.get(key);
       if (existing) {
         existing.quantity += (Number(item.quantity) || 1);
         if (item.isAddon || (item.batchNumber && item.batchNumber > 1)) existing.isAddon = true;
+        if (item.isPromoFree) existing.isPromoFree = true;
       } else {
         consolidatedMap.set(key, {
           id: item.id,
@@ -193,33 +254,75 @@ export class ReceiptRenderer {
           quantity: Number(item.quantity) || 1,
           price: Number(item.price) || 0,
           isAddon: Boolean(item.isAddon || (item.batchNumber && item.batchNumber > 1)),
+          isPromoFree: Boolean(item.isPromoFree),
         });
       }
     }
     const consolidatedBillItems = Array.from(consolidatedMap.values());
     const totalBillQuantity = consolidatedBillItems.reduce((acc, i) => acc + i.quantity, 0);
 
+    // GST Inclusive Pricing (5%): calculate base rate & base amount excluding GST
+    const computedBaseSubtotal = consolidatedBillItems.reduce((acc, item) => {
+      const menuP = Number(item.price) || 0;
+      const bRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
+      return acc + Math.round((bRate * item.quantity) * 100) / 100;
+    }, 0);
+
+    const menuItemsSum = consolidatedBillItems.reduce((acc, item) => acc + ((Number(item.price) || 0) * item.quantity), 0);
+    const packingCharge = (order.packingCharge !== undefined && order.packingCharge !== null)
+      ? Number(order.packingCharge)
+      : (String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway'
+        ? Math.round((Math.max(0, menuItemsSum - discount) * 0.05) * 100) / 100
+        : 0);
+
+    const expectedGrandTotal = Math.max(0, Math.round((menuItemsSum - discount + packingCharge) * 100) / 100);
+    const finalGrandTotal = (order.totalAmount !== undefined && order.totalAmount !== null && Number(order.totalAmount) > 0)
+      ? Number(order.totalAmount)
+      : expectedGrandTotal;
+
+    const subtotal = (order.subtotal !== undefined && order.subtotal !== null && Number(order.subtotal) > 0 && Number(order.subtotal) <= finalGrandTotal && !isTaxExempt)
+      ? Number(order.subtotal)
+      : (isTaxExempt ? expectedGrandTotal : Math.round(computedBaseSubtotal * 100) / 100);
+
+    const taxableAmount = Math.max(0, subtotal - discount);
+    const taxAmount = isTaxExempt
+      ? 0
+      : Math.max(0, Math.round((finalGrandTotal - taxableAmount - packingCharge) * 100) / 100);
+
+    // Default Round-Off is ₹0.00
+    const roundOff = (order.roundOff !== undefined && order.roundOff !== null) ? Number(order.roundOff) : 0;
+
+    // Render item rows: Columns arranged in exact order: 1. Rate, 2. Quantity, 3. Amount
+    // Modern uncluttered layout with generous whitespace and strictly right-aligned numerical columns
     const itemRows = consolidatedBillItems
       .map(item => {
-        const amt = (item.price * item.quantity).toFixed(2);
+        const menuP = Number(item.price) || 0;
+        const isPromo = Boolean(item.isPromoFree || menuP === 0 || String(item.name || '').includes('(FREE PROMO)'));
+        const baseRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
+        const baseAmt = Math.round((baseRate * item.quantity) * 100) / 100;
+
         if (is58mm) {
           return `
-            <tr>
-              <td colspan="3" class="bold" style="padding-top: 3px;">${escapeHtml(item.name)}</td>
+            <tr style="border: none;">
+              <td colspan="3" style="font-size: 10px; font-weight: 700; padding: 3px 0 1px 0; word-break: break-word; color: #000000; line-height: 1.25;">
+                ${escapeHtml(item.name)} ${isPromo ? '<span style="font-size: 9px; font-weight: 900; background: #000; color: #fff; padding: 0 3px; border-radius: 2px;">FREE</span>' : ''}
+              </td>
             </tr>
-            <tr>
-              <td style="width: 30%; font-weight: bold; font-family: monospace;">${escapeHtml(item.quantity)}×</td>
-              <td style="width: 35%; text-align: right; color: #555;">₹${item.price.toFixed(0)}</td>
-              <td style="width: 35%; text-align: right;" class="bold">₹${amt}</td>
+            <tr style="border: none;">
+              <td style="width: 32%; text-align: right; padding: 0 0 3px 0; font-size: 10px; font-weight: 700; font-variant-numeric: tabular-nums; color: #000000;">${isPromo ? '0.00' : baseRate.toFixed(2)}</td>
+              <td style="width: 28%; text-align: right; font-weight: 700; font-size: 10px; padding: 0 0 3px 0; font-variant-numeric: tabular-nums; color: #000000;">${escapeHtml(item.quantity)}×</td>
+              <td style="width: 40%; text-align: right; padding: 0 1px 3px 0; font-size: 10.5px; font-weight: 800; font-variant-numeric: tabular-nums; color: #000000;" class="bold">${isPromo ? 'FREE' : baseAmt.toFixed(2)}</td>
             </tr>
           `;
         }
         return `
-          <tr>
-            <td style="width: 48%;" class="bold">${escapeHtml(item.name)}</td>
-            <td style="width: 17%; text-align: center; font-weight: bold; font-family: monospace;">${escapeHtml(item.quantity)}×</td>
-            <td style="width: 15%; text-align: right;">₹${item.price.toFixed(0)}</td>
-            <td style="width: 20%; text-align: right;" class="bold">₹${amt}</td>
+          <tr style="border: none;">
+            <td style="width: 46%; text-align: left; padding: 4px 2px 4px 0; font-size: 10.5px; font-weight: 700; word-break: break-word; line-height: 1.25; color: #000000;">
+              ${escapeHtml(item.name)} ${isPromo ? '<span style="font-size: 9px; font-weight: 900; background: #000; color: #fff; padding: 1px 3px; border-radius: 2px; margin-left: 3px;">FREE</span>' : ''}
+            </td>
+            <td style="width: 18%; text-align: right; padding: 4px 2px 4px 0; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #000000;">${isPromo ? '0.00' : baseRate.toFixed(2)}</td>
+            <td style="width: 14%; text-align: right; padding: 4px 2px 4px 0; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #000000;">${escapeHtml(item.quantity)}×</td>
+            <td style="width: 22%; text-align: right; padding: 4px 1px 4px 0; font-size: 11px; font-weight: 800; font-variant-numeric: tabular-nums; color: #000000;" class="bold">${isPromo ? 'FREE' : baseAmt.toFixed(2)}</td>
           </tr>
         `;
       })
@@ -230,66 +333,85 @@ export class ReceiptRenderer {
 
     const gstin = restaurantDetails.gstin || config?.gstin;
     const fssai = restaurantDetails.fssai || config?.fssai;
-    const isTakeaway = String(order.tableNumber || '').toLowerCase().includes('takeaway');
+    const isTakeaway = String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway';
 
     const paymentLabel = order.paymentMode === 'Split'
-      ? `SPLIT (${order.splitPayment ? `Cash: ₹${order.splitPayment.cashAmount}, UPI: ₹${order.splitPayment.upiAmount}` : 'Cash + UPI'})`
+      ? `SPLIT (${order.splitPayment ? `Cash: ${order.splitPayment.cashAmount}, UPI: ${order.splitPayment.upiAmount}` : 'Cash + UPI'})`
       : String(order.paymentMode || 'Pending').toUpperCase();
 
-    return `
-      <div class="customer-bill">
-        ${isDuplicate ? '<div class="center bold" style="font-size: 1.1em; margin-bottom: 4px;">*** DUPLICATE RECEIPT ***</div>' : ''}
+    const isPaid = order.status === 'Completed' || (order.paymentMode && String(order.paymentMode).toLowerCase() !== 'pending');
+    const tagline = restaurantDetails.tagline || (restaurantDetails as any)?.tagline || config?.headerMessage || 'Delighting Our Guest With The True Taste Of Biryani';
 
-        <div class="center">
-          <div class="double-size bold">${escapeHtml(restaurantDetails.name || 'Hotel POS')}</div>
-          ${restaurantDetails.address ? `<div style="font-size: 0.9em; margin-top: 2px;">${escapeHtml(restaurantDetails.address)}</div>` : ''}
-          ${restaurantDetails.phone ? `<div style="font-size: 0.9em;">Ph: ${escapeHtml(restaurantDetails.phone)}</div>` : ''}
-          ${gstin ? `<div style="font-size: 0.85em; margin-top: 2px;">GSTIN: ${escapeHtml(gstin)}</div>` : ''}
-          ${fssai ? `<div style="font-size: 0.85em;">FSSAI: ${escapeHtml(fssai)}</div>` : ''}
+    return `
+      <div class="customer-bill" style="font-size: ${is58mm ? '10px' : '11px'}; line-height: 1.25; color: #000000; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; -webkit-font-smoothing: antialiased; padding: 0 2px; box-sizing: border-box;">
+        <div class="center" style="margin-bottom: 3px;">
+          <!-- Restaurant Logo (Black & White for Thermal Bill) -->
+          <div style="margin-bottom: 3px; display: flex; justify-content: center; align-items: center;">
+            <img
+              src="${RESTAURANT_LOGO_THERMAL_BASE64 || RESTAURANT_LOGO_THERMAL_URL}"
+              alt="Restaurant Logo"
+              style="max-height: ${is58mm ? '44px' : '56px'}; max-width: ${is58mm ? '130px' : '175px'}; height: auto; width: auto; object-fit: contain; display: block; margin: 0 auto; image-rendering: -webkit-optimize-contrast; image-rendering: crisp-edges; image-rendering: pixelated;"
+            />
+          </div>
+          <!-- Restaurant Name -->
+          <div class="bold" style="margin: 2px 0 1px 0; font-size: ${is58mm ? '16px' : '18px'}; font-weight: 900; letter-spacing: 0.5px; text-transform: uppercase; color: #000000; line-height: 1.15;">
+            ${escapeHtml(restaurantDetails.name || 'Hotel POS')}
+          </div>
+          <!-- Tagline -->
+          <div style="font-size: ${is58mm ? '9.5px' : '10px'}; font-weight: 600; font-style: italic; letter-spacing: 0.1px; color: #000000; margin: 1px 0 3px 0; line-height: 1.2;">
+            "${escapeHtml(tagline)}"
+          </div>
+
+          <!-- Address -->
+          ${restaurantDetails.address ? `<div style="font-size: ${is58mm ? '9px' : '10px'}; font-weight: 600; color: #000000; margin: 1px 0; line-height: 1.2;">${escapeHtml(restaurantDetails.address)}</div>` : ''}
+
+          <!-- Phone -->
+          ${restaurantDetails.phone ? `<div style="font-size: ${is58mm ? '9.5px' : '10.5px'}; font-weight: 700; color: #000000; margin: 1px 0; line-height: 1.2;">Ph: ${escapeHtml(restaurantDetails.phone)}</div>` : ''}
+
+          <!-- GSTIN & FSSAI -->
+          ${(gstin || fssai) ? `<div style="font-size: ${is58mm ? '9px' : '10px'}; font-weight: 700; color: #000000; margin: 1px 0; line-height: 1.2;">${gstin ? `GSTIN: ${escapeHtml(gstin)}` : ''}${gstin && fssai ? ' &bull; ' : ''}${fssai ? `FSSAI: ${escapeHtml(fssai)}` : ''}</div>` : ''}
+
+          <!-- Solid line divider above TAX INVOICE -->
+          <div style="border-top: 1px solid #000000; margin: 4px 0 3px 0;"></div>
+
+          <!-- Tax Invoice Title -->
+          <div style="margin: 2px 0; font-size: ${is58mm ? '11px' : '12px'}; font-weight: 900; letter-spacing: 1.2px; text-transform: uppercase; color: #000000;">
+            ${isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE'}
+          </div>
+
+          <!-- Solid line divider below TAX INVOICE -->
+          <div style="border-top: 1px solid #000000; margin: 3px 0 4px 0;"></div>
         </div>
 
         ${isMergedBill ? `
-        <div style="border: 1.5px dashed #000; padding: 4px; margin: 6px 0; text-align: center; font-weight: bold; font-size: 0.9em; background: #fafafa;">
-          *** MERGED BILL (${escapeHtml(totalRounds)} ROUNDS / ADD-ONS) ***
-          <div style="font-size: 0.8em; font-weight: normal; color: #444; margin-top: 2px;">
-            Same-device add-on orders consolidated into unified bill
-          </div>
+        <div style="text-align: center; font-size: 0.85em; font-weight: 800; background: #ffffff; padding: 2px 4px; margin: 2px 0; border: 1px solid #000000; border-radius: 3px;">
+          [Merged Bill: ${escapeHtml(totalRounds)} Rounds &bull; ${totalBillQuantity} Items]
         </div>
         ` : ''}
 
-        <div class="divider-double"></div>
-
-        <div style="font-size: 0.9em;">
+        <div style="font-size: ${is58mm ? '10px' : '10.5px'}; font-weight: 700; color: #000000; line-height: 1.3; margin-bottom: 4px;">
           <div style="display: flex; justify-content: space-between;">
             <span class="bold">${order.invoiceNo ? `Invoice: #${escapeHtml(order.invoiceNo)}` : `Bill: Running`}</span>
             <span>${dateStr} ${timeStr}</span>
           </div>
-          <div style="display: flex; justify-content: space-between; margin-top: 2px;">
-            <span>Order ID: <strong>${escapeHtml(order.id || 'N/A')}</strong></span>
-            <span class="bold">${isTakeaway ? 'TYPE: TAKEAWAY' : `TABLE: ${escapeHtml(order.tableNumber)}`}</span>
+          <div style="display: flex; justify-content: space-between; margin-top: 1px;">
+            <span class="bold">${isTakeaway ? (order.tokenNumber ? `TYPE: TAKEAWAY (#${escapeHtml(String(order.tokenNumber))})` : (order.tableNumber && order.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(order.tableNumber).toUpperCase() : 'TYPE: TAKEAWAY')) : `TABLE: ${escapeHtml(order.tableNumber)}`}</span>
+            ${order.waiterName ? `<span>Waiter: <strong>${escapeHtml(order.waiterName)}</strong></span>` : ''}
           </div>
-          <div style="display: flex; justify-content: space-between; margin-top: 2px;">
-            <span>Customer: ${escapeHtml(order.customerName || 'Guest')}</span>
-            <span>Pay: ${escapeHtml(paymentLabel)}</span>
-          </div>
-          ${isMergedBill ? `
-          <div style="display: flex; justify-content: space-between; margin-top: 2px; font-size: 0.85em; color: #333;">
-            <span>Rounds: ${totalRounds} (Original + Add-ons)</span>
-            <span>${totalBillQuantity} Items Total</span>
+          ${order.customerName && order.customerName.toLowerCase() !== 'guest' ? `
+          <div style="display: flex; justify-content: space-between; margin-top: 1px; font-size: 0.95em; color: #000000;">
+            <span>Customer: ${escapeHtml(order.customerName)}</span>
           </div>
           ` : ''}
         </div>
 
-        <div class="divider-dash"></div>
-
-        <table>
+        <table style="width: 100%; border-collapse: collapse; table-layout: fixed;">
           <thead>
-            <tr style="border-bottom: 1px solid #000; font-size: 0.9em;">
-              ${
-                is58mm
-                  ? '<th class="left">ITEM</th><th style="text-align: right;">RATE</th><th class="right">AMT</th>'
-                  : '<th class="left" style="width: 48%;">ITEM</th><th class="center" style="width: 17%;">QTY</th><th class="right" style="width: 15%;">RATE</th><th class="right" style="width: 20%;">AMT</th>'
-              }
+            <tr style="border-top: 1.5px solid #000000; border-bottom: 1.5px solid #000000; font-size: ${is58mm ? '10px' : '11px'}; font-weight: 900; color: #000000;">
+              ${is58mm
+        ? '<th class="right" style="width: 32%; text-align: right; padding: 4px 0; font-weight: 900;">RATE</th><th class="right" style="width: 28%; text-align: right; padding: 4px 0; font-weight: 900;">QTY</th><th class="right" style="width: 40%; text-align: right; padding: 4px 1px 4px 0; font-weight: 900;">AMOUNT</th>'
+        : '<th class="left" style="width: 46%; text-align: left; padding: 4px 0; font-weight: 900;">ITEM</th><th class="right" style="width: 18%; text-align: right; padding: 4px 2px 4px 0; font-weight: 900;">RATE</th><th class="right" style="width: 14%; text-align: right; padding: 4px 2px 4px 0; font-weight: 900;">QTY</th><th class="right" style="width: 22%; text-align: right; padding: 4px 1px 4px 0; font-weight: 900;">AMOUNT</th>'
+      }
             </tr>
           </thead>
           <tbody>
@@ -297,107 +419,114 @@ export class ReceiptRenderer {
           </tbody>
         </table>
 
-        <div class="divider-dash"></div>
+        <div style="border-top: 1px solid #000000; margin-top: 4px; padding-top: 4px;"></div>
 
-        <div style="font-size: 0.95em;">
-          <div style="display: flex; justify-content: space-between; padding: 1px 0;">
+        <div style="font-size: ${is58mm ? '10px' : '10.5px'}; font-weight: 700; color: #000000; padding-right: 1px; line-height: 1.35;">
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 2px 0;">
             <span>Subtotal:</span>
-            <span>₹${subtotal.toFixed(2)}</span>
+            <span style="text-align: right; font-variant-numeric: tabular-nums;">₹${subtotal.toFixed(2)}</span>
           </div>
-          ${
-            discount > 0
-              ? `<div style="display: flex; justify-content: space-between; padding: 1px 0;">
+          ${discount > 0
+        ? `<div style="display: flex; justify-content: space-between; align-items: center; padding: 2px 0;">
                   <span>Discount:</span>
-                  <span>-₹${discount.toFixed(2)}</span>
+                  <span style="text-align: right; font-variant-numeric: tabular-nums;">-₹${discount.toFixed(2)}</span>
                 </div>`
-              : ''
-          }
-          ${
-            taxAmount > 0
-              ? `
-              <div style="display: flex; justify-content: space-between; padding: 1px 0; font-weight: bold;">
+        : ''
+      }
+          ${packingCharge > 0
+        ? `<div style="display: flex; justify-content: space-between; align-items: center; padding: 2px 0; font-weight: 800; color: #000000;">
+                  <span>Takeaway Packing (5%):</span>
+                  <span style="text-align: right; font-variant-numeric: tabular-nums;">+₹${packingCharge.toFixed(2)}</span>
+                </div>`
+        : ''
+      }
+          ${taxAmount > 0
+        ? `
+              <div style="display: flex; justify-content: space-between; align-items: center; padding: 2px 0; font-weight: 800; color: #000000;">
                 <span>GST (5%):</span>
-                <span>+₹${taxAmount.toFixed(2)}</span>
+                <span style="text-align: right; font-variant-numeric: tabular-nums;">+₹${taxAmount.toFixed(2)}</span>
               </div>
-              <div style="display: flex; justify-content: space-between; padding: 0 0 1px 8px; font-size: 0.85em; color: #444;">
-                <span>• CGST (2.5%):</span>
-                <span>₹${(taxAmount / 2).toFixed(2)}</span>
+              <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.5px 0 1px 12px; font-size: 0.92em; font-weight: 600; color: #000000;">
+                <span>CGST (2.5%):</span>
+                <span style="text-align: right; font-variant-numeric: tabular-nums;">₹${(taxAmount / 2).toFixed(2)}</span>
               </div>
-              <div style="display: flex; justify-content: space-between; padding: 0 0 1px 8px; font-size: 0.85em; color: #444;">
-                <span>• SGST (2.5%):</span>
-                <span>₹${(taxAmount / 2).toFixed(2)}</span>
+              <div style="display: flex; justify-content: space-between; align-items: center; padding: 0.5px 0 1px 12px; font-size: 0.92em; font-weight: 600; color: #000000;">
+                <span>SGST (2.5%):</span>
+                <span style="text-align: right; font-variant-numeric: tabular-nums;">₹${(taxAmount / 2).toFixed(2)}</span>
               </div>
               `
-              : ''
-          }
-          ${
-            roundOff !== 0
-              ? `<div style="display: flex; justify-content: space-between; padding: 1px 0; font-weight: 600; color: #222;">
-                  <span>${roundOff < 0 ? 'Less: Round Off' : 'Add: Round Off'}:</span>
-                  <span>${roundOff < 0 ? `-₹${Math.abs(roundOff).toFixed(2)}` : `+₹${roundOff.toFixed(2)}`}</span>
-                </div>`
-              : `<div style="display: flex; justify-content: space-between; padding: 1px 0; font-size: 0.85em; color: #666;">
-                  <span>Round Off:</span>
-                  <span>₹0.00</span>
-                </div>`
-          }
+        : ''
+      }
+          <div style="display: flex; justify-content: space-between; align-items: center; padding: 2px 0;">
+            <span>${roundOff < 0 ? 'Less: Round Off:' : roundOff > 0 ? 'Add: Round Off:' : 'Round Off:'}</span>
+            <span style="text-align: right; font-variant-numeric: tabular-nums;">${roundOff === 0 ? '₹0.00' : (roundOff < 0 ? `-₹${Math.abs(roundOff).toFixed(2)}` : `+₹${roundOff.toFixed(2)}`)}</span>
+          </div>
         </div>
 
-        <div class="divider-double"></div>
-
-        <div style="display: flex; justify-content: space-between; align-items: center; margin: 4px 0;">
-          <span class="bold" style="font-size: 1.15em;">GRAND TOTAL:</span>
-          <span class="double-size bold">₹${finalGrandTotal.toFixed(2)}</span>
+        <div style="border-top: 2px solid #000000; border-bottom: 2px solid #000000; padding: 6px 0; margin: 7px 0;">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <span class="bold" style="font-size: ${is58mm ? '13px' : '15px'}; font-weight: 900; letter-spacing: 0.5px; color: #000000;">NET TOTAL:</span>
+            <span class="bold" style="font-size: ${is58mm ? '18px' : '21px'}; font-weight: 900; text-align: right; font-variant-numeric: tabular-nums; color: #000000;">₹${finalGrandTotal.toFixed(2)}</span>
+          </div>
         </div>
 
-        ${
-          order.paymentMode === 'Split' && order.splitPayment
-            ? `
-          <div style="font-size: 0.9em; padding: 3px 0; border-top: 1px dashed #666; margin-top: 2px;">
-            <div style="display: flex; justify-content: space-between; color: #222;">
-              <span>• Tendered Cash:</span>
-              <span class="bold">₹${Number(order.splitPayment.cashAmount || 0).toFixed(2)}</span>
+        ${(order as any).promotion?.promoDiscount > 0
+        ? `
+          <div style="margin: 5px 0; padding: 4px; border: 1.5px dashed #000000; border-radius: 4px; text-align: center; color: #000000;">
+            <div style="font-size: ${is58mm ? '10px' : '11px'}; font-weight: 900; letter-spacing: 0.5px;">
+              🎉 YOU SAVED ₹${Number((order as any).promotion.promoDiscount).toFixed(2)}!
             </div>
-            <div style="display: flex; justify-content: space-between; color: #222;">
-              <span>• Tendered UPI:</span>
-              <span class="bold">₹${Number(order.splitPayment.upiAmount || 0).toFixed(2)}</span>
+            <div style="font-size: ${is58mm ? '8.5px' : '9.5px'}; font-weight: 700;">
+              Grand Opening Offer: Buy 2 Get 1 Free Applied
+            </div>
+          </div>
+          `
+        : ''
+      }
+
+        ${order.paymentMode === 'Split' && order.splitPayment
+        ? `
+          <div style="font-size: 0.9em; padding: 3px 0; border-bottom: 1px solid #000000; margin-bottom: 4px;">
+            <div style="display: flex; justify-content: space-between; padding: 1px 0;">
+              <span>• Cash Paid:</span>
+              <span style="font-weight: 800; text-align: right; font-variant-numeric: tabular-nums;">₹${Number(order.splitPayment.cashAmount || 0).toFixed(2)}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 1px 0;">
+              <span>• UPI Paid:</span>
+              <span style="font-weight: 800; text-align: right; font-variant-numeric: tabular-nums;">₹${Number(order.splitPayment.upiAmount || 0).toFixed(2)}</span>
             </div>
           </div>
         `
-            : ''
-        }
+        : ''
+      }
 
-        <div class="divider-dash"></div>
-
-        ${
-          upiQrDataUrl
-            ? `
-          <div class="qr-container center">
-            <div style="font-size: 0.85em; font-weight: bold; margin-bottom: 2px;">
-              ${isSplitPayment ? `SCAN & PAY UPI SHARE: &#8377;${targetUpiAmount.toFixed(2)}` : 'SCAN & PAY VIA UPI'}
+        ${upiQrDataUrl
+        ? `
+          <div class="qr-container center" style="margin: 6px auto; text-align: center; border: none; padding: 0;">
+            <div style="font-size: ${is58mm ? '10px' : '11px'}; font-weight: 900; letter-spacing: 0.8px; text-transform: uppercase; margin-bottom: 5px; color: #000000;">
+              ${isSplitPayment ? `UPI SHARE: ₹${targetUpiAmount.toFixed(2)}` : 'SCAN & PAY WITH ANY UPI APP'}
             </div>
-            <img src="${upiQrDataUrl}" alt="UPI QR Code" />
-            <div style="font-size: 0.8em; margin-top: 2px;">
-              UPI: ${config.upiId} ${isSplitPayment ? `(Cash: &#8377;${Number(order.splitPayment?.cashAmount || 0).toFixed(2)} | UPI: &#8377;${targetUpiAmount.toFixed(2)})` : ''}
+            <div style="display: inline-block; background: #ffffff; padding: 4px; border: 1.5px solid #000000; border-radius: 4px; margin: 0 auto;">
+              <img
+                src="${upiQrDataUrl}"
+                alt="UPI QR Code"
+                style="width: ${is58mm ? '112px' : '136px'}; height: ${is58mm ? '112px' : '136px'}; margin: 0 auto; display: block; border: none; outline: none; image-rendering: -webkit-optimize-contrast; image-rendering: crisp-edges; image-rendering: pixelated;"
+              />
+            </div>
+            <div style="font-size: ${is58mm ? '9px' : '9.5px'}; font-weight: 700; color: #000000; margin-top: 5px; letter-spacing: 0.3px; line-height: 1.2;">
+              Google Pay &bull; PhonePe &bull; Paytm &bull; BHIM
+            </div>
+            <div style="font-size: ${is58mm ? '8.5px' : '9px'}; font-weight: 700; margin-top: 2px; color: #000000;">
+              UPI ID: ${escapeHtml(config.upiId)}
             </div>
           </div>
-          <div class="divider-dash"></div>
+          <div style="border-top: 1px solid #000000; margin: 6px 0 4px 0;"></div>
         `
-            : ''
-        }
+        : ''
+      }
 
-        <div class="divider-dash"></div>
-
-        <div class="center" style="margin: 8px 0;">
-          <div style="font-size: 1.2em; letter-spacing: 3px; font-weight: bold;">&#9733; &#9733; &#9733; &#9733; &#9733;</div>
-          <div style="font-size: 0.9em; font-weight: bold; margin-top: 3px; text-transform: uppercase;">Please Rate Us 5 Stars!</div>
-          <div style="font-size: 0.78em; color: #444; margin-top: 1px;">We love serving you! Leave us a review</div>
-        </div>
-
-        <div class="divider-dash"></div>
-
-        <div class="center" style="margin-top: 6px; font-size: 0.9em;">
-          ${escapeHtml(config.footerMessage || 'Thank you for dining with us! Visit again.')}
+        <div class="center" style="margin-top: 5px; font-size: ${is58mm ? '9px' : '10px'}; font-weight: 700; color: #000000;">
+          ${escapeHtml(config.footerMessage || 'Thank you! Visit again.')}
         </div>
       </div>
     `;
@@ -416,7 +545,7 @@ export class ReceiptRenderer {
         <div class="center">
           <div class="double-size bold">DAILY SALES REPORT</div>
           <div class="bold" style="margin-top: 2px;">${escapeHtml(restaurantName || 'Hotel POS')}</div>
-          <div style="font-size: 0.9em;">Date: ${escapeHtml(report.date)}</div>
+          <div style="font-size: 0.92em; font-weight: 800; color: #000000;">Date: ${escapeHtml(report.date)}</div>
         </div>
 
         <div class="divider-double"></div>

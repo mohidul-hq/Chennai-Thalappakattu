@@ -23,9 +23,11 @@ import {
   Clock,
   Flame,
   ArrowRight,
+  ShoppingBag,
 } from 'lucide-react';
 import { trackVisitor, placeOrder } from '@/app/actions';
 import FoodCookingScreen, { CookingOrderData, formatTableDisplay } from '@/components/FoodCookingScreen';
+import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 
 // Low-bandwidth SVG Shimmer Placeholder to avoid Cumulative Layout Shift (CLS)
 const shimmer = (w: number, h: number) => `
@@ -120,7 +122,15 @@ function PriceTag({ price, size = 'md' }: { price: number; size?: 'sm' | 'md' | 
 }
 
 // Clean, sleek, light psychological social proof badging (WITHOUT emojis)
-function getSocialBadge(item: any) {
+function getSocialBadge(item: any, isOfferActive = true) {
+  const isDum = Number(item.id) === 10 || item.name?.trim().toLowerCase() === 'chicken dum biryani';
+  const isC65 = Number(item.id) === 11 || item.name?.trim().toLowerCase() === 'chicken 65 biryani';
+  if (isOfferActive && (isDum || isC65)) {
+    return {
+      text: 'BUY 2 GET 1 FREE',
+      badgeClass: 'bg-emerald-700 text-white font-black',
+    };
+  }
   if (item.isSpecial) {
     return {
       text: "Chef's Choice",
@@ -131,18 +141,6 @@ function getSocialBadge(item: any) {
     return {
       text: 'Bestseller',
       badgeClass: 'bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white',
-    };
-  }
-  if (item.id % 6 === 0) {
-    return {
-      text: 'Most Ordered',
-      badgeClass: 'bg-emerald-600/95 text-white',
-    };
-  }
-  if (item.id % 8 === 0) {
-    return {
-      text: 'Limited Qty',
-      badgeClass: 'bg-rose-600/95 text-white',
     };
   }
   return null;
@@ -327,14 +325,31 @@ export default function MenuClient({
 
   // Cart state
   const searchParams = useSearchParams();
-  const _urlTable = searchParams.get('table')?.trim() || '';
+  const _rawUrlTable = searchParams.get('table')?.trim() || '';
+  const _isUrlTakeaway = _rawUrlTable.toLowerCase().includes('takeaway');
+  const _urlTable = _isUrlTakeaway ? 'Takeaway' : _rawUrlTable;
 
   const [cart, setCart] = useState<any[]>([]);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
+  const [orderType, setOrderType] = useState<'Dine-In' | 'Takeaway'>(_isUrlTakeaway ? 'Takeaway' : 'Dine-In');
   const [tableNumber, setTableNumber] = useState(_urlTable);
   const [customerName, setCustomerName] = useState('');
+  const [nameError, setNameError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
+
+  // Front security sanitizer: strictly allow letters, digits, spaces, dots, hyphens, and apostrophes
+  const sanitizeCustomerName = (val: string) => {
+    return val.replace(/[^a-zA-Z0-9\s.'-]/g, '').slice(0, 30);
+  };
+
+  const handleCustomerNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const sanitized = sanitizeCustomerName(e.target.value);
+    setCustomerName(sanitized);
+    if (nameError && sanitized.trim().length >= 2) {
+      setNameError('');
+    }
+  };
 
   // Live Order Tracking state
   const [activeOrderId, setActiveOrderId] = useState<string>('');
@@ -347,6 +362,29 @@ export default function MenuClient({
   const [tableFromUrl, setTableFromUrl] = useState(!!_urlTable);
 
   const dietaries = ['Veg', 'Non-Veg'];
+
+  // Grand Opening Promotion state
+  const isOfferActive = Boolean(settings?.openingOfferEnabled ?? true);
+  const dumBiryaniCartItem = cart.find(
+    (i) => Number(i.id) === 10 || i.name?.trim().toLowerCase() === 'chicken dum biryani'
+  );
+  const c65BiryaniCartItem = cart.find(
+    (i) => Number(i.id) === 11 || i.name?.trim().toLowerCase() === 'chicken 65 biryani'
+  );
+
+  const dumBiryaniPaidQty = dumBiryaniCartItem ? Number(dumBiryaniCartItem.quantity) || 0 : 0;
+  const c65BiryaniPaidQty = c65BiryaniCartItem ? Number(c65BiryaniCartItem.quantity) || 0 : 0;
+
+  // Independent Buy 2 Get 1 Free: Each dish requires 2 paid plates to earn 1 free plate.
+  // 1 Dum + 1 65 yields 0 free plates (no mixing across dishes).
+  const dumFreeQty = isOfferActive ? Math.floor(dumBiryaniPaidQty / 2) : 0;
+  const c65FreeQty = isOfferActive ? Math.floor(c65BiryaniPaidQty / 2) : 0;
+  const freePromoQty = dumFreeQty + c65FreeQty;
+
+  // Derive actual unit prices from cart items (never hardcode)
+  const dumBiryaniUnitPrice = dumBiryaniCartItem ? Number(dumBiryaniCartItem.price) || 180 : 180;
+  const c65BiryaniUnitPrice = c65BiryaniCartItem ? Number(c65BiryaniCartItem.price) || 200 : 200;
+  const promoSavingsAmount = (dumFreeQty * dumBiryaniUnitPrice) + (c65FreeQty * c65BiryaniUnitPrice);
 
   // Haptic feedback trigger for tactile confirmation on mobile devices
   const triggerHaptic = (duration = 15) => {
@@ -413,6 +451,16 @@ export default function MenuClient({
       // ignore
     }
 
+    // Restore persistent customer name if previously entered
+    try {
+      const savedName = localStorage.getItem('shifa_customer_name');
+      if (savedName) {
+        setCustomerName(sanitizeCustomerName(savedName));
+      }
+    } catch {
+      // ignore
+    }
+
     // Restore and strictly validate active order session from localStorage / URL
     if (typeof window !== 'undefined') {
       const urlTable = searchParams.get('table')?.trim() || '';
@@ -428,7 +476,14 @@ export default function MenuClient({
       }
 
       if (urlTable) {
-        setTableNumber(urlTable);
+        const isUrlTakeaway = urlTable.toLowerCase().includes('takeaway');
+        if (isUrlTakeaway) {
+          setOrderType('Takeaway');
+          setTableNumber('Takeaway');
+        } else {
+          setOrderType('Dine-In');
+          setTableNumber(urlTable);
+        }
         setTableFromUrl(true);
 
         const cleanSessionTable = String(session?.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim();
@@ -462,6 +517,9 @@ export default function MenuClient({
         setActiveOrderToken(session.trackingToken || '');
         if (session.tableNumber && !urlTable) {
           setTableNumber(session.tableNumber);
+          if (String(session.tableNumber).toLowerCase().includes('takeaway') || (session as any).orderType === 'Takeaway') {
+            setOrderType('Takeaway');
+          }
         }
       }
     }
@@ -564,16 +622,35 @@ export default function MenuClient({
     saveCartToStorage([]);
   };
 
+  const isTakeaway = orderType === 'Takeaway';
   const getCartCount = () => cart.reduce((acc, i) => acc + i.quantity, 0);
   const getCartTotal = () => cart.reduce((acc, i) => acc + (i.price * i.quantity), 0);
+  const getPackingCharge = () => isTakeaway ? Math.round((getCartTotal() * 0.05) * 100) / 100 : 0;
+  const getCartPayableTotal = () => Math.round((getCartTotal() + getPackingCharge()) * 100) / 100;
   const getCartItemQuantity = (id: number) => cart.find(i => i.id === id)?.quantity || 0;
 
   const handlePlaceOrder = async () => {
     if (isSubmitting || isSubmittingRef.current) return;
-    if (!tableNumber.trim()) {
-      alert('Please enter your Table Number or Your Name.');
+    const isTakeawayOrder = orderType === 'Takeaway';
+    if (!isTakeawayOrder && !tableNumber.trim()) {
+      alert('Please enter your Table Number.');
       return;
     }
+
+    const cleanCustomerName = sanitizeCustomerName(customerName).trim();
+    if (!cleanCustomerName || cleanCustomerName.length < 2) {
+      setNameError(isTakeawayOrder
+        ? 'Please enter your name (minimum 2 characters) for your takeaway parcel pickup.'
+        : 'Please enter your name (minimum 2 characters) so our staff can identify your table and bill.'
+      );
+      setIsCheckoutOpen(true);
+      return;
+    }
+    setNameError('');
+    try {
+      localStorage.setItem('shifa_customer_name', cleanCustomerName);
+    } catch {}
+
     if (cart.length === 0) {
       return;
     }
@@ -581,17 +658,22 @@ export default function MenuClient({
     isSubmittingRef.current = true;
     setIsSubmitting(true);
     const deviceId = getOrCreateCustomerDeviceId();
-    const finalTable = (tableNumber.trim() || activeOrderData?.tableNumber || '').trim();
+    const finalTable = isTakeawayOrder ? 'Takeaway' : (tableNumber.trim() || activeOrderData?.tableNumber || '').trim();
     const isCancelled = activeOrderData?.status === 'Cancelled';
     const effectiveOrderId = isCancelled ? undefined : (activeOrderId || undefined);
+    const packingCharge = isTakeawayOrder ? Math.round((getCartTotal() * 0.05) * 100) / 100 : 0;
+    const finalTotal = Math.round((getCartTotal() + packingCharge) * 100) / 100;
+
     const orderData = {
+      orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
       tableNumber: finalTable,
-      customerName: customerName.trim() || undefined,
+      customerName: cleanCustomerName,
       existingOrderId: effectiveOrderId,
       activeOrderId: effectiveOrderId,
       deviceId,
       items: cart,
-      totalAmount: getCartTotal(),
+      packingCharge,
+      totalAmount: finalTotal,
     };
 
     try {
@@ -646,6 +728,8 @@ export default function MenuClient({
           orderId: newOrderId,
           trackingToken: newToken,
           tableNumber: finalTable,
+          tokenNumber: res.order?.tokenNumber || (existingSession ? existingSession.tokenNumber : undefined),
+          orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
           placedAt: initialPlacedAt,
           rounds: currentRounds,
         };
@@ -687,16 +771,19 @@ export default function MenuClient({
           setActiveOrderData({
             ...activeOrderData,
             items: existingList,
-            totalAmount: (Number(activeOrderData.totalAmount) || 0) + getCartTotal(),
+            totalAmount: (Number(activeOrderData.totalAmount) || 0) + finalTotal,
           });
         } else {
           setActiveOrderData({
             id: newOrderId,
             tableNumber: finalTable,
+            tokenNumber: res.order?.tokenNumber,
+            orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
+            packingCharge,
             status: 'New',
             createdAt: Date.now(),
             items: [...cart],
-            totalAmount: getCartTotal(),
+            totalAmount: finalTotal,
           });
         }
 
@@ -831,130 +918,81 @@ export default function MenuClient({
     <div className="w-full bg-[#f9fafb] dark:bg-[#09090b] text-foreground min-h-screen selection:bg-orange-500/20">
       <main className="flex flex-col mx-auto max-w-[440px] min-h-screen relative pb-28">
 
-        {/* Header with Warm Appetite Accents */}
-        <header className="flex items-center justify-between py-3.5 px-4 bg-white/90 dark:bg-[#141416]/90 backdrop-blur-md border-b border-border/80 sticky top-0 z-40 transition-colors">
-          <Link href="/" className="flex items-center gap-2.5 hover:opacity-85 transition-opacity">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-[#FF5722] to-[#E63946] flex items-center justify-center text-white shadow-sm shadow-orange-500/20 shrink-0">
-              <UtensilsCrossed className="w-5 h-5 stroke-[2.2]" />
-            </div>
-            <div className="flex flex-col justify-center">
-              <h1 className="text-[17px] font-black tracking-tight text-foreground leading-tight">
-                {brandName}
-              </h1>
-              <p className="text-[10px] text-muted-foreground font-semibold tracking-wider uppercase">
-                Digital Menu &amp; Web App
-              </p>
-            </div>
-          </Link>
-
-          <div className="flex items-center gap-2">
-            {activeOrderId ? (
-              <button
-                type="button"
-                onClick={() => {
-                  triggerHaptic(12);
-                  setIsTrackerOpen(true);
-                }}
-                className={`flex items-center gap-1.5 border rounded-full text-[11px] font-bold px-3 py-2 active:scale-95 transition-all shadow-xs shrink-0 cursor-pointer tap-target-44 ${
-                  activeOrderData?.status === 'Cancelled'
-                    ? 'bg-rose-500/15 border-rose-500/40 text-rose-700 dark:text-rose-300'
-                    : 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300 animate-pulse'
-                }`}
-                title="View live order status"
-              >
-                {activeOrderData?.status === 'Cancelled' ? (
-                  <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
-                ) : (
-                  <ChefHat className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                )}
-                <span>
-                  {activeOrderData?.status === 'Cancelled'
-                    ? 'Cancelled'
-                    : activeOrderData?.status === 'Preparing'
-                    ? 'Cooking'
-                    : activeOrderData?.status === 'Completed'
-                    ? 'Served'
-                    : 'Kitchen'}
-                </span>
-              </button>
-            ) : (
-              <Link
-                href="/order-status"
-                className="flex items-center gap-1.5 bg-muted/70 hover:bg-muted border border-border text-foreground rounded-full text-[11px] font-bold px-3 py-2 active:scale-95 transition-all shrink-0 tap-target-44"
-                title="Track order status"
-              >
-                <Clock className="w-4 h-4 text-[#FF5722]" />
-                <span>Track</span>
-              </Link>
-            )}
-
-            <a
-              href={`tel:${settings.phone?.replace(/\s+/g, '') || '+919933205840'}`}
-              className="flex items-center gap-1.5 bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white rounded-full text-[11px] font-bold px-3.5 py-2 hover:opacity-95 active:scale-95 transition-all shadow-xs shadow-orange-500/25 shrink-0 tap-target-44"
-            >
-              <Phone className="w-3.5 h-3.5 stroke-[2.2]" />
-              <span>Call</span>
-            </a>
-          </div>
-        </header>
-
-        {/* Active Same-Device 1-Hour Order Banner */}
-        {hasActiveOrder && (
-          <div className="mx-4 mt-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex items-center justify-between gap-2.5 shadow-2xs">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="p-1.5 bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded-xl shrink-0">
-                <ChefHat className="w-4 h-4" />
-              </span>
-              <div className="text-[11px] leading-tight truncate">
-                <span className="font-bold text-amber-800 dark:text-amber-300">
-                  Running Bill Active &bull; Order: {activeOrderId} (Round #{activeOrderData?.totalRounds || 1})
-                </span>
-                <span className="text-muted-foreground block text-[10px] truncate mt-0.5">
-                  Order more within 1 hr to add as Round #{(activeOrderData?.totalRounds || 1) + 1}
-                </span>
+        {/* Sticky Header & Search Navigation Container */}
+        <div className="sticky top-0 z-40 w-full">
+          {/* Top Branding Header: Stable, always visible, no up/down jumping */}
+          <header className="flex items-center justify-between py-2.5 px-4 bg-white/95 dark:bg-[#141416]/95 backdrop-blur-md border-b border-border/80">
+            <Link href="/" className="flex items-center gap-2.5 hover:opacity-85 transition-opacity min-w-0">
+              <div className="w-10 h-10 rounded-xl overflow-hidden border border-border/80 shadow-xs bg-white dark:bg-[#18181b] shrink-0 flex items-center justify-center p-0.5">
+                <img
+                  src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
+                  alt={brandName}
+                  className="w-full h-full object-contain rounded-lg"
+                />
               </div>
-            </div>
-            <button
-              type="button"
-              onClick={() => {
-                triggerHaptic(10);
-                setIsTrackerOpen(true);
-              }}
-              className="text-[10px] font-bold text-amber-900 dark:text-amber-200 bg-amber-500/25 hover:bg-amber-500/35 px-2.5 py-1.5 rounded-lg shrink-0 cursor-pointer active:scale-95 transition-all tap-target-44 flex items-center"
-            >
-              Status
-            </button>
-          </div>
-        )}
-
-        {/* Order Cancelled Notification Banner */}
-        {activeOrderId && activeOrderData?.status === 'Cancelled' && (
-          <div className="mx-4 mt-3 p-3 bg-rose-500/10 border border-rose-500/30 rounded-2xl flex items-center justify-between gap-2.5 shadow-2xs">
-            <div className="flex items-center gap-2.5 min-w-0">
-              <span className="p-1.5 bg-rose-500/20 text-rose-700 dark:text-rose-300 rounded-xl shrink-0">
-                <XCircle className="w-4 h-4" />
-              </span>
-              <div className="text-[11px] leading-tight truncate">
-                <span className="font-bold text-rose-800 dark:text-rose-300">
-                  Order Cancelled by Staff
-                </span>
-                <span className="text-muted-foreground block text-[10px] truncate mt-0.5">
-                  {(activeOrderData as any).cancelReason || 'This order was cancelled. Start a fresh order anytime.'}
-                </span>
+              <div className="flex flex-col justify-center min-w-0">
+                <h1 className="text-[17px] font-black tracking-tight text-foreground leading-tight truncate">
+                  {brandName}
+                </h1>
+                <p className="text-[10px] text-muted-foreground font-semibold tracking-wider uppercase truncate">
+                  Digital Menu &amp; Web App
+                </p>
               </div>
-            </div>
-            <button
-              type="button"
-              onClick={handleClearOrderSession}
-              className="text-[10px] font-bold text-white bg-rose-600 hover:bg-rose-700 px-3 py-1.5 rounded-lg shrink-0 cursor-pointer active:scale-95 transition-all shadow-xs tap-target-44 flex items-center"
-            >
-              Start New
-            </button>
-          </div>
-        )}
+            </Link>
 
-        {/* Sticky Search & Category Navigation Bar */}
-        <div className="sticky top-[58px] z-30 bg-[#f9fafb]/95 dark:bg-[#09090b]/95 backdrop-blur-md border-b border-border/80 px-4 pt-3 pb-2.5 shadow-xs transition-all">
+            <div className="flex items-center gap-2 shrink-0">
+              {activeOrderId ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    triggerHaptic(12);
+                    setIsTrackerOpen(true);
+                  }}
+                  className={`flex items-center gap-1.5 border rounded-full text-[11px] font-bold px-3 py-1.5 active:scale-95 transition-all shadow-xs shrink-0 cursor-pointer tap-target-44 ${
+                    activeOrderData?.status === 'Cancelled'
+                      ? 'bg-rose-500/15 border-rose-500/40 text-rose-700 dark:text-rose-300'
+                      : 'bg-amber-500/15 border-amber-500/40 text-amber-700 dark:text-amber-300 animate-pulse'
+                  }`}
+                  title="View live order status"
+                >
+                  {activeOrderData?.status === 'Cancelled' ? (
+                    <XCircle className="w-4 h-4 text-rose-600 dark:text-rose-400" />
+                  ) : (
+                    <ChefHat className="w-4 h-4 text-amber-600 dark:text-amber-400" />
+                  )}
+                  <span>
+                    {activeOrderData?.status === 'Cancelled'
+                      ? 'Cancelled'
+                      : activeOrderData?.status === 'Preparing'
+                      ? 'Cooking'
+                      : activeOrderData?.status === 'Completed'
+                      ? 'Served'
+                      : 'Kitchen'}
+                  </span>
+                </button>
+              ) : (
+                <Link
+                  href="/order-status"
+                  className="flex items-center gap-1.5 bg-muted/70 hover:bg-muted border border-border text-foreground rounded-full text-[11px] font-bold px-3 py-1.5 active:scale-95 transition-all shrink-0 tap-target-44"
+                  title="Track order status"
+                >
+                  <Clock className="w-4 h-4 text-[#FF5722]" />
+                  <span>Track</span>
+                </Link>
+              )}
+
+              <a
+                href={`tel:${settings.phone?.replace(/\s+/g, '') || '+919531976493'}`}
+                className="flex items-center gap-1.5 bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white rounded-full text-[11px] font-bold px-3.5 py-1.5 hover:opacity-95 active:scale-95 transition-all shadow-xs shadow-orange-500/25 shrink-0 tap-target-44"
+              >
+                <Phone className="w-3.5 h-3.5 stroke-[2.2]" />
+                <span>Call</span>
+              </a>
+            </div>
+          </header>
+
+          {/* Sticky Search & Category Navigation Bar */}
+          <div className="bg-[#f9fafb]/95 dark:bg-[#09090b]/95 backdrop-blur-md border-b border-border/80 px-4 pt-3 pb-2.5 shadow-xs transition-all">
 
           {/* Persistent Search Bar with Instant Clear & Typo Tolerance */}
           <div className="relative w-full mb-2">
@@ -1131,6 +1169,85 @@ export default function MenuClient({
             )}
           </div>
         </div>
+      </div>
+
+        {/* Grand Opening Celebration Banner */}
+        {isOfferActive && (
+          <div className="mx-4 mt-3 mb-1 overflow-hidden rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-white dark:bg-[#141416] shadow-xs">
+            <div className="bg-emerald-700 px-4 py-2 flex items-center gap-2">
+              <Gift className="w-4 h-4 text-white shrink-0" />
+              <span className="text-[11px] font-black text-white uppercase tracking-widest">Grand Opening Offer</span>
+            </div>
+            <div className="px-4 py-3 flex items-center gap-3">
+              <div className="shrink-0 w-9 h-9 rounded-lg bg-emerald-50 dark:bg-emerald-900/30 flex items-center justify-center border border-emerald-200 dark:border-emerald-800/50">
+                <Gift className="w-4.5 h-4.5 text-emerald-700 dark:text-emerald-400" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="font-black text-[14px] text-foreground leading-tight">
+                  Buy 2 Chicken Dum Biryani — Get 1 <span className="text-emerald-700 dark:text-emerald-400">FREE</span>
+                </p>
+                <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">
+                  Add 2 plates and a third is prepared at no charge.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* Active Same-Device 1-Hour Order Banner */}
+        {hasActiveOrder && (
+          <div className="mx-4 mt-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex items-center justify-between gap-2.5 shadow-2xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="p-1.5 bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded-xl shrink-0">
+                <ChefHat className="w-4 h-4" />
+              </span>
+              <div className="text-[11px] leading-tight truncate">
+                <span className="font-bold text-amber-800 dark:text-amber-300">
+                  Running Bill Active &bull; Order: {activeOrderId} (Round #{activeOrderData?.totalRounds || 1})
+                </span>
+                <span className="text-muted-foreground block text-[10px] truncate mt-0.5">
+                  Order more within 1 hr to add as Round #{(activeOrderData?.totalRounds || 1) + 1}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                triggerHaptic(10);
+                setIsTrackerOpen(true);
+              }}
+              className="text-[10px] font-bold text-amber-900 dark:text-amber-200 bg-amber-500/25 hover:bg-amber-500/35 px-2.5 py-1.5 rounded-lg shrink-0 cursor-pointer active:scale-95 transition-all tap-target-44 flex items-center"
+            >
+              Status
+            </button>
+          </div>
+        )}
+
+        {/* Order Cancelled Notification Banner */}
+        {activeOrderId && activeOrderData?.status === 'Cancelled' && (
+          <div className="mx-4 mt-3 p-3 bg-rose-500/10 border border-rose-500/30 rounded-2xl flex items-center justify-between gap-2.5 shadow-2xs">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <span className="p-1.5 bg-rose-500/20 text-rose-700 dark:text-rose-300 rounded-xl shrink-0">
+                <XCircle className="w-4 h-4" />
+              </span>
+              <div className="text-[11px] leading-tight truncate">
+                <span className="font-bold text-rose-800 dark:text-rose-300">
+                  Order Cancelled by Staff
+                </span>
+                <span className="text-muted-foreground block text-[10px] truncate mt-0.5">
+                  {(activeOrderData as any).cancelReason || 'This order was cancelled. Start a fresh order anytime.'}
+                </span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={handleClearOrderSession}
+              className="text-[10px] font-bold text-white bg-rose-600 hover:bg-rose-700 px-3 py-1.5 rounded-lg shrink-0 cursor-pointer active:scale-95 transition-all shadow-xs tap-target-44 flex items-center"
+            >
+              Start New
+            </button>
+          </div>
+        )}
 
         {/* Main Content Area */}
         <div className="px-4 pt-4">
@@ -1158,7 +1275,7 @@ export default function MenuClient({
               <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide snap-x -mx-4 px-4">
                 {popularDishes.slice(0, 10).map((item) => {
                   const qty = getCartItemQuantity(item.id);
-                  const badge = getSocialBadge(item);
+                  const badge = getSocialBadge(item, isOfferActive);
                   return (
                     <div
                       key={`popular-${item.id}`}
@@ -1416,7 +1533,7 @@ export default function MenuClient({
               ) : (
                 filteredItems.map((item) => {
                   const qty = getCartItemQuantity(item.id);
-                  const badge = getSocialBadge(item);
+                  const badge = getSocialBadge(item, isOfferActive);
                   return (
                     <div
                       key={item.id}
@@ -1573,18 +1690,18 @@ export default function MenuClient({
             </p>
             <p className="text-xs font-semibold text-muted-foreground mt-3">Phone</p>
             <p className="text-sm mt-1 text-foreground font-mono">
-              {settings.phone || '+91 9933205840'}
+              {settings.phone || '+91 9531976493'}
             </p>
 
             <div className="grid grid-cols-3 gap-2 mt-5">
               <a
-                href={`tel:${settings.phone || '+919933205840'}`}
+                href={`tel:${settings.phone || '+919531976493'}`}
                 className="border border-[#FF5722] text-[#FF5722] flex items-center justify-center rounded-xl py-2.5 text-xs font-bold hover:bg-orange-500/10 transition-colors tap-target-44"
               >
                 Call
               </a>
               <a
-                href={`https://wa.me/${(settings.phone || '9933205840').replace(/\D/g, '')}`}
+                href={`https://wa.me/${(settings.phone || '9531976493').replace(/\D/g, '')}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="border border-[#FF5722] text-[#FF5722] flex items-center justify-center rounded-xl py-2.5 text-xs font-bold hover:bg-orange-500/10 transition-colors tap-target-44"
@@ -1872,6 +1989,88 @@ export default function MenuClient({
                   </div>
                 )}
 
+                {/* Grand Opening Promo Banner inside Checkout */}
+                {freePromoQty > 0 && (
+                  <div className="border border-emerald-200 dark:border-emerald-800/60 rounded-xl overflow-hidden mb-3">
+                    <div className="bg-emerald-700 px-3 py-1.5 flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5">
+                        <Gift className="w-3.5 h-3.5 text-white shrink-0" />
+                        <span className="text-[11px] font-black text-white uppercase tracking-widest">Grand Opening Offer Applied</span>
+                      </div>
+                      <span className="text-[11px] font-black text-emerald-100 font-mono bg-emerald-800/50 px-2 py-0.5 rounded">
+                        SAVE ₹{promoSavingsAmount}
+                      </span>
+                    </div>
+                    <div className="bg-emerald-50 dark:bg-emerald-950/20 px-3 py-2.5">
+                      <p className="text-[12px] text-emerald-800 dark:text-emerald-300 font-semibold leading-snug">
+                        {dumFreeQty > 0 && c65FreeQty > 0 ? (
+                          <>
+                            You get <strong className="font-black">+{dumFreeQty} FREE</strong> Chicken Dum Biryani and <strong className="font-black">+{c65FreeQty} FREE</strong> Chicken 65 Biryani!
+                          </>
+                        ) : dumFreeQty > 0 ? (
+                          <>
+                            You get <strong className="font-black">+{dumFreeQty} FREE</strong> {dumFreeQty === 1 ? 'plate' : 'plates'} of Chicken Dum Biryani.{' '}
+                            Total <strong className="font-black">{dumBiryaniPaidQty + dumFreeQty} plates</strong> for the price of {dumBiryaniPaidQty}.
+                          </>
+                        ) : (
+                          <>
+                            You get <strong className="font-black">+{c65FreeQty} FREE</strong> {c65FreeQty === 1 ? 'plate' : 'plates'} of Chicken 65 Biryani.{' '}
+                            Total <strong className="font-black">{c65BiryaniPaidQty + c65FreeQty} plates</strong> for the price of {c65BiryaniPaidQty}.
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  </div>
+                )}
+
+                {/* Upsell nudge when odd number of Chicken Dum Biryani */}
+                {isOfferActive && dumBiryaniPaidQty > 0 && dumBiryaniPaidQty % 2 === 1 && (
+                  <div className="border border-orange-200 dark:border-orange-800/40 bg-orange-50 dark:bg-orange-950/20 rounded-xl p-3 mb-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-5 h-5 rounded-full bg-orange-100 dark:bg-orange-900/40 border border-orange-300 dark:border-orange-700 flex items-center justify-center shrink-0">
+                        <Plus className="w-3 h-3 text-orange-600 dark:text-orange-400 stroke-[2.5]" />
+                      </div>
+                      <p className="text-xs text-foreground font-medium leading-tight">
+                        Add <strong>1 more</strong> Chicken Dum Biryani to get <strong>1 FREE</strong> plate
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const bItem = items.find((i: any) => Number(i.id) === 10 || i.name?.trim().toLowerCase() === 'chicken dum biryani') || dumBiryaniCartItem;
+                        if (bItem) addToCart(bItem);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs shrink-0 cursor-pointer shadow-2xs active:scale-95 transition-all"
+                    >
+                      + Add 1
+                    </button>
+                  </div>
+                )}
+
+                {/* Upsell nudge when odd number of Chicken 65 Biryani */}
+                {isOfferActive && c65BiryaniPaidQty > 0 && c65BiryaniPaidQty % 2 === 1 && (
+                  <div className="border border-orange-200 dark:border-orange-800/40 bg-orange-50 dark:bg-orange-950/20 rounded-xl p-3 mb-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-5 h-5 rounded-full bg-orange-100 dark:bg-orange-900/40 border border-orange-300 dark:border-orange-700 flex items-center justify-center shrink-0">
+                        <Plus className="w-3 h-3 text-orange-600 dark:text-orange-400 stroke-[2.5]" />
+                      </div>
+                      <p className="text-xs text-foreground font-medium leading-tight">
+                        Add <strong>1 more</strong> Chicken 65 Biryani to get <strong>1 FREE</strong> plate
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const bItem = items.find((i: any) => Number(i.id) === 11 || i.name?.trim().toLowerCase() === 'chicken 65 biryani') || c65BiryaniCartItem;
+                        if (bItem) addToCart(bItem);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs shrink-0 cursor-pointer shadow-2xs active:scale-95 transition-all"
+                    >
+                      + Add 1
+                    </button>
+                  </div>
+                )}
+
                 {/* Selected Dishes Stepper List */}
                 <div className="bg-white dark:bg-[#141416] border border-border/80 rounded-2xl p-1 dish-card-shadow mb-4">
                   {cart.map((item, idx) => (
@@ -1923,49 +2122,158 @@ export default function MenuClient({
                       </div>
                     </div>
                   ))}
+
+                  {/* Free Promotional Plate Display in Cart */}
+                  {dumFreeQty > 0 && (
+                    <div className="flex justify-between items-center p-3.5 bg-emerald-50 dark:bg-emerald-950/20 border-t border-emerald-200/60 dark:border-emerald-800/40 border-dashed">
+                      <div className="flex-1 min-w-0 pr-3">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-bold text-[14px] text-emerald-700 dark:text-emerald-400 leading-tight">
+                            Chicken Dum Biryani
+                          </p>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-700 text-white uppercase tracking-wider">
+                            FREE
+                          </span>
+                        </div>
+                        <p className="text-muted-foreground font-medium mt-0.5 text-[12px]">
+                          Grand Opening Gift &times; {dumFreeQty}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-xs line-through text-muted-foreground/70 mr-1.5 font-mono">₹{dumFreeQty * dumBiryaniUnitPrice}</span>
+                        <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 font-mono">₹0</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {c65FreeQty > 0 && (
+                    <div className="flex justify-between items-center p-3.5 bg-emerald-50 dark:bg-emerald-950/20 border-t border-emerald-200/60 dark:border-emerald-800/40 border-dashed">
+                      <div className="flex-1 min-w-0 pr-3">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-bold text-[14px] text-emerald-700 dark:text-emerald-400 leading-tight">
+                            Chicken 65 Biryani
+                          </p>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-700 text-white uppercase tracking-wider">
+                            FREE
+                          </span>
+                        </div>
+                        <p className="text-muted-foreground font-medium mt-0.5 text-[12px]">
+                          Grand Opening Gift &times; {c65FreeQty}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-xs line-through text-muted-foreground/70 mr-1.5 font-mono">₹{c65FreeQty * c65BiryaniUnitPrice}</span>
+                        <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 font-mono">₹0</span>
+                      </div>
+                    </div>
+                  )}
                 </div>
 
-                {/* Table Identification (Essential Only) */}
-                <div className="bg-white dark:bg-[#141416] border border-border/80 rounded-2xl p-4 dish-card-shadow mb-4">
-                  <label className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider mb-2 text-foreground">
-                    <Utensils className="w-4 h-4 text-[#FF5722]" />
-                    <span>Table Number</span>
-                    <span className="text-rose-500">*</span>
-                    {tableFromUrl && (
-                      <span className="ml-auto flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
-                        <Lock className="w-2.5 h-2.5" /> QR Code Scanned
-                      </span>
-                    )}
-                  </label>
-
-                  <input
-                    type="text"
-                    value={tableNumber}
-                    onChange={(e) => {
-                      setTableNumber(e.target.value);
-                      setTableFromUrl(false);
+                {/* Order Type Selector: Dine-In vs Takeaway */}
+                <div className="bg-[#f3f4f6] dark:bg-[#18181b] p-1.5 rounded-2xl flex items-center mb-4 border border-border/70">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrderType('Dine-In');
+                      if (tableNumber === 'Takeaway') {
+                        setTableNumber(_urlTable && !_isUrlTakeaway ? _urlTable : '');
+                      }
+                      if (_isUrlTakeaway) {
+                        setTableFromUrl(false);
+                      }
                     }}
-                    placeholder="e.g. Table 4, Takeaway"
-                    readOnly={tableFromUrl}
-                    className={`w-full bg-[#f9fafb] dark:bg-[#09090b] border rounded-xl px-4 py-3 outline-none transition-all font-bold text-[15px] ${
-                      tableFromUrl
-                        ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 cursor-default'
-                        : 'text-foreground border-border focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/20'
+                    className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer tap-target-44 ${
+                      orderType === 'Dine-In'
+                        ? 'bg-white dark:bg-[#27272a] text-foreground shadow-sm ring-1 ring-black/5 dark:ring-white/10'
+                        : 'text-muted-foreground hover:text-foreground'
                     }`}
-                  />
+                  >
+                    <Utensils className="w-3.5 h-3.5 text-[#FF5722]" />
+                    <span>Dine-In (Table)</span>
+                  </button>
 
-                  {/* Guest Name / Seat for shared tables */}
-                  <div className="mt-3">
-                    <label className="text-[11px] font-bold text-muted-foreground block mb-1">
-                      Your Name or Seat <span className="font-normal">(Optional &bull; For bill splitting)</span>
-                    </label>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOrderType('Takeaway');
+                      setTableNumber('Takeaway');
+                    }}
+                    className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer tap-target-44 ${
+                      orderType === 'Takeaway'
+                        ? 'bg-white dark:bg-[#27272a] text-foreground shadow-sm ring-1 ring-black/5 dark:ring-white/10'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5 text-[#FF5722]" />
+                    <span>Takeaway (Parcel)</span>
+                  </button>
+                </div>
+
+                {/* Table Identification (Dine-In Only) & Guest Name */}
+                <div className="bg-white dark:bg-[#141416] border border-border/80 rounded-2xl p-4 dish-card-shadow mb-4">
+                  {orderType === 'Dine-In' && (
+                    <div className="mb-3">
+                      <label className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider mb-2 text-foreground">
+                        <Utensils className="w-4 h-4 text-[#FF5722]" />
+                        <span>Table Number</span>
+                        <span className="text-rose-500">*</span>
+                        {tableFromUrl && (
+                          <span className="ml-auto flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                            <Lock className="w-2.5 h-2.5" /> QR Code Scanned
+                          </span>
+                        )}
+                      </label>
+
+                      <input
+                        type="text"
+                        value={tableNumber}
+                        onChange={(e) => {
+                          setTableNumber(e.target.value);
+                          setTableFromUrl(false);
+                        }}
+                        placeholder="e.g. Table 4"
+                        readOnly={tableFromUrl}
+                        className={`w-full bg-[#f9fafb] dark:bg-[#09090b] border rounded-xl px-4 py-3 outline-none transition-all font-bold text-[15px] ${
+                          tableFromUrl
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 cursor-default'
+                            : 'text-foreground border-border focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/20'
+                        }`}
+                      />
+                    </div>
+                  )}
+
+                  {/* Guest Name */}
+                  <div>
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="text-[11px] font-bold text-foreground flex items-center gap-1">
+                        <span>Your Name</span>
+                        <span className="text-red-500 font-bold">*</span>
+                        <span className="text-[10px] text-muted-foreground font-normal">
+                          {orderType === 'Takeaway' ? '(For parcel pickup callout)' : '(Required for table bill & staff identification)'}
+                        </span>
+                      </label>
+                      <span className={`text-[10px] font-mono ${customerName.length >= 28 ? 'text-amber-500 font-bold' : 'text-muted-foreground'}`}>
+                        {customerName.length}/30
+                      </span>
+                    </div>
                     <input
                       type="text"
+                      maxLength={30}
                       value={customerName}
-                      onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="e.g. Rahul, Seat 2"
-                      className="w-full bg-[#f9fafb] dark:bg-[#09090b] border border-border focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/20 rounded-xl px-4 py-2.5 outline-none transition-all font-semibold text-sm text-foreground placeholder:font-normal placeholder:text-muted-foreground/60"
+                      onChange={handleCustomerNameChange}
+                      placeholder="e.g. Rahul Sharma"
+                      className={`w-full bg-[#f9fafb] dark:bg-[#09090b] border rounded-xl px-4 py-2.5 outline-none transition-all font-semibold text-sm text-foreground placeholder:font-normal placeholder:text-muted-foreground/60 ${
+                        nameError
+                          ? 'border-red-500 focus:border-red-500 focus:ring-2 focus:ring-red-500/20'
+                          : 'border-border focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/20'
+                      }`}
                     />
+                    {nameError && (
+                      <p className="text-xs text-red-500 font-semibold mt-1 flex items-center gap-1 animate-in fade-in">
+                        <span>&bull;</span>
+                        <span>{nameError}</span>
+                      </p>
+                    )}
                   </div>
                 </div>
 
@@ -1977,6 +2285,12 @@ export default function MenuClient({
                         <span>Round #{(activeOrderData?.totalRounds || 1) + 1} New Items</span>
                         <span className="font-mono font-bold text-foreground">+₹{getCartTotal()}</span>
                       </div>
+                      {isTakeaway && (
+                        <div className="flex justify-between items-center text-xs text-muted-foreground">
+                          <span>Takeaway Packing (5%)</span>
+                          <span className="font-mono font-bold text-foreground">+₹{getPackingCharge().toFixed(2)}</span>
+                        </div>
+                      )}
                       <div className="flex justify-between items-center text-xs text-muted-foreground">
                         <span>Current Running Bill ({activeOrderData?.totalRounds || 1} Rounds)</span>
                         <span className="font-mono font-bold text-foreground">₹{activeOrderData?.totalAmount}</span>
@@ -1984,22 +2298,43 @@ export default function MenuClient({
                       <div className="border-t border-border pt-2 flex justify-between items-center text-foreground font-black text-base">
                         <span>Combined Total</span>
                         <span className="text-[#FF5722] text-xl font-black font-mono">
-                          ₹{(Number(activeOrderData?.totalAmount) || 0) + getCartTotal()}
+                          ₹{((Number(activeOrderData?.totalAmount) || 0) + getCartPayableTotal()).toFixed(2)}
                         </span>
                       </div>
                     </div>
                   ) : (
-                    <div className="flex justify-between items-center text-foreground font-black text-base">
-                      <span>Total Amount</span>
-                      <span className="text-[#FF5722] text-xl font-black font-mono">
-                        ₹{getCartTotal()}
-                      </span>
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex justify-between items-center text-xs text-muted-foreground">
+                        <span>Items Subtotal</span>
+                        <span className="font-mono font-bold text-foreground">₹{getCartTotal()}</span>
+                      </div>
+                      {isTakeaway && (
+                        <div className="flex justify-between items-center text-xs text-muted-foreground">
+                          <span>Takeaway Packing / Parcel Charge (5%)</span>
+                          <span className="font-mono font-bold text-foreground">+₹{getPackingCharge().toFixed(2)}</span>
+                        </div>
+                      )}
+                      <div className="border-t border-border/80 pt-2 flex justify-between items-center text-foreground font-black text-base">
+                        <span>Total Payable</span>
+                        <span className="text-[#FF5722] text-xl font-black font-mono">
+                          ₹{getCartPayableTotal().toFixed(2)}
+                        </span>
+                      </div>
                     </div>
                   )}
 
-                  {/* 5% GST Note in very small text */}
-                  <p className="text-[10px] text-muted-foreground/80 pt-2 mt-2 border-t border-dashed border-border/70 text-right font-medium">
-                    5% GST will be added to the total order value.
+                  {/* Promo savings line */}
+                  {freePromoQty > 0 && (
+                    <div className="flex justify-between items-center text-xs text-emerald-600 dark:text-emerald-400 font-bold pt-2 mt-2 border-t border-dashed border-border/70">
+                      <span className="flex items-center gap-1">
+                        <Gift className="w-3.5 h-3.5 shrink-0" />
+                        Opening Offer Savings
+                      </span>
+                      <span className="font-mono font-black">+{freePromoQty} Biryani FREE (−₹{promoSavingsAmount})</span>
+                    </div>
+                  )}
+                  <p className="text-[10px] text-muted-foreground/80 pt-1.5 text-right font-medium">
+                    Prices are inclusive of 5% GST.
                   </p>
                 </div>
               </div>
@@ -2019,18 +2354,18 @@ export default function MenuClient({
                     </>
                   ) : hasActiveOrder ? (
                     <>
-                      <span>Add as Round #{(activeOrderData?.totalRounds || 1) + 1} (+₹{getCartTotal()})</span>
+                      <span>Add as Round #{(activeOrderData?.totalRounds || 1) + 1} (+₹{getCartPayableTotal().toFixed(2)})</span>
                       <Sparkles className="w-5 h-5 shrink-0" />
                     </>
                   ) : (
                     <>
-                      <span>Confirm Order &mdash; ₹{getCartTotal()}</span>
+                      <span>Confirm Order &mdash; ₹{getCartPayableTotal().toFixed(2)}</span>
                       <ArrowRight className="w-5 h-5 shrink-0" />
                     </>
                   )}
                 </button>
                 <p className="text-[10px] text-center text-muted-foreground/80 mt-2 font-medium">
-                  5% GST will be added to the total order value.
+                  Prices are inclusive of 5% GST.
                 </p>
               </div>
             </div>
@@ -2147,7 +2482,7 @@ export default function MenuClient({
               <FoodCookingScreen
                 order={activeOrderData}
                 restaurantName={brandName}
-                restaurantPhone={settings?.phone || '+919933205840'}
+                restaurantPhone={settings?.phone || '+91 9531976493'}
                 onClose={() => {
                   if (activeOrderData?.status === 'Cancelled') {
                     handleClearOrderSession();

@@ -20,6 +20,7 @@ interface PrintPreviewModalProps {
     phone?: string;
     gstin?: string;
     fssai?: string;
+    tagline?: string;
   };
   serverPrinterConfig?: Partial<PrinterConfig>;
   onPrintSuccess?: () => void;
@@ -41,6 +42,7 @@ export default function PrintPreviewModal({
   const [previewHtml, setPreviewHtml] = useState<string>('');
   const [isPrinting, setIsPrinting] = useState(false);
   const [statusMsg, setStatusMsg] = useState<string>('');
+  const [selectedBatchIndex, setSelectedBatchIndex] = useState<number>(-1);
 
   useEffect(() => {
     if (isOpen) {
@@ -49,10 +51,15 @@ export default function PrintPreviewModal({
       setConfig(merged);
       setActiveTab(defaultTab);
       setStatusMsg('');
+      if (Array.isArray(order?.kotBatches) && order.kotBatches.length > 0) {
+        setSelectedBatchIndex(order.kotBatches.length - 1);
+      } else {
+        setSelectedBatchIndex(-1);
+      }
     }
-  }, [isOpen, defaultTab, serverPrinterConfig]);
+  }, [isOpen, defaultTab, serverPrinterConfig, order]);
 
-  // Generate preview whenever tab, config or order changes
+  // Generate preview whenever tab, config, order, or selected batch changes
   useEffect(() => {
     if (!isOpen) return;
 
@@ -61,10 +68,26 @@ export default function PrintPreviewModal({
         let targetKot: KOTBatch;
         if (kot) {
           targetKot = kot;
-        } else if (order?.pendingKotBatch) {
+        } else if (order?.pendingKotBatch && (selectedBatchIndex === -1 || selectedBatchIndex === (order.kotBatches?.length || 1) - 1)) {
           targetKot = order.pendingKotBatch;
         } else if (Array.isArray(order?.kotBatches) && order.kotBatches.length > 0) {
-          targetKot = order.kotBatches[order.kotBatches.length - 1];
+          if (selectedBatchIndex >= 0 && selectedBatchIndex < order.kotBatches.length) {
+            targetKot = order.kotBatches[selectedBatchIndex];
+          } else {
+            // All items combined
+            targetKot = {
+              id: `${order.id}-all`,
+              batchNumber: 1,
+              timestamp: order.createdAt || Date.now(),
+              orderId: order.id,
+              tableNumber: order.tableNumber || '1',
+              customerName: order.customerName,
+              waiterName: order.waiterName,
+              type: 'NEW',
+              items: order.items || [],
+              isAddon: false,
+            };
+          }
         } else {
           targetKot = {
             id: 'KOT-' + Date.now(),
@@ -72,6 +95,8 @@ export default function PrintPreviewModal({
             timestamp: order?.createdAt || Date.now(),
             orderId: order?.id || 'ORD-001',
             tableNumber: order?.tableNumber || '1',
+            customerName: order?.customerName,
+            waiterName: order?.waiterName,
             type: 'NEW',
             items: order?.items || [],
             isAddon: false,
@@ -88,15 +113,19 @@ export default function PrintPreviewModal({
           id: order.id || 'ORD-001',
           invoiceNo: order.invoiceNo,
           tableNumber: order.tableNumber || '1',
+          orderType: order.orderType,
           items: order.items || [],
           subtotal: order.subtotal || order.totalAmount || 0,
           discountAmount: order.discountAmount || 0,
+          packingCharge: order.packingCharge,
           taxAmount: order.taxAmount || 0,
           roundOff: order.roundOff,
           totalAmount: order.totalAmount || 0,
           paymentMode: order.paymentMode || 'Cash',
           status: order.status || 'New',
           createdAt: order.createdAt || Date.now(),
+          customerName: order.customerName || undefined,
+          waiterName: order.waiterName || undefined,
           kotBatches: order.kotBatches || undefined,
           isMerged,
           totalRounds,
@@ -114,7 +143,7 @@ export default function PrintPreviewModal({
     };
 
     generatePreview();
-  }, [isOpen, activeTab, config, order, kot, restaurantDetails]);
+  }, [isOpen, activeTab, config, order, kot, restaurantDetails, selectedBatchIndex]);
 
   if (!isOpen) return null;
 
@@ -129,15 +158,42 @@ export default function PrintPreviewModal({
 
     try {
       if (activeTab === 'kot') {
-        const targetKot: KOTBatch = kot || {
-          id: 'KOT-' + Date.now(),
-          batchNumber: 1,
-          timestamp: order?.createdAt || Date.now(),
-          orderId: order?.id || 'ORD-001',
-          tableNumber: order?.tableNumber || '1',
-          type: 'NEW',
-          items: order?.items || [],
-        };
+        let targetKot: KOTBatch;
+        if (kot) {
+          targetKot = kot;
+        } else if (order?.pendingKotBatch && (selectedBatchIndex === -1 || selectedBatchIndex === (order.kotBatches?.length || 1) - 1)) {
+          targetKot = order.pendingKotBatch;
+        } else if (Array.isArray(order?.kotBatches) && order.kotBatches.length > 0) {
+          if (selectedBatchIndex >= 0 && selectedBatchIndex < order.kotBatches.length) {
+            targetKot = order.kotBatches[selectedBatchIndex];
+          } else {
+            targetKot = {
+              id: `${order.id}-all`,
+              batchNumber: 1,
+              timestamp: order.createdAt || Date.now(),
+              orderId: order.id,
+              tableNumber: order.tableNumber || '1',
+              customerName: order.customerName,
+              waiterName: order.waiterName,
+              type: 'NEW',
+              items: order.items || [],
+              isAddon: false,
+            };
+          }
+        } else {
+          targetKot = {
+            id: 'KOT-' + Date.now(),
+            batchNumber: 1,
+            timestamp: order?.createdAt || Date.now(),
+            orderId: order?.id || 'ORD-001',
+            tableNumber: order?.tableNumber || '1',
+            customerName: order?.customerName,
+            waiterName: order?.waiterName,
+            type: 'NEW',
+            items: order?.items || [],
+            isAddon: false,
+          };
+        }
 
         const res = await PrinterService.printKOT(targetKot, false, config);
         if (res.success) {
@@ -152,10 +208,13 @@ export default function PrintPreviewModal({
           id: order.id,
           invoiceNo: order.invoiceNo,
           tableNumber: order.tableNumber,
+          orderType: order.orderType,
           items: order.items,
           subtotal: order.subtotal || order.totalAmount,
           discountAmount: order.discountAmount || 0,
+          packingCharge: order.packingCharge,
           taxAmount: order.taxAmount || 0,
+          roundOff: order.roundOff,
           totalAmount: order.totalAmount,
           paymentMode: order.paymentMode || 'Cash',
           status: order.status,
@@ -373,6 +432,38 @@ export default function PrintPreviewModal({
           </button>
         </div>
 
+        {/* Multi-Round Batch Selector for KOT */}
+        {activeTab === 'kot' && Array.isArray(order?.kotBatches) && order.kotBatches.length > 1 && (
+          <div className="flex items-center gap-1.5 px-6 pt-2.5 overflow-x-auto text-xs">
+            <span className="font-semibold text-muted-foreground shrink-0 text-[11px]">Select Round:</span>
+            {order.kotBatches.map((b: any, idx: number) => (
+              <button
+                key={b.id || idx}
+                type="button"
+                onClick={() => setSelectedBatchIndex(idx)}
+                className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-all cursor-pointer whitespace-nowrap ${
+                  selectedBatchIndex === idx
+                    ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                    : 'bg-muted/50 text-muted-foreground hover:bg-muted border-border'
+                }`}
+              >
+                Round #{b.batchNumber || idx + 1} {b.isAddon ? '(Add-on)' : ''}
+              </button>
+            ))}
+            <button
+              type="button"
+              onClick={() => setSelectedBatchIndex(-2)}
+              className={`px-2.5 py-1 text-[11px] font-bold rounded-lg border transition-all cursor-pointer whitespace-nowrap ${
+                selectedBatchIndex === -2
+                  ? 'bg-amber-600 text-white border-amber-600 shadow-xs'
+                  : 'bg-muted/50 text-muted-foreground hover:bg-muted border-border'
+              }`}
+            >
+              All Items Combined
+            </button>
+          </div>
+        )}
+
         {/* Receipt Live Preview Box */}
         <div className="p-6 flex-1 overflow-y-auto">
           <div className="flex justify-center bg-muted/40 p-4 rounded-2xl border border-dashed border-border min-h-[300px]">
@@ -381,7 +472,7 @@ export default function PrintPreviewModal({
                 config.paperWidth === '58mm' ? 'w-[260px]' : 'w-[340px]'
               }`}
               style={{
-                fontFamily: "'Courier New', Courier, monospace",
+                fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif, monospace',
                 lineHeight: '1.25',
               }}
               dangerouslySetInnerHTML={{ __html: previewHtml }}

@@ -23,11 +23,17 @@ export interface PrinterConfig {
   paperWidth: PaperWidth;
   engine: PrintEngine;
   windowsPrinterName?: string;
-  kitchenPrinterName?: string;
+  kitchenPrinterName?: string; // Normal / Main Kitchen Printer
+  tandoorPrinterName?: string; // Dedicated Tandoor Station Printer
   frontDeskPrinterName?: string;
+  kitchenPrinterEnabled?: boolean; // Normal Kitchen station ON/OFF
+  tandoorPrinterEnabled?: boolean; // Tandoor Kitchen station ON/OFF
+  frontDeskPrinterEnabled?: boolean; // Front Desk printer station ON/OFF
   autoCut: boolean;
   openCashDrawer: boolean;
-  autoPrintKot: boolean;
+  autoPrintKot: boolean; // Auto-print Normal Kitchen KOT
+  autoPrintTandoor?: boolean; // Auto-print Tandoor Kitchen KOT
+  skipMultiKitchenSplit?: boolean;
   autoPrintFrontDesk?: boolean;
   frontDeskPrintMode?: FrontDeskPrintMode;
   autoBillDelayMinutes?: number; // 0 = Insta (immediate), 1, 3, 5, 7, 10, 15, 20, 25, 30
@@ -44,8 +50,10 @@ export interface KOTItem {
   quantity: number;
   notes?: string;
   dietary?: string;
+  kitchen?: 'Normal' | 'Tandoor' | string;
   isVoided?: boolean;
   voidReason?: string;
+  isPromoFree?: boolean;
 }
 
 export interface KOTBatch {
@@ -54,10 +62,16 @@ export interface KOTBatch {
   timestamp: number;
   orderId: string;
   tableNumber: string;
+  tokenNumber?: string | number;
+  customerName?: string;
+  waiterName?: string;
   type: 'NEW' | 'RUNNING' | 'CANCEL';
   items: KOTItem[];
   reprintCount?: number;
   isAddon?: boolean;
+  isCatchUp?: boolean;
+  elapsedMinutes?: number;
+  kitchenStation?: 'Normal' | 'Tandoor' | 'All';
 }
 
 export interface POSOrderItem {
@@ -66,6 +80,7 @@ export interface POSOrderItem {
   price: number;
   quantity: number;
   dietary?: string;
+  kitchen?: 'Normal' | 'Tandoor' | string;
   notes?: string;
   kotPrintedQuantity?: number; // How many already sent to kitchen
   batchNumber?: number;
@@ -74,20 +89,24 @@ export interface POSOrderItem {
   isVoided?: boolean;
   voidReason?: string;
   voidedAt?: number;
+  isPromoFree?: boolean;
 }
 
 export interface POSOrder {
   id: string;
   invoiceNo?: string;
   tableNumber: string;
+  tokenNumber?: string | number;
   orderType?: 'Dine-In' | 'Takeaway' | 'Delivery';
   customerName?: string;
   customerPhone?: string;
+  waiterName?: string;
   deviceId?: string;
   items: POSOrderItem[];
   subtotal: number;
   discountAmount?: number;
   discountPercent?: number;
+  packingCharge?: number;
   taxAmount?: number;
   taxRatePercent?: number;
   roundOff?: number;
@@ -105,8 +124,32 @@ export interface POSOrder {
   kotHistory?: KOTBatch[];
   printCount?: number; // Tracks reprint for "DUPLICATE COPY"
   billPrintCount?: number;
+  billPrinted?: boolean;
+  lastBillPrintedAt?: number;
   kotPrintCount?: number;
+  kotPrinted?: boolean;
+  lastKotPrintedAt?: number;
   idempotencyKey?: string;
+  promotion?: {
+    id: string;
+    name: string;
+    eligibleItemId?: number;
+    eligibleItemName?: string;
+    paidQuantity: number;
+    freeQuantity: number;
+    totalQuantity: number;
+    unitPrice?: number;
+    promoDiscount: number;
+    items?: Array<{
+      eligibleItemId: number;
+      eligibleItemName: string;
+      paidQuantity: number;
+      freeQuantity: number;
+      totalQuantity: number;
+      unitPrice: number;
+      promoDiscount: number;
+    }>;
+  };
   splitPayment?: {
     cashAmount: number;
     upiAmount: number;

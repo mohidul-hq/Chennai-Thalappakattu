@@ -3,15 +3,21 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { loginAdmin, getSettings } from '@/app/actions';
-import { WifiOff, ShieldCheck, Eye, EyeOff, KeyRound, HelpCircle } from 'lucide-react';
+import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
+import {
+  WifiOff,
+  Eye,
+  EyeOff,
+  User,
+  Lock,
+  ArrowRight
+} from 'lucide-react';
 
 export default function LoginPage() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
-  const [rememberDevice, setRememberDevice] = useState(false);
-  const [showForgotHelper, setShowForgotHelper] = useState(false);
-  const [restaurantName, setRestaurantName] = useState('FlowPOS');
+  const [restaurantName, setRestaurantName] = useState('Chennai Thalappakattu');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
@@ -19,7 +25,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
-      document.title = 'FlowPOS - Admin Sign In';
+      document.title = `${restaurantName} - Login`;
     }
     getSettings().then((settings) => {
       if (settings?.restaurantName?.trim()) {
@@ -37,15 +43,7 @@ export default function LoginPage() {
       window.removeEventListener('online', updateOnlineStatus);
       window.removeEventListener('offline', updateOnlineStatus);
     };
-  }, []);
-
-  const getInitials = (name: string) => {
-    const words = name.trim().split(/\s+/);
-    if (words.length >= 2) {
-      return (words[0][0] + words[1][0]).toUpperCase();
-    }
-    return name.substring(0, 2).toUpperCase() || 'FP';
-  };
+  }, [restaurantName]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -157,153 +155,120 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="admin-theme min-h-screen bg-slate-50 dark:bg-slate-950 text-foreground flex items-center justify-center p-4 selection:bg-blue-500/20">
-      <main className="w-full max-w-[448px] flex flex-col items-center gap-6">
-        {/* Sign-in Card */}
-        <div className="w-full bg-card border border-slate-200 dark:border-slate-800 rounded-xl shadow-xs p-8 flex flex-col gap-6">
-          {/* Card Header Top */}
-          <div className="flex flex-col items-center gap-4 text-center">
-            {/* Small blue square MT mark */}
-            <div className="h-10 w-10 rounded-lg bg-blue-600 text-white font-bold text-sm flex items-center justify-center shadow-xs">
-              {getInitials(restaurantName)}
-            </div>
+    <div className="relative h-screen max-h-screen w-full overflow-hidden flex items-center justify-center lg:justify-end p-6 sm:p-10 lg:pr-20 xl:pr-28 select-none bg-slate-950">
+      {/* =========================================================================
+          FULL-SCREEN BACKGROUND IMAGE (Edge to Edge across 100% of Viewport)
+          ========================================================================= */}
+      <img
+        src="/hero-img.webp"
+        alt="Restaurant Background"
+        onError={(e) => {
+          const target = e.target as HTMLImageElement;
+          if (target.src.indexOf('hero-img.webp') !== -1) {
+            target.src = '/Hero Img.webp';
+          }
+        }}
+        className="absolute inset-0 w-full h-full object-cover object-center pointer-events-none select-none"
+      />
 
-            <div className="flex flex-col items-center gap-1">
-              <h1 className="text-2xl font-semibold tracking-tight text-foreground">
-                Welcome back
-              </h1>
-              <p className="text-sm text-muted-foreground">
-                Sign in to manage {restaurantName}
-              </p>
-            </div>
+      {/* Ambient Darkened Vignette Overlay for High Contrast and Focus */}
+      <div className="absolute inset-0 bg-slate-950/60 backdrop-brightness-[0.88]" />
 
-            {isOffline && (
-              <div className="w-full inline-flex items-center justify-center gap-2 px-3 py-1.5 rounded-lg bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 text-xs font-medium">
-                <WifiOff className="w-3.5 h-3.5" />
-                <span>Offline Mode &bull; Emergency Login Active</span>
-              </div>
-            )}
+      {/* Floating Auth Card */}
+      <div className="relative z-10 w-full max-w-sm bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 shadow-xl rounded-2xl p-7 sm:p-8 space-y-4">
+        {/* Restaurant Header */}
+        <div className="pb-1 text-center flex flex-col items-center">
+          <div className="w-16 h-16 rounded-2xl overflow-hidden border border-slate-200/80 dark:border-slate-800 bg-white dark:bg-slate-900 mb-2.5 p-1 flex items-center justify-center shadow-xs">
+            <img
+              src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
+              alt={restaurantName}
+              className="w-full h-full object-contain"
+            />
           </div>
-
-          {/* Form */}
-          <form onSubmit={handleLogin} className="flex flex-col gap-4">
-            {error && (
-              <div className="p-3 bg-red-500/10 text-red-600 dark:text-red-400 text-xs rounded-lg border border-red-500/20 text-center font-medium">
-                {error}
-              </div>
-            )}
-
-            {/* Username Input */}
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="username" className="text-xs font-semibold text-foreground">
-                Username
-              </label>
-              <input
-                id="username"
-                type="text"
-                required
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                placeholder="you@flowpos.com"
-                className="h-11 px-3.5 rounded-lg bg-background text-foreground border border-slate-200 dark:border-slate-800 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all placeholder:text-muted-foreground/60"
-              />
-            </div>
-
-            {/* Password Input with Eye Icon */}
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="password" className="text-xs font-semibold text-foreground">
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="password"
-                  type={passwordVisible ? 'text' : 'password'}
-                  required
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Enter password"
-                  className="w-full h-11 pl-3.5 pr-10 rounded-lg bg-background text-foreground border border-slate-200 dark:border-slate-800 text-sm outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-500/20 transition-all placeholder:text-muted-foreground/60"
-                />
-                <button
-                  type="button"
-                  onClick={() => setPasswordVisible(!passwordVisible)}
-                  className="absolute right-1 top-1/2 -translate-y-1/2 h-9 w-9 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors cursor-pointer rounded-md"
-                  aria-label={passwordVisible ? 'Hide password' : 'Show password'}
-                >
-                  {passwordVisible ? (
-                    <EyeOff className="w-4 h-4" />
-                  ) : (
-                    <Eye className="w-4 h-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {/* Remember Me & Forgot Password Row */}
-            <div className="flex items-center justify-between pt-0.5">
-              <label className="flex items-center gap-2 cursor-pointer select-none">
-                <input
-                  id="remember-device"
-                  type="checkbox"
-                  checked={rememberDevice}
-                  onChange={(e) => setRememberDevice(e.target.checked)}
-                  className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer accent-blue-600"
-                />
-                <span className="text-xs text-muted-foreground font-normal">
-                  Remember this device
-                </span>
-              </label>
-
-              <button
-                type="button"
-                onClick={() => setShowForgotHelper(!showForgotHelper)}
-                className="text-xs font-medium text-blue-600 hover:text-blue-700 dark:text-blue-400 dark:hover:text-blue-300 hover:underline cursor-pointer"
-              >
-                Forgot password?
-              </button>
-            </div>
-
-            {showForgotHelper && (
-              <div className="p-3 bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 rounded-lg text-xs text-blue-900 dark:text-blue-200 flex items-start gap-2">
-                <KeyRound className="w-4 h-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
-                <div>
-                  <p className="font-semibold">Terminal Default Credentials</p>
-                  <p className="mt-0.5 text-blue-700 dark:text-blue-300">
-                    Use username <span className="font-mono font-bold">admin</span> and password <span className="font-mono font-bold">admin123</span> (or credentials set in your environment file).
-                  </p>
-                </div>
-              </div>
-            )}
-
-            {/* Full-width blue primary button */}
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full h-11 bg-blue-600 hover:bg-blue-700 active:scale-[0.99] text-white font-medium text-sm rounded-lg transition-all shadow-xs disabled:opacity-50 cursor-pointer mt-1 flex items-center justify-center gap-2"
-            >
-              {loading ? (
-                <>
-                  <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  <span>Signing in...</span>
-                </>
-              ) : (
-                'Sign in'
-              )}
-            </button>
-          </form>
-
-          {/* Subtle line with shield icon plus "Secure session" */}
-          <div className="flex items-center justify-center gap-1.5 pt-1 text-xs text-muted-foreground border-t border-slate-100 dark:border-slate-800/80">
-            <ShieldCheck className="w-4 h-4 text-emerald-500" />
-            <span>Secure session</span>
-          </div>
+          <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100 tracking-tight">
+            {restaurantName}
+          </h2>
+          <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+            FlowPOS 3.0 &bull; Terminal Sign In
+          </p>
         </div>
 
-        {/* Small muted footer below the card */}
-        <p className="text-xs text-muted-foreground text-center">
-          FlowPOS for {restaurantName} &bull; v2.0
-        </p>
-      </main>
+        {/* Offline Alert if applicable */}
+        {isOffline && (
+          <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/40 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
+            <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span className="font-medium text-[11px]">Offline mode active</span>
+          </div>
+        )}
+
+        {/* Error Alert */}
+        {error && (
+          <div className="p-2.5 rounded-xl bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-800/40 flex items-center gap-2 text-xs text-red-700 dark:text-red-300 animate-in fade-in duration-150">
+            <span className="w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
+            <span className="font-medium text-[11px]">{error}</span>
+          </div>
+        )}
+
+        {/* Form with Username, Password, and Login Button */}
+        <form onSubmit={handleLogin} className="space-y-3.5">
+          {/* Username Input */}
+          <div className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:border-[#c59b27] focus-within:ring-2 focus-within:ring-[#c59b27]/20 transition-all">
+            <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+            <input
+              id="username"
+              type="text"
+              required
+              value={username}
+              onChange={(e) => setUsername(e.target.value)}
+              placeholder="Username"
+              autoComplete="username"
+              className="w-full h-11 pl-10 pr-3.5 bg-transparent text-sm font-normal text-slate-900 dark:text-slate-100 outline-none placeholder:text-slate-400"
+            />
+          </div>
+
+          {/* Password Input */}
+          <div className="relative rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 hover:bg-white dark:hover:bg-slate-800 focus-within:bg-white dark:focus-within:bg-slate-800 focus-within:border-[#c59b27] focus-within:ring-2 focus-within:ring-[#c59b27]/20 transition-all">
+            <Lock className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400 pointer-events-none" />
+            <input
+              id="password"
+              type={passwordVisible ? 'text' : 'password'}
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              placeholder="Password"
+              autoComplete="current-password"
+              className="w-full h-11 pl-10 pr-10 bg-transparent text-sm font-normal text-slate-900 dark:text-slate-100 outline-none placeholder:text-slate-400"
+            />
+            <button
+              type="button"
+              onClick={() => setPasswordVisible(!passwordVisible)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1 cursor-pointer"
+              title={passwordVisible ? 'Hide password' : 'Show password'}
+            >
+              {passwordVisible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
+
+          {/* Login Button */}
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full h-11 bg-[#c59b27] hover:bg-[#b0871d] active:scale-[0.99] text-slate-950 font-semibold text-sm rounded-xl transition-colors shadow-xs disabled:opacity-50 cursor-pointer flex items-center justify-center gap-2 mt-2"
+          >
+            {loading ? (
+              <>
+                <span className="w-4 h-4 border-2 border-slate-950/30 border-t-slate-950 rounded-full animate-spin" />
+                <span>Signing in...</span>
+              </>
+            ) : (
+              <>
+                <span>Sign In</span>
+                <ArrowRight className="w-4 h-4" />
+              </>
+            )}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }

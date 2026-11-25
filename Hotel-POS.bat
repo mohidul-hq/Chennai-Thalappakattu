@@ -9,8 +9,8 @@ title HOTEL POS - POS & Admin Terminal
 set "APP_DIR=%LOCALAPPDATA%\HotelPOS"
 set "CONFIG_FILE=%APP_DIR%\pos_config.ini"
 set "PERMANENT_BAT=%APP_DIR%\Hotel-POS.bat"
-set "EMBEDDED_URL=http://localhost:3000"
-set "HOTEL_NAME=HOTEL POS"
+set "EMBEDDED_URL=https://chennai-thala.vercel.app"
+set "HOTEL_NAME=Chennai Thalappakattu"
 
 :: Check if user explicitly asked for setup reset
 if "%1"=="--setup" (

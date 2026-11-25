@@ -42,16 +42,23 @@ import {
   Filter,
   ChevronDown,
   Timer,
+  Maximize2,
+  Minimize2,
+  LayoutGrid,
+  Download,
 } from 'lucide-react';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import {
   getStoredPrinterConfig,
   saveStoredPrinterConfig,
   syncStoredPrinterConfig,
+  markKotBatchAsPrinted,
+  markBillAsPrinted,
 } from '@/lib/printer/printerStorage';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 import ZReportModal from '@/components/admin/ZReportModal';
+import CancelOrderModal from '@/components/admin/CancelOrderModal';
 import { getBusinessDateKey } from '@/lib/reports';
 import { KOTBatch, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
 
@@ -98,9 +105,9 @@ export default function OrdersClient({
   const [autoBillDelayMinutes, setAutoBillDelayMinutes] = useState<number>(0);
   const [showAutoBillPopover, setShowAutoBillPopover] = useState<boolean>(false);
   const [syncState, setSyncState] = useState<OfflineSyncState>(offlineSyncEngine.getState());
-  const [stationTab, setStationTab] = useState<'all' | 'new' | 'preparing' | 'completed' | 'cancelled'>('all');
+  const [activeTab, setActiveTab] = useState<'all' | 'running' | 'completed' | 'cancelled'>('running');
+  const [channelFilter, setChannelFilter] = useState<'all' | 'dinein' | 'takeaway'>('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [orderFilter, setOrderFilter] = useState<'all' | 'running' | 'billed' | 'takeaway' | 'dinein' | 'cancelled'>('all');
   const [tick, setTick] = useState(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -112,6 +119,38 @@ export default function OrdersClient({
   } | null>(null);
   const [voidReason, setVoidReason] = useState<string>('Kitchen Out of Stock');
   const [isVoiding, setIsVoiding] = useState<boolean>(false);
+  const [cancellingOrder, setCancellingOrder] = useState<any | null>(null);
+  const [isKdsFullscreen, setIsKdsFullscreen] = useState<boolean>(false);
+
+  const toggleKdsFullscreen = () => {
+    if (typeof document === 'undefined') return;
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen().then(() => {
+        setIsKdsFullscreen(true);
+      }).catch(() => {
+        setIsKdsFullscreen(prev => !prev);
+      });
+    } else {
+      if (document.exitFullscreen) {
+        document.exitFullscreen().then(() => {
+          setIsKdsFullscreen(false);
+        }).catch(() => {
+          setIsKdsFullscreen(false);
+        });
+      } else {
+        setIsKdsFullscreen(false);
+      }
+    }
+  };
+
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const handleFsChange = () => {
+      setIsKdsFullscreen(Boolean(document.fullscreenElement));
+    };
+    document.addEventListener('fullscreenchange', handleFsChange);
+    return () => document.removeEventListener('fullscreenchange', handleFsChange);
+  }, []);
 
   // Subscribe to offline sync state updates
   useEffect(() => {
@@ -577,6 +616,28 @@ export default function OrdersClient({
     }
   };
 
+  const handleConfirmCancelOrder = async (cleanReason: string) => {
+    if (!cancellingOrder) return;
+    const targetOrder = cancellingOrder;
+    try {
+      await handleUpdateStatus(targetOrder.id, 'Cancelled', cleanReason);
+      try {
+        await PrinterService.printKOTCancellation({
+          id: targetOrder.id,
+          tableNumber: targetOrder.tableNumber,
+          items: targetOrder.items,
+        });
+        addToast('info', `Order ${targetOrder.id} cancelled & kitchen void ticket printed.`);
+      } catch (err) {
+        console.warn('Failed to print cancellation ticket:', err);
+      }
+    } catch (err: any) {
+      addToast('error', `Failed to cancel order: ${err?.message || 'Error'}`);
+    } finally {
+      setCancellingOrder(null);
+    }
+  };
+
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
     try {
@@ -657,6 +718,8 @@ export default function OrdersClient({
         timestamp: targetBatch.timestamp || order.createdAt || Date.now(),
         orderId: order.id,
         tableNumber: String(targetBatch.tableNumber || order.tableNumber || '1'),
+        customerName: targetBatch.customerName || order.customerName || undefined,
+        waiterName: targetBatch.waiterName || order.waiterName || undefined,
         type: isAddon ? 'RUNNING' : 'NEW',
         isAddon,
         items: targetBatch.items || order.items || [],
@@ -666,17 +729,21 @@ export default function OrdersClient({
         timestamp: order.createdAt || Date.now(),
         orderId: order.id,
         tableNumber: String(order.tableNumber || '1'),
+        customerName: order.customerName || undefined,
+        waiterName: order.waiterName || undefined,
         type: 'NEW' as const,
         isAddon: false,
         items: order.items || [],
       };
 
       const kitchenPrinter = printerConfig?.kitchenPrinterName || printerConfig?.windowsPrinterName || '';
+      markKotBatchAsPrinted(order.id, kotBatch.batchNumber || 1);
       const res = await PrinterService.printKOT(kotBatch, isDup, {
         ...printerConfig,
         windowsPrinterName: kitchenPrinter,
       });
       if (res.success) {
+        markKotBatchAsPrinted(order.id, kotBatch.batchNumber || 1);
         await recordOrderPrint(order.id, 'kot');
         const fresh = await getOrders();
         setOrders(fresh);
@@ -729,6 +796,7 @@ export default function OrdersClient({
       };
 
       const frontDeskPrinter = printerConfig?.frontDeskPrinterName || printerConfig?.windowsPrinterName || '';
+      markBillAsPrinted(order.id, totalRounds);
       const res = await PrinterService.printCustomerBill(
         normalizedOrder,
         restaurantDetails,
@@ -740,6 +808,7 @@ export default function OrdersClient({
       );
 
       if (res.success) {
+        markBillAsPrinted(order.id, totalRounds);
         await recordOrderPrint(order.id, 'bill');
         const fresh = await getOrders();
         setOrders(fresh);
@@ -786,6 +855,8 @@ export default function OrdersClient({
         timestamp: targetBatch.timestamp || order.createdAt || Date.now(),
         orderId: order.id,
         tableNumber: String(targetBatch.tableNumber || order.tableNumber || '1'),
+        customerName: targetBatch.customerName || order.customerName || undefined,
+        waiterName: targetBatch.waiterName || order.waiterName || undefined,
         type: isAddon ? 'RUNNING' : 'NEW',
         isAddon,
         items: targetBatch.items || order.items || [],
@@ -795,6 +866,8 @@ export default function OrdersClient({
         timestamp: order.createdAt || Date.now(),
         orderId: order.id,
         tableNumber: String(order.tableNumber || '1'),
+        customerName: order.customerName || undefined,
+        waiterName: order.waiterName || undefined,
         type: 'NEW' as const,
         isAddon: false,
         items: order.items || [],
@@ -831,11 +904,13 @@ export default function OrdersClient({
       const frontDeskPrinter = printerConfig?.frontDeskPrinterName || printerConfig?.windowsPrinterName || '';
 
       // 1. Send KOT to Kitchen printer
+      markKotBatchAsPrinted(order.id, kotBatch.batchNumber || 1);
       const kotRes = await PrinterService.printKOT(kotBatch, false, {
         ...printerConfig,
         windowsPrinterName: kitchenPrinter,
       });
       if (kotRes.success) {
+        markKotBatchAsPrinted(order.id, kotBatch.batchNumber || 1);
         await recordOrderPrint(order.id, 'kot');
       }
 
@@ -843,6 +918,7 @@ export default function OrdersClient({
       await new Promise(r => setTimeout(r, 1000));
 
       // 2. Send Bill to Front Desk printer
+      markBillAsPrinted(order.id, totalRounds);
       const billRes = await PrinterService.printCustomerBill(
         normalizedOrder,
         restaurantDetails,
@@ -853,6 +929,7 @@ export default function OrdersClient({
         }
       );
       if (billRes.success) {
+        markBillAsPrinted(order.id, totalRounds);
         await recordOrderPrint(order.id, 'bill');
       }
 
@@ -918,21 +995,76 @@ export default function OrdersClient({
   };
   const isCancelledStatus = (s?: string) => String(s || '').toLowerCase().trim() === 'cancelled';
 
-  // Filter orders by search query and type filters
-  const filteredOrders = useMemo(() => {
+  // Base list of today's live orders (and any active unsettled dining tables)
+  const currentBusinessDate = getBusinessDateKey();
+  const todayOrders = useMemo(() => {
     return orders.filter(o => {
       if (!o) return false;
+      const orderDateKey = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+      const isToday = orderDateKey === currentBusinessDate;
+      const isUnsettledTable = !o.isSettled && !isCancelledStatus(o.status) && !isCompletedStatus(o.status);
+      return isToday || isUnsettledTable;
+    });
+  }, [orders, currentBusinessDate]);
 
-      // Filter tab
-      if (orderFilter === 'running') {
+  // Reliable, independent counts that never corrupt each other
+  const runningOrdersCount = useMemo(() => {
+    return todayOrders.filter(o => !isCompletedStatus(o.status) && !isCancelledStatus(o.status) && !o.isSettled).length;
+  }, [todayOrders]);
+
+  const allCompletedOrders = useMemo(() => {
+    return todayOrders
+      .filter(o => !isCancelledStatus(o.status) && (isCompletedStatus(o.status) || o.isSettled || Boolean(o.invoiceNo)))
+      .sort((a, b) => {
+        const timeB = Number(b.updatedAt || b.createdAt || 0);
+        const timeA = Number(a.updatedAt || a.createdAt || 0);
+        return timeB - timeA;
+      });
+  }, [todayOrders]);
+
+  const completedOrdersCount = allCompletedOrders.length;
+
+  const cancelledOrders = useMemo(() => {
+    return todayOrders
+      .filter(o => isCancelledStatus(o.status))
+      .sort((a, b) => {
+        const timeB = Number(b.cancelledAt || b.updatedAt || b.createdAt || 0);
+        const timeA = Number(a.cancelledAt || a.updatedAt || a.createdAt || 0);
+        return timeB - timeA;
+      });
+  }, [todayOrders]);
+
+  const totalCancelledCount = cancelledOrders.length;
+
+  // Authoritative total Done Today count (combines live session orders and server daily shift metrics)
+  const totalDoneTodayCount = Math.max(
+    completedOrdersCount,
+    Number(dailySummary?.completedOrders) || 0
+  );
+
+  const totalDoneTodayRevenue = allCompletedOrders.reduce(
+    (sum, o) => sum + (Number(o.totalAmount) || 0),
+    0
+  );
+
+  // Filter orders by active tab, channel, and search query
+  const filteredOrders = useMemo(() => {
+    return todayOrders.filter(o => {
+      if (!o) return false;
+
+      // Primary Tab Filter: seamless switching
+      if (activeTab === 'running') {
         if (isCompletedStatus(o.status) || isCancelledStatus(o.status) || o.isSettled) return false;
-      } else if (orderFilter === 'billed') {
-        if (isCancelledStatus(o.status) || (!o.invoiceNo && !o.isSettled)) return false;
-      } else if (orderFilter === 'cancelled') {
+      } else if (activeTab === 'completed') {
+        if (isCancelledStatus(o.status) || (!isCompletedStatus(o.status) && !o.isSettled && !o.invoiceNo)) return false;
+      } else if (activeTab === 'cancelled') {
         if (!isCancelledStatus(o.status)) return false;
-      } else if (orderFilter === 'takeaway') {
+      }
+
+      // Channel Filter (Dine-In vs Takeaway)
+      if (channelFilter === 'takeaway') {
         if (!String(o.tableNumber || '').toLowerCase().includes('takeaway')) return false;
-      } else if (orderFilter === 'dinein') {
+      } else if (channelFilter === 'dinein') {
         if (String(o.tableNumber || '').toLowerCase().includes('takeaway')) return false;
       }
 
@@ -943,6 +1075,7 @@ export default function OrdersClient({
         const inv = String(o.invoiceNo || '').toLowerCase();
         const table = String(o.tableNumber || '').toLowerCase();
         const cust = String(o.customerName || '').toLowerCase();
+        const waiter = String(o.waiterName || '').toLowerCase();
         const items = Array.isArray(o.items) ? o.items.map((i: any) => String(i.name || '').toLowerCase()).join(' ') : '';
 
         const matchesOid = oid.includes(q) || oid.replace(/^ord-/, '').includes(q.replace(/^ord-/, ''));
@@ -951,69 +1084,30 @@ export default function OrdersClient({
         const matchesCust = cust.includes(q);
         const matchesItems = items.includes(q);
 
-        return matchesOid || matchesInv || matchesTable || matchesCust || matchesItems;
+        return matchesOid || matchesInv || matchesTable || matchesCust || matchesItems || waiter.includes(q);
       }
 
       return true;
     });
-  }, [orders, orderFilter, searchQuery]);
+  }, [todayOrders, activeTab, channelFilter, searchQuery]);
 
   const newOrders = useMemo(() => filteredOrders.filter(o => isNewStatus(o.status)), [filteredOrders]);
   const preparingOrders = useMemo(() => filteredOrders.filter(o => isPreparingStatus(o.status)), [filteredOrders]);
-
-  // All completed orders, sorted by most recently finished/updated first
-  const allCompletedOrders = useMemo(() => {
+  const completedOrders = useMemo(() => {
     return filteredOrders
-      .filter(o => isCompletedStatus(o.status))
-      .sort((a, b) => {
-        const timeB = Number(b.updatedAt || b.createdAt || 0);
-        const timeA = Number(a.updatedAt || a.createdAt || 0);
-        return timeB - timeA;
-      });
+      .filter(o => isCompletedStatus(o.status) || o.isSettled || Boolean(o.invoiceNo))
+      .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
   }, [filteredOrders]);
-
-  // All cancelled orders, sorted by most recently cancelled first
-  const cancelledOrders = useMemo(() => {
+  const activeCancelledOrders = useMemo(() => {
     return filteredOrders
       .filter(o => isCancelledStatus(o.status))
-      .sort((a, b) => {
-        const timeB = Number(b.cancelledAt || b.updatedAt || b.createdAt || 0);
-        const timeA = Number(a.cancelledAt || a.updatedAt || a.createdAt || 0);
-        return timeB - timeA;
-      });
+      .sort((a, b) => Number(b.cancelledAt || b.updatedAt || b.createdAt || 0) - Number(a.cancelledAt || a.updatedAt || a.createdAt || 0));
   }, [filteredOrders]);
 
-  const runningOrdersCount = useMemo(() => {
-    return orders.filter(o => !isCompletedStatus(o.status) && !isCancelledStatus(o.status) && !o.isSettled).length;
-  }, [orders]);
-
-  const totalCancelledCount = useMemo(() => {
-    return orders.filter(o => isCancelledStatus(o.status)).length;
-  }, [orders]);
-
-  // Calculate orders completed in today's business shift (2:00 AM local rollover)
-  const currentBusinessDate = getBusinessDateKey();
-  const completedTodayInSession = allCompletedOrders.filter(o => {
-    const t = o.updatedAt || o.createdAt;
-    if (!t) return true;
-    return getBusinessDateKey(t) === currentBusinessDate;
-  });
-
-  // Authoritative total Done Today count (combines live session orders and server daily shift metrics)
-  const totalDoneTodayCount = Math.max(
-    completedTodayInSession.length,
-    Number(dailySummary?.completedOrders) || 0
-  );
-
-  const totalDoneTodayRevenue = completedTodayInSession.reduce(
-    (sum, o) => sum + (Number(o.totalAmount) || 0),
-    0
-  );
-
-  // Latest 10 card previews
+  // Latest 10 card previews for the completed column in Kanban view
   const latestCompletedPreviews = showAllCompleted
-    ? allCompletedOrders
-    : allCompletedOrders.slice(0, 10);
+    ? completedOrders
+    : completedOrders.slice(0, 10);
 
   const renderOrderCard = (order: any) => {
     const isCompleted = isCompletedStatus(order.status);
@@ -1024,14 +1118,14 @@ export default function OrdersClient({
     return (
       <div
         key={order.id}
-        className={`bg-card border rounded-2xl shadow-xs overflow-hidden flex flex-col transition-all hover:shadow-md ${
+        className={`bg-card border rounded-xl shadow-xs overflow-hidden flex flex-col transition-all hover:shadow-sm ${
           isCancelled
-            ? 'border-rose-500/40 hover:border-rose-500/70 shadow-rose-500/5 bg-rose-500/[0.02]'
+            ? 'border-rose-500/30 bg-rose-500/[0.02]'
             : isCompleted
-            ? 'border-emerald-500/30 hover:border-emerald-500/60'
+            ? 'border-emerald-500/30'
             : isPrep
-            ? 'border-amber-500/40 hover:border-amber-500/70 shadow-amber-500/5'
-            : 'border-blue-500/40 hover:border-blue-500/70 shadow-blue-500/5'
+            ? 'border-[#c59b27]/40'
+            : 'border-slate-200 dark:border-slate-800'
         }`}
       >
         {/* Top Ticket Header Banner */}
@@ -1040,18 +1134,18 @@ export default function OrdersClient({
             isCancelled
               ? 'bg-rose-500/15 border-rose-500/30'
               : isNew
-              ? 'bg-blue-500/10 border-blue-500/20'
+              ? 'bg-slate-100/60 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800'
               : isPrep
-              ? 'bg-amber-500/10 border-amber-500/20'
+              ? 'bg-[#c59b27]/10 border-[#c59b27]/25'
               : 'bg-emerald-500/10 border-emerald-500/20'
           }`}
         >
           <div className="flex items-center gap-2 flex-wrap">
             {/* Table / Parcel Identifier */}
-            <span className={`px-2 py-0.5 rounded-lg text-xs font-bold font-mono shadow-2xs flex items-center gap-1.5 ${
+            <span className={`px-2.5 py-1 rounded-md text-xs font-bold font-mono shadow-2xs flex items-center gap-1.5 ${
               order.tableNumber?.toLowerCase().includes('takeaway')
-                ? 'bg-blue-600 text-white'
-                : 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900'
+                ? 'bg-slate-800 text-white dark:bg-slate-700'
+                : 'bg-slate-950 text-[#c59b27] dark:bg-slate-900 border border-[#c59b27]/40'
             }`}>
               {order.tableNumber?.toLowerCase().includes('takeaway') ? (
                 <>
@@ -1060,15 +1154,15 @@ export default function OrdersClient({
                 </>
               ) : (
                 <>
-                  <UtensilsCrossed className="w-3.5 h-3.5" />
-                  <span>T{order.tableNumber}{order.customerName && order.customerName !== 'Guest' ? ` • ${order.customerName}` : ''}</span>
+                  <LayoutGrid className="w-3.5 h-3.5" />
+                  <span>T{order.tableNumber}{order.customerName && order.customerName !== 'Guest' ? ` • ${order.customerName}` : ''}{order.waiterName ? ` • Waiter: ${order.waiterName}` : ''}</span>
                 </>
               )}
             </span>
 
             {/* Clearly Identified Order Tracking ID Badge */}
             <span
-              className="text-[11px] font-mono font-bold bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded-md flex items-center gap-1 shadow-2xs"
+              className="text-[11px] font-mono font-bold bg-muted text-foreground border border-border px-2 py-0.5 rounded-md flex items-center gap-1 shadow-2xs"
               title={`Order Tracking ID: ${order.id}`}
             >
               <Tag className="w-3 h-3 text-indigo-500" />
@@ -1095,7 +1189,7 @@ export default function OrdersClient({
 
             {(order.isMerged || (Array.isArray(order.kotBatches) && order.kotBatches.length > 1)) && (
               <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-1.5 py-0.5 rounded-md shadow-2xs">
-                🔄 Merged ({order.kotBatches?.length || order.totalRounds || 2} Rounds)
+                Merged ({order.kotBatches?.length || order.totalRounds || 2} Rounds)
               </span>
             )}
             {(order.isOffline || (order.id && String(order.id).startsWith('ORD-OFF'))) && (
@@ -1127,7 +1221,7 @@ export default function OrdersClient({
                     className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 px-1.5 py-0.5 rounded-md shadow-2xs"
                     title={`Auto Bill scheduled to print in ${remainingMins} minute${remainingMins > 1 ? 's' : ''}`}
                   >
-                    <Clock className="w-2.5 h-2.5 animate-pulse text-blue-600 dark:text-blue-400" />
+                    <Clock className="w-2.5 h-2.5 text-blue-600 dark:text-blue-400" />
                     <span>Auto Bill: {remainingMins}m</span>
                   </span>
                 );
@@ -1153,7 +1247,7 @@ export default function OrdersClient({
                 {timeAgo(order.updatedAt || order.createdAt)}
               </span>
             )}
-            <span className="font-black text-sm font-mono text-foreground">₹{order.totalAmount}</span>
+            <span className="font-semibold text-sm font-mono tabular-nums text-foreground">₹{order.totalAmount}</span>
           </div>
         </div>
 
@@ -1167,7 +1261,7 @@ export default function OrdersClient({
             return (
               <div key={idx} className={`flex justify-between items-center text-xs ${isVoided ? 'opacity-60' : ''}`}>
                 <span className="flex items-center gap-2 min-w-0">
-                  <span className={`${isVoided ? 'bg-slate-400 dark:bg-slate-700' : 'bg-slate-900 dark:bg-slate-100'} text-white dark:text-slate-900 font-mono font-black text-xs px-2 py-0.5 rounded-md min-w-[28px] text-center shrink-0 border border-slate-700 dark:border-slate-300 shadow-2xs`}>
+                  <span className={`${isVoided ? 'bg-slate-400 dark:bg-slate-700' : 'bg-slate-900 dark:bg-slate-100'} text-white dark:text-slate-900 font-mono font-medium text-xs px-2 py-0.5 rounded-md min-w-[28px] text-center shrink-0 border border-slate-700 dark:border-slate-300 shadow-2xs`}>
                     [ {item.quantity}× ]
                   </span>
                   <span
@@ -1255,8 +1349,8 @@ export default function OrdersClient({
               disabled={printingOrderId === order.id}
               className={`px-2.5 py-1.5 rounded-lg border font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs ${
                 order.pendingKotBatch
-                  ? 'border-amber-500 bg-amber-500 text-white animate-pulse'
-                  : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+                  ? 'border-[#c59b27] bg-[#c59b27] text-slate-950 animate-pulse'
+                  : 'border-border bg-card text-foreground hover:bg-[#c59b27]/10 hover:text-[#c59b27] hover:border-[#c59b27]/30'
               }`}
               title={order.pendingKotBatch ? `Print Pending Add-on KOT (Round #${order.pendingKotBatch.batchNumber})` : 'Direct Print Kitchen Ticket (KOT)'}
             >
@@ -1272,7 +1366,7 @@ export default function OrdersClient({
             <button
               onClick={() => handleDirectPrintBill(order)}
               disabled={printingOrderId === order.id}
-              className="px-2.5 py-1.5 rounded-lg border border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20 font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
+              className="px-2.5 py-1.5 rounded-lg border border-border bg-card text-foreground hover:bg-muted font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
               title="Direct Print 1 copy of Customer Bill"
             >
               <Receipt className="w-3.5 h-3.5" />
@@ -1281,7 +1375,7 @@ export default function OrdersClient({
             <button
               onClick={() => handleDirectPrintBoth(order)}
               disabled={printingOrderId === order.id}
-              className="px-2.5 py-1.5 rounded-lg border border-purple-500/30 bg-purple-500/10 text-purple-700 dark:text-purple-300 hover:bg-purple-500/20 font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
+              className="px-2.5 py-1.5 rounded-lg border border-border bg-card text-foreground hover:bg-muted font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
               title="Direct Print Both KOT & Bill (1 copy each)"
             >
               <Zap className="w-3.5 h-3.5" />
@@ -1329,14 +1423,14 @@ export default function OrdersClient({
               {isNew && (
                 <button
                   onClick={() => handleUpdateStatus(order.id, 'Preparing')}
-                  className="flex-1 flex items-center justify-between gap-2 bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-black shadow-sm transition-all active:scale-95 cursor-pointer min-h-[42px] group"
+                  className="flex-1 flex items-center justify-between gap-2 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 px-3.5 py-2.5 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer min-h-[40px] group"
                   title="Send order to Kitchen now"
                 >
                   <div className="flex items-center gap-2 truncate">
                     <ChefHat className="w-4 h-4 shrink-0" />
                     <span className="truncate">Send to Kitchen</span>
                   </div>
-                  <span className="text-[10px] font-black uppercase opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
+                  <span className="text-[11px] font-medium opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
                     Start &rarr;
                   </span>
                 </button>
@@ -1344,46 +1438,28 @@ export default function OrdersClient({
               {isPrep && (
                 <button
                   onClick={() => handleUpdateStatus(order.id, 'Completed')}
-                  className="flex-1 flex items-center justify-between gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-xl text-xs font-black shadow-sm transition-all active:scale-95 cursor-pointer min-h-[42px] group"
+                  className="flex-1 flex items-center justify-between gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer min-h-[40px] group"
                   title="Mark order Ready and Served"
                 >
                   <div className="flex items-center gap-2 truncate">
                     <CheckCircle className="w-4 h-4 shrink-0" />
                     <span className="truncate">Mark Ready &amp; Served</span>
                   </div>
-                  <span className="text-[10px] font-black uppercase opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
+                  <span className="text-[11px] font-medium opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
                     Done &rarr;
                   </span>
                 </button>
               )}
               {isCompleted && (
-                <div className="flex-1 flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-bold min-h-[42px]">
+                <div className="flex-1 flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-medium min-h-[42px]">
                   <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="truncate text-xs font-bold">Completed &bull; Served</span>
+                  <span className="truncate text-xs font-medium">Completed &bull; Served</span>
                 </div>
               )}
               {(isNew || isPrep) && (
                 <button
-                  onClick={async () => {
-                    const reason = prompt(
-                      `Cancel Order ${order.id}?\nEnter cancellation reason (optional):`,
-                      'Customer requested cancellation'
-                    );
-                    if (reason === null) return;
-                    const cleanReason = reason.trim() || 'Cancelled by staff';
-                    await handleUpdateStatus(order.id, 'Cancelled', cleanReason);
-                    try {
-                      await PrinterService.printKOTCancellation({
-                        id: order.id,
-                        tableNumber: order.tableNumber,
-                        items: order.items,
-                      });
-                      addToast('info', `Order ${order.id} cancelled & kitchen void ticket printed.`);
-                    } catch (err) {
-                      console.warn('Failed to print cancellation ticket:', err);
-                    }
-                  }}
-                  className="w-10 h-10 flex items-center justify-center border border-red-500/30 text-red-500 hover:bg-red-500/10 rounded-xl active:scale-95 transition-all shrink-0 cursor-pointer"
+                  onClick={() => setCancellingOrder(order)}
+                  className="w-10 h-10 flex items-center justify-center border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 rounded-lg active:scale-95 transition-all shrink-0 cursor-pointer"
                   title="Cancel Order (Sends VOID ticket to kitchen)"
                 >
                   <X className="w-4 h-4" />
@@ -1397,19 +1473,58 @@ export default function OrdersClient({
   };
 
   return (
-    <div className="flex flex-col gap-6 w-full max-w-[1440px] pb-12">
-      {/* Top Operations Header */}
-      <div className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-2xs flex flex-col lg:flex-row justify-between items-start lg:items-center gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-            Live Orders & Kitchen Queue
-          </h1>
-          <p className="text-muted-foreground mt-1 text-xs sm:text-sm">
-            Automated cooking pipeline with direct thermal receipt & KOT spooler
-          </p>
+    <div className={`flex flex-col gap-4 sm:gap-5 w-full transition-all ${
+      isKdsFullscreen
+        ? 'fixed inset-0 z-[100] bg-background p-4 sm:p-6 overflow-y-auto min-h-screen'
+        : 'pb-10'
+    }`}>
+      {/* Top Operations Bar */}
+      <div className="rounded-xl border border-border bg-card p-3 sm:p-4 shadow-xs flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3">
+        {/* Left: Clean Live Indicator & Quick Counts */}
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#c59b27]/10 border border-[#c59b27]/30 text-[#c59b27] dark:text-[#e0b73c]">
+            <span className="relative flex h-2 w-2">
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#c59b27]"></span>
+            </span>
+            <span className="text-xs font-medium">Live orders</span>
+          </div>
+
+          <div className="h-5 w-[1px] bg-border hidden sm:block" />
+
+          {/* Active Orders Summary Pill */}
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <span className="font-semibold text-foreground">
+              {newOrders.length + preparingOrders.length} in kitchen
+            </span>
+            <span>&bull;</span>
+            <span>{totalDoneTodayCount} completed</span>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          {/* Full Screen Toggle */}
+          <button
+            type="button"
+            onClick={toggleKdsFullscreen}
+            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-bold transition-all shadow-xs cursor-pointer ${
+              isKdsFullscreen
+                ? 'border-[#c59b27] bg-[#c59b27] text-slate-950 font-bold'
+                : 'border-border bg-card hover:bg-muted text-foreground'
+            }`}
+            title={isKdsFullscreen ? 'Exit Full Screen Mode' : 'Enter Full Screen KDS Mode'}
+          >
+            {isKdsFullscreen ? (
+              <>
+                <Minimize2 className="w-3.5 h-3.5" />
+                <span>Exit Fullscreen</span>
+              </>
+            ) : (
+              <>
+                <Maximize2 className="w-3.5 h-3.5 text-[#c59b27]" />
+                <span>Full Screen</span>
+              </>
+            )}
+          </button>
           {/* Offline / Online Network Indicator Pill & Sync Action */}
           {syncState.status === 'syncing' ? (
             <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 text-xs font-bold shadow-xs">
@@ -1453,11 +1568,21 @@ export default function OrdersClient({
           <button
             onClick={() => setIsZModalOpen(true)}
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-bold transition-all shadow-xs cursor-pointer"
-            title="View, Print & Download 7-Day Z-Reports / Reset Shift"
+            title="View, Print & Download Z-Reports & Shift Audits / 6-Month Data"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
             <span>Z-Reports</span>
           </button>
+
+          <a
+            href="/api/admin/reports/download?range=6months"
+            download
+            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#c59b27]/40 bg-[#c59b27]/10 text-slate-900 dark:text-[#c59b27] hover:bg-[#c59b27]/20 text-xs font-bold transition-all shadow-xs cursor-pointer"
+            title="Download 6-Month Consolidated Sales & Shift Audit (.CSV)"
+          >
+            <Download className="w-4 h-4 text-[#c59b27]" />
+            <span>Download 6M Data</span>
+          </a>
 
           <button
             onClick={handleToggleAutoPrintKitchen}
@@ -1618,305 +1743,344 @@ export default function OrdersClient({
       </div>
 
       {/* KPI Stats Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4">
         {/* New Orders */}
-        <div className="relative overflow-hidden bg-card border border-border/90 hover:border-blue-500/50 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shadow-xs transition-all">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-blue-500 to-indigo-500" />
-          <div className="bg-blue-500/10 border border-blue-500/20 text-blue-600 dark:text-blue-400 w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs">
-            <Bell className="w-6 h-6" />
+        <div className="bg-card border border-border rounded-xl p-3.5 sm:p-4 flex items-center gap-3.5 shadow-xs">
+          <div className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 w-11 h-11 rounded-lg flex items-center justify-center shrink-0 border border-border">
+            <Bell className="w-5 h-5" />
           </div>
-          <div>
-            <p className="text-3xl font-black font-mono text-blue-600 dark:text-blue-400 tracking-tight">
+          <div className="min-w-0">
+            <p className="text-2xl sm:text-3xl font-bold font-mono text-foreground tracking-tight leading-none">
               {newOrders.length}
             </p>
-            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mt-0.5">
-              New Incoming Orders
+            <p className="text-xs font-medium text-muted-foreground mt-1">
+              New orders
             </p>
           </div>
         </div>
 
         {/* In Kitchen */}
-        <div className="relative overflow-hidden bg-card border border-border/90 hover:border-amber-500/50 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shadow-xs transition-all">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-amber-500 to-orange-500" />
-          <div className="bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-400 w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs">
-            <ChefHat className="w-6 h-6" />
+        <div className="bg-card border border-border rounded-xl p-3.5 sm:p-4 flex items-center gap-3.5 shadow-xs">
+          <div className="bg-[#c59b27]/10 text-[#c59b27] w-11 h-11 rounded-lg flex items-center justify-center shrink-0 border border-[#c59b27]/30">
+            <ChefHat className="w-5 h-5" />
           </div>
-          <div>
-            <p className="text-3xl font-black font-mono text-amber-600 dark:text-amber-400 tracking-tight">
+          <div className="min-w-0">
+            <p className="text-2xl sm:text-3xl font-bold font-mono text-[#c59b27] tracking-tight leading-none">
               {preparingOrders.length}
             </p>
-            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mt-0.5">
-              In Kitchen Queue
+            <p className="text-xs font-medium text-muted-foreground mt-1">
+              In kitchen queue
             </p>
           </div>
         </div>
 
         {/* Done Today */}
-        <div className="relative overflow-hidden bg-card border border-border/90 hover:border-emerald-500/50 rounded-2xl p-4 sm:p-5 flex items-center gap-4 shadow-xs transition-all">
-          <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-emerald-500 to-teal-500" />
-          <div className="bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 w-12 h-12 rounded-xl flex items-center justify-center shrink-0 shadow-2xs">
-            <CheckCircle className="w-6 h-6" />
+        <div className="bg-card border border-border rounded-xl p-3.5 sm:p-4 flex items-center gap-3.5 shadow-xs">
+          <div className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 w-11 h-11 rounded-lg flex items-center justify-center shrink-0 border border-emerald-500/20">
+            <CheckCircle className="w-5 h-5" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-baseline gap-2">
-              <p className="text-3xl font-black font-mono text-emerald-600 dark:text-emerald-400 tracking-tight">
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2">
+              <p className="text-2xl sm:text-3xl font-bold font-mono text-foreground tracking-tight leading-none">
                 {totalDoneTodayCount}
               </p>
               {totalDoneTodayRevenue > 0 && (
-                <span className="text-xs font-black font-mono text-emerald-700 dark:text-emerald-300 truncate bg-emerald-500/10 px-2 py-0.5 rounded-md border border-emerald-500/20">
+                <span className="text-xs font-semibold font-mono text-[#c59b27] truncate bg-[#c59b27]/10 px-2 py-0.5 rounded-md border border-[#c59b27]/30">
                   ₹{totalDoneTodayRevenue.toLocaleString('en-IN')}
                 </span>
               )}
             </div>
-            <p className="text-xs font-bold uppercase tracking-wider text-muted-foreground mt-0.5">
-              Completed Today
+            <p className="text-xs font-medium text-muted-foreground mt-1">
+              Completed today
             </p>
           </div>
         </div>
       </div>
 
-      {/* Search & Organization Filter Bar */}
-      <div className="bg-card border border-border/80 rounded-2xl p-3 shadow-xs flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
-        <div className="relative flex-1">
-          <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search Order ID (e.g. ORD-187979 or 187), Invoice # (INV-001 or 001), Table, Customer..."
-            className="w-full pl-9 pr-8 py-2 bg-background border border-border rounded-xl text-xs font-semibold text-foreground focus:outline-hidden focus:ring-1 focus:ring-blue-500 shadow-2xs placeholder:text-muted-foreground"
-          />
-          {searchQuery && (
+      {/* Primary Status Tabs & Search Controls */}
+      <div className="bg-card border border-border rounded-xl p-3 shadow-xs flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
+        {/* Primary Segmented Tabs: Running, Completed, All, Void */}
+        <div className="flex items-center p-1 bg-muted/60 border border-border/80 rounded-xl gap-1 overflow-x-auto scrollbar-hide shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveTab('running')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+              activeTab === 'running'
+                ? 'bg-[#c59b27] text-slate-950 shadow-2xs'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <span className="w-2 h-2 rounded-full bg-emerald-500" />
+            <span>Running</span>
+            <span className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
+              activeTab === 'running' ? 'bg-slate-950/20 text-slate-950 font-semibold' : 'bg-muted text-foreground'
+            }`}>
+              {runningOrdersCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('completed')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+              activeTab === 'completed'
+                ? 'bg-emerald-600 text-white shadow-2xs'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <CheckCircle className="w-3.5 h-3.5" />
+            <span>Completed</span>
+            <span className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
+              activeTab === 'completed' ? 'bg-white/20 text-white font-semibold' : 'bg-muted text-foreground'
+            }`}>
+              {completedOrdersCount}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('all')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+              activeTab === 'all'
+                ? 'bg-primary text-primary-foreground shadow-2xs'
+                : 'text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <span>All</span>
+            <span className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
+              activeTab === 'all' ? 'bg-primary-foreground/20 text-primary-foreground font-semibold' : 'bg-muted text-foreground'
+            }`}>
+              {todayOrders.length}
+            </span>
+          </button>
+
+          {totalCancelledCount > 0 && (
             <button
-              onClick={() => setSearchQuery('')}
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 rounded cursor-pointer"
-              title="Clear search"
+              type="button"
+              onClick={() => setActiveTab('cancelled')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+                activeTab === 'cancelled'
+                  ? 'bg-rose-600 text-white shadow-2xs'
+                  : 'text-rose-600 dark:text-rose-400 hover:text-rose-700'
+              }`}
             >
-              <X className="w-3.5 h-3.5" />
+              <XCircle className="w-3.5 h-3.5" />
+              <span>Void</span>
+              <span className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
+                activeTab === 'cancelled' ? 'bg-white/20 text-white font-semibold' : 'bg-rose-500/10 text-rose-600'
+              }`}>
+                {totalCancelledCount}
+              </span>
             </button>
           )}
         </div>
 
-        {/* Filter Pills */}
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <span className="text-[11px] font-bold text-muted-foreground flex items-center gap-1 mr-1">
-            <Filter className="w-3 h-3 text-muted-foreground" />
-            <span>Filter:</span>
-          </span>
-          <button
-            type="button"
-            onClick={() => setOrderFilter('all')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              orderFilter === 'all'
-                ? 'bg-primary text-primary-foreground shadow-2xs'
-                : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
-            }`}
-          >
-            All ({orders.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setOrderFilter('running')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              orderFilter === 'running'
-                ? 'bg-amber-500 text-slate-950 shadow-2xs'
-                : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
-            }`}
-            title="Active / Running Dine-In Table Orders (Not yet billed)"
-          >
-            Running ({runningOrdersCount})
-          </button>
-          <button
-            type="button"
-            onClick={() => setOrderFilter('billed')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              orderFilter === 'billed'
-                ? 'bg-emerald-600 text-white shadow-2xs'
-                : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
-            }`}
-            title="Settled Orders with Official Tax Invoice"
-          >
-            Billed / Invoiced ({orders.filter(o => !isCancelledStatus(o.status) && (o.invoiceNo || o.isSettled)).length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setOrderFilter('dinein')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              orderFilter === 'dinein'
-                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 shadow-2xs'
-                : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
-            }`}
-          >
-            Dine-In
-          </button>
-          <button
-            type="button"
-            onClick={() => setOrderFilter('takeaway')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              orderFilter === 'takeaway'
-                ? 'bg-blue-600 text-white shadow-2xs'
-                : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
-            }`}
-          >
-            Parcel
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setOrderFilter('cancelled');
-              setStationTab('cancelled');
-            }}
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
-              orderFilter === 'cancelled'
-                ? 'bg-rose-600 text-white shadow-2xs'
-                : 'bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground border border-border/60'
-            }`}
-            title="Cancelled and Voided Orders"
-          >
-            Cancelled ({totalCancelledCount})
-          </button>
+        {/* Secondary: Channel Pills & Live Search Input */}
+        <div className="flex items-center gap-2 flex-1 justify-end flex-wrap sm:flex-nowrap">
+          {/* Channel Filter Pills */}
+          <div className="flex items-center p-0.5 bg-muted/50 border border-border/60 rounded-lg text-xs shrink-0">
+            <button
+              type="button"
+              onClick={() => setChannelFilter('all')}
+              className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                channelFilter === 'all'
+                  ? 'bg-background text-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              All
+            </button>
+            <button
+              type="button"
+              onClick={() => setChannelFilter('dinein')}
+              className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                channelFilter === 'dinein'
+                  ? 'bg-background text-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Dine-In
+            </button>
+            <button
+              type="button"
+              onClick={() => setChannelFilter('takeaway')}
+              className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+                channelFilter === 'takeaway'
+                  ? 'bg-background text-foreground shadow-2xs'
+                  : 'text-muted-foreground hover:text-foreground'
+              }`}
+            >
+              Parcel
+            </button>
+          </div>
+
+          {/* Search Input */}
+          <div className="relative flex-1 min-w-[200px] max-w-sm">
+            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search table, ID, customer..."
+              className="w-full pl-8 pr-7 py-1.5 bg-background border border-border rounded-lg text-xs font-semibold text-foreground focus:outline-hidden focus:ring-1 focus:ring-[#c59b27] shadow-2xs placeholder:text-muted-foreground"
+            />
+            {searchQuery && (
+              <button
+                onClick={() => setSearchQuery('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 rounded cursor-pointer"
+                title="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
         </div>
       </div>
 
-      {/* Mobile/Tablet Station Segmented Tab Switcher (< lg) */}
-      <div className="flex lg:hidden items-center bg-card border border-border/80 rounded-2xl p-1 shadow-2xs gap-1 overflow-x-auto scrollbar-hide">
-        <button
-          onClick={() => {
-            setStationTab('all');
-            if (orderFilter === 'cancelled') setOrderFilter('all');
-          }}
-          className={`flex-1 min-w-[50px] py-2 px-2.5 rounded-xl text-xs font-bold transition-all text-center cursor-pointer ${
-            stationTab === 'all'
-              ? 'bg-primary text-primary-foreground shadow-xs'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          All
-        </button>
-        <button
-          onClick={() => {
-            setStationTab('new');
-            if (orderFilter === 'cancelled') setOrderFilter('all');
-          }}
-          className={`flex-1 min-w-[65px] py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-            stationTab === 'new'
-              ? 'bg-blue-600 text-white shadow-xs'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <span>New</span>
-          {newOrders.length > 0 && (
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
-              stationTab === 'new' ? 'bg-white/20 text-white' : 'bg-blue-500/15 text-blue-600 dark:text-blue-400'
-            }`}>
-              {newOrders.length}
-            </span>
-          )}
-        </button>
-        <button
-          onClick={() => {
-            setStationTab('preparing');
-            if (orderFilter === 'cancelled') setOrderFilter('all');
-          }}
-          className={`flex-1 min-w-[70px] py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-            stationTab === 'preparing'
-              ? 'bg-amber-500 text-slate-950 shadow-xs'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <span>Kitchen</span>
-          {preparingOrders.length > 0 && (
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
-              stationTab === 'preparing' ? 'bg-slate-950/20 text-slate-950' : 'bg-amber-500/15 text-amber-600 dark:text-amber-400'
-            }`}>
-              {preparingOrders.length}
-            </span>
-          )}
-        </button>
-        <button
-          onClick={() => {
-            setStationTab('completed');
-            if (orderFilter === 'cancelled') setOrderFilter('all');
-          }}
-          className={`flex-1 min-w-[65px] py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-            stationTab === 'completed'
-              ? 'bg-emerald-600 text-white shadow-xs'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <span>Done</span>
-          <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
-            stationTab === 'completed' ? 'bg-white/20 text-white' : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
-          }`}>
-            {totalDoneTodayCount}
-          </span>
-        </button>
-        <button
-          onClick={() => {
-            setStationTab('cancelled');
-            setOrderFilter('cancelled');
-          }}
-          className={`flex-1 min-w-[75px] py-2 px-2.5 rounded-xl text-xs font-bold transition-all flex items-center justify-center gap-1.5 cursor-pointer ${
-            stationTab === 'cancelled'
-              ? 'bg-rose-600 text-white shadow-xs'
-              : 'text-muted-foreground hover:text-foreground'
-          }`}
-        >
-          <span>Void</span>
-          {totalCancelledCount > 0 && (
-            <span className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono font-black ${
-              stationTab === 'cancelled' ? 'bg-white/20 text-white' : 'bg-rose-500/15 text-rose-600 dark:text-rose-400'
-            }`}>
-              {totalCancelledCount}
-            </span>
-          )}
-        </button>
-      </div>
-
-      {/* Main Board View */}
-      {orderFilter === 'cancelled' || stationTab === 'cancelled' ? (
-        /* Dedicated Cancelled Orders Grid View */
+      {/* Dynamic Main Board View based on activeTab */}
+      {activeTab === 'cancelled' ? (
+        /* Dedicated Cancelled Orders View */
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between p-3.5 rounded-xl bg-card border border-rose-500/30 shadow-2xs">
             <div className="flex items-center gap-2">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
-              <h2 className="font-black text-sm text-foreground">Cancelled &amp; Voided Orders</h2>
+              <h2 className="font-bold text-sm text-foreground">Cancelled &amp; Voided Orders Today</h2>
             </div>
-            <span className="bg-rose-500/15 text-rose-700 dark:text-rose-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-rose-500/20 shadow-2xs">
-              {cancelledOrders.length} Cancelled
+            <span className="bg-rose-500/15 text-rose-700 dark:text-rose-300 font-bold px-2.5 py-0.5 rounded-full text-xs font-mono border border-rose-500/20 shadow-2xs">
+              {activeCancelledOrders.length} Cancelled
             </span>
           </div>
 
-          {cancelledOrders.length === 0 ? (
-            <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
-              <CheckCircle className="w-7 h-7 opacity-30 text-emerald-500" />
-              <p className="text-xs font-bold">No cancelled orders found</p>
-              <p className="text-[11px] text-muted-foreground/70">All orders are running or completed smoothly</p>
+          {activeCancelledOrders.length === 0 ? (
+            <div className="border border-border/70 rounded-xl py-12 px-4 flex flex-col items-center justify-center text-center bg-card shadow-2xs">
+              <div className="w-10 h-10 rounded-full bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-2.5 border border-emerald-500/20">
+                <CheckCircle className="w-5 h-5" />
+              </div>
+              <p className="text-xs font-semibold text-foreground">No Cancelled Orders</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                All customer orders today have been processed cleanly without cancellations.
+              </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-              {cancelledOrders.map(renderOrderCard)}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {activeCancelledOrders.map(renderOrderCard)}
             </div>
           )}
         </div>
+      ) : activeTab === 'completed' ? (
+        /* Dedicated Completed Orders View */
+        <div className="flex flex-col gap-3">
+          <div className="flex items-center justify-between p-3.5 rounded-xl bg-card border border-border shadow-2xs">
+            <div className="flex items-center gap-2">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+              <h2 className="font-bold text-sm text-foreground">Completed &amp; Served Orders Today</h2>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-bold px-2.5 py-0.5 rounded-full text-xs font-mono border border-emerald-500/20 shadow-2xs">
+                {completedOrders.length} Done
+              </span>
+            </div>
+          </div>
+
+          {completedOrders.length === 0 ? (
+            <div className="border border-border/70 rounded-xl py-12 px-4 flex flex-col items-center justify-center text-center bg-card shadow-2xs">
+              <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground mb-2.5 border border-border/60">
+                <CheckCircle className="w-5 h-5" />
+              </div>
+              <p className="text-xs font-semibold text-foreground">No Completed Orders Yet</p>
+              <p className="text-[11px] text-muted-foreground mt-0.5">
+                Orders marked as served or settled today will list here.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+              {completedOrders.map(renderOrderCard)}
+            </div>
+          )}
+        </div>
+      ) : activeTab === 'running' ? (
+        /* Focused Running Orders View (New + Kitchen) */
+        newOrders.length === 0 && preparingOrders.length === 0 ? (
+          <div className="border border-border/70 rounded-xl py-14 px-4 flex flex-col items-center justify-center text-center bg-card shadow-2xs">
+            <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-3 border border-emerald-500/20">
+              <CheckCircle className="w-6 h-6" />
+            </div>
+            <h3 className="text-sm font-bold text-foreground">Kitchen Queue Clear</h3>
+            <p className="text-xs text-muted-foreground mt-1 max-w-sm">
+              All active orders have been prepared and served. Incoming orders will show up here automatically.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            {/* Column 1: New Orders */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border shadow-2xs">
+                <h2 className="font-bold text-sm flex items-center gap-2 text-foreground">
+                  <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse" />
+                  <span>New Orders</span>
+                </h2>
+                <span className="bg-muted text-foreground font-bold px-2.5 py-0.5 rounded-full text-xs font-mono border border-border">
+                  {newOrders.length}
+                </span>
+              </div>
+              {newOrders.length === 0 ? (
+                <div className="border border-border/70 rounded-xl py-10 px-4 flex flex-col items-center justify-center text-center bg-card/50 shadow-2xs">
+                  <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-muted-foreground mb-2">
+                    <Bell className="w-4 h-4 text-muted-foreground" />
+                  </div>
+                  <p className="text-xs font-semibold text-foreground">No New Orders</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">All tickets have been dispatched to kitchen.</p>
+                </div>
+              ) : (
+                newOrders.map(renderOrderCard)
+              )}
+            </div>
+
+            {/* Column 2: In Kitchen */}
+            <div className="flex flex-col gap-3">
+              <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border shadow-2xs">
+                <h2 className="font-bold text-sm flex items-center gap-2 text-foreground">
+                  <span className="w-2.5 h-2.5 rounded-full bg-[#c59b27] animate-pulse" />
+                  <span>In Kitchen</span>
+                </h2>
+                <span className="bg-[#c59b27]/15 text-[#c59b27] font-bold px-2.5 py-0.5 rounded-full text-xs font-mono border border-[#c59b27]/30">
+                  {preparingOrders.length}
+                </span>
+              </div>
+              {preparingOrders.length === 0 ? (
+                <div className="border border-border/70 rounded-xl py-10 px-4 flex flex-col items-center justify-center text-center bg-card/50 shadow-2xs">
+                  <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-muted-foreground mb-2">
+                    <ChefHat className="w-4 h-4 text-muted-foreground" />
+                  </div>
+                  <p className="text-xs font-semibold text-foreground">Cooking Queue Clear</p>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">Chefs are caught up on all cooking tickets.</p>
+                </div>
+              ) : (
+                preparingOrders.map(renderOrderCard)
+              )}
+            </div>
+          </div>
+        )
       ) : (
-        /* Regular 3-Column Kanban Board */
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+        /* Regular 3-Column Kanban Board (activeTab === 'all') */
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
           {/* Column 1: New Orders */}
-          <div className={`flex-col gap-3 ${stationTab === 'all' || stationTab === 'new' ? 'flex' : 'hidden lg:flex'}`}>
-            <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
-              <h2 className="font-black text-sm flex items-center gap-2 text-foreground">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-500 animate-pulse" />
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border shadow-2xs">
+              <h2 className="font-bold text-sm flex items-center gap-2 text-foreground">
+                <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
                 <span>New Orders</span>
               </h2>
-              <span className="bg-blue-500/15 text-blue-700 dark:text-blue-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-blue-500/20">
+              <span className="bg-muted text-foreground font-bold px-2.5 py-0.5 rounded-full text-xs font-mono border border-border">
                 {newOrders.length}
               </span>
             </div>
             {newOrders.length === 0 ? (
-              <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
-                <Bell className="w-7 h-7 opacity-30" />
-                <p className="text-xs font-bold">No new orders waiting</p>
+              <div className="border border-border/70 rounded-xl py-10 px-4 flex flex-col items-center justify-center text-center bg-card/50 shadow-2xs">
+                <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-muted-foreground mb-2">
+                  <Bell className="w-4 h-4 text-muted-foreground" />
+                </div>
+                <p className="text-xs font-semibold text-foreground">No new orders</p>
               </div>
             ) : (
               newOrders.map(renderOrderCard)
@@ -1924,20 +2088,22 @@ export default function OrdersClient({
           </div>
 
           {/* Column 2: In Kitchen */}
-          <div className={`flex-col gap-3 ${stationTab === 'all' || stationTab === 'preparing' ? 'flex' : 'hidden lg:flex'}`}>
-            <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
-              <h2 className="font-black text-sm flex items-center gap-2 text-foreground">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border shadow-2xs">
+              <h2 className="font-bold text-sm flex items-center gap-2 text-foreground">
+                <span className="w-2.5 h-2.5 rounded-full bg-[#c59b27]" />
                 <span>In Kitchen</span>
               </h2>
-              <span className="bg-amber-500/15 text-amber-700 dark:text-amber-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-amber-500/20">
+              <span className="bg-[#c59b27]/15 text-[#c59b27] font-bold px-2.5 py-0.5 rounded-full text-xs font-mono border border-[#c59b27]/30">
                 {preparingOrders.length}
               </span>
             </div>
             {preparingOrders.length === 0 ? (
-              <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
-                <ChefHat className="w-7 h-7 opacity-30" />
-                <p className="text-xs font-bold">Kitchen queue clear</p>
+              <div className="border border-border/70 rounded-xl py-10 px-4 flex flex-col items-center justify-center text-center bg-card/50 shadow-2xs">
+                <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-muted-foreground mb-2">
+                  <ChefHat className="w-4 h-4 text-muted-foreground" />
+                </div>
+                <p className="text-xs font-semibold text-foreground">Kitchen queue clear</p>
               </div>
             ) : (
               preparingOrders.map(renderOrderCard)
@@ -1945,35 +2111,28 @@ export default function OrdersClient({
           </div>
 
           {/* Column 3: Completed */}
-          <div className={`flex-col gap-3 ${stationTab === 'all' || stationTab === 'completed' ? 'flex' : 'hidden lg:flex'}`}>
-            <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border/80 shadow-2xs">
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between p-3 rounded-xl bg-card border border-border shadow-2xs">
               <div className="flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                <h2 className="font-black text-sm text-foreground">Completed</h2>
-                <span className="text-[10px] font-bold text-muted-foreground bg-muted px-2 py-0.5 rounded-md border border-border/60">
-                  Latest 10
-                </span>
+                <h2 className="font-bold text-sm text-foreground">Completed</h2>
               </div>
-              <div className="flex items-center gap-2">
-                <span
-                  className="bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-black px-2.5 py-0.5 rounded-full text-xs font-mono border border-emerald-500/20 shadow-2xs"
-                  title={`${totalDoneTodayCount} total orders completed today`}
-                >
-                  {totalDoneTodayCount} Done Today
-                </span>
-              </div>
+              <span className="bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-bold px-2.5 py-0.5 rounded-full text-xs font-mono border border-emerald-500/30 shadow-2xs">
+                {completedOrders.length} Done
+              </span>
             </div>
-            {allCompletedOrders.length === 0 ? (
-              <div className="border-2 border-dashed border-border/80 rounded-2xl py-14 flex flex-col items-center justify-center text-muted-foreground gap-2 bg-muted/10">
-                <CheckCircle className="w-7 h-7 opacity-30" />
-                <p className="text-xs font-bold">No completed orders yet</p>
-                <p className="text-[11px] text-muted-foreground/70">Completed orders will preview here</p>
+            {completedOrders.length === 0 ? (
+              <div className="border border-border/70 rounded-xl py-10 px-4 flex flex-col items-center justify-center text-center bg-card/50 shadow-2xs">
+                <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-muted-foreground mb-2">
+                  <CheckCircle className="w-4 h-4 text-muted-foreground" />
+                </div>
+                <p className="text-xs font-semibold text-foreground">No completed orders yet</p>
               </div>
             ) : (
               <div className="flex flex-col gap-3">
                 {latestCompletedPreviews.map(renderOrderCard)}
 
-                {allCompletedOrders.length > 10 && (
+                {completedOrders.length > 10 && (
                   <button
                     type="button"
                     onClick={() => setShowAllCompleted(prev => !prev)}
@@ -1981,35 +2140,12 @@ export default function OrdersClient({
                   >
                     {showAllCompleted
                       ? 'Show Latest 10 Previews Only'
-                      : `View All ${allCompletedOrders.length} Completed Orders`}
+                      : `View All ${completedOrders.length} Completed Orders`}
                   </button>
                 )}
               </div>
             )}
           </div>
-        </div>
-      )}
-
-      {/* Cancelled Orders Quick Access Footer Link (if any exist and not already in cancelled view) */}
-      {totalCancelledCount > 0 && orderFilter !== 'cancelled' && stationTab !== 'cancelled' && (
-        <div className="mt-2 p-3 rounded-xl bg-rose-500/5 border border-rose-500/20 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <span className="w-2 h-2 rounded-full bg-rose-500" />
-            <span className="text-xs font-bold text-muted-foreground">
-              {totalCancelledCount} {totalCancelledCount === 1 ? 'order was' : 'orders were'} cancelled
-            </span>
-          </div>
-          <button
-            type="button"
-            onClick={() => {
-              setOrderFilter('cancelled');
-              setStationTab('cancelled');
-            }}
-            className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline flex items-center gap-1 cursor-pointer"
-          >
-            <span>View Cancelled Orders</span>
-            <span>&rarr;</span>
-          </button>
         </div>
       )}
 
@@ -2049,7 +2185,7 @@ export default function OrdersClient({
             <div className="flex items-center justify-between border-b border-border/80 pb-2">
               <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
                 <Trash2 className="w-4 h-4" />
-                <h3 className="font-black text-sm">Void / Cancel Item</h3>
+                <h3 className="font-semibold text-sm">Void / Cancel Item</h3>
               </div>
               <button
                 type="button"
@@ -2143,7 +2279,7 @@ export default function OrdersClient({
                     setIsVoiding(false);
                   }
                 }}
-                className="flex-1 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-black shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                className="flex-1 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
               >
                 {isVoiding ? 'Voiding...' : 'Confirm Void'}
               </button>
@@ -2167,6 +2303,16 @@ export default function OrdersClient({
         }}
         onToast={addToast}
       />
+
+      {/* Cancel Order In-App Modal */}
+      {cancellingOrder && (
+        <CancelOrderModal
+          isOpen={Boolean(cancellingOrder)}
+          order={cancellingOrder}
+          onConfirm={handleConfirmCancelOrder}
+          onClose={() => setCancellingOrder(null)}
+        />
+      )}
     </div>
   );
 }

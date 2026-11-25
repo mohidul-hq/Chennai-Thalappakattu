@@ -35,6 +35,7 @@ export class UniversalPrinter {
           <meta charset="utf-8">
           <meta name="viewport" content="width=device-width, initial-scale=1.0">
           <title>Receipt Print</title>
+          ${typeof window !== 'undefined' && window.location?.origin ? `<base href="${window.location.origin}/">` : ''}
           <style>
             @page {
               size: ${widthMm} auto;
@@ -46,27 +47,46 @@ export class UniversalPrinter {
                 padding: 0 !important;
                 background: #ffffff !important;
                 color: #000000 !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                -webkit-font-smoothing: none !important;
+                font-smooth: never !important;
+                text-rendering: optimizeSpeed !important;
               }
-              .no-print {
-                display: none !important;
+              * {
+                color: #000000 !important;
+                border-color: #000000 !important;
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                -webkit-font-smoothing: none !important;
+                font-smooth: never !important;
               }
               img {
                 -webkit-print-color-adjust: exact !important;
                 print-color-adjust: exact !important;
+                image-rendering: -webkit-optimize-contrast !important;
+                image-rendering: crisp-edges !important;
+                image-rendering: pixelated !important;
+              }
+              .no-print {
+                display: none !important;
               }
             }
             body {
-              font-family: 'Courier New', Courier, monospace, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-              font-size: ${paperWidth === '58mm' ? '11px' : '12px'};
+              font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+              font-size: ${paperWidth === '58mm' ? '10px' : '11px'};
+              font-weight: 700;
               line-height: 1.25;
               color: #000000;
               background: #ffffff;
               width: ${printableMm};
               margin: 0 auto;
-              padding: 4mm 2mm;
+              padding: 1mm 2mm 1mm 1.5mm;
               box-sizing: border-box;
               -webkit-print-color-adjust: exact;
               print-color-adjust: exact;
+              -webkit-font-smoothing: antialiased;
+              font-variant-numeric: tabular-nums;
             }
             * {
               box-sizing: border-box;
@@ -74,44 +94,52 @@ export class UniversalPrinter {
             .center { text-align: center; }
             .left { text-align: left; }
             .right { text-align: right; }
-            .bold { font-weight: 700; }
+            .bold { font-weight: 800; }
             .double-size {
               font-size: ${paperWidth === '58mm' ? '15px' : '18px'};
-              font-weight: 800;
+              font-weight: 900;
               letter-spacing: 0.5px;
             }
             .divider-dash {
-              border-top: 1px dashed #000000;
-              margin: 5px 0;
+              border-top: 1px solid #000000;
+              margin: 3px 0;
             }
             .divider-double {
-              border-top: 1px solid #000000;
-              border-bottom: 1px solid #000000;
+              border-top: 1.5px solid #000000;
+              border-bottom: 1.5px solid #000000;
               height: 2px;
-              margin: 6px 0;
+              margin: 3px 0;
             }
             table {
               width: 100%;
               border-collapse: collapse;
+              table-layout: fixed;
             }
             th, td {
               padding: 2px 0;
-              vertical-align: top;
+              vertical-align: middle;
             }
             .qr-container {
               display: flex;
               flex-direction: column;
               align-items: center;
               justify-content: center;
-              margin: 6px 0;
+              margin: 6px auto;
               text-align: center;
+              border: none !important;
+              padding: 0 !important;
             }
             .qr-container img {
+              image-rendering: -webkit-optimize-contrast;
+              image-rendering: crisp-edges;
               image-rendering: pixelated;
-              width: ${paperWidth === '58mm' ? '105px' : '125px'};
-              height: ${paperWidth === '58mm' ? '105px' : '125px'};
+              width: ${paperWidth === '58mm' ? '112px' : '136px'};
+              height: ${paperWidth === '58mm' ? '112px' : '136px'};
               display: block;
-              margin: 2px auto;
+              margin: 0 auto;
+              border: none !important;
+              outline: none !important;
+              box-shadow: none !important;
             }
           </style>
         </head>

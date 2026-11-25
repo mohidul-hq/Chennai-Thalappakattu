@@ -1,0 +1,23 @@
+{
+  "name": "flowpos-landing",
+  "version": "2.0.0",
+  "description": "High-performance, modern, mobile-friendly landing page for FlowPOS Restaurant Management System",
+  "main": "index.html",
+  "scripts": {
+    "start": "npx serve -l 4000 .",
+    "dev": "npx serve -l 4000 .",
+    "preview": "npx serve -l 4000 ."
+  },
+  "keywords": [
+    "pos",
+    "restaurant-pos",
+    "landing-page",
+    "offline-pos",
+    "kot",
+    "thermal-printer",
+    "responsive-website"
+  ],
+  "author": "Mohidul Haque",
+  "license": "MIT"
+}
+

@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Printer, RefreshCw, Check, X, ChefHat, Building2, Zap, AlertCircle, Laptop, Clock } from 'lucide-react';
+import { Printer, RefreshCw, Check, X, ChefHat, Flame, Building2, Zap, AlertCircle, Laptop, Clock } from 'lucide-react';
 import { getStoredPrinterConfig, saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { PrinterConfig, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
@@ -24,7 +24,8 @@ export default function PrinterSelectionModal({
   const [isScanning, setIsScanning] = useState(false);
   const [customFrontDesk, setCustomFrontDesk] = useState('');
   const [customKitchen, setCustomKitchen] = useState('');
-  const [testingStation, setTestingStation] = useState<'FRONT' | 'KITCHEN' | null>(null);
+  const [customTandoor, setCustomTandoor] = useState('');
+  const [testingStation, setTestingStation] = useState<'FRONT' | 'KITCHEN' | 'TANDOOR' | null>(null);
   const [statusMessage, setStatusMessage] = useState('');
 
   // Scan printers on modal open
@@ -50,6 +51,7 @@ export default function PrinterSelectionModal({
       setConfig(current);
       setCustomFrontDesk(current.frontDeskPrinterName || '');
       setCustomKitchen(current.kitchenPrinterName || '');
+      setCustomTandoor(current.tandoorPrinterName || '');
       scanPrinters();
     }
   }, [isOpen]);
@@ -59,7 +61,7 @@ export default function PrinterSelectionModal({
   const handleSelectFrontDesk = (printerName: string) => {
     const updated = saveStoredPrinterConfig({
       frontDeskPrinterName: printerName,
-      windowsPrinterName: printerName || config.kitchenPrinterName || '',
+      windowsPrinterName: printerName || config.kitchenPrinterName || config.tandoorPrinterName || '',
     });
     setConfig(updated);
     setCustomFrontDesk(printerName);
@@ -78,13 +80,41 @@ export default function PrinterSelectionModal({
     onPrinterSaved?.(updated);
   };
 
-  const handleTestPrint = async (station: 'FRONT' | 'KITCHEN') => {
+  const handleSelectTandoor = (printerName: string) => {
+    const updated = saveStoredPrinterConfig({
+      tandoorPrinterName: printerName,
+    });
+    setConfig(updated);
+    setCustomTandoor(printerName);
+    onPrinterSaved?.(updated);
+  };
+
+  const handleToggleStation = (station: 'FRONT' | 'KITCHEN' | 'TANDOOR') => {
+    let update: Partial<PrinterConfig> = {};
+    if (station === 'FRONT') {
+      const next = config.frontDeskPrinterEnabled === false ? true : false;
+      update = { frontDeskPrinterEnabled: next };
+    } else if (station === 'KITCHEN') {
+      const next = config.kitchenPrinterEnabled === false ? true : false;
+      update = { kitchenPrinterEnabled: next };
+    } else if (station === 'TANDOOR') {
+      const next = config.tandoorPrinterEnabled === false ? true : false;
+      update = { tandoorPrinterEnabled: next };
+    }
+    const updated = saveStoredPrinterConfig(update);
+    setConfig(updated);
+    onPrinterSaved?.(updated);
+  };
+
+  const handleTestPrint = async (station: 'FRONT' | 'KITCHEN' | 'TANDOOR') => {
     setTestingStation(station);
     setStatusMessage('');
     try {
       const targetPrinter =
         station === 'FRONT'
           ? config.frontDeskPrinterName || config.windowsPrinterName || ''
+          : station === 'TANDOOR'
+          ? config.tandoorPrinterName || config.windowsPrinterName || ''
           : config.kitchenPrinterName || config.windowsPrinterName || '';
 
       const res = await PrinterService.printTestReceipt(
@@ -92,8 +122,9 @@ export default function PrinterSelectionModal({
         {
           paperWidth: config.paperWidth,
           windowsPrinterName: targetPrinter,
+          skipMultiKitchenSplit: true,
         },
-        station === 'FRONT' ? 'FRONT DESK' : 'KITCHEN'
+        station === 'FRONT' ? 'FRONT DESK' : station === 'TANDOOR' ? 'TANDOOR KITCHEN' : 'NORMAL KITCHEN'
       );
 
       if (res.success) {
@@ -164,28 +195,51 @@ export default function PrinterSelectionModal({
           </div>
 
           {/* Station 1: Front Desk / Cashier Printer */}
-          <div className="p-4 rounded-xl border border-blue-500/20 bg-blue-500/5 space-y-3">
+          <div className={`p-4 rounded-xl border transition-all space-y-3 ${
+            config.frontDeskPrinterEnabled !== false
+              ? 'border-blue-500/20 bg-blue-500/5'
+              : 'border-border bg-muted/20 opacity-75'
+          }`}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Building2 className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span className="font-bold text-foreground text-xs">Front Desk / Cashier Printer</span>
               </div>
-              <button
-                onClick={() => handleTestPrint('FRONT')}
-                disabled={testingStation === 'FRONT'}
-                className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Printer className={`w-3 h-3 ${testingStation === 'FRONT' ? 'animate-spin' : ''}`} />
-                <span>{testingStation === 'FRONT' ? 'Testing...' : 'Test Print'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={config.frontDeskPrinterEnabled !== false}
+                  onClick={() => handleToggleStation('FRONT')}
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    config.frontDeskPrinterEnabled !== false ? 'bg-blue-600' : 'bg-muted-foreground/30'
+                  }`}
+                  title={config.frontDeskPrinterEnabled !== false ? 'Turn Front Desk printer OFF' : 'Turn Front Desk printer ON'}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                      config.frontDeskPrinterEnabled !== false ? 'translate-x-4' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+                <button
+                  onClick={() => handleTestPrint('FRONT')}
+                  disabled={testingStation === 'FRONT' || config.frontDeskPrinterEnabled === false}
+                  className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-[11px] transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Printer className={`w-3 h-3 ${testingStation === 'FRONT' ? 'animate-spin' : ''}`} />
+                  <span>{testingStation === 'FRONT' ? 'Testing...' : config.frontDeskPrinterEnabled === false ? 'Disabled' : 'Test Print'}</span>
+                </button>
+              </div>
             </div>
 
             <div className="space-y-1.5">
               <label className="text-[11px] text-muted-foreground font-semibold">Active Selection:</label>
               <select
                 value={config.frontDeskPrinterName || ''}
+                disabled={config.frontDeskPrinterEnabled === false}
                 onChange={(e) => handleSelectFrontDesk(e.target.value)}
-                className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:ring-2 focus:ring-blue-500 outline-none disabled:opacity-50"
               >
                 <option value="">(Default Windows Printer)</option>
                 {availablePrinters.map((p) => (
@@ -202,42 +256,67 @@ export default function PrinterSelectionModal({
                 type="text"
                 placeholder="Or type custom printer name (e.g. POS-80)..."
                 value={customFrontDesk}
+                disabled={config.frontDeskPrinterEnabled === false}
                 onChange={(e) => setCustomFrontDesk(e.target.value)}
-                className="flex-1 bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:ring-1 focus:ring-blue-500 outline-none"
+                className="flex-1 bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:ring-1 focus:ring-blue-500 outline-none disabled:opacity-50"
               />
               <button
                 type="button"
+                disabled={config.frontDeskPrinterEnabled === false}
                 onClick={() => handleSelectFrontDesk(customFrontDesk.trim())}
-                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
               >
                 Apply
               </button>
             </div>
           </div>
 
-          {/* Station 2: Kitchen Printer */}
-          <div className="p-4 rounded-xl border border-amber-500/20 bg-amber-500/5 space-y-3">
+          {/* Station 2: Normal Kitchen Printer */}
+          <div className={`p-4 rounded-xl border transition-all space-y-3 ${
+            config.kitchenPrinterEnabled !== false
+              ? 'border-amber-500/20 bg-amber-500/5'
+              : 'border-border bg-muted/20 opacity-75'
+          }`}>
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <ChefHat className="w-4 h-4 text-amber-600 dark:text-amber-400" />
-                <span className="font-bold text-foreground text-xs">Kitchen / Cook Station Printer</span>
+                <span className="font-bold text-foreground text-xs">Normal Kitchen (Main Station)</span>
               </div>
-              <button
-                onClick={() => handleTestPrint('KITCHEN')}
-                disabled={testingStation === 'KITCHEN'}
-                className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50"
-              >
-                <Printer className={`w-3 h-3 ${testingStation === 'KITCHEN' ? 'animate-spin' : ''}`} />
-                <span>{testingStation === 'KITCHEN' ? 'Testing...' : 'Test Print'}</span>
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={config.kitchenPrinterEnabled !== false}
+                  onClick={() => handleToggleStation('KITCHEN')}
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    config.kitchenPrinterEnabled !== false ? 'bg-amber-600' : 'bg-muted-foreground/30'
+                  }`}
+                  title={config.kitchenPrinterEnabled !== false ? 'Turn Normal Kitchen printer OFF' : 'Turn Normal Kitchen printer ON'}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                      config.kitchenPrinterEnabled !== false ? 'translate-x-4' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+                <button
+                  onClick={() => handleTestPrint('KITCHEN')}
+                  disabled={testingStation === 'KITCHEN' || config.kitchenPrinterEnabled === false}
+                  className="px-2.5 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-bold text-[11px] transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Printer className={`w-3 h-3 ${testingStation === 'KITCHEN' ? 'animate-spin' : ''}`} />
+                  <span>{testingStation === 'KITCHEN' ? 'Testing...' : config.kitchenPrinterEnabled === false ? 'Disabled' : 'Test Print'}</span>
+                </button>
+              </div>
             </div>
 
             <div className="space-y-1.5">
               <label className="text-[11px] text-muted-foreground font-semibold">Active Selection:</label>
               <select
                 value={config.kitchenPrinterName || ''}
+                disabled={config.kitchenPrinterEnabled === false}
                 onChange={(e) => handleSelectKitchen(e.target.value)}
-                className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:ring-2 focus:ring-amber-500 outline-none"
+                className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:ring-2 focus:ring-amber-500 outline-none disabled:opacity-50"
               >
                 <option value="">(Default Windows Printer)</option>
                 {availablePrinters.map((p) => (
@@ -254,13 +333,92 @@ export default function PrinterSelectionModal({
                 type="text"
                 placeholder="Or type custom printer name (e.g. Kitchen-POS)..."
                 value={customKitchen}
+                disabled={config.kitchenPrinterEnabled === false}
                 onChange={(e) => setCustomKitchen(e.target.value)}
-                className="flex-1 bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:ring-1 focus:ring-amber-500 outline-none"
+                className="flex-1 bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:ring-1 focus:ring-amber-500 outline-none disabled:opacity-50"
               />
               <button
                 type="button"
+                disabled={config.kitchenPrinterEnabled === false}
                 onClick={() => handleSelectKitchen(customKitchen.trim())}
-                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs"
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
+              >
+                Apply
+              </button>
+            </div>
+          </div>
+
+          {/* Station 3: Tandoor Kitchen Printer */}
+          <div className={`p-4 rounded-xl border transition-all space-y-3 ${
+            config.tandoorPrinterEnabled !== false
+              ? 'border-orange-500/20 bg-orange-500/5'
+              : 'border-border bg-muted/20 opacity-75'
+          }`}>
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Flame className="w-4 h-4 text-orange-600 dark:text-orange-400" />
+                <span className="font-bold text-foreground text-xs">Tandoor Kitchen (Tandoori, Breads, Kebabs)</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={config.tandoorPrinterEnabled !== false}
+                  onClick={() => handleToggleStation('TANDOOR')}
+                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none ${
+                    config.tandoorPrinterEnabled !== false ? 'bg-orange-600' : 'bg-muted-foreground/30'
+                  }`}
+                  title={config.tandoorPrinterEnabled !== false ? 'Turn Tandoor Kitchen printer OFF' : 'Turn Tandoor Kitchen printer ON'}
+                >
+                  <span
+                    className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                      config.tandoorPrinterEnabled !== false ? 'translate-x-4' : 'translate-x-0'
+                    }`}
+                  />
+                </button>
+                <button
+                  onClick={() => handleTestPrint('TANDOOR')}
+                  disabled={testingStation === 'TANDOOR' || config.tandoorPrinterEnabled === false}
+                  className="px-2.5 py-1 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold text-[11px] transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Printer className={`w-3 h-3 ${testingStation === 'TANDOOR' ? 'animate-spin' : ''}`} />
+                  <span>{testingStation === 'TANDOOR' ? 'Testing...' : config.tandoorPrinterEnabled === false ? 'Disabled' : 'Test Print'}</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <label className="text-[11px] text-muted-foreground font-semibold">Active Selection:</label>
+              <select
+                value={config.tandoorPrinterName || ''}
+                disabled={config.tandoorPrinterEnabled === false}
+                onChange={(e) => handleSelectTandoor(e.target.value)}
+                className="w-full bg-background border border-border rounded-xl px-3 py-2 text-xs font-bold text-foreground focus:ring-2 focus:ring-orange-500 outline-none disabled:opacity-50"
+              >
+                <option value="">(None / Same as Normal Kitchen)</option>
+                {availablePrinters.map((p) => (
+                  <option key={p} value={p}>
+                    {p} {config.tandoorPrinterName === p ? '(Active)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* Custom input if needed */}
+            <div className="flex items-center gap-2 pt-1">
+              <input
+                type="text"
+                placeholder="Or type custom printer name (e.g. Tandoor-POS)..."
+                value={customTandoor}
+                disabled={config.tandoorPrinterEnabled === false}
+                onChange={(e) => setCustomTandoor(e.target.value)}
+                className="flex-1 bg-background border border-border rounded-lg px-2.5 py-1.5 text-xs text-foreground placeholder:text-muted-foreground/60 focus:ring-1 focus:ring-orange-500 outline-none disabled:opacity-50"
+              />
+              <button
+                type="button"
+                disabled={config.tandoorPrinterEnabled === false}
+                onClick={() => handleSelectTandoor(customTandoor.trim())}
+                className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold transition-colors cursor-pointer shadow-xs disabled:opacity-50"
               >
                 Apply
               </button>

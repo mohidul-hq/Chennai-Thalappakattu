@@ -1,8 +1,19 @@
+import dns from 'dns';
 import { MongoClient, Db } from 'mongodb';
 import type { DatabaseStorageMetrics } from './types';
 
+// On Windows, Node's default resolver frequently fails with ECONNREFUSED for MongoDB SRV records.
+// Set fallback public DNS servers if on Windows to guarantee stable Atlas connection.
+if (typeof window === 'undefined' && process.platform === 'win32') {
+  try {
+    dns.setServers(['8.8.8.8', '1.1.1.1']);
+  } catch {
+    // ignore
+  }
+}
+
 const uri = process.env.MONGODB_URI || '';
-const dbName = process.env.MONGODB_DB_NAME || 'shifa_hotel_db';
+const dbName = process.env.MONGODB_DB_NAME || (process.env.RESTAURANT_ID ? `${process.env.RESTAURANT_ID}_db` : 'Chennai-Thalappakattu_db');
 
 interface GlobalMongo {
   _mongoClientPromise?: Promise<MongoClient>;
@@ -24,8 +35,8 @@ export function getMongoClientPromise(): Promise<MongoClient> | null {
   if (process.env.NODE_ENV === 'development') {
     if (!globalWithMongo._mongoClientPromise) {
       const client = new MongoClient(uri, {
-        maxPoolSize: 10,
-        minPoolSize: 1,
+        maxPoolSize: 50,
+        minPoolSize: 5,
         connectTimeoutMS: 5000,
         serverSelectionTimeoutMS: 5000,
         socketTimeoutMS: 15000,
@@ -36,8 +47,8 @@ export function getMongoClientPromise(): Promise<MongoClient> | null {
   } else {
     if (!clientPromise) {
       const client = new MongoClient(uri, {
-        maxPoolSize: 10,
-        minPoolSize: 1,
+        maxPoolSize: 50,
+        minPoolSize: 5,
         connectTimeoutMS: 5000,
         serverSelectionTimeoutMS: 5000,
         socketTimeoutMS: 15000,

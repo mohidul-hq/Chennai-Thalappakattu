@@ -18,6 +18,7 @@ import {
   Clock,
   ExternalLink
 } from 'lucide-react';
+import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 
 interface OrderStatusPageClientProps {
   orderId: string;
@@ -204,7 +205,7 @@ export default function OrderStatusPageClient({
             <FoodCookingScreen
               order={orderData}
               restaurantName={restaurantDisplayName}
-              restaurantPhone={settings?.phone || '+919933205840'}
+              restaurantPhone={settings?.phone || '+91 9531976493'}
               onClose={handleClearOrder}
               isModal={false}
             />
@@ -230,8 +231,12 @@ export default function OrderStatusPageClient({
 
             {/* Hero Card */}
             <div className="space-y-6 text-center my-auto py-4">
-              <div className="mx-auto w-16 h-16 rounded-3xl bg-primary/10 border border-primary/20 flex items-center justify-center text-primary shadow-xs">
-                <ChefHat className="w-8 h-8 animate-pulse" />
+              <div className="mx-auto w-16 h-16 rounded-3xl overflow-hidden border border-border/80 shadow-xs bg-white dark:bg-[#18181b] p-1.5 flex items-center justify-center">
+                <img
+                  src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
+                  alt={restaurantDisplayName}
+                  className="w-full h-full object-contain rounded-2xl"
+                />
               </div>
 
               <div className="space-y-2">
