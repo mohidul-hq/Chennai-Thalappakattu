@@ -133,13 +133,22 @@ export interface POSOrder {
   promotion?: {
     id: string;
     name: string;
-    eligibleItemId: number;
-    eligibleItemName: string;
+    eligibleItemId?: number;
+    eligibleItemName?: string;
     paidQuantity: number;
     freeQuantity: number;
     totalQuantity: number;
-    unitPrice: number;
+    unitPrice?: number;
     promoDiscount: number;
+    items?: Array<{
+      eligibleItemId: number;
+      eligibleItemName: string;
+      paidQuantity: number;
+      freeQuantity: number;
+      totalQuantity: number;
+      unitPrice: number;
+      promoDiscount: number;
+    }>;
   };
   splitPayment?: {
     cashAmount: number;

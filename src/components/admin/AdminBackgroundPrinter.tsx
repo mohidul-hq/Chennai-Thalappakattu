@@ -225,14 +225,29 @@ export default function AdminBackgroundPrinter() {
     // Ensure Grand Opening promotional free items are ALWAYS visible to the kitchen on KOT!
     const hasPromo = rawKotItems.some((it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)'));
     if (!hasPromo && order.promotion && Number(order.promotion.freeQuantity) > 0) {
-      rawKotItems.push({
-        id: order.promotion.eligibleItemId || 10,
-        name: `${order.promotion.eligibleItemName || 'Chicken Dum Biryani'} (FREE PROMO)`,
-        quantity: Number(order.promotion.freeQuantity),
-        notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
-        dietary: 'Non-Veg',
-        isPromoFree: true,
-      });
+      if (Array.isArray((order.promotion as any).items) && (order.promotion as any).items.length > 0) {
+        for (const itemSnap of (order.promotion as any).items) {
+          if (itemSnap.freeQuantity > 0) {
+            rawKotItems.push({
+              id: itemSnap.eligibleItemId,
+              name: `${itemSnap.eligibleItemName} (FREE PROMO)`,
+              quantity: Number(itemSnap.freeQuantity),
+              notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+              dietary: 'Non-Veg',
+              isPromoFree: true,
+            });
+          }
+        }
+      } else {
+        rawKotItems.push({
+          id: order.promotion.eligibleItemId || 10,
+          name: `${order.promotion.eligibleItemName || 'Chicken Dum Biryani'} (FREE PROMO)`,
+          quantity: Number(order.promotion.freeQuantity),
+          notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+          dietary: 'Non-Veg',
+          isPromoFree: true,
+        });
+      }
     }
 
     const initialBatch: KOTBatch = {

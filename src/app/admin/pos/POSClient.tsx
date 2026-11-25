@@ -73,6 +73,7 @@ import {
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 import { OfflineOrder } from '@/lib/offline/types';
+import { calculateOpeningOffer, isPromoEligibleDish } from '@/lib/promotion';
 import PrintPreviewModal from '@/components/pos/PrintPreviewModal';
 import { WaiterCombobox, WaiterComboboxHandle } from '@/components/pos/WaiterCombobox';
 import PrinterSelectionModal from '@/components/pos/PrinterSelectionModal';
@@ -1960,20 +1961,9 @@ export default function POSClient({
       // Include promotional free item in POS items payload if eligible
       const posItems = [...cart];
       if (isOfferActive) {
-        const dItem = cart.find(c => Number(c.id) === 10 || c.name?.trim().toLowerCase() === 'chicken dum biryani');
-        const dQty = dItem ? Number(dItem.quantity) || 0 : 0;
-        const fQty = Math.floor(dQty / 2);
-        if (fQty > 0) {
-          posItems.push({
-            id: 10,
-            name: 'Chicken Dum Biryani (FREE PROMO)',
-            price: 0,
-            quantity: fQty,
-            dietary: 'Non-Veg',
-            kitchen: 'Normal',
-            isPromoFree: true,
-            notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
-          });
+        const offerResult = calculateOpeningOffer(cart, true);
+        if (offerResult.freeItems.length > 0) {
+          posItems.push(...offerResult.freeItems);
         }
       }
 
@@ -2136,17 +2126,11 @@ export default function POSClient({
       const hasPromoInKot = baseKotItems.some(
         (it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
       );
-      if (!hasPromoInKot && placedOrder.promotion && Number(placedOrder.promotion.freeQuantity) > 0) {
-        baseKotItems.push({
-          id: placedOrder.promotion.eligibleItemId || 10,
-          name: `${placedOrder.promotion.eligibleItemName || 'Chicken Dum Biryani'} (FREE PROMO)`,
-          price: 0,
-          quantity: Number(placedOrder.promotion.freeQuantity),
-          dietary: 'Non-Veg',
-          kitchen: 'Normal',
-          isPromoFree: true,
-          notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
-        });
+      if (!hasPromoInKot) {
+        const offerResult = calculateOpeningOffer(baseKotItems, true);
+        if (offerResult.freeItems.length > 0) {
+          baseKotItems.push(...offerResult.freeItems);
+        }
       }
 
       const kotData = (settlingOrderId && addonKotBatch)
@@ -3363,7 +3347,7 @@ export default function POSClient({
                             <span className="text-[10px]">{isVeg ? 'Veg' : 'Non-Veg'}</span>
                           </div>
                           <div className="flex items-center gap-1">
-                            {isOfferActive && (Number(item.id) === 10 || item.name?.trim().toLowerCase() === 'chicken dum biryani') && (
+                            {isOfferActive && isPromoEligibleDish(item) && (
                               <span className="font-bold text-[9px] px-1.5 py-0.2 rounded bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-2xs animate-pulse">
                                 🎁 B2G1
                               </span>
@@ -3721,20 +3705,20 @@ export default function POSClient({
               ))
             )}
             {isOfferActive && (() => {
-              const dumBiryaniCart = cart.find(c => Number(c.id) === 10 || c.name?.trim().toLowerCase() === 'chicken dum biryani');
-              const dQty = dumBiryaniCart ? Number(dumBiryaniCart.quantity) || 0 : 0;
-              const fQty = Math.floor(dQty / 2);
-              if (fQty <= 0) return null;
+              const offerResult = calculateOpeningOffer(cart, true);
+              if (offerResult.freeItems.length <= 0) return null;
+              const totalFree = offerResult.freeItems.reduce((acc, it) => acc + it.quantity, 0);
+              const itemSummaries = offerResult.freeItems.map(it => `+${it.quantity} ${it.name.replace(' (FREE PROMO)', '')}`).join(' & ');
               return (
                 <div className="mx-2 my-1.5 p-2 bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-emerald-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between text-xs">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <span className="text-sm">🎁</span>
                     <span className="font-bold text-amber-800 dark:text-amber-300">
-                      Opening Offer: +{fQty} Free Biryani included
+                      Opening Offer: {itemSummaries} FREE
                     </span>
                   </div>
                   <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 font-bold">
-                    Kitchen cooks {dQty + fQty} plates
+                    Included on KOT & Bill
                   </span>
                 </div>
               );

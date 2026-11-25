@@ -8,6 +8,7 @@ import { WebBluetoothDriver } from './WebBluetoothDriver';
 import { WebUsbDriver } from './WebUsbDriver';
 import { printSilentViaWindows } from '@/app/actions';
 import { splitKOTItemsByStation } from './kitchenRouting';
+import { calculateOpeningOffer } from '@/lib/promotion';
 
 export class PrinterService {
   // Global print FIFO queue to guarantee print jobs are strictly serialized
@@ -67,26 +68,9 @@ export class PrinterService {
     );
 
     if (!hasPromoFreeItem) {
-      const paidBiryaniQty = rawKotItems
-        .filter(
-          (it: any) =>
-            !it.isPromoFree &&
-            !String(it.name || '').includes('(FREE PROMO)') &&
-            (Number(it.id) === 10 || String(it.name || '').trim().toLowerCase() === 'chicken dum biryani')
-        )
-        .reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0);
-      const freeBiryaniQty = Math.floor(paidBiryaniQty / 2);
-
-      if (freeBiryaniQty > 0) {
-        rawKotItems.push({
-          id: 10,
-          name: 'Chicken Dum Biryani (FREE PROMO)',
-          quantity: freeBiryaniQty,
-          dietary: 'Non-Veg',
-          kitchen: 'Normal',
-          isPromoFree: true,
-          notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
-        });
+      const offerResult = calculateOpeningOffer(rawKotItems, true);
+      if (offerResult.freeItems.length > 0) {
+        rawKotItems.push(...offerResult.freeItems);
       }
     }
     const resolvedKot: KOTBatch = { ...kot, items: rawKotItems };

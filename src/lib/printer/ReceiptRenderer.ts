@@ -197,14 +197,29 @@ export class ReceiptRenderer {
         it => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
       );
       if (!hasPromoItem) {
-        activeBillItems.push({
-          id: order.promotion.eligibleItemId || 10,
-          name: `${order.promotion.eligibleItemName || 'Chicken Dum Biryani'} (FREE PROMO)`,
-          price: 0,
-          quantity: Number(order.promotion.freeQuantity),
-          isPromoFree: true,
-          notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
-        } as any);
+        if (Array.isArray(order.promotion.items) && order.promotion.items.length > 0) {
+          for (const itemSnap of order.promotion.items) {
+            if (itemSnap.freeQuantity > 0) {
+              activeBillItems.push({
+                id: itemSnap.eligibleItemId,
+                name: `${itemSnap.eligibleItemName} (FREE PROMO)`,
+                price: 0,
+                quantity: Number(itemSnap.freeQuantity),
+                isPromoFree: true,
+                notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+              } as any);
+            }
+          }
+        } else {
+          activeBillItems.push({
+            id: order.promotion.eligibleItemId || 10,
+            name: `${order.promotion.eligibleItemName || 'Chicken Dum Biryani'} (FREE PROMO)`,
+            price: 0,
+            quantity: Number(order.promotion.freeQuantity),
+            isPromoFree: true,
+            notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+          } as any);
+        }
       }
     }
 

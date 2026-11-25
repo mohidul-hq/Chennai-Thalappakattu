@@ -123,7 +123,9 @@ function PriceTag({ price, size = 'md' }: { price: number; size?: 'sm' | 'md' | 
 
 // Clean, sleek, light psychological social proof badging (WITHOUT emojis)
 function getSocialBadge(item: any, isOfferActive = true) {
-  if (isOfferActive && (Number(item.id) === 10 || item.name?.trim().toLowerCase() === 'chicken dum biryani')) {
+  const isDum = Number(item.id) === 10 || item.name?.trim().toLowerCase() === 'chicken dum biryani';
+  const isC65 = Number(item.id) === 11 || item.name?.trim().toLowerCase() === 'chicken 65 biryani';
+  if (isOfferActive && (isDum || isC65)) {
     return {
       text: 'BUY 2 GET 1 FREE',
       badgeClass: 'bg-emerald-700 text-white font-black',
@@ -366,11 +368,23 @@ export default function MenuClient({
   const dumBiryaniCartItem = cart.find(
     (i) => Number(i.id) === 10 || i.name?.trim().toLowerCase() === 'chicken dum biryani'
   );
+  const c65BiryaniCartItem = cart.find(
+    (i) => Number(i.id) === 11 || i.name?.trim().toLowerCase() === 'chicken 65 biryani'
+  );
+
   const dumBiryaniPaidQty = dumBiryaniCartItem ? Number(dumBiryaniCartItem.quantity) || 0 : 0;
-  const freePromoQty = isOfferActive ? Math.floor(dumBiryaniPaidQty / 2) : 0;
-  // Derive actual unit price from cart item (never hardcode)
+  const c65BiryaniPaidQty = c65BiryaniCartItem ? Number(c65BiryaniCartItem.quantity) || 0 : 0;
+
+  // Independent Buy 2 Get 1 Free: Each dish requires 2 paid plates to earn 1 free plate.
+  // 1 Dum + 1 65 yields 0 free plates (no mixing across dishes).
+  const dumFreeQty = isOfferActive ? Math.floor(dumBiryaniPaidQty / 2) : 0;
+  const c65FreeQty = isOfferActive ? Math.floor(c65BiryaniPaidQty / 2) : 0;
+  const freePromoQty = dumFreeQty + c65FreeQty;
+
+  // Derive actual unit prices from cart items (never hardcode)
   const dumBiryaniUnitPrice = dumBiryaniCartItem ? Number(dumBiryaniCartItem.price) || 180 : 180;
-  const promoSavingsAmount = freePromoQty * dumBiryaniUnitPrice;
+  const c65BiryaniUnitPrice = c65BiryaniCartItem ? Number(c65BiryaniCartItem.price) || 200 : 200;
+  const promoSavingsAmount = (dumFreeQty * dumBiryaniUnitPrice) + (c65FreeQty * c65BiryaniUnitPrice);
 
   // Haptic feedback trigger for tactile confirmation on mobile devices
   const triggerHaptic = (duration = 15) => {
@@ -1989,14 +2003,27 @@ export default function MenuClient({
                     </div>
                     <div className="bg-emerald-50 dark:bg-emerald-950/20 px-3 py-2.5">
                       <p className="text-[12px] text-emerald-800 dark:text-emerald-300 font-semibold leading-snug">
-                        You get <strong className="font-black">+{freePromoQty} FREE</strong> {freePromoQty === 1 ? 'plate' : 'plates'} of Chicken Dum Biryani.{' '}
-                        Total <strong className="font-black">{dumBiryaniPaidQty + freePromoQty} plates</strong> for the price of {dumBiryaniPaidQty}.
+                        {dumFreeQty > 0 && c65FreeQty > 0 ? (
+                          <>
+                            You get <strong className="font-black">+{dumFreeQty} FREE</strong> Chicken Dum Biryani and <strong className="font-black">+{c65FreeQty} FREE</strong> Chicken 65 Biryani!
+                          </>
+                        ) : dumFreeQty > 0 ? (
+                          <>
+                            You get <strong className="font-black">+{dumFreeQty} FREE</strong> {dumFreeQty === 1 ? 'plate' : 'plates'} of Chicken Dum Biryani.{' '}
+                            Total <strong className="font-black">{dumBiryaniPaidQty + dumFreeQty} plates</strong> for the price of {dumBiryaniPaidQty}.
+                          </>
+                        ) : (
+                          <>
+                            You get <strong className="font-black">+{c65FreeQty} FREE</strong> {c65FreeQty === 1 ? 'plate' : 'plates'} of Chicken 65 Biryani.{' '}
+                            Total <strong className="font-black">{c65BiryaniPaidQty + c65FreeQty} plates</strong> for the price of {c65BiryaniPaidQty}.
+                          </>
+                        )}
                       </p>
                     </div>
                   </div>
                 )}
 
-                {/* Upsell nudge when odd number of biryanis */}
+                {/* Upsell nudge when odd number of Chicken Dum Biryani */}
                 {isOfferActive && dumBiryaniPaidQty > 0 && dumBiryaniPaidQty % 2 === 1 && (
                   <div className="border border-orange-200 dark:border-orange-800/40 bg-orange-50 dark:bg-orange-950/20 rounded-xl p-3 mb-3 flex items-center justify-between gap-2">
                     <div className="flex items-center gap-2 min-w-0">
@@ -2010,7 +2037,31 @@ export default function MenuClient({
                     <button
                       type="button"
                       onClick={() => {
-                        const bItem = items.find((i: any) => Number(i.id) === 10) || dumBiryaniCartItem;
+                        const bItem = items.find((i: any) => Number(i.id) === 10 || i.name?.trim().toLowerCase() === 'chicken dum biryani') || dumBiryaniCartItem;
+                        if (bItem) addToCart(bItem);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs shrink-0 cursor-pointer shadow-2xs active:scale-95 transition-all"
+                    >
+                      + Add 1
+                    </button>
+                  </div>
+                )}
+
+                {/* Upsell nudge when odd number of Chicken 65 Biryani */}
+                {isOfferActive && c65BiryaniPaidQty > 0 && c65BiryaniPaidQty % 2 === 1 && (
+                  <div className="border border-orange-200 dark:border-orange-800/40 bg-orange-50 dark:bg-orange-950/20 rounded-xl p-3 mb-3 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <div className="w-5 h-5 rounded-full bg-orange-100 dark:bg-orange-900/40 border border-orange-300 dark:border-orange-700 flex items-center justify-center shrink-0">
+                        <Plus className="w-3 h-3 text-orange-600 dark:text-orange-400 stroke-[2.5]" />
+                      </div>
+                      <p className="text-xs text-foreground font-medium leading-tight">
+                        Add <strong>1 more</strong> Chicken 65 Biryani to get <strong>1 FREE</strong> plate
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const bItem = items.find((i: any) => Number(i.id) === 11 || i.name?.trim().toLowerCase() === 'chicken 65 biryani') || c65BiryaniCartItem;
                         if (bItem) addToCart(bItem);
                       }}
                       className="px-3 py-1.5 rounded-lg bg-orange-600 hover:bg-orange-700 text-white font-bold text-xs shrink-0 cursor-pointer shadow-2xs active:scale-95 transition-all"
@@ -2073,7 +2124,7 @@ export default function MenuClient({
                   ))}
 
                   {/* Free Promotional Plate Display in Cart */}
-                  {freePromoQty > 0 && (
+                  {dumFreeQty > 0 && (
                     <div className="flex justify-between items-center p-3.5 bg-emerald-50 dark:bg-emerald-950/20 border-t border-emerald-200/60 dark:border-emerald-800/40 border-dashed">
                       <div className="flex-1 min-w-0 pr-3">
                         <div className="flex items-center gap-1.5 flex-wrap">
@@ -2085,11 +2136,33 @@ export default function MenuClient({
                           </span>
                         </div>
                         <p className="text-muted-foreground font-medium mt-0.5 text-[12px]">
-                          Grand Opening Gift &times; {freePromoQty}
+                          Grand Opening Gift &times; {dumFreeQty}
                         </p>
                       </div>
                       <div className="text-right">
-                        <span className="text-xs line-through text-muted-foreground/70 mr-1.5 font-mono">₹{promoSavingsAmount}</span>
+                        <span className="text-xs line-through text-muted-foreground/70 mr-1.5 font-mono">₹{dumFreeQty * dumBiryaniUnitPrice}</span>
+                        <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 font-mono">₹0</span>
+                      </div>
+                    </div>
+                  )}
+
+                  {c65FreeQty > 0 && (
+                    <div className="flex justify-between items-center p-3.5 bg-emerald-50 dark:bg-emerald-950/20 border-t border-emerald-200/60 dark:border-emerald-800/40 border-dashed">
+                      <div className="flex-1 min-w-0 pr-3">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <p className="font-bold text-[14px] text-emerald-700 dark:text-emerald-400 leading-tight">
+                            Chicken 65 Biryani
+                          </p>
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-black bg-emerald-700 text-white uppercase tracking-wider">
+                            FREE
+                          </span>
+                        </div>
+                        <p className="text-muted-foreground font-medium mt-0.5 text-[12px]">
+                          Grand Opening Gift &times; {c65FreeQty}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-xs line-through text-muted-foreground/70 mr-1.5 font-mono">₹{c65FreeQty * c65BiryaniUnitPrice}</span>
                         <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 font-mono">₹0</span>
                       </div>
                     </div>

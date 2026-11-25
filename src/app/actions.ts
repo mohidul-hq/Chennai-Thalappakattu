@@ -2585,7 +2585,7 @@ export async function settleOrderPayment(
         if (promoResult && promoResult.freeItems.length > 0) {
           finalItems.push(...promoResult.freeItems);
           order.promotion = promoResult.promotionSnapshot;
-        } else if (order.promotion?.id === 'opening-dum-biryani-b2g1') {
+        } else if (order.promotion?.id === 'opening-biryani-b2g1' || order.promotion?.id === 'opening-dum-biryani-b2g1') {
           order.promotion = undefined;
         }
         order.items = finalItems;
@@ -2733,7 +2733,7 @@ export async function updateRunningOrder(
       finalIncomingItems.push(...promoResult.freeItems);
       order.promotion = promoResult.promotionSnapshot;
     } else {
-      if (order.promotion?.id === 'opening-dum-biryani-b2g1') {
+      if (order.promotion?.id === 'opening-biryani-b2g1' || order.promotion?.id === 'opening-dum-biryani-b2g1') {
         order.promotion = undefined;
       }
     }

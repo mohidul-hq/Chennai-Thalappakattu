@@ -739,7 +739,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-1 leading-relaxed max-w-xl">
-                  Eligible dish: <strong>Chicken Dum Biryani (Single Portion - ₹180)</strong>. Buy 2 get 1 Free, Buy 4 get 2 Free, Buy 5 get 2 Free. Backend calculates and enforces quantities atomically across Customer Menu, Cart, POS, KOT, and Invoices.
+                  Eligible dishes: <strong>Chicken Dum Biryani (₹180)</strong> &amp; <strong>Chicken 65 Biryani (₹200)</strong>. Buy 2 get 1 Free on each dish independently. Backend calculates and enforces quantities atomically across Customer Menu, Cart, POS, KOT, and Invoices.
                 </p>
               </div>
             </div>
