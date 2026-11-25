@@ -323,11 +323,13 @@ export default function MenuClient({
 
   // Cart state
   const searchParams = useSearchParams();
-  const _urlTable = searchParams.get('table')?.trim() || '';
+  const _rawUrlTable = searchParams.get('table')?.trim() || '';
+  const _isUrlTakeaway = _rawUrlTable.toLowerCase().includes('takeaway');
+  const _urlTable = _isUrlTakeaway ? 'Takeaway' : _rawUrlTable;
 
   const [cart, setCart] = useState<any[]>([]);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
-  const [orderType, setOrderType] = useState<'Dine-In' | 'Takeaway'>('Dine-In');
+  const [orderType, setOrderType] = useState<'Dine-In' | 'Takeaway'>(_isUrlTakeaway ? 'Takeaway' : 'Dine-In');
   const [tableNumber, setTableNumber] = useState(_urlTable);
   const [customerName, setCustomerName] = useState('');
   const [nameError, setNameError] = useState('');
@@ -460,7 +462,14 @@ export default function MenuClient({
       }
 
       if (urlTable) {
-        setTableNumber(urlTable);
+        const isUrlTakeaway = urlTable.toLowerCase().includes('takeaway');
+        if (isUrlTakeaway) {
+          setOrderType('Takeaway');
+          setTableNumber('Takeaway');
+        } else {
+          setOrderType('Dine-In');
+          setTableNumber(urlTable);
+        }
         setTableFromUrl(true);
 
         const cleanSessionTable = String(session?.tableNumber || '').toLowerCase().replace(/^table\s*/, '').trim();
@@ -2093,7 +2102,12 @@ export default function MenuClient({
                     type="button"
                     onClick={() => {
                       setOrderType('Dine-In');
-                      if (tableNumber === 'Takeaway') setTableNumber(_urlTable || '');
+                      if (tableNumber === 'Takeaway') {
+                        setTableNumber(_urlTable && !_isUrlTakeaway ? _urlTable : '');
+                      }
+                      if (_isUrlTakeaway) {
+                        setTableFromUrl(false);
+                      }
                     }}
                     className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer tap-target-44 ${
                       orderType === 'Dine-In'
@@ -2110,7 +2124,6 @@ export default function MenuClient({
                     onClick={() => {
                       setOrderType('Takeaway');
                       setTableNumber('Takeaway');
-                      setTableFromUrl(false);
                     }}
                     className={`flex-1 py-2.5 px-3 rounded-xl font-black text-xs flex items-center justify-center gap-2 transition-all cursor-pointer tap-target-44 ${
                       orderType === 'Takeaway'
@@ -2123,20 +2136,10 @@ export default function MenuClient({
                   </button>
                 </div>
 
-                {/* Table Identification or Takeaway Notice */}
+                {/* Table Identification (Dine-In Only) & Guest Name */}
                 <div className="bg-white dark:bg-[#141416] border border-border/80 rounded-2xl p-4 dish-card-shadow mb-4">
-                  {orderType === 'Takeaway' ? (
-                    <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 mb-3 flex items-start gap-2.5">
-                      <ShoppingBag className="w-4 h-4 text-amber-600 dark:text-amber-400 mt-0.5 shrink-0" />
-                      <div className="text-xs">
-                        <p className="font-extrabold text-foreground text-xs">Takeaway Parcel Order</p>
-                        <p className="text-muted-foreground text-[11px] mt-0.5 leading-relaxed">
-                          No table number required. You will receive an official pickup Token Number (e.g. #01) to collect your order at the counter.
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
+                  {orderType === 'Dine-In' && (
+                    <div className="mb-3">
                       <label className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider mb-2 text-foreground">
                         <Utensils className="w-4 h-4 text-[#FF5722]" />
                         <span>Table Number</span>
@@ -2163,11 +2166,11 @@ export default function MenuClient({
                             : 'text-foreground border-border focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/20'
                         }`}
                       />
-                    </>
+                    </div>
                   )}
 
                   {/* Guest Name */}
-                  <div className={orderType === 'Takeaway' ? '' : 'mt-3'}>
+                  <div>
                     <div className="flex items-center justify-between mb-1">
                       <label className="text-[11px] font-bold text-foreground flex items-center gap-1">
                         <span>Your Name</span>
