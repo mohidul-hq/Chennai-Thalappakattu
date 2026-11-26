@@ -141,32 +141,6 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
       cancelledOrders++;
       return;
     }
-    if (s === 'completed' || s === 'ready' || s === 'served' || Boolean(o.isSettled)) {
-      completedOrders++;
-    }
-
-    const total = Number(o.totalAmount || o.finalAmount || o.subtotal || 0);
-    totalRevenue += total;
-    totalDiscount += Number(o.discountAmount || 0);
-    totalTax += Number(o.taxAmount || 0);
-
-    const mode = String(o.paymentMode || '').toLowerCase().trim();
-    if (mode === 'split' && o.splitPayment) {
-      cashRevenue += Number(o.splitPayment.cashAmount || 0);
-      upiRevenue += Number(o.splitPayment.upiAmount || 0);
-      cardRevenue += Number(o.splitPayment.cardAmount || 0);
-    } else if (mode === 'cash') {
-      cashRevenue += total;
-    } else if (mode === 'upi' || mode === 'qr' || mode === 'online') {
-      upiRevenue += total;
-    } else if (mode === 'card') {
-      cardRevenue += total;
-    } else if (mode === 'pending' || mode === 'unpaid' || mode === 'due') {
-      // Pending running tab — not settled into cash/upi/card yet
-    } else if (o.isSettled || s === 'completed' || s === 'served') {
-      // Settled bill without explicit mode defaults to cash
-      cashRevenue += total;
-    }
 
     const tbl = String(o.tableNumber || '').toLowerCase().trim();
     const orderType = String(o.orderType || '').toLowerCase().trim();
@@ -175,6 +149,34 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
       takeawayOrders++;
     } else {
       dineInOrders++;
+    }
+
+    const mode = String(o.paymentMode || '').toLowerCase().trim();
+    const isSettled = Boolean(o.isSettled) || s === 'completed' || (mode !== '' && mode !== 'pending' && mode !== 'unpaid' && mode !== 'due');
+
+    // Financial integrity: Unsettled running orders MUST NOT inflate completed sales or collected revenue!
+    if (!isSettled) {
+      return;
+    }
+
+    completedOrders++;
+    const total = Number(o.totalAmount || o.finalAmount || o.subtotal || 0);
+    totalDiscount += Number(o.discountAmount || 0);
+    totalTax += Number(o.taxAmount || 0);
+
+    if (mode === 'split' && o.splitPayment) {
+      cashRevenue += Number(o.splitPayment.cashAmount || 0);
+      upiRevenue += Number(o.splitPayment.upiAmount || 0);
+      cardRevenue += Number(o.splitPayment.cardAmount || 0);
+    } else if (mode === 'cash') {
+      cashRevenue += total;
+    } else if (mode === 'upi' || mode === 'qr' || mode === 'online' || mode === 'gpay' || mode === 'phonepe' || mode === 'paytm') {
+      upiRevenue += total;
+    } else if (mode === 'card' || mode === 'pos' || mode === 'debit' || mode === 'credit') {
+      cardRevenue += total;
+    } else {
+      // Settled bill without explicit non-cash tender defaults to cash
+      cashRevenue += total;
     }
 
     if (Array.isArray(o.items)) {
@@ -193,6 +195,8 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
     }
   });
 
+  // Financial reconciliation guarantee: Total revenue strictly equals sum of tenders collected
+  totalRevenue = Math.round((cashRevenue + upiRevenue + cardRevenue) * 100) / 100;
   const formattedDate = formatBusinessDateKey(dateKey);
 
   const itemsSold = Array.from(itemMap.entries()).map(([name, data]) => ({
@@ -201,15 +205,12 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
     totalAmount: data.totalAmount,
   })).sort((a, b) => b.quantity - a.quantity);
 
-  // Net valid settled/active orders (excluding cancelled)
-  const validTotalOrders = Math.max(0, matchingOrders.length - cancelledOrders);
-
   return {
     dateKey,
     formattedDate,
     closedAt: Date.now(),
     isAutoClosed: isAuto,
-    totalOrders: validTotalOrders,
+    totalOrders: completedOrders,
     dineInOrders,
     takeawayOrders,
     completedOrders,
