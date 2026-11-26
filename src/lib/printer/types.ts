@@ -61,9 +61,12 @@ export interface KOTBatch {
   batchNumber: number;
   timestamp: number;
   orderId: string;
+  invoiceNo?: string;
   tableNumber: string;
   tokenNumber?: string | number;
   customerName?: string;
+  customerPhone?: string;
+  notes?: string;
   waiterName?: string;
   type: 'NEW' | 'RUNNING' | 'CANCEL';
   items: KOTItem[];
@@ -75,6 +78,7 @@ export interface KOTBatch {
 }
 
 export interface POSOrderItem {
+  cartItemId?: string;
   id: number | string;
   name: string;
   price: number;
@@ -161,6 +165,7 @@ export interface POSOrder {
 
 export interface DailySalesReport {
   date: string;
+  dateKey?: string;
   totalOrders: number;
   dineInOrders: number;
   takeawayOrders: number;
@@ -171,4 +176,13 @@ export interface DailySalesReport {
   totalDiscount: number;
   totalTax: number;
   topSellingItems: { name: string; quantity: number; amount: number }[];
+  cashDrawer?: {
+    openingFloat: number;
+    cashSales: number;
+    cashExpenses: number;
+    expectedCash: number;
+    actualCash: number;
+    variance: number;
+    notes?: string;
+  };
 }

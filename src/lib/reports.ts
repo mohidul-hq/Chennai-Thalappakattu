@@ -19,6 +19,15 @@ export interface DailyReportSummary {
     quantity: number;
     totalAmount: number;
   }>;
+  cashDrawer?: {
+    openingFloat: number;
+    cashSales: number;
+    cashExpenses: number;
+    expectedCash: number;
+    actualCash: number;
+    variance: number;
+    notes?: string;
+  };
 }
 
 export interface DailyReportsStore {

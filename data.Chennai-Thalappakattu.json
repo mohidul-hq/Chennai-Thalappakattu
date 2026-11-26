@@ -3379,7 +3379,7 @@
       "paperWidth": "80mm",
       "autoPrintKot": true,
       "autoPrintTandoor": false,
-      "autoPrintFrontDesk": true,
+      "autoPrintFrontDesk": false,
       "autoBillDelayMinutes": 0,
       "frontDeskPrintMode": "bill_only",
       "kitchenPrinterName": "",

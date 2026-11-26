@@ -107,9 +107,27 @@ export default function OrdersClient({
   const [syncState, setSyncState] = useState<OfflineSyncState>(offlineSyncEngine.getState());
   const [activeTab, setActiveTab] = useState<'all' | 'running' | 'completed' | 'cancelled'>('running');
   const [channelFilter, setChannelFilter] = useState<'all' | 'dinein' | 'takeaway'>('all');
+  const [dateRange, setDateRange] = useState<'today' | 'yesterday' | '7days' | '30days' | 'all'>('today');
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState<'all' | 'paid' | 'pending'>('all');
+  const [selectedOrderForDetail, setSelectedOrderForDetail] = useState<any | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [tick, setTick] = useState(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
+
+  const handleDateRangeChange = async (range: 'today' | 'yesterday' | '7days' | '30days' | 'all') => {
+    setDateRange(range);
+    setIsRefreshing(true);
+    try {
+      const { getAdminOrders } = await import('@/app/actions');
+      const loaded = await getAdminOrders({ dateRange: range });
+      const merged = await mergeWithOfflineOrders(loaded);
+      setOrders(merged);
+    } catch (err) {
+      console.warn('Failed to fetch historical orders:', err);
+    } finally {
+      setIsRefreshing(false);
+    }
+  };
 
   // Item Void Modal state
   const [voidModalItem, setVoidModalItem] = useState<{
@@ -1047,9 +1065,10 @@ export default function OrdersClient({
     0
   );
 
-  // Filter orders by active tab, channel, and search query
+  // Filter orders by active tab, channel, date range, payment status, and search query
   const filteredOrders = useMemo(() => {
-    return todayOrders.filter(o => {
+    const baseList = dateRange === 'today' ? todayOrders : orders;
+    return baseList.filter(o => {
       if (!o) return false;
 
       // Primary Tab Filter: seamless switching
@@ -1068,28 +1087,44 @@ export default function OrdersClient({
         if (String(o.tableNumber || '').toLowerCase().includes('takeaway')) return false;
       }
 
-      // Search query filter (Order ID, Invoice No, Table, Customer Name, Items)
+      // Payment Status Filter
+      if (paymentStatusFilter === 'paid') {
+        const isPaid = (isCompletedStatus(o.status) || o.isSettled) && o.paymentMode && String(o.paymentMode).toLowerCase() !== 'pending';
+        if (!isPaid) return false;
+      } else if (paymentStatusFilter === 'pending') {
+        const isPending = !o.isSettled && !isCompletedStatus(o.status) && !isCancelledStatus(o.status);
+        if (!isPending) return false;
+      }
+
+      // Comprehensive search query filter (Invoice ID, Order ID, Takeaway Token, Phone, Name, Table, Items)
       if (searchQuery.trim()) {
         const q = searchQuery.trim().toLowerCase();
+        const cleanQ = q.replace(/[\/\-\s]/g, '');
         const oid = String(o.id || '').toLowerCase();
         const inv = String(o.invoiceNo || '').toLowerCase();
+        const cleanInv = inv.replace(/[\/\-\s]/g, '');
         const table = String(o.tableNumber || '').toLowerCase();
+        const token = String(o.tokenNumber || '').toLowerCase();
         const cust = String(o.customerName || '').toLowerCase();
+        const phone = String(o.customerPhone || '').toLowerCase();
         const waiter = String(o.waiterName || '').toLowerCase();
         const items = Array.isArray(o.items) ? o.items.map((i: any) => String(i.name || '').toLowerCase()).join(' ') : '';
 
         const matchesOid = oid.includes(q) || oid.replace(/^ord-/, '').includes(q.replace(/^ord-/, ''));
-        const matchesInv = inv.includes(q) || inv.replace(/^inv-/, '').includes(q.replace(/^inv-/, ''));
+        const matchesInv = inv.includes(q) || cleanInv.includes(cleanQ) || (inv.split('/').pop()?.includes(q) ?? false);
+        const matchesToken = token.includes(q) || token === q || `token ${token}`.includes(q) || `#${token}`.includes(q);
+        const matchesPhone = phone.includes(q);
         const matchesTable = table.includes(q) || `table ${table}`.includes(q) || `t${table}`.includes(q);
         const matchesCust = cust.includes(q);
         const matchesItems = items.includes(q);
+        const matchesWaiter = waiter.includes(q);
 
-        return matchesOid || matchesInv || matchesTable || matchesCust || matchesItems || waiter.includes(q);
+        return matchesOid || matchesInv || matchesToken || matchesPhone || matchesTable || matchesCust || matchesItems || matchesWaiter;
       }
 
       return true;
     });
-  }, [todayOrders, activeTab, channelFilter, searchQuery]);
+  }, [todayOrders, orders, dateRange, activeTab, channelFilter, paymentStatusFilter, searchQuery]);
 
   const newOrders = useMemo(() => filteredOrders.filter(o => isNewStatus(o.status)), [filteredOrders]);
   const preparingOrders = useMemo(() => filteredOrders.filter(o => isPreparingStatus(o.status)), [filteredOrders]);
@@ -1344,6 +1379,14 @@ export default function OrdersClient({
           </div>
 
           <div className="flex items-center gap-1.5 ml-auto">
+            <button
+              type="button"
+              onClick={() => setSelectedOrderForDetail(order)}
+              className="px-2 py-1.5 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted font-bold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
+              title="View full order itemization, taxes & audit info"
+            >
+              <span>Details</span>
+            </button>
             <button
               onClick={() => handleDirectPrintKOT(order)}
               disabled={printingOrderId === order.id}
@@ -1875,8 +1918,44 @@ export default function OrdersClient({
           )}
         </div>
 
-        {/* Secondary: Channel Pills & Live Search Input */}
+        {/* Secondary: Filters & Live Search Input */}
         <div className="flex items-center gap-2 flex-1 justify-end flex-wrap sm:flex-nowrap">
+          {/* Date Range Selector Pills */}
+          <div className="flex items-center p-0.5 bg-muted/50 border border-border/60 rounded-lg text-xs shrink-0">
+            {(['today', 'yesterday', '7days', '30days', 'all'] as const).map(range => (
+              <button
+                key={range}
+                type="button"
+                onClick={() => handleDateRangeChange(range)}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer capitalize ${
+                  dateRange === range
+                    ? 'bg-background text-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {range === '7days' ? '7 Days' : range === '30days' ? '30 Days' : range}
+              </button>
+            ))}
+          </div>
+
+          {/* Payment Status Pills */}
+          <div className="flex items-center p-0.5 bg-muted/50 border border-border/60 rounded-lg text-xs shrink-0 hidden md:flex">
+            {(['all', 'paid', 'pending'] as const).map(mode => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setPaymentStatusFilter(mode)}
+                className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer capitalize ${
+                  paymentStatusFilter === mode
+                    ? 'bg-background text-foreground shadow-2xs'
+                    : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {mode === 'all' ? 'All Pay' : mode}
+              </button>
+            ))}
+          </div>
+
           {/* Channel Filter Pills */}
           <div className="flex items-center p-0.5 bg-muted/50 border border-border/60 rounded-lg text-xs shrink-0">
             <button
@@ -1921,7 +2000,7 @@ export default function OrdersClient({
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search table, ID, customer..."
+              placeholder="Search Invoice # (YY/MM/DD/XXXX), Order ID, Token, Phone..."
               className="w-full pl-8 pr-7 py-1.5 bg-background border border-border rounded-lg text-xs font-semibold text-foreground focus:outline-hidden focus:ring-1 focus:ring-[#c59b27] shadow-2xs placeholder:text-muted-foreground"
             />
             {searchQuery && (
@@ -2312,6 +2391,206 @@ export default function OrdersClient({
           onConfirm={handleConfirmCancelOrder}
           onClose={() => setCancellingOrder(null)}
         />
+      )}
+
+      {/* Complete Order Details & Audit Modal */}
+      {selectedOrderForDetail && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-150">
+          <div className="bg-card border border-border rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            {/* Modal Header */}
+            <div className="p-4 border-b border-border flex items-center justify-between bg-muted/40">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <span className="font-bold text-base text-foreground">
+                  Order Details
+                </span>
+                <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/25 font-bold">
+                  {selectedOrderForDetail.id}
+                </span>
+                {selectedOrderForDetail.invoiceNo && (
+                  <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 font-bold">
+                    Inv: #{selectedOrderForDetail.invoiceNo}
+                  </span>
+                )}
+                {selectedOrderForDetail.tokenNumber && (
+                  <span className="font-mono text-xs px-2 py-0.5 rounded-md bg-slate-800 text-white dark:bg-slate-700 font-bold">
+                    Token #{selectedOrderForDetail.tokenNumber}
+                  </span>
+                )}
+              </div>
+              <button
+                onClick={() => setSelectedOrderForDetail(null)}
+                className="p-1 rounded-lg text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-4 overflow-y-auto space-y-4 flex-1 text-xs">
+              {/* Key Meta Grid */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 p-3 rounded-xl bg-muted/30 border border-border">
+                <div>
+                  <span className="text-[10px] text-muted-foreground uppercase font-bold block">Type & Destination</span>
+                  <span className="font-semibold text-foreground text-xs mt-0.5 block">
+                    {selectedOrderForDetail.orderType || (selectedOrderForDetail.tableNumber?.toLowerCase().includes('takeaway') ? 'Takeaway' : 'Dine-In')} • {selectedOrderForDetail.tableNumber}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-muted-foreground uppercase font-bold block">Customer</span>
+                  <span className="font-semibold text-foreground text-xs mt-0.5 block">
+                    {selectedOrderForDetail.customerName || 'Walk-in Guest'}
+                    {selectedOrderForDetail.customerPhone ? ` (${selectedOrderForDetail.customerPhone})` : ''}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-muted-foreground uppercase font-bold block">Waiter / Server</span>
+                  <span className="font-semibold text-foreground text-xs mt-0.5 block">
+                    {selectedOrderForDetail.waiterName || 'Counter Staff'}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] text-muted-foreground uppercase font-bold block">Status & Payment</span>
+                  <span className="font-semibold text-foreground text-xs mt-0.5 block">
+                    {selectedOrderForDetail.status} • {selectedOrderForDetail.paymentMode || 'Pending'}
+                  </span>
+                </div>
+              </div>
+
+              {/* Items Table */}
+              <div>
+                <h4 className="font-bold text-xs text-foreground mb-1.5 flex items-center justify-between">
+                  <span>Ordered Items ({selectedOrderForDetail.items?.length || 0})</span>
+                  <span className="text-muted-foreground font-normal">Prices inclusive of 5% GST</span>
+                </h4>
+                <div className="border border-border rounded-xl overflow-hidden">
+                  <table className="w-full text-left text-xs">
+                    <thead className="bg-muted/60 text-[10px] uppercase font-bold text-muted-foreground border-b border-border">
+                      <tr>
+                        <th className="py-1.5 px-3">Item</th>
+                        <th className="py-1.5 px-2 text-center">Dietary</th>
+                        <th className="py-1.5 px-2 text-center">Qty</th>
+                        <th className="py-1.5 px-3 text-right">Price</th>
+                        <th className="py-1.5 px-3 text-right">Line Total</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-border">
+                      {(selectedOrderForDetail.items || []).map((it: any, idx: number) => (
+                        <tr key={idx} className="hover:bg-muted/20">
+                          <td className="py-2 px-3 font-medium text-foreground">
+                            <div>{it.name}</div>
+                            {it.notes && <div className="text-[10px] text-amber-600 dark:text-amber-400 mt-0.5">Note: {it.notes}</div>}
+                          </td>
+                          <td className="py-2 px-2 text-center">
+                            <span className={`inline-block w-2.5 h-2.5 rounded-full ${it.dietary === 'Veg' ? 'bg-emerald-600' : 'bg-red-600'}`} />
+                          </td>
+                          <td className="py-2 px-2 text-center font-bold font-mono">{it.quantity}×</td>
+                          <td className="py-2 px-3 text-right font-mono">₹{Number(it.price || 0).toFixed(2)}</td>
+                          <td className="py-2 px-3 text-right font-bold font-mono">₹{(Number(it.price || 0) * Number(it.quantity || 1)).toFixed(2)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* Bill Financial Breakdown */}
+              <div className="p-3 rounded-xl bg-muted/40 border border-border space-y-1.5 font-mono text-xs">
+                <div className="flex justify-between text-muted-foreground">
+                  <span>Subtotal:</span>
+                  <span>₹{Number(selectedOrderForDetail.subtotal || selectedOrderForDetail.totalAmount || 0).toFixed(2)}</span>
+                </div>
+                {Number(selectedOrderForDetail.discountAmount || 0) > 0 && (
+                  <div className="flex justify-between text-emerald-600 dark:text-emerald-400">
+                    <span>Discount:</span>
+                    <span>-₹{Number(selectedOrderForDetail.discountAmount).toFixed(2)}</span>
+                  </div>
+                )}
+                {Number(selectedOrderForDetail.taxAmount || 0) > 0 && (
+                  <div className="flex justify-between text-muted-foreground text-[11px]">
+                    <span>GST (5% Inclusive: CGST 2.5% + SGST 2.5%):</span>
+                    <span>₹{Number(selectedOrderForDetail.taxAmount).toFixed(2)}</span>
+                  </div>
+                )}
+                {Number(selectedOrderForDetail.packingCharge || 0) > 0 && (
+                  <div className="flex justify-between text-muted-foreground text-[11px]">
+                    <span>Packing Charges:</span>
+                    <span>₹{Number(selectedOrderForDetail.packingCharge).toFixed(2)}</span>
+                  </div>
+                )}
+                <div className="flex justify-between font-bold text-sm text-foreground pt-1.5 border-t border-border">
+                  <span>Grand Total:</span>
+                  <span className="text-primary font-bold text-base">₹{Number(selectedOrderForDetail.totalAmount || 0).toFixed(2)}</span>
+                </div>
+              </div>
+
+              {/* Cancellation Reason if cancelled */}
+              {selectedOrderForDetail.status === 'Cancelled' && (
+                <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-800 dark:text-rose-200">
+                  <span className="font-bold block text-xs">Cancellation Reason:</span>
+                  <span className="text-xs mt-0.5 block">{selectedOrderForDetail.cancelReason || 'Cancelled by staff'}</span>
+                  {selectedOrderForDetail.cancelledAt && (
+                    <span className="text-[10px] text-muted-foreground mt-1 block">
+                      Cancelled at: {new Date(selectedOrderForDetail.cancelledAt).toLocaleString()}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Modal Actions Footer */}
+            <div className="p-3 border-t border-border bg-muted/40 flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => handleDirectPrintKOT(selectedOrderForDetail)}
+                  className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <ChefHat className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Reprint KOT</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDirectPrintBill(selectedOrderForDetail)}
+                  className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Receipt className="w-3.5 h-3.5 text-primary" />
+                  <span>Reprint Bill</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDirectPrintBoth(selectedOrderForDetail)}
+                  className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Printer className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Print Both</span>
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {selectedOrderForDetail.status !== 'Cancelled' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setCancellingOrder(selectedOrderForDetail);
+                      setSelectedOrderForDetail(null);
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    <span>Cancel Order</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedOrderForDetail(null)}
+                  className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-semibold cursor-pointer"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );
