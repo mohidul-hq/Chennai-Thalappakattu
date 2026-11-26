@@ -120,7 +120,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [mapUrl, setMapUrl] = useState(settings.mapUrl || '');
   const [gstin, setGstin] = useState(settings.gstin || '');
   const [fssai, setFssai] = useState(settings.fssai || '');
-  const [openingOfferEnabled, setOpeningOfferEnabled] = useState<boolean>(settings.openingOfferEnabled ?? true);
+  const [openingOfferEnabled, setOpeningOfferEnabled] = useState<boolean>(settings.openingOfferEnabled ?? false);
   const [offerSaveFeedback, setOfferSaveFeedback] = useState<string>('');
 
   const handleToggleOpeningOffer = async (enabled: boolean) => {

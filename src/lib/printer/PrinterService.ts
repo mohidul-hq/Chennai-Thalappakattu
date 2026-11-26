@@ -60,19 +60,45 @@ export class PrinterService {
   ): Promise<{ success: boolean; message?: string }> {
     const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
 
-    // GUARANTEE: Grand Opening promotional free items must ALWAYS appear on Kitchen KOTs
-    // so kitchen chefs know to prepare the extra complimentary plates!
-    const rawKotItems = Array.isArray(kot.items) ? [...kot.items] : [];
-    const hasPromoFreeItem = rawKotItems.some(
-      (it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
+    // Opening offer: Only synthesize promotional items if openingOfferEnabled is explicitly TRUE.
+    // When offer is closed/turned off in admin settings, NEVER inject promo items and strictly strip any promo items or marketing notes.
+    const isOfferActive = Boolean(
+      overrideConfig?.openingOfferEnabled !== undefined
+        ? overrideConfig.openingOfferEnabled
+        : (config as any)?.openingOfferEnabled
     );
 
-    if (!hasPromoFreeItem) {
-      const offerResult = calculateOpeningOffer(rawKotItems, true);
-      if (offerResult.freeItems.length > 0) {
-        rawKotItems.push(...offerResult.freeItems);
+    let rawKotItems = Array.isArray(kot.items) ? [...kot.items] : [];
+
+    if (isOfferActive) {
+      const hasPromoFreeItem = rawKotItems.some(
+        (it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
+      );
+      if (!hasPromoFreeItem) {
+        const offerResult = calculateOpeningOffer(rawKotItems, true);
+        if (offerResult.freeItems.length > 0) {
+          rawKotItems.push(...offerResult.freeItems);
+        }
       }
+    } else {
+      // Offer is closed/off: eliminate any free promo items from KOT
+      rawKotItems = rawKotItems.filter(
+        (it: any) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
+      );
     }
+
+    // Clean promotional marketing notes from KOT items so kitchen cooks only see actual cooking instructions
+    rawKotItems = rawKotItems.map((item: any) => {
+      if (item.notes && (
+        item.notes.includes('Grand Opening') ||
+        item.notes.includes('Buy 2 Get 1') ||
+        item.notes.includes('FREE PROMO')
+      )) {
+        return { ...item, notes: undefined };
+      }
+      return item;
+    });
+
     const resolvedKot: KOTBatch = { ...kot, items: rawKotItems };
 
     const normalEnabled = overrideConfig?.kitchenPrinterEnabled !== undefined

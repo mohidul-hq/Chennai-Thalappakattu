@@ -42,6 +42,7 @@ export interface PrinterConfig {
   fssai?: string;
   headerMessage?: string;
   footerMessage?: string;
+  openingOfferEnabled?: boolean;
 }
 
 export interface KOTItem {

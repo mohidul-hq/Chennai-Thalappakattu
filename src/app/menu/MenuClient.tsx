@@ -364,7 +364,7 @@ export default function MenuClient({
   const dietaries = ['Veg', 'Non-Veg'];
 
   // Grand Opening Promotion state
-  const isOfferActive = Boolean(settings?.openingOfferEnabled ?? true);
+  const isOfferActive = Boolean(settings?.openingOfferEnabled);
   const dumBiryaniCartItem = cart.find(
     (i) => Number(i.id) === 10 || i.name?.trim().toLowerCase() === 'chicken dum biryani'
   );

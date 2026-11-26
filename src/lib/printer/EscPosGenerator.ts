@@ -172,7 +172,10 @@ export class EscPosGenerator {
 
     for (const item of kot.items) {
       this.bold(true);
-      const rows = this.formatter.formatKOTItemRow(item.name, item.quantity, item.notes);
+      const cleanNotes = item.notes && !item.notes.includes('Grand Opening') && !item.notes.includes('Buy 2 Get 1') && !item.notes.includes('FREE PROMO')
+        ? item.notes
+        : undefined;
+      const rows = this.formatter.formatKOTItemRow(item.name, item.quantity, cleanNotes);
       for (const r of rows) {
         this.line(r);
       }

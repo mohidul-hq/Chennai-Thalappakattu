@@ -3356,7 +3356,7 @@
     "theme": "default",
     "frontPageImage": "/uploads/1790744935544-1b44525f_c385_488d_ad2c_440256f6ce2f_930803.avif",
     "mapUrl": "https://www.google.com/maps/dir//JPF8%2BGC5+Chennai+Thalappakattu,+Bhathu+Basti,+Sri+Vijaya+Puram,+Andaman+and+Nicobar+Islands/data=!4m6!4m5!1m1!4e2!1m2!1m1!1s0x308895000a7daf0f:0xb444fcace096ad02?sa=X&ved=1t:57443&ictx=111",
-    "visitors": 27,
+    "visitors": 29,
     "isMaintenanceMode": false,
     "loyalty": {
       "enabled": false,
@@ -3404,6 +3404,6 @@
     },
     "showPopularDishes": true,
     "tagline": "Delighting Our Guest With The True Taste Of Biryani",
-    "openingOfferEnabled": true
+    "openingOfferEnabled": false
   }
 }
