@@ -26,9 +26,22 @@ import {
   Layers,
   ArrowUpRight,
   Filter,
+  AlertTriangle,
+  FileText,
+  CheckCircle2,
+  Coins,
+  Lock,
+  Scale,
+  X,
 } from 'lucide-react';
-import { getAdminOrders } from '@/app/actions';
-import { getBusinessDateKey } from '@/lib/reports';
+import {
+  getAdminOrders,
+  getHistoricalZReports,
+  syncAndVerifyAllReportsAction,
+  resetDailyShift,
+} from '@/app/actions';
+import { getBusinessDateKey, type DailyReportSummary } from '@/lib/reports';
+import { PrinterService } from '@/lib/printer/PrinterService';
 
 interface ReportsClientProps {
   initialOrders: any[];
@@ -36,9 +49,11 @@ interface ReportsClientProps {
   categories: any[];
   menuItems: any[];
   initialDailySummary?: any;
+  initialZReports?: DailyReportSummary[];
+  initialTabParam?: string;
 }
 
-type ReportTab = 'summary' | 'detailed' | 'products' | 'hourly' | 'payments' | 'cancellations';
+type ReportTab = 'summary' | 'zreport' | 'detailed' | 'products' | 'hourly' | 'payments' | 'cancellations';
 type DateRangePreset = 'today' | 'yesterday' | '7days' | '30days' | 'all' | 'custom';
 
 export default function ReportsClient({
@@ -46,9 +61,16 @@ export default function ReportsClient({
   settings,
   categories,
   menuItems,
+  initialZReports = [],
+  initialTabParam,
 }: ReportsClientProps) {
   const [orders, setOrders] = useState<any[]>(initialOrders || []);
-  const [activeTab, setActiveTab] = useState<ReportTab>('summary');
+  const [activeTab, setActiveTab] = useState<ReportTab>(() => {
+    if (initialTabParam && ['summary', 'zreport', 'detailed', 'products', 'hourly', 'payments', 'cancellations'].includes(initialTabParam)) {
+      return initialTabParam as ReportTab;
+    }
+    return 'summary';
+  });
   const [dateRange, setDateRange] = useState<DateRangePreset>('today');
   const [customStartDate, setCustomStartDate] = useState<string>('');
   const [customEndDate, setCustomEndDate] = useState<string>('');
@@ -58,7 +80,64 @@ export default function ReportsClient({
   const [orderTypeFilter, setOrderTypeFilter] = useState<'all' | 'dinein' | 'takeaway'>('all');
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'cash' | 'upi' | 'split'>('all');
 
+  // Z-Report & Cash Drawer Reconciliation State (Integrated Shift Close & Balancing)
+  const [zReportsList, setZReportsList] = useState<DailyReportSummary[]>(initialZReports || []);
+  const [zPeriod, setZPeriod] = useState<'7days' | '30days' | '90days' | '180days' | 'all'>('7days');
+  const [zSearchQuery, setZSearchQuery] = useState<string>('');
+  const [expandedZDate, setExpandedZDate] = useState<string | null>(null);
+  const [isZReportsLoading, setIsZReportsLoading] = useState<boolean>(false);
+  const [isPrintingZDate, setIsPrintingZDate] = useState<string | null>(null);
+  const [isClosingShift, setIsClosingShift] = useState<boolean>(false);
+  const [isSyncingAll, setIsSyncingAll] = useState<boolean>(false);
+  const [isShiftCloseConfirmOpen, setIsShiftCloseConfirmOpen] = useState<boolean>(false);
+  const [toastNotification, setToastNotification] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
+
+  // Cash Drawer inputs for register audit
+  const [openingFloat, setOpeningFloat] = useState<string>('0');
+  const [cashExpenses, setCashExpenses] = useState<string>('0');
+  const [expenseReason, setExpenseReason] = useState<string>('');
+  const [countedCash, setCountedCash] = useState<string>('');
+  const [reconciliationNotes, setReconciliationNotes] = useState<string>('');
+
   const restaurantName = settings?.restaurantName || 'FlowPOS';
+  const todayKey = getBusinessDateKey();
+
+  const showToast = (type: 'success' | 'error' | 'info', message: string) => {
+    setToastNotification({ type, message });
+    setTimeout(() => {
+      setToastNotification((prev) => (prev?.message === message ? null : prev));
+    }, 4500);
+  };
+
+  const handleTabChange = (tab: ReportTab) => {
+    setActiveTab(tab);
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href);
+      if (tab === 'summary') {
+        url.searchParams.delete('tab');
+      } else {
+        url.searchParams.set('tab', tab);
+      }
+      window.history.replaceState({}, '', url.toString());
+    }
+  };
+
+  // Sync tab from URL query if user presses browser back/forward or navigates
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      const handlePopState = () => {
+        const params = new URLSearchParams(window.location.search);
+        const tab = params.get('tab');
+        if (tab && ['summary', 'zreport', 'detailed', 'products', 'hourly', 'payments', 'cancellations'].includes(tab)) {
+          setActiveTab(tab as ReportTab);
+        } else {
+          setActiveTab('summary');
+        }
+      };
+      window.addEventListener('popstate', handlePopState);
+      return () => window.removeEventListener('popstate', handlePopState);
+    }
+  }, []);
 
   // Fetch orders when dateRange preset changes
   const handleRangeChange = async (preset: DateRangePreset) => {
@@ -403,6 +482,235 @@ export default function ReportsClient({
     }
   };
 
+  // Cash Drawer calculations & Reconciliation
+  const openingFloatNum = Math.max(0, Number(openingFloat) || 0);
+  const cashExpensesNum = Math.max(0, Number(cashExpenses) || 0);
+  const currentCashSales = paymentMetrics.cashTotal + paymentMetrics.splitCash;
+  const expectedCashInDrawer = Math.max(0, Math.round((openingFloatNum + currentCashSales - cashExpensesNum) * 100) / 100);
+  const countedCashNum = countedCash === '' ? expectedCashInDrawer : (Number(countedCash) || 0);
+  const cashVariance = Math.round((countedCashNum - expectedCashInDrawer) * 100) / 100;
+
+  const totalRunningValue = useMemo(() => {
+    return runningOrders.reduce((sum, o) => sum + (Number(o.totalAmount) || 0), 0);
+  }, [runningOrders]);
+
+  const fetchZReports = async (range: typeof zPeriod = zPeriod, force = false) => {
+    setIsZReportsLoading(true);
+    try {
+      const data = await getHistoricalZReports({ range, forceRefresh: force });
+      setZReportsList(Array.isArray(data) ? data : []);
+    } catch (err: any) {
+      showToast('error', 'Failed to load Z-Reports: ' + err.message);
+    } finally {
+      setIsZReportsLoading(false);
+    }
+  };
+
+  const handleZPeriodChange = (range: typeof zPeriod) => {
+    setZPeriod(range);
+    fetchZReports(range);
+  };
+
+  const filteredZReports = useMemo(() => {
+    if (!zSearchQuery.trim()) return zReportsList;
+    const q = zSearchQuery.toLowerCase().trim();
+    return zReportsList.filter(
+      r =>
+        r.dateKey?.toLowerCase().includes(q) ||
+        r.formattedDate?.toLowerCase().includes(q) ||
+        String(r.totalRevenue).includes(q)
+    );
+  }, [zReportsList, zSearchQuery]);
+
+  const handlePrintLiveZReport = async () => {
+    setIsPrintingZDate('live');
+    showToast('info', 'Sending live shift Z-Report to thermal printer...');
+    try {
+      const summaryPayload = {
+        date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
+        dateKey: todayKey,
+        totalOrders: validCompletedOrders.length,
+        dineInOrders: financialMetrics.dineInCount,
+        takeawayOrders: financialMetrics.takeawayCount,
+        totalRevenue: financialMetrics.netSales,
+        cashRevenue: paymentMetrics.cashTotal + paymentMetrics.splitCash,
+        upiRevenue: paymentMetrics.upiTotal + paymentMetrics.splitUpi,
+        cardRevenue: paymentMetrics.cardTotal,
+        totalDiscount: financialMetrics.totalDiscount,
+        totalTax: financialMetrics.totalTax,
+        topSellingItems: productMetrics.topProducts.slice(0, 10).map(p => ({
+          name: p.name,
+          quantity: p.quantity,
+          amount: p.revenue,
+        })),
+        cashDrawer: {
+          openingFloat: openingFloatNum,
+          cashSales: currentCashSales,
+          cashExpenses: cashExpensesNum,
+          expectedCash: expectedCashInDrawer,
+          actualCash: countedCashNum,
+          variance: cashVariance,
+          notes: expenseReason ? `${expenseReason}${reconciliationNotes ? ' - ' + reconciliationNotes : ''}` : reconciliationNotes,
+        },
+      };
+
+      const res = await PrinterService.printZReport(summaryPayload, restaurantName);
+      if (res.success) {
+        showToast('success', 'Live Z-Report printed successfully!');
+      } else {
+        showToast('error', res.message || 'Thermal printing failed');
+      }
+    } catch (err: any) {
+      showToast('error', 'Print error: ' + err.message);
+    } finally {
+      setIsPrintingZDate(null);
+    }
+  };
+
+  const handlePrintHistoricalZReport = async (rep: DailyReportSummary) => {
+    setIsPrintingZDate(rep.dateKey);
+    showToast('info', `Sending Z-Report for ${rep.formattedDate || rep.dateKey} to printer...`);
+    try {
+      const summaryPayload = {
+        date: rep.formattedDate || rep.dateKey,
+        dateKey: rep.dateKey,
+        totalOrders: rep.totalOrders,
+        dineInOrders: rep.dineInOrders,
+        takeawayOrders: rep.takeawayOrders,
+        totalRevenue: rep.totalRevenue,
+        cashRevenue: rep.cashRevenue,
+        upiRevenue: rep.upiRevenue,
+        cardRevenue: rep.cardRevenue,
+        totalDiscount: rep.totalDiscount,
+        totalTax: rep.totalTax,
+        topSellingItems: (rep.itemsSold || []).slice(0, 10).map(it => ({
+          name: it.name,
+          quantity: it.quantity,
+          amount: it.totalAmount,
+        })),
+        cashDrawer: rep.cashDrawer,
+      };
+
+      const res = await PrinterService.printZReport(summaryPayload, restaurantName);
+      if (res.success) {
+        showToast('success', `Z-Report printed for ${rep.formattedDate || rep.dateKey}!`);
+      } else {
+        showToast('error', res.message || 'Thermal print failed');
+      }
+    } catch (err: any) {
+      showToast('error', 'Print error: ' + err.message);
+    } finally {
+      setIsPrintingZDate(null);
+    }
+  };
+
+  const handleConfirmCloseShift = async () => {
+    setIsClosingShift(true);
+    setIsShiftCloseConfirmOpen(false);
+    showToast('info', 'Closing shift, balancing drawer, and archiving data...');
+    try {
+      const res = await resetDailyShift({
+        openingFloat: openingFloatNum,
+        cashExpenses: cashExpensesNum,
+        actualCash: countedCashNum,
+        notes: expenseReason ? `${expenseReason}${reconciliationNotes ? ' - ' + reconciliationNotes : ''}` : reconciliationNotes,
+      });
+
+      if (res.success) {
+        showToast('success', 'Shift closed & archived successfully! Counters reset for the new shift.');
+        // Refresh orders and historical Z-reports
+        const updatedOrders = await getAdminOrders({ dateRange: 'today' });
+        setOrders(Array.isArray(updatedOrders) ? updatedOrders : []);
+        await fetchZReports(zPeriod, true);
+      } else {
+        showToast('error', 'Failed to close shift');
+      }
+    } catch (err: any) {
+      showToast('error', 'Error closing shift: ' + err.message);
+    } finally {
+      setIsClosingShift(false);
+    }
+  };
+
+  const handleSyncAllZReports = async () => {
+    setIsSyncingAll(true);
+    showToast('info', 'Reconciling all daily Z-reports across operational and historical archives...');
+    try {
+      const res = await syncAndVerifyAllReportsAction();
+      if (res.success) {
+        showToast('success', res.message || 'All records successfully synchronized & verified!');
+        await fetchZReports(zPeriod, true);
+      } else {
+        showToast('error', 'Sync encountered an issue');
+      }
+    } catch (err: any) {
+      showToast('error', 'Sync failed: ' + err.message);
+    } finally {
+      setIsSyncingAll(false);
+    }
+  };
+
+  const exportZReportsToCSV = () => {
+    const headers = [
+      'Business Date',
+      'Formatted Date',
+      'Closed At',
+      'Closing Mode',
+      'Total Bills Settled',
+      'Dine-In Orders',
+      'Takeaway Orders',
+      'Total Revenue',
+      'Cash Sales',
+      'UPI Sales',
+      'Card Sales',
+      'Total Discount',
+      'Total Tax (5%)',
+      'Opening Float',
+      'Cash Expenses',
+      'Expected Cash',
+      'Counted Cash',
+      'Cash Variance',
+      'Drawer Status',
+      'Notes',
+    ];
+
+    const rows = filteredZReports.map(r => {
+      const cd = r.cashDrawer;
+      const statusText = !cd ? 'Unreconciled' : cd.variance === 0 ? 'Balanced' : cd.variance < 0 ? 'Shortage' : 'Overage';
+      return [
+        `"${r.dateKey}"`,
+        `"${r.formattedDate || r.dateKey}"`,
+        `"${r.closedAt ? new Date(r.closedAt).toLocaleString() : 'Active/Live'}"`,
+        `"${r.isAutoClosed ? 'Auto (02:00 AM Cron)' : 'Manual Manager Close'}"`,
+        r.totalOrders || 0,
+        r.dineInOrders || 0,
+        r.takeawayOrders || 0,
+        Number(r.totalRevenue || 0).toFixed(2),
+        Number(r.cashRevenue || 0).toFixed(2),
+        Number(r.upiRevenue || 0).toFixed(2),
+        Number(r.cardRevenue || 0).toFixed(2),
+        Number(r.totalDiscount || 0).toFixed(2),
+        Number(r.totalTax || 0).toFixed(2),
+        cd ? Number(cd.openingFloat || 0).toFixed(2) : '0.00',
+        cd ? Number(cd.cashExpenses || 0).toFixed(2) : '0.00',
+        cd ? Number(cd.expectedCash || 0).toFixed(2) : '0.00',
+        cd ? Number(cd.actualCash || 0).toFixed(2) : '0.00',
+        cd ? Number(cd.variance || 0).toFixed(2) : '0.00',
+        `"${statusText}"`,
+        `"${(cd?.notes || '').replace(/"/g, '""')}"`,
+      ].join(',');
+    });
+
+    const csvContent = [headers.join(','), ...rows].join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `FlowPOS-ZReports-Archive-${zPeriod}-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <div className="space-y-4 max-w-7xl mx-auto p-4 sm:p-6 print:p-0 print:max-w-none">
       {/* Top Header & Report Action Bar */}
@@ -533,8 +841,8 @@ export default function ReportsClient({
       <div className="flex items-center gap-1.5 border-b border-border overflow-x-auto pb-1 print:hidden">
         <button
           type="button"
-          onClick={() => setActiveTab('summary')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer ${
+          onClick={() => handleTabChange('summary')}
+          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'summary'
               ? 'border-primary text-primary bg-primary/5'
               : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -545,8 +853,25 @@ export default function ReportsClient({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('detailed')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer ${
+          onClick={() => handleTabChange('zreport')}
+          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
+            activeTab === 'zreport'
+              ? 'border-amber-500 text-amber-600 dark:text-amber-400 bg-amber-500/10'
+              : 'border-transparent text-muted-foreground hover:text-foreground'
+          }`}
+        >
+          <FileText className="w-4 h-4 text-amber-500" />
+          <span>Z-Report &amp; Shift Close</span>
+          {runningOrders.length > 0 && (
+            <span className="px-1.5 py-0.2 bg-amber-500 text-slate-950 font-bold rounded-full text-[9px] animate-pulse">
+              {runningOrders.length} Open
+            </span>
+          )}
+        </button>
+        <button
+          type="button"
+          onClick={() => handleTabChange('detailed')}
+          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'detailed'
               ? 'border-primary text-primary bg-primary/5'
               : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -557,8 +882,8 @@ export default function ReportsClient({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('products')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer ${
+          onClick={() => handleTabChange('products')}
+          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'products'
               ? 'border-primary text-primary bg-primary/5'
               : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -569,8 +894,8 @@ export default function ReportsClient({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('hourly')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer ${
+          onClick={() => handleTabChange('hourly')}
+          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'hourly'
               ? 'border-primary text-primary bg-primary/5'
               : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -581,8 +906,8 @@ export default function ReportsClient({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('payments')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer ${
+          onClick={() => handleTabChange('payments')}
+          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'payments'
               ? 'border-primary text-primary bg-primary/5'
               : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -593,8 +918,8 @@ export default function ReportsClient({
         </button>
         <button
           type="button"
-          onClick={() => setActiveTab('cancellations')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer ${
+          onClick={() => handleTabChange('cancellations')}
+          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'cancellations'
               ? 'border-primary text-primary bg-primary/5'
               : 'border-transparent text-muted-foreground hover:text-foreground'
@@ -714,6 +1039,558 @@ export default function ReportsClient({
                   </div>
                 </div>
               ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* TAB: UNIFIED Z-REPORT & SHIFT CLOSING (WITH REGISTER BALANCING) */}
+      {activeTab === 'zreport' && (
+        <div className="space-y-4">
+          {/* TOAST / ACTION NOTIFICATION */}
+          {toastNotification && (
+            <div
+              className={`p-3 rounded-xl border flex items-center justify-between text-xs font-bold animate-in fade-in slide-in-from-top-2 ${
+                toastNotification.type === 'success'
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+                  : toastNotification.type === 'error'
+                    ? 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-200'
+                    : 'bg-primary/10 border-primary/30 text-primary'
+              }`}
+            >
+              <div className="flex items-center gap-2">
+                {toastNotification.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
+                {toastNotification.type === 'error' && <XCircle className="w-4 h-4 text-rose-600" />}
+                {toastNotification.type === 'info' && <RefreshCw className="w-4 h-4 text-primary animate-spin" />}
+                <span>{toastNotification.message}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setToastNotification(null)}
+                className="p-1 hover:bg-black/5 rounded cursor-pointer"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          )}
+
+          {/* AUDIT CHECK 1: ACTIVE / UNSETTLED TABLES WARNING BANNER (REVENUE LEAKAGE PREVENTION) */}
+          {runningOrders.length > 0 ? (
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+              <div className="flex items-start sm:items-center gap-2.5">
+                <div className="p-1.5 rounded-lg bg-amber-500 text-slate-950 shrink-0 mt-0.5 sm:mt-0">
+                  <AlertTriangle className="w-4 h-4 font-bold" />
+                </div>
+                <div>
+                  <span className="font-bold text-xs block">
+                    Attention: {runningOrders.length} Dining Table(s) / Takeaway Order(s) Currently Unsettled (₹{totalRunningValue.toFixed(2)} Pending)
+                  </span>
+                  <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
+                    Tables are currently dining or awaiting settlement. Please settle or void them before Shift Close to prevent lost revenue.
+                  </p>
+                  <div className="flex flex-wrap gap-1.5 mt-2">
+                    {runningOrders.map(o => (
+                      <span key={o.id} className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 font-mono text-[10px] font-bold">
+                        {o.tableNumber ? `Table ${o.tableNumber}` : `#${o.id}`} • ₹{Number(o.totalAmount || 0).toFixed(2)}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              </div>
+              <Link
+                href="/admin/pos"
+                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs shrink-0 text-center transition-colors shadow-2xs"
+              >
+                Go to POS to Settle
+              </Link>
+            </div>
+          ) : (
+            <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 flex items-center justify-between text-xs">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span className="font-bold">All dining tables and takeaway orders are settled. Shift is ready for closure.</span>
+              </div>
+              <span className="font-mono text-[10px] opacity-80 hidden sm:inline">Audit check: 0 open tickets</span>
+            </div>
+          )}
+
+          {/* ACTION BAR: LIVE SHIFT Z-REPORT & CONTROLS */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-card border border-border shadow-2xs">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-xl bg-primary/10 text-primary">
+                <FileText className="w-5 h-5" />
+              </div>
+              <div>
+                <div className="flex items-center gap-2">
+                  <h3 className="font-bold text-sm text-foreground">Live Shift Z-Report</h3>
+                  <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold font-mono">
+                    ● Active Shift ({todayKey})
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-0.5">
+                  Shift automatically archives at 02:00 AM IST or manually below with cash drawer balancing.
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={handleSyncAllZReports}
+                disabled={isSyncingAll}
+                className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shadow-2xs"
+                title="Verify and synchronize audit logs across database and Redis"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAll ? 'animate-spin' : ''}`} />
+                <span>{isSyncingAll ? 'Reconciling...' : 'Reconcile Data'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={handlePrintLiveZReport}
+                disabled={isPrintingZDate === 'live'}
+                className="px-3 py-1.5 rounded-lg border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shadow-2xs"
+                title="Print live Z-Report to thermal receipt printer"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{isPrintingZDate === 'live' ? 'Printing...' : 'Thermal Print Z-Report'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setIsShiftCloseConfirmOpen(true)}
+                disabled={isClosingShift}
+                className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all disabled:opacity-50"
+                title="Archive today's settled orders and start fresh shift"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>{isClosingShift ? 'Closing...' : 'Close Shift & Archive'}</span>
+              </button>
+            </div>
+          </div>
+
+          {/* ⭐ BUSINESS OWNER PROBLEM SOLVER: CASH DRAWER BALANCING & DISCREPANCY CALCULATOR */}
+          <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-3.5">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-2.5">
+              <div className="flex items-center gap-2">
+                <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600">
+                  <Coins className="w-4 h-4" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-xs text-foreground flex items-center gap-1.5">
+                    <span>Cash Drawer Balancing &amp; Register Audit</span>
+                    <span className="text-[10px] text-muted-foreground font-normal">(Shift Closing Reconciliation)</span>
+                  </h4>
+                  <p className="text-[11px] text-muted-foreground">
+                    Compare physical currency notes against expected cash in till to detect overages, shortages, or cashier errors.
+                  </p>
+                </div>
+              </div>
+              <div className="flex items-center gap-2 shrink-0">
+                <span className="text-[11px] text-muted-foreground">Audit Status:</span>
+                <span className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold ${
+                  cashVariance === 0
+                    ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                    : cashVariance < 0
+                      ? 'bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300'
+                      : 'bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300'
+                }`}>
+                  {cashVariance === 0 ? '✓ Balanced' : cashVariance < 0 ? `-₹${Math.abs(cashVariance).toFixed(2)} Short` : `+₹${cashVariance.toFixed(2)} Over`}
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+              <div className="p-2.5 rounded-lg bg-muted/30 border border-border space-y-1">
+                <label className="text-[10px] font-bold text-muted-foreground uppercase block">
+                  1. Opening Float (₹)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-muted-foreground">₹</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={openingFloat}
+                    onChange={e => setOpeningFloat(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full bg-background border border-border rounded px-2 py-1 text-xs font-bold font-mono text-foreground focus:ring-1 focus:ring-primary"
+                  />
+                </div>
+                <span className="text-[9px] text-muted-foreground block">Cash placed in till at start of shift</span>
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-muted/30 border border-border space-y-1">
+                <span className="text-[10px] font-bold text-muted-foreground uppercase block">
+                  2. (+) Cash Register Sales (₹)
+                </span>
+                <div className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 py-1">
+                  ₹{currentCashSales.toFixed(2)}
+                </div>
+                <span className="text-[9px] text-muted-foreground block">From settled cash bills</span>
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-muted/30 border border-border space-y-1">
+                <label className="text-[10px] font-bold text-muted-foreground uppercase block">
+                  3. (-) Cash Paid Out / Expenses (₹)
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-xs font-bold text-muted-foreground">₹</span>
+                  <input
+                    type="number"
+                    min="0"
+                    value={cashExpenses}
+                    onChange={e => setCashExpenses(e.target.value)}
+                    placeholder="0.00"
+                    className="w-full bg-background border border-border rounded px-2 py-1 text-xs font-bold font-mono text-rose-600 focus:ring-1 focus:ring-rose-500"
+                  />
+                </div>
+                <span className="text-[9px] text-muted-foreground block">Petty cash paid from drawer (milk, gas, etc.)</span>
+              </div>
+
+              <div className="p-2.5 rounded-lg bg-primary/5 border border-primary/20 space-y-1">
+                <span className="text-[10px] font-bold text-primary uppercase block">
+                  4. Expected Cash in Till
+                </span>
+                <div className="text-base font-bold font-mono text-primary py-0.5">
+                  ₹{expectedCashInDrawer.toFixed(2)}
+                </div>
+                <span className="text-[9px] text-muted-foreground block">Float + Cash Sales - Expenses</span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+              <div className="p-3 rounded-lg border border-border bg-background space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                    <Banknote className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>Actual Physical Cash Counted (₹):</span>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setCountedCash(expectedCashInDrawer.toString())}
+                    className="text-[10px] text-primary hover:underline font-semibold cursor-pointer"
+                  >
+                    Match Expected (₹{expectedCashInDrawer.toFixed(2)})
+                  </button>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-base font-bold font-mono text-muted-foreground">₹</span>
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={countedCash}
+                    onChange={e => setCountedCash(e.target.value)}
+                    placeholder={expectedCashInDrawer.toFixed(2)}
+                    className="w-full text-base font-bold font-mono bg-muted/20 border border-border rounded-lg px-3 py-1.5 text-foreground focus:ring-2 focus:ring-primary"
+                  />
+                </div>
+                <p className="text-[10px] text-muted-foreground">
+                  Physically count all paper currency notes &amp; coins in the till at shift close.
+                </p>
+              </div>
+
+              <div className="p-3 rounded-lg border border-border bg-background space-y-1.5">
+                <label className="text-xs font-bold text-foreground block">
+                  Expense Reason / Reconciliation Notes:
+                </label>
+                <input
+                  type="text"
+                  value={expenseReason}
+                  onChange={e => setExpenseReason(e.target.value)}
+                  placeholder="e.g. Bought milk ₹150, Gas cylinder ₹400, Change shortage..."
+                  className="w-full text-xs bg-muted/20 border border-border rounded-lg px-3 py-1.5 text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-primary"
+                />
+                <p className="text-[10px] text-muted-foreground">
+                  These audit notes will be permanently archived on the Z-Report and printed on thermal slip.
+                </p>
+              </div>
+            </div>
+
+            {/* REAL-TIME DISCREPANCY BANNER */}
+            <div className={`p-3 rounded-xl border flex items-center justify-between text-xs font-bold ${
+              cashVariance === 0
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+                : cashVariance < 0
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-200'
+                  : 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200'
+            }`}>
+              <div className="flex items-center gap-2">
+                {cashVariance === 0 ? (
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                ) : cashVariance < 0 ? (
+                  <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
+                ) : (
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                )}
+                <span>
+                  {cashVariance === 0
+                    ? 'EXACT MATCH: Counted cash matches expected drawer balance perfectly (₹0.00 discrepancy).'
+                    : cashVariance < 0
+                      ? `CASH SHORTAGE DETECTED: Physical drawer has ₹${Math.abs(cashVariance).toFixed(2)} less cash than expected!`
+                      : `CASH OVERAGE DETECTED: Physical drawer has ₹${cashVariance.toFixed(2)} more cash than expected.`}
+                </span>
+              </div>
+              <span className="font-mono text-xs">
+                Variance: {cashVariance === 0 ? '₹0.00' : (cashVariance > 0 ? `+₹${cashVariance.toFixed(2)}` : `-₹${Math.abs(cashVariance).toFixed(2)}`)}
+              </span>
+            </div>
+          </div>
+
+          {/* LIVE SHIFT KEY METRICS CARDS */}
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-xl bg-card border border-border shadow-2xs">
+              <span className="text-[10px] font-bold text-muted-foreground uppercase block">Shift Net Sales</span>
+              <div className="text-xl font-bold font-mono text-primary mt-1">
+                ₹{financialMetrics.netSales.toFixed(2)}
+              </div>
+              <span className="text-[10px] text-muted-foreground mt-0.5 block">
+                {validCompletedOrders.length} settled bill{validCompletedOrders.length === 1 ? '' : 's'}
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-card border border-border shadow-2xs">
+              <span className="text-[10px] font-bold text-muted-foreground uppercase block">Cash Collections</span>
+              <div className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
+                ₹{(paymentMetrics.cashTotal + paymentMetrics.splitCash).toFixed(2)}
+              </div>
+              <span className="text-[10px] text-muted-foreground mt-0.5 block">
+                {paymentMetrics.cashPercent.toFixed(1)}% of total turnover
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-card border border-border shadow-2xs">
+              <span className="text-[10px] font-bold text-muted-foreground uppercase block">Digital &amp; UPI</span>
+              <div className="text-xl font-bold font-mono text-blue-600 dark:text-blue-400 mt-1">
+                ₹{(paymentMetrics.upiTotal + paymentMetrics.splitUpi).toFixed(2)}
+              </div>
+              <span className="text-[10px] text-muted-foreground mt-0.5 block">
+                {paymentMetrics.upiPercent.toFixed(1)}% of total turnover
+              </span>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-card border border-border shadow-2xs">
+              <span className="text-[10px] font-bold text-muted-foreground uppercase block">GST Tax Collected (5%)</span>
+              <div className="text-xl font-bold font-mono text-foreground mt-1">
+                ₹{financialMetrics.totalTax.toFixed(2)}
+              </div>
+              <span className="text-[10px] text-muted-foreground mt-0.5 block font-mono">
+                CGST ₹{financialMetrics.cgst.toFixed(2)} | SGST ₹{financialMetrics.sgst.toFixed(2)}
+              </span>
+            </div>
+          </div>
+
+          {/* HISTORICAL Z-REPORTS ARCHIVE */}
+          <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
+              <div>
+                <h4 className="font-bold text-sm text-foreground flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-primary" />
+                  <span>Historical Z-Reports Audit Archive</span>
+                </h4>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Permanent daily closing summaries stored across database and audit logs.
+                </p>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {/* Period Range Filter Buttons */}
+                <div className="flex items-center gap-1 bg-muted/40 p-0.5 rounded-lg border border-border text-[11px]">
+                  {(['7days', '30days', '90days', 'all'] as const).map(p => (
+                    <button
+                      key={p}
+                      type="button"
+                      onClick={() => handleZPeriodChange(p)}
+                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                        zPeriod === p
+                          ? 'bg-primary text-primary-foreground font-bold shadow-2xs'
+                          : 'text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {p === '7days' ? '7 Days' : p === '30days' ? '30 Days' : p === '90days' ? '90 Days' : 'All Data'}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={exportZReportsToCSV}
+                  className="px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  title="Export historical Z-Reports archive to CSV"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>CSV</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Search Input for Historical Z-Reports */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  type="text"
+                  value={zSearchQuery}
+                  onChange={e => setZSearchQuery(e.target.value)}
+                  placeholder="Filter past reports by date (e.g. 2026-11-25) or revenue..."
+                  className="w-full bg-background border border-border rounded-lg pl-8.5 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-primary"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => fetchZReports(zPeriod, true)}
+                disabled={isZReportsLoading}
+                className="px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                title="Reload Z-Reports archive"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isZReportsLoading ? 'animate-spin' : ''}`} />
+                <span>Refresh</span>
+              </button>
+            </div>
+
+            {/* Table of Historical Z-Reports */}
+            <div className="border border-border rounded-xl overflow-hidden bg-card">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-muted/60 text-[10px] uppercase font-bold text-muted-foreground border-b border-border">
+                  <tr>
+                    <th className="py-2.5 px-3">Date</th>
+                    <th className="py-2.5 px-3">Shift Status</th>
+                    <th className="py-2.5 px-3 text-right">Bills Settled</th>
+                    <th className="py-2.5 px-3 text-right">Cash</th>
+                    <th className="py-2.5 px-3 text-right">UPI / Online</th>
+                    <th className="py-2.5 px-3 text-right">Total Net Sales</th>
+                    <th className="py-2.5 px-3 text-center">Cash Reconciliation</th>
+                    <th className="py-2.5 px-3 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border">
+                  {filteredZReports.length === 0 ? (
+                    <tr>
+                      <td colSpan={8} className="py-8 text-center text-muted-foreground text-xs">
+                        {isZReportsLoading ? 'Loading archived Z-Reports...' : 'No historical daily Z-Reports found for this range.'}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredZReports.map(rep => {
+                      const isExpanded = expandedZDate === rep.dateKey;
+                      const cd = rep.cashDrawer;
+                      return (
+                        <React.Fragment key={rep.dateKey}>
+                          <tr className="hover:bg-muted/20 transition-colors">
+                            <td className="py-2.5 px-3">
+                              <span className="font-bold text-foreground block font-mono text-[11px]">
+                                {rep.formattedDate || rep.dateKey}
+                              </span>
+                              <span className="text-[10px] text-muted-foreground font-mono">
+                                {rep.dateKey}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
+                                rep.isAutoClosed
+                                  ? 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30'
+                                  : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                              }`}>
+                                {rep.isAutoClosed ? 'Auto Shift Close' : 'Manager Closed'}
+                              </span>
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground">
+                              {rep.totalOrders || 0}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-foreground">
+                              ₹{Number(rep.cashRevenue || 0).toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono text-foreground">
+                              ₹{Number(rep.upiRevenue || 0).toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-primary">
+                              ₹{Number(rep.totalRevenue || 0).toFixed(2)}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              {cd ? (
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
+                                  cd.variance === 0
+                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                    : cd.variance < 0
+                                      ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                }`}>
+                                  {cd.variance === 0 ? '✓ Balanced' : cd.variance < 0 ? `-₹${Math.abs(cd.variance).toFixed(2)} Short` : `+₹${cd.variance.toFixed(2)} Over`}
+                                </span>
+                              ) : (
+                                <span className="text-[10px] text-muted-foreground font-mono">—</span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 text-right">
+                              <div className="flex items-center justify-end gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => handlePrintHistoricalZReport(rep)}
+                                  disabled={isPrintingZDate === rep.dateKey}
+                                  className="p-1.5 rounded-lg border border-border hover:bg-muted text-foreground hover:text-primary transition-colors cursor-pointer"
+                                  title="Print thermal Z-Report receipt"
+                                >
+                                  <Printer className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => setExpandedZDate(isExpanded ? null : rep.dateKey)}
+                                  className="p-1.5 rounded-lg border border-border hover:bg-muted text-foreground transition-colors cursor-pointer"
+                                  title="Expand items breakdown"
+                                >
+                                  {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+
+                          {/* EXPANDED BREAKDOWN ROW */}
+                          {isExpanded && (
+                            <tr className="bg-muted/10 border-b border-border">
+                              <td colSpan={8} className="p-3">
+                                <div className="space-y-2 text-xs">
+                                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border/50 pb-2">
+                                    <span className="font-bold text-foreground">
+                                      Dishes Sold on {rep.formattedDate || rep.dateKey} ({(rep.itemsSold || []).length} items)
+                                    </span>
+                                    <div className="flex items-center gap-3 text-muted-foreground font-mono text-[11px]">
+                                      <span>Dine-In: {rep.dineInOrders || 0}</span>
+                                      <span>Takeaway: {rep.takeawayOrders || 0}</span>
+                                      <span>Discounts: ₹{Number(rep.totalDiscount || 0).toFixed(2)}</span>
+                                      <span>GST: ₹{Number(rep.totalTax || 0).toFixed(2)}</span>
+                                    </div>
+                                  </div>
+
+                                  {cd && (
+                                    <div className="p-2.5 rounded-lg bg-background border border-border flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                      <div className="flex items-center gap-3">
+                                        <span>Opening Float: <strong>₹{cd.openingFloat?.toFixed(2)}</strong></span>
+                                        <span>(+) Cash Sales: <strong>₹{cd.cashSales?.toFixed(2)}</strong></span>
+                                        {cd.cashExpenses > 0 && <span>(-) Expenses: <strong className="text-rose-600">-₹{cd.cashExpenses?.toFixed(2)}</strong></span>}
+                                        <span>Expected: <strong>₹{cd.expectedCash?.toFixed(2)}</strong></span>
+                                        <span>Counted: <strong>₹{cd.actualCash?.toFixed(2)}</strong></span>
+                                      </div>
+                                      <span className={`font-bold font-mono ${cd.variance === 0 ? 'text-emerald-600' : cd.variance < 0 ? 'text-rose-600' : 'text-amber-600'}`}>
+                                        Variance: {cd.variance === 0 ? '₹0.00 (Balanced)' : cd.variance < 0 ? `-₹${Math.abs(cd.variance).toFixed(2)} Short` : `+₹${cd.variance.toFixed(2)} Over`}
+                                      </span>
+                                    </div>
+                                  )}
+
+                                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2 pt-1">
+                                    {(rep.itemsSold || []).slice(0, 16).map((item, idx) => (
+                                      <div key={idx} className="p-2 rounded-lg bg-background border border-border/60 flex items-center justify-between text-[11px]">
+                                        <span className="truncate pr-1">{item.name}</span>
+                                        <span className="font-bold font-mono shrink-0">{item.quantity}x</span>
+                                      </div>
+                                    ))}
+                                  </div>
+                                </div>
+                              </td>
+                            </tr>
+                          )}
+                        </React.Fragment>
+                      );
+                    })
+                  )}
+                </tbody>
+              </table>
             </div>
           </div>
         </div>
@@ -1085,6 +1962,85 @@ export default function ReportsClient({
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* SHIFT CLOSE CONFIRMATION MODAL */}
+      {isShiftCloseConfirmOpen && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-border">
+              <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
+                <Lock className="w-4 h-4 text-red-600" />
+                <span>Confirm Shift Close &amp; Z-Report Archive</span>
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsShiftCloseConfirmOpen(false)}
+                className="p-1 rounded-md hover:bg-muted text-muted-foreground cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <p className="text-muted-foreground">
+                Closing shift will finalize today&apos;s Z-Report, archive settled orders to permanent audit history, and reset operational takeaway token counters for tomorrow. Active dining tables will remain open.
+              </p>
+
+              {runningOrders.length > 0 && (
+                <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300">
+                  <span className="font-bold block">⚠️ Warning: {runningOrders.length} active order(s) remain open.</span>
+                  <span className="text-[11px]">These tables will carry over to the next shift until settled.</span>
+                </div>
+              )}
+
+              <div className="p-3 rounded-xl bg-muted/30 border border-border space-y-1.5">
+                <div className="flex justify-between items-center">
+                  <span className="text-muted-foreground">Date Key:</span>
+                  <span className="font-mono font-bold text-foreground">{todayKey}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-muted-foreground">Total Net Sales:</span>
+                  <span className="font-mono font-bold text-primary">₹{financialMetrics.netSales.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-muted-foreground">Expected Cash in Till:</span>
+                  <span className="font-mono font-bold text-foreground">₹{expectedCashInDrawer.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between items-center">
+                  <span className="text-muted-foreground">Actual Counted Cash:</span>
+                  <span className="font-mono font-bold text-foreground">₹{countedCashNum.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between items-center pt-1 border-t border-border/60">
+                  <span className="font-bold text-foreground">Cash Discrepancy:</span>
+                  <span className={`font-mono font-bold ${
+                    cashVariance === 0 ? 'text-emerald-600' : cashVariance < 0 ? 'text-rose-600' : 'text-amber-600'
+                  }`}>
+                    {cashVariance === 0 ? '₹0.00 (Balanced)' : cashVariance < 0 ? `-₹${Math.abs(cashVariance).toFixed(2)} (Short)` : `+₹${cashVariance.toFixed(2)} (Over)`}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
+              <button
+                type="button"
+                onClick={() => setIsShiftCloseConfirmOpen(false)}
+                className="px-3 py-1.5 rounded-lg border border-border hover:bg-muted text-xs font-semibold cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCloseShift}
+                disabled={isClosingShift}
+                className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-2xs transition-all disabled:opacity-50 cursor-pointer"
+              >
+                {isClosingShift ? 'Closing Shift...' : 'Yes, Close Shift & Archive'}
+              </button>
+            </div>
           </div>
         </div>
       )}

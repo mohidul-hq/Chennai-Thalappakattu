@@ -165,6 +165,7 @@ export interface POSOrder {
 
 export interface DailySalesReport {
   date: string;
+  dateKey?: string;
   totalOrders: number;
   dineInOrders: number;
   takeawayOrders: number;
@@ -175,4 +176,13 @@ export interface DailySalesReport {
   totalDiscount: number;
   totalTax: number;
   topSellingItems: { name: string; quantity: number; amount: number }[];
+  cashDrawer?: {
+    openingFloat: number;
+    cashSales: number;
+    cashExpenses: number;
+    expectedCash: number;
+    actualCash: number;
+    variance: number;
+    notes?: string;
+  };
 }

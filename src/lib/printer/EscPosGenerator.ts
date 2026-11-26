@@ -499,6 +499,32 @@ export class EscPosGenerator {
 
     this.line(this.formatter.leftRight('Discounts Given:', `Rs.${report.totalDiscount.toFixed(2)}`));
     this.line(this.formatter.leftRight('Taxes Collected:', `Rs.${report.totalTax.toFixed(2)}`));
+
+    if (report.cashDrawer) {
+      this.line(this.formatter.divider('-'));
+      this.bold(true);
+      this.line('CASH DRAWER RECONCILIATION:');
+      this.bold(false);
+      this.line(this.formatter.leftRight('Opening Float:', `Rs.${report.cashDrawer.openingFloat.toFixed(2)}`));
+      this.line(this.formatter.leftRight('(+) Cash Sales:', `Rs.${report.cashDrawer.cashSales.toFixed(2)}`));
+      if (report.cashDrawer.cashExpenses > 0) {
+        this.line(this.formatter.leftRight('(-) Cash Expenses:', `-Rs.${report.cashDrawer.cashExpenses.toFixed(2)}`));
+      }
+      this.line(this.formatter.leftRight('Expected Cash:', `Rs.${report.cashDrawer.expectedCash.toFixed(2)}`));
+      this.line(this.formatter.leftRight('Counted Cash:', `Rs.${report.cashDrawer.actualCash.toFixed(2)}`));
+      const varText = report.cashDrawer.variance === 0
+        ? 'Rs.0.00 (BALANCED)'
+        : (report.cashDrawer.variance > 0
+          ? `+Rs.${report.cashDrawer.variance.toFixed(2)} (OVER)`
+          : `-Rs.${Math.abs(report.cashDrawer.variance).toFixed(2)} (SHORT)`);
+      this.bold(true);
+      this.line(this.formatter.leftRight('Discrepancy:', varText));
+      this.bold(false);
+      if (report.cashDrawer.notes) {
+        this.line(`Note: ${report.cashDrawer.notes}`);
+      }
+    }
+
     this.line(this.formatter.divider('='));
 
     this.bold(true).doubleHeight(true);

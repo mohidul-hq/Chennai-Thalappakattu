@@ -32,7 +32,6 @@ import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLog
 import { useEffect, useState, useCallback } from 'react';
 import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
-import ZReportModal from '@/components/admin/ZReportModal';
 
 // Isolated leaf component for the live clock to prevent re-rendering the layout tree every second
 function AdminClock() {
@@ -83,7 +82,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
   const [syncState, setSyncState] = useState<OfflineSyncState>(() => offlineSyncEngine.getState());
   const [isSyncingManual, setIsSyncingManual] = useState(false);
-  const [isZReportOpen, setIsZReportOpen] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
 
   // Proactively prefetch all administrative routes on load for instantaneous navigation
@@ -175,11 +173,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           e.preventDefault();
           return;
         }
-        if (isZReportOpen) {
-          setIsZReportOpen(false);
-          e.preventDefault();
-          return;
-        }
         if (isMobileMenuOpen) {
           setIsMobileMenuOpen(false);
           e.preventDefault();
@@ -201,10 +194,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         return;
       }
 
-      // F8: Z-Report modal trigger across entire admin
+      // F8: Z-Report & Shift Close trigger -> navigates directly to unified /admin/reports?tab=zreport
       if (e.key === 'F8') {
         e.preventDefault();
-        setIsZReportOpen((prev) => !prev);
+        router.push('/admin/reports?tab=zreport');
         return;
       }
 
@@ -236,7 +229,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
     window.addEventListener('keydown', handleGlobalShortcuts);
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
-  }, [router, toggleSidebar, isShortcutsModalOpen, isZReportOpen, isMobileMenuOpen]);
+  }, [router, toggleSidebar, isShortcutsModalOpen, isMobileMenuOpen]);
 
   const handleManualSync = async () => {
     setIsSyncingManual(true);
@@ -535,20 +528,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             );
           })}
 
-          {/* Quick Z-Report Trigger in Sidebar */}
-          <button
-            onClick={() => setIsZReportOpen(true)}
-            title="Open Z-Reports (F8)"
-            className={`group flex items-center rounded-xl text-sm transition-[background-color,color,transform] duration-150 ease-out cursor-pointer active:scale-[0.98] text-slate-300 hover:text-white hover:bg-slate-800/80 font-medium ${
+          {/* Quick Z-Report Link in Sidebar */}
+          <Link
+            href="/admin/reports?tab=zreport"
+            title="Open Z-Reports & Shift Close (F8)"
+            className={`group flex items-center rounded-xl text-sm transition-[background-color,color,transform] duration-150 ease-out cursor-pointer active:scale-[0.98] ${
+              pathname === '/admin/reports'
+                ? 'text-white bg-slate-800 font-semibold shadow-xs'
+                : 'text-slate-300 hover:text-white hover:bg-slate-800/80 font-medium'
+            } ${
               isSidebarCollapsed && !isMobileMenuOpen
                 ? 'justify-center p-2.5'
                 : 'justify-between px-3 py-2.5'
             }`}
           >
             <div className={`flex items-center min-w-0 ${isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-3'}`}>
-              <FileSpreadsheet className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-slate-200 group-hover:scale-105 transition-transform duration-150" />
+              <FileSpreadsheet className="w-4 h-4 shrink-0 text-amber-400 group-hover:scale-105 transition-transform duration-150" />
               {(!isSidebarCollapsed || isMobileMenuOpen) && (
-                <span className="truncate">Z-Reports</span>
+                <span className="truncate">Z-Report &amp; Close</span>
               )}
             </div>
             {(!isSidebarCollapsed || isMobileMenuOpen) && (
@@ -556,7 +553,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 F8
               </span>
             )}
-          </button>
+          </Link>
 
           {/* Online Aggregators Section */}
           {(!isSidebarCollapsed || isMobileMenuOpen) ? (
@@ -772,18 +769,18 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 </span>
               </button>
 
-              {/* Z-Report Quick Trigger */}
-              <button
-                onClick={() => setIsZReportOpen(true)}
+              {/* Z-Report Quick Link in Header */}
+              <Link
+                href="/admin/reports?tab=zreport"
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                title="Open Daily Z-Reports (F8)"
+                title="Open Daily Z-Reports & Shift Close (F8)"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-slate-500" />
-                <span>Z-Report</span>
+                <FileSpreadsheet className="w-3.5 h-3.5 text-amber-500" />
+                <span className="font-semibold">Z-Report</span>
                 <span className="font-mono text-[10px] bg-slate-200 dark:bg-slate-800 px-1 py-0.2 rounded text-slate-600 dark:text-slate-400">
                   F8
                 </span>
-              </button>
+              </Link>
 
               {/* Real-time Network & Offline Status Indicator */}
               <button
@@ -892,13 +889,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           )}
         </main>
       </div>
-
-      {/* Global Z-Report Modal */}
-      <ZReportModal
-        isOpen={isZReportOpen}
-        onClose={() => setIsZReportOpen(false)}
-        restaurantName={restaurantName}
-      />
 
       {/* Global Keyboard Shortcuts Cheatsheet Modal */}
       {isShortcutsModalOpen && (

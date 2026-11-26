@@ -4141,11 +4141,37 @@ export async function executeDailyShiftResetCron(options?: {
   });
 }
 
-export async function resetDailyShift(): Promise<{ success: boolean; report: DailyReportSummary }> {
+export async function resetDailyShift(reconciliation?: {
+  openingFloat?: number;
+  cashExpenses?: number;
+  actualCash?: number;
+  notes?: string;
+}): Promise<{ success: boolean; report: DailyReportSummary }> {
   await assertAdminSession();
   const currentBusinessDate = getBusinessDateKey();
   const orders = await getOrders(true);
   const report = computeZReportFromOrders(orders, currentBusinessDate, false);
+
+  if (reconciliation) {
+    const openingFloat = Math.max(0, Number(reconciliation.openingFloat) || 0);
+    const cashExpenses = Math.max(0, Number(reconciliation.cashExpenses) || 0);
+    const cashSales = Math.max(0, Number(report.cashRevenue) || 0);
+    const expectedCash = Math.round((openingFloat + cashSales - cashExpenses) * 100) / 100;
+    const actualCash = typeof reconciliation.actualCash === 'number' && Number.isFinite(reconciliation.actualCash)
+      ? Math.max(0, Math.round(reconciliation.actualCash * 100) / 100)
+      : expectedCash;
+    const variance = Math.round((actualCash - expectedCash) * 100) / 100;
+
+    report.cashDrawer = {
+      openingFloat,
+      cashSales,
+      cashExpenses,
+      expectedCash,
+      actualCash,
+      variance,
+      notes: reconciliation.notes ? String(reconciliation.notes).slice(0, 500) : undefined,
+    };
+  }
 
   const store = await getDailyReportsStore();
   store.reports = store.reports.filter(r => r.dateKey !== currentBusinessDate);
@@ -4170,6 +4196,8 @@ export async function resetDailyShift(): Promise<{ success: boolean; report: Dai
 
   revalidatePath('/admin');
   revalidatePath('/admin/orders');
+  revalidatePath('/admin/reports');
+  revalidatePath('/admin/pos');
   return { success: true, report };
 }
 

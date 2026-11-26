@@ -613,6 +613,46 @@ export class ReceiptRenderer {
           </div>
         </div>
 
+        ${report.cashDrawer ? `
+          <div class="divider-dash"></div>
+          <div class="bold" style="margin-bottom: 4px; font-size: 0.95em;">CASH DRAWER RECONCILIATION</div>
+          <div style="font-size: 0.95em;">
+            <div style="display: flex; justify-content: space-between; padding: 2px 0;">
+              <span>Opening Float:</span>
+              <span class="bold">₹${report.cashDrawer.openingFloat.toFixed(2)}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 2px 0;">
+              <span>(+) Cash Sales:</span>
+              <span class="bold">₹${report.cashDrawer.cashSales.toFixed(2)}</span>
+            </div>
+            ${report.cashDrawer.cashExpenses > 0 ? `
+              <div style="display: flex; justify-content: space-between; padding: 2px 0; color: #b91c1c;">
+                <span>(-) Cash Expenses:</span>
+                <span class="bold">-₹${report.cashDrawer.cashExpenses.toFixed(2)}</span>
+              </div>
+            ` : ''}
+            <div style="display: flex; justify-content: space-between; padding: 2px 0; font-weight: 700;">
+              <span>Expected in Drawer:</span>
+              <span>₹${report.cashDrawer.expectedCash.toFixed(2)}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 2px 0; font-weight: 700;">
+              <span>Actual Counted Cash:</span>
+              <span>₹${report.cashDrawer.actualCash.toFixed(2)}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 3px 0; font-weight: 800; border-top: 1px dashed #000; margin-top: 2px;">
+              <span>Cash Discrepancy:</span>
+              <span class="${report.cashDrawer.variance < 0 ? 'color: #b91c1c;' : ''}">
+                ${report.cashDrawer.variance === 0 ? '₹0.00 (BALANCED)' : (report.cashDrawer.variance > 0 ? `+₹${report.cashDrawer.variance.toFixed(2)} (OVER)` : `-₹${Math.abs(report.cashDrawer.variance).toFixed(2)} (SHORT)`)}
+              </span>
+            </div>
+            ${report.cashDrawer.notes ? `
+              <div style="font-size: 0.85em; color: #4b5563; margin-top: 2px; font-style: italic;">
+                Note: ${escapeHtml(report.cashDrawer.notes)}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
+
         <div class="divider-double"></div>
 
         <div style="display: flex; justify-content: space-between; align-items: center; margin: 6px 0;">
