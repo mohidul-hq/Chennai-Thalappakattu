@@ -1791,15 +1791,15 @@ export async function placeOrderCore(
       ? Math.round(orderData.taxAmount * 100) / 100
       : Math.max(0, Math.round((menuTotalAfterDiscount - taxableAmount) * 100) / 100));
 
-  // 4. Takeaway Packing / Parcel Charge (5%):
-  // Total order value (menu items total after discount) attracts 5% packing charge on Takeaway orders
-  // (e.g. ₹100 order value -> +₹5, ₹200 order value -> +₹10)
+  // 4. Takeaway Packing / Parcel Charge (5% only if order value > 500):
+  // If order value <= 500, no packing charge is added (₹0).
+  // If order value > 500, 5% packing charge is added on net order value after discount.
   const isTakeawayOrder = String(orderData.orderType || orderData.tableNumber || '').toLowerCase().includes('takeaway');
   let packingCharge = 0;
   if (typeof orderData.packingCharge === 'number' && Number.isFinite(orderData.packingCharge) && orderData.packingCharge >= 0) {
-    packingCharge = Math.round(orderData.packingCharge * 100) / 100;
+    packingCharge = menuTotalAfterDiscount > 500 ? Math.round(orderData.packingCharge * 100) / 100 : 0;
   } else if (isTakeawayOrder) {
-    packingCharge = Math.round((menuTotalAfterDiscount * 0.05) * 100) / 100;
+    packingCharge = menuTotalAfterDiscount > 500 ? Math.round((menuTotalAfterDiscount * 0.05) * 100) / 100 : 0;
   }
 
   // 5. Default Round Off: set to ₹0.00 by default!
@@ -1993,7 +1993,7 @@ export async function placeOrderCore(
       activeOrderToMerge.taxAmount = isTaxExempt ? 0 : Math.max(0, Math.round((mergedMenuTotalAfterDiscount - taxable) * 100) / 100);
       const isTakeawayMerged = String(activeOrderToMerge.orderType || activeOrderToMerge.tableNumber || '').toLowerCase().includes('takeaway');
       const mergedPacking = isTakeawayMerged
-        ? Math.round((mergedMenuTotalAfterDiscount * 0.05) * 100) / 100
+        ? (mergedMenuTotalAfterDiscount > 500 ? Math.round((mergedMenuTotalAfterDiscount * 0.05) * 100) / 100 : 0)
         : (Number(activeOrderToMerge.packingCharge) || 0);
       activeOrderToMerge.packingCharge = mergedPacking;
       activeOrderToMerge.roundOff = 0;

@@ -1988,11 +1988,13 @@ export default function POSClient({
     return Math.round(baseSubtotal * 100) / 100;
   }, [baseSubtotal, menuTotal, taxEnabled, taxRatePercent]);
 
-  // 5% Takeaway Packing / Parcel Fee
-  // Applies 5% packing charge on takeaway orders after discount (e.g. ₹100 -> +₹5, ₹200 -> +₹10)
+  // 5% Takeaway Packing / Parcel Fee (Applies only when order value > 500)
+  // If order value <= 500: ₹0 (No packing charge)
+  // If order value > 500: 5% packing charge on net order value after discount
   const packingCharge = useMemo(() => {
     if (orderType !== 'Takeaway' || !packingFeeEnabled) return 0;
     const netOrderValue = Math.max(0, menuTotal - discountAmount);
+    if (netOrderValue <= 500) return 0;
     return Math.round((netOrderValue * 0.05) * 100) / 100;
   }, [orderType, packingFeeEnabled, menuTotal, discountAmount]);
 
@@ -3903,19 +3905,36 @@ export default function POSClient({
                   ({cart.reduce((sum, item) => sum + item.quantity, 0)} items)
                 </span>
               )}
-              {orderType === 'Takeaway' && cart.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setPackingFeeEnabled(!packingFeeEnabled)}
-                  className={`text-[10px] px-1.5 py-0.5 rounded border transition-colors cursor-pointer flex items-center gap-0.5 ml-1 ${packingFeeEnabled
-                    ? 'bg-amber-500/10 border-amber-500/40 text-amber-700 dark:text-amber-400 font-semibold'
-                    : 'bg-muted/40 border-border text-muted-foreground line-through opacity-70'
-                    }`}
-                  title="Click to toggle 5% takeaway parcel charge"
-                >
-                  <span>📦 Parcel 5%: {packingFeeEnabled ? `+₹${packingCharge.toFixed(2)}` : 'Waived'}</span>
-                </button>
-              )}
+              {orderType === 'Takeaway' && cart.length > 0 && (() => {
+                const netOrderValue = Math.max(0, menuTotal - discountAmount);
+                const isFreeParcel = netOrderValue <= 500;
+                return (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!isFreeParcel) {
+                        setPackingFeeEnabled(!packingFeeEnabled);
+                      }
+                    }}
+                    disabled={isFreeParcel}
+                    className={`text-[10px] px-1.5 py-0.5 rounded border transition-colors flex items-center gap-0.5 ml-1 ${isFreeParcel
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400 font-semibold cursor-default'
+                      : packingFeeEnabled
+                        ? 'bg-amber-500/10 border-amber-500/40 text-amber-700 dark:text-amber-400 font-semibold cursor-pointer'
+                        : 'bg-muted/40 border-border text-muted-foreground line-through opacity-70 cursor-pointer'
+                      }`}
+                    title={
+                      isFreeParcel
+                        ? 'Takeaway orders ≤ ₹500 have ₹0 packing charges (Free)'
+                        : 'Click to toggle 5% takeaway parcel charge (> ₹500)'
+                    }
+                  >
+                    <span>
+                      📦 Parcel: {isFreeParcel ? 'Free (≤ ₹500)' : (packingFeeEnabled ? `+₹${packingCharge.toFixed(2)} (5%)` : 'Waived')}
+                    </span>
+                  </button>
+                );
+              })()}
             </div>
 
             {/* Inline Micro Discount Control */}

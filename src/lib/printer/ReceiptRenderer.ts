@@ -285,10 +285,11 @@ export class ReceiptRenderer {
     }, 0);
 
     const menuItemsSum = consolidatedBillItems.reduce((acc, item) => acc + ((Number(item.price) || 0) * item.quantity), 0);
+    const netOrderSum = Math.max(0, menuItemsSum - discount);
     const packingCharge = (order.packingCharge !== undefined && order.packingCharge !== null)
       ? Number(order.packingCharge)
       : (String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway'
-        ? Math.round((Math.max(0, menuItemsSum - discount) * 0.05) * 100) / 100
+        ? (netOrderSum > 500 ? Math.round((netOrderSum * 0.05) * 100) / 100 : 0)
         : 0);
 
     const expectedGrandTotal = Math.max(0, Math.round((menuItemsSum - discount + packingCharge) * 100) / 100);

@@ -368,10 +368,11 @@ export class EscPosGenerator {
 
     const menuSum = consolidatedBillItems.reduce((acc, i) => acc + ((Number(i.price) || 0) * i.quantity), 0);
     const discount = Number(order.discountAmount || 0);
+    const netOrderSum = Math.max(0, menuSum - discount);
     const packingCharge = (order.packingCharge !== undefined && order.packingCharge !== null)
       ? Number(order.packingCharge)
       : (String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway'
-        ? Math.round((Math.max(0, menuSum - discount) * 0.05) * 100) / 100
+        ? (netOrderSum > 500 ? Math.round((netOrderSum * 0.05) * 100) / 100 : 0)
         : 0);
 
     const expectedGrandTotal = Math.max(0, Math.round((menuSum - discount + packingCharge) * 100) / 100);
