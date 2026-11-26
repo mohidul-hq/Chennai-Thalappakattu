@@ -200,14 +200,23 @@ export default function ReportsClient({
     });
   }, [orders, orderTypeFilter, paymentFilter]);
 
-  // Completed & settled orders (excluding cancelled)
+  // Helper to determine if an order is truly completed with payment received
+  const isOrderSettled = (o: any): boolean => {
+    if (!o) return false;
+    const s = String(o.status || '').toLowerCase().trim();
+    if (s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt)) return false;
+    if (Boolean(o.isSettled)) return true;
+    if (s === 'completed') return true;
+    const mode = String(o.paymentMode || '').toLowerCase().trim();
+    if (mode && mode !== 'pending' && mode !== 'unpaid' && mode !== 'due') {
+      return true;
+    }
+    return false;
+  };
+
+  // Completed & settled orders (strictly excluding cancelled and unpaid/running tables)
   const validCompletedOrders = useMemo(() => {
-    return effectiveOrders.filter(o => {
-      const s = String(o.status || '').toLowerCase().trim();
-      const isCancelled = s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt);
-      if (isCancelled) return false;
-      return s === 'completed' || s === 'ready' || s === 'served' || Boolean(o.isSettled) || Boolean(o.invoiceNo);
-    });
+    return effectiveOrders.filter(isOrderSettled);
   }, [effectiveOrders]);
 
   // Cancelled orders
@@ -218,13 +227,12 @@ export default function ReportsClient({
     });
   }, [effectiveOrders]);
 
-  // Running orders (active dining tables / unpaid tabs)
+  // Running orders (active dining tables / takeaway tabs awaiting payment)
   const runningOrders = useMemo(() => {
     return effectiveOrders.filter(o => {
       const s = String(o.status || '').toLowerCase().trim();
       const isCancelled = s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt);
-      const isSettled = s === 'completed' || s === 'served' || Boolean(o.isSettled) || Boolean(o.invoiceNo);
-      return !isCancelled && !isSettled;
+      return !isCancelled && !isOrderSettled(o);
     });
   }, [effectiveOrders]);
 
@@ -285,6 +293,7 @@ export default function ReportsClient({
       }
     });
 
+    const runningOrdersValue = runningOrders.reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
     const aov = validCompletedOrders.length > 0 ? netSales / validCompletedOrders.length : 0;
     const cgst = Math.round((totalTax / 2) * 100) / 100;
     const sgst = Math.round((totalTax / 2) * 100) / 100;
@@ -303,6 +312,7 @@ export default function ReportsClient({
       completedCount: validCompletedOrders.length,
       cancelledCount: cancelledOrders.length,
       runningCount: runningOrders.length,
+      runningOrdersValue,
       totalCancelledValue,
       aov,
     };
@@ -1049,9 +1059,9 @@ export default function ReportsClient({
               </span>
             </div>
             <div className="p-3.5 rounded-xl bg-muted/20 border border-border">
-              <span className="text-xs font-medium text-muted-foreground block">Voided tickets</span>
-              <span className="text-base font-semibold font-mono tabular-nums text-rose-600 dark:text-rose-400 mt-1 block">
-                {financialMetrics.cancelledCount} voided (₹{financialMetrics.totalCancelledValue.toFixed(2)})
+              <span className="text-xs font-medium text-muted-foreground block">Open / running tables</span>
+              <span className={`text-base font-semibold font-mono tabular-nums mt-1 block ${financialMetrics.runningCount > 0 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground'}`}>
+                {financialMetrics.runningCount} open (₹{financialMetrics.runningOrdersValue.toFixed(2)})
               </span>
             </div>
           </div>
