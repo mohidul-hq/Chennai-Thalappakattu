@@ -54,7 +54,11 @@ export class ReceiptRenderer {
 
     const itemRows = kot.items
       .map(
-        item => `
+        item => {
+          const cleanNotes = item.notes && !item.notes.includes('Grand Opening') && !item.notes.includes('Buy 2 Get 1') && !item.notes.includes('FREE PROMO')
+            ? item.notes
+            : undefined;
+          return `
         <tr style="border-bottom: 1px dashed #000000;">
           <td style="width: 22%; vertical-align: middle; padding: 3px 0; text-align: center;">
             <span style="display: inline-block; font-size: ${is58mm ? '13px' : '15px'}; font-weight: 900; border: 1.5px solid #000000; color: #000000; padding: 1px 4px; border-radius: 3px; font-variant-numeric: tabular-nums; line-height: 1.1; min-width: 26px; text-align: center;">
@@ -66,15 +70,16 @@ export class ReceiptRenderer {
               ${escapeHtml(item.name)}
               ${(item.isPromoFree || String(item.name || '').includes('(FREE PROMO)')) ? `<span style="display: inline-block; font-size: ${is58mm ? '9px' : '10px'}; font-weight: 900; background: #000000; color: #ffffff; padding: 1px 4px; border-radius: 2px; margin-left: 4px; vertical-align: middle;">★ FREE OFFER</span>` : ''}
             </div>
-            ${item.notes
+            ${cleanNotes
             ? `<div style="font-weight: 800; font-size: ${is58mm ? '9px' : '10px'}; margin-top: 1.5px; padding: 1px 4px; border: 1px solid #000000; border-radius: 2px; display: inline-block; background: #ffffff;">
-                    NOTE: ${escapeHtml(item.notes)}
+                    NOTE: ${escapeHtml(cleanNotes)}
                   </div>`
             : ''
           }
           </td>
         </tr>
-      `
+      `;
+        }
       )
       .join('');
 

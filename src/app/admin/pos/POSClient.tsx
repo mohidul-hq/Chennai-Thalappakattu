@@ -595,7 +595,7 @@ export default function POSClient({
   const defaultPaymentMode = (activeSettings?.pos?.defaultPaymentMode as PaymentMethod) || 'Cash';
   const defaultTaxEnabled = activeSettings?.pos?.defaultTaxEnabled ?? true;
   const taxRatePercent = Number(activeSettings?.pos?.taxRate ?? 5);
-  const isOfferActive = activeSettings?.openingOfferEnabled !== false;
+  const isOfferActive = Boolean(activeSettings?.openingOfferEnabled);
 
   const router = useRouter();
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -2100,10 +2100,12 @@ export default function POSClient({
         ? (takeawayToken.trim() ? ('Takeaway #' + takeawayToken.trim()) : 'Takeaway')
         : (tableNumber.trim() ? (tableNumber.trim().toUpperCase().startsWith('T') ? tableNumber.trim().toUpperCase() : ('T' + tableNumber.trim())) : 'T1');
 
-      // Include promotional free item in POS items payload if eligible
-      const posItems = [...cart];
+      // Include promotional free item in POS items payload only when offer is explicitly active
+      const posItems = cart.filter(
+        (it: any) => isOfferActive || (!it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)'))
+      );
       if (isOfferActive) {
-        const offerResult = calculateOpeningOffer(cart, true);
+        const offerResult = calculateOpeningOffer(posItems, true);
         if (offerResult.freeItems.length > 0) {
           posItems.push(...offerResult.freeItems);
         }
@@ -2260,20 +2262,38 @@ export default function POSClient({
         ? 'bill'
         : printType;
 
-      // Guarantee that free promotional items are always included in KOT so kitchen staff prepares them
-      const baseKotItems = (settlingOrderId && addonKotBatch && addonKotBatch.items)
+      // Guarantee promo free items are included if offer is active, or eliminated if offer is closed
+      let baseKotItems = (settlingOrderId && addonKotBatch && addonKotBatch.items)
         ? [...addonKotBatch.items]
         : ((placedOrder.items && placedOrder.items.length > 0) ? [...placedOrder.items] : [...cart]);
 
-      const hasPromoInKot = baseKotItems.some(
-        (it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
-      );
-      if (!hasPromoInKot) {
-        const offerResult = calculateOpeningOffer(baseKotItems, true);
-        if (offerResult.freeItems.length > 0) {
-          baseKotItems.push(...offerResult.freeItems);
+      if (isOfferActive) {
+        const hasPromoInKot = baseKotItems.some(
+          (it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
+        );
+        if (!hasPromoInKot) {
+          const offerResult = calculateOpeningOffer(baseKotItems, true);
+          if (offerResult.freeItems.length > 0) {
+            baseKotItems.push(...offerResult.freeItems);
+          }
         }
+      } else {
+        baseKotItems = baseKotItems.filter(
+          (it: any) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
+        );
       }
+
+      // Strip promotional marketing notes from KOT items so kitchen cooks only see actual cooking instructions
+      baseKotItems = baseKotItems.map((item: any) => {
+        if (item.notes && (
+          item.notes.includes('Grand Opening') ||
+          item.notes.includes('Buy 2 Get 1') ||
+          item.notes.includes('FREE PROMO')
+        )) {
+          return { ...item, notes: undefined };
+        }
+        return item;
+      });
 
       const kotData = (settlingOrderId && addonKotBatch)
         ? {
@@ -2328,6 +2348,7 @@ export default function POSClient({
             await PrinterService.printKOT(kotData, false, {
               ...settings?.printer,
               windowsPrinterName: kitchenPrinter,
+              openingOfferEnabled: isOfferActive,
             });
             if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => { });
           }
@@ -2338,6 +2359,7 @@ export default function POSClient({
               await PrinterService.printKOTAndBill(kotData, placedOrder, restaurantDetails, {
                 ...settings?.printer,
                 windowsPrinterName: frontDeskPrinter,
+                openingOfferEnabled: isOfferActive,
               });
             } else {
               await PrinterService.printCustomerBill(placedOrder, restaurantDetails, false, {
@@ -3930,7 +3952,7 @@ export default function POSClient({
                     }
                   >
                     <span>
-                      📦 Parcel: {isFreeParcel ? 'Free (≤ ₹500)' : (packingFeeEnabled ? `+₹${packingCharge.toFixed(2)} (5%)` : 'Waived')}
+                      Parcel: {isFreeParcel ? 'Free ' : (packingFeeEnabled ? `+₹${packingCharge.toFixed(2)}` : 'Waived')}
                     </span>
                   </button>
                 );

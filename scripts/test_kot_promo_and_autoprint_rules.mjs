@@ -4,18 +4,38 @@ import { calculateOpeningOffer } from '../src/lib/promotion.ts';
 console.log('--- Testing KOT Free Promotional Item Normalization & Customer-Only Auto-Print Rules ---');
 
 // 1. KOT Free Item Normalization Logic (reproducing PrinterService logic)
-function resolveKotItems(items) {
-  const rawKotItems = Array.isArray(items) ? [...items] : [];
-  const hasPromoFreeItem = rawKotItems.some(
-    (it) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
-  );
+function resolveKotItems(items, isOfferActive = true) {
+  let rawKotItems = Array.isArray(items) ? [...items] : [];
 
-  if (!hasPromoFreeItem) {
-    const offerResult = calculateOpeningOffer(rawKotItems, true);
-    if (offerResult.freeItems.length > 0) {
-      rawKotItems.push(...offerResult.freeItems);
+  if (isOfferActive) {
+    const hasPromoFreeItem = rawKotItems.some(
+      (it) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
+    );
+
+    if (!hasPromoFreeItem) {
+      const offerResult = calculateOpeningOffer(rawKotItems, true);
+      if (offerResult.freeItems.length > 0) {
+        rawKotItems.push(...offerResult.freeItems);
+      }
     }
+  } else {
+    // When offer is turned off, strictly eliminate promotional free items from KOT
+    rawKotItems = rawKotItems.filter(
+      (it) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
+    );
   }
+
+  // Clean promotional marketing notes from KOT items so kitchen cooks only see actual cooking instructions
+  rawKotItems = rawKotItems.map((item) => {
+    if (item.notes && (
+      item.notes.includes('Grand Opening') ||
+      item.notes.includes('Buy 2 Get 1') ||
+      item.notes.includes('FREE PROMO')
+    )) {
+      return { ...item, notes: undefined };
+    }
+    return item;
+  });
 
   return rawKotItems;
 }
@@ -38,7 +58,7 @@ function resolveKotItems(items) {
   assert.ok(promo, 'Promo item must exist');
   assert.equal(promo.quantity, 1);
   assert.equal(promo.name, 'Chicken Dum Biryani (FREE PROMO)');
-  assert.equal(promo.notes, 'Grand Opening Offer: Buy 2 Get 1 Free');
+  assert.equal(promo.notes, undefined, 'Marketing offer notes must be stripped from KOT item');
   console.log('✓ Test 2 Passed: 2 Biryanis automatically get 1 Free Promo Biryani on KOT');
 }
 
@@ -101,6 +121,19 @@ function resolveKotItems(items) {
   const resolved = resolveKotItems(items);
   assert.equal(resolved.length, 2, 'Should not add duplicate promo item');
   console.log('✓ Test 7 Passed: Pre-existing free promo item not duplicated');
+}
+
+// Test 7B: When opening offer is turned off, KOT must NOT add free promo items and must strip promo items & notes
+{
+  const items = [
+    { id: 10, name: 'Chicken Dum Biryani', quantity: 4, price: 180 },
+    { id: 10, name: 'Chicken Dum Biryani (FREE PROMO)', quantity: 2, price: 0, isPromoFree: true, notes: 'Grand Opening Offer: Buy 2 Get 1 Free' }
+  ];
+  const resolved = resolveKotItems(items, false);
+  assert.equal(resolved.length, 1, 'Promo free items must be stripped when offer is turned off');
+  assert.equal(resolved[0].quantity, 4);
+  assert.equal(resolved.some(i => i.isPromoFree), false, 'No promo items allowed when offer is off');
+  console.log('✓ Test 7B Passed: KOT strictly suppresses free items and cleans promo details when offer is turned off');
 }
 
 // 2. Auto-Print Eligibility Logic (reproducing isAutoPrintEligibleCustomerOrder)

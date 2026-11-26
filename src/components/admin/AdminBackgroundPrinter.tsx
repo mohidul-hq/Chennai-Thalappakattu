@@ -35,6 +35,7 @@ export default function AdminBackgroundPrinter() {
   const autoPrintedKotBatchesRef = useRef<Set<string>>(new Set());
   const processedTransitionsRef = useRef<Set<string>>(new Set());
   const restaurantDetailsRef = useRef<any>({ name: 'Hotel POS' });
+  const settingsRef = useRef<any>(null);
   const prevFrontDeskAutoRef = useRef<boolean>(false);
   const prevKotAutoRef = useRef<boolean>(false);
   const prevAutoBillDelayRef = useRef<number>(0);
@@ -116,6 +117,7 @@ export default function AdminBackgroundPrinter() {
     getSettings()
       .then((s) => {
         if (s) {
+          settingsRef.current = s;
           restaurantDetailsRef.current = {
             name: s.restaurantName || 'Hotel POS',
             address: s.address || '',
@@ -213,7 +215,8 @@ export default function AdminBackgroundPrinter() {
 
     if (!tryAcquirePrintLock(lockKey, 'kot')) return false;
 
-    const rawKotItems = (order.items || []).map((it: any) => ({
+    const isOfferActive = Boolean(settingsRef.current?.openingOfferEnabled);
+    let rawKotItems = (order.items || []).map((it: any) => ({
       id: it.id,
       name: it.name,
       quantity: it.quantity,
@@ -222,33 +225,49 @@ export default function AdminBackgroundPrinter() {
       isPromoFree: Boolean(it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')),
     }));
 
-    // Ensure Grand Opening promotional free items are ALWAYS visible to the kitchen on KOT!
-    const hasPromo = rawKotItems.some((it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)'));
-    if (!hasPromo && order.promotion && Number(order.promotion.freeQuantity) > 0) {
-      if (Array.isArray((order.promotion as any).items) && (order.promotion as any).items.length > 0) {
-        for (const itemSnap of (order.promotion as any).items) {
-          if (itemSnap.freeQuantity > 0) {
-            rawKotItems.push({
-              id: itemSnap.eligibleItemId,
-              name: `${itemSnap.eligibleItemName} (FREE PROMO)`,
-              quantity: Number(itemSnap.freeQuantity),
-              notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
-              dietary: 'Non-Veg',
-              isPromoFree: true,
-            });
+    if (isOfferActive) {
+      const hasPromo = rawKotItems.some((it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)'));
+      if (!hasPromo && order.promotion && Number(order.promotion.freeQuantity) > 0) {
+        if (Array.isArray((order.promotion as any).items) && (order.promotion as any).items.length > 0) {
+          for (const itemSnap of (order.promotion as any).items) {
+            if (itemSnap.freeQuantity > 0) {
+              rawKotItems.push({
+                id: itemSnap.eligibleItemId,
+                name: `${itemSnap.eligibleItemName} (FREE PROMO)`,
+                quantity: Number(itemSnap.freeQuantity),
+                notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+                dietary: 'Non-Veg',
+                isPromoFree: true,
+              });
+            }
           }
+        } else {
+          rawKotItems.push({
+            id: order.promotion.eligibleItemId || 10,
+            name: `${order.promotion.eligibleItemName || 'Chicken Dum Biryani'} (FREE PROMO)`,
+            quantity: Number(order.promotion.freeQuantity),
+            notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
+            dietary: 'Non-Veg',
+            isPromoFree: true,
+          });
         }
-      } else {
-        rawKotItems.push({
-          id: order.promotion.eligibleItemId || 10,
-          name: `${order.promotion.eligibleItemName || 'Chicken Dum Biryani'} (FREE PROMO)`,
-          quantity: Number(order.promotion.freeQuantity),
-          notes: 'Grand Opening Offer: Buy 2 Get 1 Free',
-          dietary: 'Non-Veg',
-          isPromoFree: true,
-        });
       }
+    } else {
+      rawKotItems = rawKotItems.filter(
+        (it: any) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
+      );
     }
+
+    rawKotItems = rawKotItems.map((item: any) => {
+      if (item.notes && (
+        item.notes.includes('Grand Opening') ||
+        item.notes.includes('Buy 2 Get 1') ||
+        item.notes.includes('FREE PROMO')
+      )) {
+        return { ...item, notes: undefined };
+      }
+      return item;
+    });
 
     const initialBatch: KOTBatch = {
       id: `${order.id}-b1`,
@@ -269,6 +288,7 @@ export default function AdminBackgroundPrinter() {
       const res = await PrinterService.printKOT(initialBatch, false, {
         ...cfg,
         windowsPrinterName: kitchenPrinter,
+        openingOfferEnabled: isOfferActive,
       });
       if (res.success) {
         commitKotBatchPrinted(lockKey);
@@ -507,6 +527,7 @@ export default function AdminBackgroundPrinter() {
                 const res = await PrinterService.printKOT(addonBatch, false, {
                   ...cfg,
                   windowsPrinterName: kitchenPrinter,
+                  openingOfferEnabled: Boolean(settingsRef.current?.openingOfferEnabled),
                 });
                 if (res.success) {
                   commitKotBatchPrinted(lockKey);

@@ -1739,7 +1739,7 @@ export async function placeOrderCore(
 
   // Grand Opening Promotion: Server-side validation and atomic calculation
   const settings = await getSettings();
-  const isOfferActive = Boolean(settings?.openingOfferEnabled ?? true);
+  const isOfferActive = Boolean(settings?.openingOfferEnabled);
 
   // Clean out any client-tampered free promo items
   const cleanLegitimateItems = sanitizedItems.filter(
@@ -2637,7 +2637,7 @@ export async function settleOrderPayment(
           (it: any) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
         );
         const settings = await getSettings();
-        const isOfferActive = settings?.openingOfferEnabled !== false;
+        const isOfferActive = Boolean(settings?.openingOfferEnabled);
         let promoResult: any = null;
         if (isOfferActive) {
           promoResult = calculateOpeningOffer(cleanIncoming, true);
@@ -2777,7 +2777,7 @@ export async function updateRunningOrder(
 
     // Grand Opening Promotion: Recalculate promotion eligibility whenever an order is modified
     const settings = await getSettings();
-    const isOfferActive = settings?.openingOfferEnabled !== false;
+    const isOfferActive = Boolean(settings?.openingOfferEnabled);
 
     // Filter out client-sent or stale free promo items so calculation is strictly server-authoritative
     const cleanIncoming = incomingItems.filter(
