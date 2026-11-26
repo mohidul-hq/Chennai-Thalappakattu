@@ -225,6 +225,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         router.push('/admin/floor');
         return;
       }
+
+      if (e.key === 'F5' || (e.altKey && (e.key === '5' || e.key === '%'))) {
+        e.preventDefault();
+        router.push('/admin/reports');
+        return;
+      }
     };
 
     window.addEventListener('keydown', handleGlobalShortcuts);
@@ -249,7 +255,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { label: 'Dashboard', href: '/admin', icon: LayoutDashboard, shortcut: 'F1' },
     { label: 'POS Billing', href: '/admin/pos', icon: Calculator, shortcut: 'F2' },
     { label: 'Live Orders', href: '/admin/orders', icon: Bell, badge: pendingOrderCount, shortcut: 'F3' },
-    { label: 'Reports', href: '/admin/reports', icon: FileSpreadsheet, shortcut: 'F5' },
+    { label: 'Reports & Z-Report', href: '/admin/reports', icon: FileSpreadsheet, shortcut: 'F5' },
     { label: 'Floor Plan', href: '/admin/floor', icon: LayoutGrid, shortcut: 'F4' },
     { label: 'Menu Items', href: '/admin/menu-items', icon: UtensilsCrossed },
     { label: 'Categories', href: '/admin/categories', icon: Tags },
@@ -271,7 +277,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       case '/admin/orders':
         return { title: 'Live Kitchen Orders Queue', icon: Bell };
       case '/admin/reports':
-        return { title: 'Sales & Business Reports', icon: FileSpreadsheet };
+        return { title: 'Sales Reports & Z-Report', icon: FileSpreadsheet };
       case '/admin/menu-items':
         return { title: 'Menu Items Catalog', icon: UtensilsCrossed };
       case '/admin/categories':
@@ -527,33 +533,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               </Link>
             );
           })}
-
-          {/* Quick Z-Report Link in Sidebar */}
-          <Link
-            href="/admin/reports?tab=zreport"
-            title="Open Z-Reports & Shift Close (F8)"
-            className={`group flex items-center rounded-xl text-sm transition-[background-color,color,transform] duration-150 ease-out cursor-pointer active:scale-[0.98] ${
-              pathname === '/admin/reports'
-                ? 'text-white bg-slate-800 font-semibold shadow-xs'
-                : 'text-slate-300 hover:text-white hover:bg-slate-800/80 font-medium'
-            } ${
-              isSidebarCollapsed && !isMobileMenuOpen
-                ? 'justify-center p-2.5'
-                : 'justify-between px-3 py-2.5'
-            }`}
-          >
-            <div className={`flex items-center min-w-0 ${isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-3'}`}>
-              <FileSpreadsheet className="w-4 h-4 shrink-0 text-amber-400 group-hover:scale-105 transition-transform duration-150" />
-              {(!isSidebarCollapsed || isMobileMenuOpen) && (
-                <span className="truncate">Z-Report &amp; Close</span>
-              )}
-            </div>
-            {(!isSidebarCollapsed || isMobileMenuOpen) && (
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400 bg-slate-800/80 border border-slate-700">
-                F8
-              </span>
-            )}
-          </Link>
 
           {/* Online Aggregators Section */}
           {(!isSidebarCollapsed || isMobileMenuOpen) ? (
