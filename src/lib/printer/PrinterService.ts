@@ -24,12 +24,11 @@ export class PrinterService {
       async () => {
         try {
           const result = await task();
-          // Safe buffer time after printing for thermal cutter and printer buffer flush
-          // 500ms is sufficient for Windows spooler; actual print call adds its own network/USB latency
-          await new Promise(r => setTimeout(r, 500));
+          // Ultra-lean buffer (50ms) to yield event loop and serialize spooler jobs without artificial user lag
+          await new Promise(r => setTimeout(r, 50));
           return result;
         } catch (err) {
-          await new Promise(r => setTimeout(r, 500));
+          await new Promise(r => setTimeout(r, 50));
           throw err;
         }
       },
@@ -37,10 +36,10 @@ export class PrinterService {
         console.warn('Recovering from prior print job error:', prevErr);
         try {
           const result = await task();
-          await new Promise(r => setTimeout(r, 500));
+          await new Promise(r => setTimeout(r, 50));
           return result;
         } catch (err) {
-          await new Promise(r => setTimeout(r, 500));
+          await new Promise(r => setTimeout(r, 50));
           throw err;
         }
       }
@@ -145,8 +144,8 @@ export class PrinterService {
               skipMultiKitchenSplit: true,
             }
           );
-          // Hardware pacing
-          await new Promise((r) => setTimeout(r, 600));
+          // Hardware pacing (80ms is sufficient for multi-station handover)
+          await new Promise((r) => setTimeout(r, 80));
         }
 
         // 2. Tandoor Kitchen Ticket (if enabled)
@@ -350,7 +349,7 @@ export class PrinterService {
             { ...order, items: normalItems },
             { ...config, windowsPrinterName: config.kitchenPrinterName || config.windowsPrinterName, skipMultiKitchenSplit: true }
           );
-          await new Promise((r) => setTimeout(r, 600));
+          await new Promise((r) => setTimeout(r, 80));
         }
         let tandoorRes = { success: true };
         if (tandoorEnabled) {
@@ -746,8 +745,8 @@ export class PrinterService {
       // 1. Print Kitchen Ticket (KOT) first via FIFO queue
       const kotRes = await this.printKOT(kot, false, overrideConfig);
 
-      // Safe pause between jobs to allow hardware paper cut and spooler flush
-      await new Promise(resolve => setTimeout(resolve, 1200));
+      // Fast hardware cut & spooler flush buffer (150ms allows paper knife reset without stalling cashier)
+      await new Promise(resolve => setTimeout(resolve, 150));
 
       // 2. Print Customer Tax Bill second via FIFO queue
       const billRes = await this.printCustomerBill(order, restaurantDetails, false, overrideConfig);

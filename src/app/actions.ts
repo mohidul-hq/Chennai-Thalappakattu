@@ -4454,7 +4454,7 @@ export async function printSilentViaWindows(
 
       await execFilePromise(
         'powershell.exe',
-        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+        ['-NoProfile', '-NoLogo', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
         {
           timeout: 12000,
           env: {

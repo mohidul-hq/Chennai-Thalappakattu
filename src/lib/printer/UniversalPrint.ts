@@ -241,8 +241,8 @@ export class UniversalPrinter {
             );
           }
 
-          // Small buffer for font rendering and DOM repaint
-          await new Promise(r => setTimeout(r, 200));
+          // Lean buffer for font rendering and DOM repaint
+          await new Promise(r => setTimeout(r, 40));
 
           // Set up afterprint listener to know when the spooler or dialog finished
           const targetWin = iframe.contentWindow;
@@ -277,12 +277,16 @@ export class UniversalPrinter {
       };
 
       // Trigger print as soon as DOM is ready or after brief fallback
-      if (iframe.contentWindow) {
-        iframe.contentWindow.onload = () => {
-          executePrint();
-        };
+      if (iframe.contentDocument?.readyState === 'complete') {
+        executePrint();
+      } else {
+        if (iframe.contentWindow) {
+          iframe.contentWindow.onload = () => {
+            executePrint();
+          };
+        }
+        setTimeout(executePrint, 120);
       }
-      setTimeout(executePrint, 350);
     });
   }
 }
