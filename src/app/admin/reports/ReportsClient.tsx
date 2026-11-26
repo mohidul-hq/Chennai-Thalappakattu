@@ -178,12 +178,22 @@ export default function ReportsClient({
   const effectiveOrders = useMemo(() => {
     return orders.filter(o => {
       if (!o) return false;
-      if (orderTypeFilter === 'takeaway' && !String(o.tableNumber || '').toLowerCase().includes('takeaway')) return false;
-      if (orderTypeFilter === 'dinein' && String(o.tableNumber || '').toLowerCase().includes('takeaway')) return false;
+      const tbl = String(o.tableNumber || '').toLowerCase().trim();
+      const orderType = String(o.orderType || '').toLowerCase().trim();
+      const isTakeaway =
+        orderType === 'takeaway' ||
+        tbl.includes('takeaway') ||
+        tbl.includes('parcel') ||
+        tbl.includes('take') ||
+        Boolean(o.tokenNumber && !o.tableNumber);
+
+      if (orderTypeFilter === 'takeaway' && !isTakeaway) return false;
+      if (orderTypeFilter === 'dinein' && isTakeaway) return false;
+
       if (paymentFilter !== 'all') {
-        const mode = String(o.paymentMode || '').toLowerCase();
+        const mode = String(o.paymentMode || '').toLowerCase().trim();
         if (paymentFilter === 'cash' && mode !== 'cash') return false;
-        if (paymentFilter === 'upi' && mode !== 'upi') return false;
+        if (paymentFilter === 'upi' && mode !== 'upi' && mode !== 'qr' && mode !== 'online') return false;
         if (paymentFilter === 'split' && mode !== 'split') return false;
       }
       return true;
@@ -193,24 +203,28 @@ export default function ReportsClient({
   // Completed & settled orders (excluding cancelled)
   const validCompletedOrders = useMemo(() => {
     return effectiveOrders.filter(o => {
-      const s = String(o.status || '').toLowerCase();
-      return s !== 'cancelled' && (s === 'completed' || o.isSettled || Boolean(o.invoiceNo));
+      const s = String(o.status || '').toLowerCase().trim();
+      const isCancelled = s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt);
+      if (isCancelled) return false;
+      return s === 'completed' || s === 'ready' || s === 'served' || Boolean(o.isSettled) || Boolean(o.invoiceNo);
     });
   }, [effectiveOrders]);
 
   // Cancelled orders
   const cancelledOrders = useMemo(() => {
     return effectiveOrders.filter(o => {
-      const s = String(o.status || '').toLowerCase();
-      return s === 'cancelled' || Boolean(o.cancelledAt);
+      const s = String(o.status || '').toLowerCase().trim();
+      return s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt);
     });
   }, [effectiveOrders]);
 
-  // Running orders
+  // Running orders (active dining tables / unpaid tabs)
   const runningOrders = useMemo(() => {
     return effectiveOrders.filter(o => {
-      const s = String(o.status || '').toLowerCase();
-      return s !== 'cancelled' && s !== 'completed' && !o.isSettled;
+      const s = String(o.status || '').toLowerCase().trim();
+      const isCancelled = s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt);
+      const isSettled = s === 'completed' || s === 'served' || Boolean(o.isSettled) || Boolean(o.invoiceNo);
+      return !isCancelled && !isSettled;
     });
   }, [effectiveOrders]);
 
@@ -226,10 +240,28 @@ export default function ReportsClient({
 
     validCompletedOrders.forEach(o => {
       const total = Number(o.totalAmount || 0);
-      const sub = Number(o.subtotal || o.totalAmount || 0);
       const disc = Number(o.discountAmount || 0);
-      const tax = Number(o.taxAmount || 0);
       const pack = Number(o.packingCharge || 0);
+
+      // 5% inclusive GST calculation (CGST 2.5% + SGST 2.5%)
+      let tax = Number(o.taxAmount || 0);
+      if (tax <= 0 && total > 0 && !o.isTaxExempt) {
+        const taxable = Math.max(0, total - pack);
+        const base = Math.round((taxable / 1.05) * 100) / 100;
+        tax = Math.max(0, Math.round((taxable - base) * 100) / 100);
+      }
+
+      // Gross items subtotal before discount
+      let sub = Number(o.subtotal || 0);
+      if (sub <= 0) {
+        if (Array.isArray(o.items) && o.items.length > 0) {
+          sub = o.items.reduce((sum: number, it: any) => {
+            return sum + (Number(it.totalAmount) || (Number(it.price || 0) * Number(it.quantity || 1)));
+          }, 0);
+        } else {
+          sub = Math.max(0, total - pack + disc);
+        }
+      }
 
       grossSales += sub;
       netSales += total;
@@ -237,7 +269,16 @@ export default function ReportsClient({
       totalTax += tax;
       totalPacking += pack;
 
-      if (String(o.tableNumber || '').toLowerCase().includes('takeaway')) {
+      const tbl = String(o.tableNumber || '').toLowerCase().trim();
+      const orderType = String(o.orderType || '').toLowerCase().trim();
+      const isTakeaway =
+        orderType === 'takeaway' ||
+        tbl.includes('takeaway') ||
+        tbl.includes('parcel') ||
+        tbl.includes('take') ||
+        Boolean(o.tokenNumber && !o.tableNumber);
+
+      if (isTakeaway) {
         takeawayCount++;
       } else {
         dineInCount++;
@@ -245,9 +286,8 @@ export default function ReportsClient({
     });
 
     const aov = validCompletedOrders.length > 0 ? netSales / validCompletedOrders.length : 0;
-    const cgst = totalTax / 2;
-    const sgst = totalTax / 2;
-
+    const cgst = Math.round((totalTax / 2) * 100) / 100;
+    const sgst = Math.round((totalTax / 2) * 100) / 100;
     const totalCancelledValue = cancelledOrders.reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
 
     return {
@@ -277,8 +317,9 @@ export default function ReportsClient({
     validCompletedOrders.forEach(o => {
       if (Array.isArray(o.items)) {
         o.items.forEach((it: any) => {
-          if (!it) return;
+          if (!it || it.isVoided) return;
           const key = String(it.id || it.name);
+          const lineRevenue = Number(it.totalAmount) || (Number(it.price || 0) * Number(it.quantity || 1));
           const existing = map.get(key) || {
             id: it.id,
             name: it.name,
@@ -288,7 +329,7 @@ export default function ReportsClient({
             revenue: 0,
           };
           existing.quantity += Number(it.quantity || 1);
-          existing.revenue += Number(it.price || 0) * Number(it.quantity || 1);
+          existing.revenue += lineRevenue;
           map.set(key, existing);
         });
       }
@@ -349,30 +390,36 @@ export default function ReportsClient({
     let cardTotal = 0;
     let splitCash = 0;
     let splitUpi = 0;
+    let splitCard = 0;
     let splitTotal = 0;
 
     validCompletedOrders.forEach(o => {
-      const mode = String(o.paymentMode || 'Cash').toLowerCase();
+      const mode = String(o.paymentMode || 'cash').toLowerCase().trim();
       const amt = Number(o.totalAmount || 0);
 
       if (mode === 'cash') {
         cashTotal += amt;
-      } else if (mode === 'upi') {
+      } else if (mode === 'upi' || mode === 'qr' || mode === 'online' || mode === 'gpay' || mode === 'phonepe' || mode === 'paytm') {
         upiTotal += amt;
-      } else if (mode === 'card') {
+      } else if (mode === 'card' || mode === 'pos' || mode === 'debit' || mode === 'credit') {
         cardTotal += amt;
       } else if (mode === 'split') {
         const sc = Number(o.splitPayment?.cashAmount || 0);
         const su = Number(o.splitPayment?.upiAmount || 0);
+        const scard = Number(o.splitPayment?.cardAmount || 0);
         splitCash += sc;
         splitUpi += su;
-        splitTotal += (sc + su) || amt;
+        splitCard += scard;
+        splitTotal += (sc + su + scard) || amt;
       } else {
         cashTotal += amt;
       }
     });
 
-    const grand = cashTotal + upiTotal + cardTotal + splitTotal || 1;
+    const totalCashCollected = cashTotal + splitCash;
+    const totalUpiCollected = upiTotal + splitUpi;
+    const totalCardCollected = cardTotal + splitCard;
+    const grand = totalCashCollected + totalUpiCollected + totalCardCollected || 1;
 
     return {
       cashTotal,
@@ -381,8 +428,13 @@ export default function ReportsClient({
       splitTotal,
       splitCash,
       splitUpi,
-      cashPercent: (cashTotal / grand) * 100,
-      upiPercent: (upiTotal / grand) * 100,
+      splitCard,
+      totalCashCollected,
+      totalUpiCollected,
+      totalCardCollected,
+      cashPercent: (totalCashCollected / grand) * 100,
+      upiPercent: (totalUpiCollected / grand) * 100,
+      cardPercent: (totalCardCollected / grand) * 100,
       splitPercent: (splitTotal / grand) * 100,
     };
   }, [validCompletedOrders]);
@@ -485,7 +537,7 @@ export default function ReportsClient({
   // Cash Drawer calculations & Reconciliation
   const openingFloatNum = Math.max(0, Number(openingFloat) || 0);
   const cashExpensesNum = Math.max(0, Number(cashExpenses) || 0);
-  const currentCashSales = paymentMetrics.cashTotal + paymentMetrics.splitCash;
+  const currentCashSales = paymentMetrics.totalCashCollected;
   const expectedCashInDrawer = Math.max(0, Math.round((openingFloatNum + currentCashSales - cashExpensesNum) * 100) / 100);
   const countedCashNum = countedCash === '' ? expectedCashInDrawer : (Number(countedCash) || 0);
   const cashVariance = Math.round((countedCashNum - expectedCashInDrawer) * 100) / 100;
@@ -533,9 +585,9 @@ export default function ReportsClient({
         dineInOrders: financialMetrics.dineInCount,
         takeawayOrders: financialMetrics.takeawayCount,
         totalRevenue: financialMetrics.netSales,
-        cashRevenue: paymentMetrics.cashTotal + paymentMetrics.splitCash,
-        upiRevenue: paymentMetrics.upiTotal + paymentMetrics.splitUpi,
-        cardRevenue: paymentMetrics.cardTotal,
+        cashRevenue: paymentMetrics.totalCashCollected,
+        upiRevenue: paymentMetrics.totalUpiCollected,
+        cardRevenue: paymentMetrics.totalCardCollected,
         totalDiscount: financialMetrics.totalDiscount,
         totalTax: financialMetrics.totalTax,
         topSellingItems: productMetrics.topProducts.slice(0, 10).map(p => ({
@@ -712,78 +764,85 @@ export default function ReportsClient({
   };
 
   return (
-    <div className="space-y-4 max-w-7xl mx-auto p-4 sm:p-6 print:p-0 print:max-w-none">
+    <div className="space-y-5 max-w-7xl mx-auto p-4 sm:p-6 print:p-0 print:max-w-none">
       {/* Top Header & Report Action Bar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4 print:hidden">
         <div>
-          <div className="flex items-center gap-2">
-            <span className="p-2 rounded-xl bg-primary/10 text-primary font-bold">
-              <FileSpreadsheet className="w-5 h-5" />
-            </span>
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#c59b27]/10 text-[#c59b27] border border-[#c59b27]/20">
+              <FileSpreadsheet className="w-4 h-4" />
+            </div>
             <div>
-              <h1 className="text-xl font-bold tracking-tight text-foreground flex items-center gap-2">
-                Business &amp; Sales Reports
+              <h1 className="text-lg font-semibold tracking-tight text-foreground">
+                Reports &amp; Z-Report
               </h1>
-              <p className="text-xs text-muted-foreground mt-0.5">
-                Audit transactions, revenue, peak business hours, and dish popularity
+              <p className="text-xs text-muted-foreground">
+                Sales turnover, cash drawer reconciliation, dish popularity, and hourly distribution
               </p>
             </div>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={exportDetailedOrdersToCSV}
-            className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
-            title="Download formatted CSV dataset"
+            className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Export detailed orders dataset to CSV"
           >
-            <Download className="w-3.5 h-3.5" />
+            <Download className="w-3.5 h-3.5 text-muted-foreground" />
             <span>Export CSV</span>
           </button>
           <button
             type="button"
             onClick={handlePrint}
-            className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-bold flex items-center gap-1.5 transition-all shadow-xs cursor-pointer"
-            title="Print clean summary"
+            className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
+            title="Print report summary"
           >
-            <Printer className="w-3.5 h-3.5" />
+            <Printer className="w-3.5 h-3.5 text-muted-foreground" />
             <span>Print Report</span>
           </button>
         </div>
       </div>
 
       {/* Date Range Selector & Global Filter Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-3 rounded-xl bg-card border border-border shadow-2xs print:hidden">
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-2.5 rounded-xl bg-card border border-border shadow-2xs print:hidden">
         {/* Preset Range Buttons */}
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
-          <span className="text-xs font-bold text-muted-foreground mr-1 flex items-center gap-1">
-            <Calendar className="w-3.5 h-3.5" /> Range:
+        <div className="flex items-center gap-1 overflow-x-auto pb-1 md:pb-0">
+          <span className="text-xs font-medium text-muted-foreground mr-1.5 flex items-center gap-1.5">
+            <Calendar className="w-3.5 h-3.5" />
+            <span>Period</span>
           </span>
-          {(['today', 'yesterday', '7days', '30days', 'all'] as const).map(preset => (
+          {[
+            { id: 'today', label: 'Today' },
+            { id: 'yesterday', label: 'Yesterday' },
+            { id: '7days', label: '7 Days' },
+            { id: '30days', label: '30 Days' },
+            { id: 'all', label: 'All Data' },
+          ].map(preset => (
             <button
-              key={preset}
+              key={preset.id}
               type="button"
-              onClick={() => handleRangeChange(preset)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer capitalize ${
-                dateRange === preset
-                  ? 'bg-primary text-primary-foreground shadow-2xs'
-                  : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'
+              onClick={() => handleRangeChange(preset.id as any)}
+              className={`h-7 px-2.5 rounded-md text-xs transition-colors cursor-pointer ${
+                dateRange === preset.id
+                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-xs'
+                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/60 font-medium'
               }`}
             >
-              {preset === '7days' ? 'Last 7 Days' : preset === '30days' ? 'Last 30 Days' : preset}
+              {preset.label}
             </button>
           ))}
           <button
             type="button"
             onClick={() => setDateRange('custom')}
-            className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+            className={`h-7 px-2.5 rounded-md text-xs transition-colors cursor-pointer ${
               dateRange === 'custom'
-                ? 'bg-primary text-primary-foreground shadow-2xs'
-                : 'bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground'
+                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/60 font-medium'
             }`}
           >
-            Custom
+            Custom Range
           </button>
         </div>
 
@@ -794,20 +853,20 @@ export default function ReportsClient({
               type="date"
               value={customStartDate}
               onChange={e => setCustomStartDate(e.target.value)}
-              className="px-2.5 py-1 rounded-lg bg-background border border-border text-xs font-medium"
+              className="h-7 px-2 rounded-md bg-background border border-border text-xs font-medium"
             />
             <span className="text-xs text-muted-foreground">to</span>
             <input
               type="date"
               value={customEndDate}
               onChange={e => setCustomEndDate(e.target.value)}
-              className="px-2.5 py-1 rounded-lg bg-background border border-border text-xs font-medium"
+              className="h-7 px-2 rounded-md bg-background border border-border text-xs font-medium"
             />
             <button
               type="submit"
-              className="px-3 py-1 rounded-lg bg-primary text-primary-foreground text-xs font-bold cursor-pointer"
+              className="h-7 px-3 rounded-md bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 text-xs font-medium cursor-pointer"
             >
-              Filter
+              Apply
             </button>
           </form>
         )}
@@ -817,53 +876,53 @@ export default function ReportsClient({
           <select
             value={orderTypeFilter}
             onChange={e => setOrderTypeFilter(e.target.value as any)}
-            className="px-2.5 py-1 rounded-lg bg-background border border-border text-xs font-semibold text-foreground cursor-pointer"
+            className="h-7 px-2.5 rounded-md bg-background border border-border text-xs font-medium text-foreground cursor-pointer focus:outline-hidden"
           >
-            <option value="all">All Types</option>
-            <option value="dinein">Dine-In</option>
-            <option value="takeaway">Parcel/Takeaway</option>
+            <option value="all">All order types</option>
+            <option value="dinein">Dine-In only</option>
+            <option value="takeaway">Takeaway / Parcel only</option>
           </select>
 
           <select
             value={paymentFilter}
             onChange={e => setPaymentFilter(e.target.value as any)}
-            className="px-2.5 py-1 rounded-lg bg-background border border-border text-xs font-semibold text-foreground cursor-pointer"
+            className="h-7 px-2.5 rounded-md bg-background border border-border text-xs font-medium text-foreground cursor-pointer focus:outline-hidden"
           >
-            <option value="all">All Payments</option>
-            <option value="cash">Cash Only</option>
-            <option value="upi">UPI Only</option>
-            <option value="split">Split Only</option>
+            <option value="all">All payment modes</option>
+            <option value="cash">Cash only</option>
+            <option value="upi">UPI only</option>
+            <option value="split">Split only</option>
           </select>
         </div>
       </div>
 
       {/* Navigation Sub-Tabs */}
-      <div className="flex items-center gap-1.5 border-b border-border overflow-x-auto pb-1 print:hidden">
+      <div className="flex items-center gap-1 border-b border-border overflow-x-auto pb-px print:hidden">
         <button
           type="button"
           onClick={() => handleTabChange('summary')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'summary'
-              ? 'border-primary text-primary bg-primary/5'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
+              ? 'border-[#c59b27] text-foreground font-semibold'
+              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
           }`}
         >
-          <TrendingUp className="w-4 h-4" />
-          <span>Executive Summary</span>
+          <TrendingUp className="w-3.5 h-3.5 text-muted-foreground" />
+          <span>Executive summary</span>
         </button>
         <button
           type="button"
           onClick={() => handleTabChange('zreport')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'zreport'
-              ? 'border-amber-500 text-amber-600 dark:text-amber-400 bg-amber-500/10'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
+              ? 'border-[#c59b27] text-foreground font-semibold'
+              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
           }`}
         >
-          <FileText className="w-4 h-4 text-amber-500" />
+          <FileText className="w-3.5 h-3.5 text-[#c59b27]" />
           <span>Z-Report &amp; Shift Close</span>
           {runningOrders.length > 0 && (
-            <span className="px-1.5 py-0.2 bg-amber-500 text-slate-950 font-bold rounded-full text-[9px] animate-pulse">
+            <span className="px-1.5 py-0.2 bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30 rounded font-mono text-[10px] font-medium">
               {runningOrders.length} Open
             </span>
           )}
@@ -871,62 +930,64 @@ export default function ReportsClient({
         <button
           type="button"
           onClick={() => handleTabChange('detailed')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'detailed'
-              ? 'border-primary text-primary bg-primary/5'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
+              ? 'border-[#c59b27] text-foreground font-semibold'
+              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
           }`}
         >
-          <Receipt className="w-4 h-4" />
-          <span>Detailed Orders ({filteredDetailedOrders.length})</span>
+          <Receipt className="w-3.5 h-3.5 text-muted-foreground" />
+          <span>Detailed orders</span>
+          <span className="text-[10px] font-mono text-muted-foreground">({filteredDetailedOrders.length})</span>
         </button>
         <button
           type="button"
           onClick={() => handleTabChange('products')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'products'
-              ? 'border-primary text-primary bg-primary/5'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
+              ? 'border-[#c59b27] text-foreground font-semibold'
+              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
           }`}
         >
-          <UtensilsCrossed className="w-4 h-4" />
-          <span>Dishes &amp; Categories</span>
+          <UtensilsCrossed className="w-3.5 h-3.5 text-muted-foreground" />
+          <span>Dish sales</span>
         </button>
         <button
           type="button"
           onClick={() => handleTabChange('hourly')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'hourly'
-              ? 'border-primary text-primary bg-primary/5'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
+              ? 'border-[#c59b27] text-foreground font-semibold'
+              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
           }`}
         >
-          <Clock className="w-4 h-4" />
-          <span>Peak Hours &amp; Trends</span>
+          <Clock className="w-3.5 h-3.5 text-muted-foreground" />
+          <span>Peak hours</span>
         </button>
         <button
           type="button"
           onClick={() => handleTabChange('payments')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'payments'
-              ? 'border-primary text-primary bg-primary/5'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
+              ? 'border-[#c59b27] text-foreground font-semibold'
+              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
           }`}
         >
-          <Banknote className="w-4 h-4" />
-          <span>Payment Breakdown</span>
+          <Banknote className="w-3.5 h-3.5 text-muted-foreground" />
+          <span>Payment tender</span>
         </button>
         <button
           type="button"
           onClick={() => handleTabChange('cancellations')}
-          className={`px-3 py-2 rounded-t-lg text-xs font-bold flex items-center gap-1.5 transition-all border-b-2 cursor-pointer shrink-0 ${
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
             activeTab === 'cancellations'
-              ? 'border-primary text-primary bg-primary/5'
-              : 'border-transparent text-muted-foreground hover:text-foreground'
+              ? 'border-[#c59b27] text-foreground font-semibold'
+              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
           }`}
         >
-          <XCircle className="w-4 h-4 text-rose-500" />
-          <span>Cancellations ({financialMetrics.cancelledCount})</span>
+          <XCircle className="w-3.5 h-3.5 text-rose-500" />
+          <span>Cancellations</span>
+          <span className="text-[10px] font-mono text-muted-foreground">({financialMetrics.cancelledCount})</span>
         </button>
       </div>
 
@@ -935,70 +996,70 @@ export default function ReportsClient({
         <div className="space-y-4">
           {/* Key KPI Cards Grid */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="p-4 rounded-xl bg-card border border-border shadow-2xs">
-              <span className="text-[11px] font-bold text-muted-foreground uppercase block">Net Revenue</span>
-              <div className="text-2xl font-bold font-mono text-primary mt-1">
+            <div className="p-4 rounded-xl bg-card border border-[#c59b27]/30 shadow-2xs">
+              <span className="text-xs font-medium text-muted-foreground block">Net sales</span>
+              <div className="text-2xl font-bold font-mono tabular-nums text-foreground mt-1">
                 ₹{financialMetrics.netSales.toFixed(2)}
               </div>
-              <span className="text-[10px] text-muted-foreground mt-0.5 block">
-                {financialMetrics.completedCount} settled orders
+              <span className="text-xs text-muted-foreground mt-1 block">
+                {financialMetrics.completedCount} settled tickets
               </span>
             </div>
 
             <div className="p-4 rounded-xl bg-card border border-border shadow-2xs">
-              <span className="text-[11px] font-bold text-muted-foreground uppercase block">Gross Bill Subtotal</span>
-              <div className="text-2xl font-bold font-mono text-foreground mt-1">
+              <span className="text-xs font-medium text-muted-foreground block">Gross menu subtotal</span>
+              <div className="text-2xl font-bold font-mono tabular-nums text-foreground mt-1">
                 ₹{financialMetrics.grossSales.toFixed(2)}
               </div>
-              <span className="text-[10px] text-muted-foreground mt-0.5 block">
-                Before discounts &amp; rounding
+              <span className="text-xs text-muted-foreground mt-1 block">
+                Before discounts &amp; packing
               </span>
             </div>
 
             <div className="p-4 rounded-xl bg-card border border-border shadow-2xs">
-              <span className="text-[11px] font-bold text-muted-foreground uppercase block">Avg Order Value (AOV)</span>
-              <div className="text-2xl font-bold font-mono text-foreground mt-1">
+              <span className="text-xs font-medium text-muted-foreground block">Average ticket (AOV)</span>
+              <div className="text-2xl font-bold font-mono tabular-nums text-foreground mt-1">
                 ₹{financialMetrics.aov.toFixed(2)}
               </div>
-              <span className="text-[10px] text-muted-foreground mt-0.5 block">
-                Per completed customer ticket
+              <span className="text-xs text-muted-foreground mt-1 block">
+                Per completed customer bill
               </span>
             </div>
 
             <div className="p-4 rounded-xl bg-card border border-border shadow-2xs">
-              <span className="text-[11px] font-bold text-muted-foreground uppercase block">GST Collected (5%)</span>
-              <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
+              <span className="text-xs font-medium text-muted-foreground block">GST tax collected (5%)</span>
+              <div className="text-2xl font-bold font-mono tabular-nums text-foreground mt-1">
                 ₹{financialMetrics.totalTax.toFixed(2)}
               </div>
-              <span className="text-[10px] text-muted-foreground mt-0.5 block">
-                CGST 2.5% ₹{financialMetrics.cgst.toFixed(2)} + SGST 2.5% ₹{financialMetrics.sgst.toFixed(2)}
+              <span className="text-xs font-mono text-muted-foreground mt-1 block">
+                CGST ₹{financialMetrics.cgst.toFixed(2)} · SGST ₹{financialMetrics.sgst.toFixed(2)}
               </span>
             </div>
           </div>
 
           {/* Secondary Financial Indicators */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-            <div className="p-3 rounded-xl bg-muted/30 border border-border">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase block">Total Discounts</span>
-              <span className="text-base font-bold font-mono text-rose-600 dark:text-rose-400 mt-0.5 block">
+            <div className="p-3.5 rounded-xl bg-muted/20 border border-border">
+              <span className="text-xs font-medium text-muted-foreground block">Discounts given</span>
+              <span className="text-base font-semibold font-mono tabular-nums text-rose-600 dark:text-rose-400 mt-1 block">
                 -₹{financialMetrics.totalDiscount.toFixed(2)}
               </span>
             </div>
-            <div className="p-3 rounded-xl bg-muted/30 border border-border">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase block">Parcel Packing Fee</span>
-              <span className="text-base font-bold font-mono text-foreground mt-0.5 block">
+            <div className="p-3.5 rounded-xl bg-muted/20 border border-border">
+              <span className="text-xs font-medium text-muted-foreground block">Packaging charges</span>
+              <span className="text-base font-semibold font-mono tabular-nums text-foreground mt-1 block">
                 ₹{financialMetrics.totalPacking.toFixed(2)}
               </span>
             </div>
-            <div className="p-3 rounded-xl bg-muted/30 border border-border">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase block">Dine-In vs Takeaway</span>
-              <span className="text-base font-bold font-mono text-foreground mt-0.5 block">
-                {financialMetrics.dineInCount} Dine • {financialMetrics.takeawayCount} Parcel
+            <div className="p-3.5 rounded-xl bg-muted/20 border border-border">
+              <span className="text-xs font-medium text-muted-foreground block">Dining channels</span>
+              <span className="text-base font-semibold font-mono tabular-nums text-foreground mt-1 block">
+                {financialMetrics.dineInCount} dine-in · {financialMetrics.takeawayCount} takeaway
               </span>
             </div>
-            <div className="p-3 rounded-xl bg-muted/30 border border-border">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase block">Cancellations</span>
-              <span className="text-base font-bold font-mono text-rose-600 dark:text-rose-400 mt-0.5 block">
+            <div className="p-3.5 rounded-xl bg-muted/20 border border-border">
+              <span className="text-xs font-medium text-muted-foreground block">Voided tickets</span>
+              <span className="text-base font-semibold font-mono tabular-nums text-rose-600 dark:text-rose-400 mt-1 block">
                 {financialMetrics.cancelledCount} voided (₹{financialMetrics.totalCancelledValue.toFixed(2)})
               </span>
             </div>
@@ -1007,33 +1068,33 @@ export default function ReportsClient({
           {/* Top 5 Best Selling Dishes Preview */}
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-bold text-foreground flex items-center gap-1.5">
-                <UtensilsCrossed className="w-4 h-4 text-primary" />
-                <span>Top Selling Dishes</span>
+              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
+                <UtensilsCrossed className="w-4 h-4 text-muted-foreground" />
+                <span>Top selling dishes</span>
               </h3>
               <button
                 type="button"
                 onClick={() => setActiveTab('products')}
-                className="text-xs font-bold text-primary hover:underline cursor-pointer"
+                className="text-xs font-medium text-[#c59b27] hover:underline cursor-pointer"
               >
-                View All Dishes →
+                View all dishes →
               </button>
             </div>
             <div className="divide-y divide-border">
               {productMetrics.topProducts.slice(0, 5).map((p, idx) => (
-                <div key={idx} className="py-2 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-2">
-                    <span className="w-5 h-5 rounded-full bg-primary/10 text-primary font-bold text-[10px] flex items-center justify-center">
-                      #{idx + 1}
+                <div key={idx} className="py-2.5 flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-2.5">
+                    <span className="w-5 h-5 rounded-md bg-muted text-muted-foreground font-mono font-medium text-[11px] flex items-center justify-center">
+                      {idx + 1}
                     </span>
                     <div>
-                      <span className="font-semibold text-foreground">{p.name}</span>
-                      <span className="text-[10px] text-muted-foreground ml-2">({p.categoryName})</span>
+                      <span className="font-medium text-foreground">{p.name}</span>
+                      <span className="text-xs text-muted-foreground ml-2">({p.categoryName})</span>
                     </div>
                   </div>
                   <div className="text-right">
-                    <span className="font-bold font-mono text-foreground">{p.quantity} sold</span>
-                    <span className="text-[10px] font-mono text-muted-foreground ml-2 block sm:inline">
+                    <span className="font-mono tabular-nums font-medium text-foreground">{p.quantity} sold</span>
+                    <span className="text-xs font-mono tabular-nums text-muted-foreground ml-3 block sm:inline">
                       ₹{p.revenue.toFixed(2)}
                     </span>
                   </div>
@@ -1076,21 +1137,21 @@ export default function ReportsClient({
 
           {/* AUDIT CHECK 1: ACTIVE / UNSETTLED TABLES WARNING BANNER (REVENUE LEAKAGE PREVENTION) */}
           {runningOrders.length > 0 ? (
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/40 text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
               <div className="flex items-start sm:items-center gap-2.5">
-                <div className="p-1.5 rounded-lg bg-amber-500 text-slate-950 shrink-0 mt-0.5 sm:mt-0">
-                  <AlertTriangle className="w-4 h-4 font-bold" />
+                <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-800 dark:text-amber-200 shrink-0 mt-0.5 sm:mt-0">
+                  <AlertTriangle className="w-4 h-4" />
                 </div>
                 <div>
-                  <span className="font-bold text-xs block">
-                    Attention: {runningOrders.length} Dining Table(s) / Takeaway Order(s) Currently Unsettled (₹{totalRunningValue.toFixed(2)} Pending)
+                  <span className="font-semibold text-xs block">
+                    {runningOrders.length} dining table(s) or takeaway order(s) currently open (₹{totalRunningValue.toFixed(2)} pending)
                   </span>
                   <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
-                    Tables are currently dining or awaiting settlement. Please settle or void them before Shift Close to prevent lost revenue.
+                    Tables are currently dining or awaiting settlement. Please settle or void them in POS before closing shift to prevent lost revenue.
                   </p>
                   <div className="flex flex-wrap gap-1.5 mt-2">
                     {runningOrders.map(o => (
-                      <span key={o.id} className="px-2 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 font-mono text-[10px] font-bold">
+                      <span key={o.id} className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 font-mono text-[10px] font-medium">
                         {o.tableNumber ? `Table ${o.tableNumber}` : `#${o.id}`} • ₹{Number(o.totalAmount || 0).toFixed(2)}
                       </span>
                     ))}
@@ -1099,36 +1160,36 @@ export default function ReportsClient({
               </div>
               <Link
                 href="/admin/pos"
-                className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-semibold text-xs shrink-0 text-center transition-colors shadow-2xs"
+                className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs shrink-0 flex items-center justify-center transition-colors shadow-2xs"
               >
                 Go to POS to Settle
               </Link>
             </div>
           ) : (
-            <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-800 dark:text-emerald-300 flex items-center justify-between text-xs">
+            <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 flex items-center justify-between text-xs">
               <div className="flex items-center gap-2">
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span className="font-bold">All dining tables and takeaway orders are settled. Shift is ready for closure.</span>
+                <span className="font-medium">All dining tables and takeaway orders are settled. Shift is ready for closure.</span>
               </div>
-              <span className="font-mono text-[10px] opacity-80 hidden sm:inline">Audit check: 0 open tickets</span>
+              <span className="font-mono text-[10px] opacity-80 hidden sm:inline">0 open tickets</span>
             </div>
           )}
 
           {/* ACTION BAR: LIVE SHIFT Z-REPORT & CONTROLS */}
           <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-card border border-border shadow-2xs">
             <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-primary/10 text-primary">
-                <FileText className="w-5 h-5" />
+              <div className="p-2 rounded-xl bg-[#c59b27]/10 text-[#c59b27] border border-[#c59b27]/20">
+                <FileText className="w-4 h-4" />
               </div>
               <div>
                 <div className="flex items-center gap-2">
-                  <h3 className="font-bold text-sm text-foreground">Live Shift Z-Report</h3>
-                  <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold font-mono">
+                  <h3 className="font-semibold text-sm text-foreground">Live Shift Z-Report</h3>
+                  <span className="px-1.5 py-0.2 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium font-mono">
                     ● Active Shift ({todayKey})
                   </span>
                 </div>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Shift automatically archives at 02:00 AM IST or manually below with cash drawer balancing.
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Shift automatically archives at 02:00 AM IST or manually below with cash drawer balancing
                 </p>
               </div>
             </div>
@@ -1137,7 +1198,7 @@ export default function ReportsClient({
                 type="button"
                 onClick={handleSyncAllZReports}
                 disabled={isSyncingAll}
-                className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shadow-2xs"
+                className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shadow-2xs"
                 title="Verify and synchronize audit logs across database and Redis"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAll ? 'animate-spin' : ''}`} />
@@ -1147,17 +1208,17 @@ export default function ReportsClient({
                 type="button"
                 onClick={handlePrintLiveZReport}
                 disabled={isPrintingZDate === 'live'}
-                className="px-3 py-1.5 rounded-lg border border-primary/30 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shadow-2xs"
+                className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shadow-2xs"
                 title="Print live Z-Report to thermal receipt printer"
               >
-                <Printer className="w-3.5 h-3.5" />
+                <Printer className="w-3.5 h-3.5 text-muted-foreground" />
                 <span>{isPrintingZDate === 'live' ? 'Printing...' : 'Thermal Print Z-Report'}</span>
               </button>
               <button
                 type="button"
                 onClick={() => setIsShiftCloseConfirmOpen(true)}
                 disabled={isClosingShift}
-                className="px-3.5 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-all disabled:opacity-50"
+                className="h-8 px-3.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors disabled:opacity-50"
                 title="Archive today's settled orders and start fresh shift"
               >
                 <Lock className="w-3.5 h-3.5" />
@@ -1166,112 +1227,112 @@ export default function ReportsClient({
             </div>
           </div>
 
-          {/* ⭐ BUSINESS OWNER PROBLEM SOLVER: CASH DRAWER BALANCING & DISCREPANCY CALCULATOR */}
+          {/* CASH DRAWER BALANCING & DISCREPANCY CALCULATOR */}
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-3.5">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-2.5">
               <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-emerald-500/10 text-emerald-600">
+                <div className="p-1.5 rounded-lg bg-[#c59b27]/10 text-[#c59b27]">
                   <Coins className="w-4 h-4" />
                 </div>
                 <div>
-                  <h4 className="font-bold text-xs text-foreground flex items-center gap-1.5">
-                    <span>Cash Drawer Balancing &amp; Register Audit</span>
-                    <span className="text-[10px] text-muted-foreground font-normal">(Shift Closing Reconciliation)</span>
+                  <h4 className="font-semibold text-xs text-foreground flex items-center gap-1.5">
+                    <span>Cash drawer balancing</span>
+                    <span className="text-[11px] text-muted-foreground font-normal">(Shift register audit)</span>
                   </h4>
-                  <p className="text-[11px] text-muted-foreground">
-                    Compare physical currency notes against expected cash in till to detect overages, shortages, or cashier errors.
+                  <p className="text-xs text-muted-foreground">
+                    Compare physical currency notes against expected cash in till to verify balanced register
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                <span className="text-[11px] text-muted-foreground">Audit Status:</span>
-                <span className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold ${
+                <span className="text-xs text-muted-foreground">Status:</span>
+                <span className={`px-2 py-0.5 rounded text-xs font-mono font-medium ${
                   cashVariance === 0
-                    ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                    ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
                     : cashVariance < 0
-                      ? 'bg-rose-500/15 border border-rose-500/30 text-rose-700 dark:text-rose-300'
-                      : 'bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300'
+                      ? 'bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300'
+                      : 'bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300'
                 }`}>
-                  {cashVariance === 0 ? '✓ Balanced' : cashVariance < 0 ? `-₹${Math.abs(cashVariance).toFixed(2)} Short` : `+₹${cashVariance.toFixed(2)} Over`}
+                  {cashVariance === 0 ? 'Balanced' : cashVariance < 0 ? `-₹${Math.abs(cashVariance).toFixed(2)} Short` : `+₹${cashVariance.toFixed(2)} Over`}
                 </span>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="p-2.5 rounded-lg bg-muted/30 border border-border space-y-1">
-                <label className="text-[10px] font-bold text-muted-foreground uppercase block">
-                  1. Opening Float (₹)
+              <div className="p-3 rounded-lg bg-muted/20 border border-border space-y-1">
+                <label className="text-xs font-medium text-muted-foreground block">
+                  1. Opening float
                 </label>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold text-muted-foreground">₹</span>
+                  <span className="text-xs font-mono text-muted-foreground">₹</span>
                   <input
                     type="number"
                     min="0"
                     value={openingFloat}
                     onChange={e => setOpeningFloat(e.target.value)}
                     placeholder="0.00"
-                    className="w-full bg-background border border-border rounded px-2 py-1 text-xs font-bold font-mono text-foreground focus:ring-1 focus:ring-primary"
+                    className="w-full bg-background border border-border rounded px-2 py-1 text-xs font-semibold font-mono tabular-nums text-foreground focus:outline-hidden"
                   />
                 </div>
-                <span className="text-[9px] text-muted-foreground block">Cash placed in till at start of shift</span>
+                <span className="text-[10px] text-muted-foreground block">Base till float at morning start</span>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-muted/30 border border-border space-y-1">
-                <span className="text-[10px] font-bold text-muted-foreground uppercase block">
-                  2. (+) Cash Register Sales (₹)
+              <div className="p-3 rounded-lg bg-muted/20 border border-border space-y-1">
+                <span className="text-xs font-medium text-muted-foreground block">
+                  2. (+) Cash sales collected
                 </span>
-                <div className="text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 py-1">
+                <div className="text-sm font-semibold font-mono tabular-nums text-foreground py-1">
                   ₹{currentCashSales.toFixed(2)}
                 </div>
-                <span className="text-[9px] text-muted-foreground block">From settled cash bills</span>
+                <span className="text-[10px] text-muted-foreground block">Direct cash &amp; split cash</span>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-muted/30 border border-border space-y-1">
-                <label className="text-[10px] font-bold text-muted-foreground uppercase block">
-                  3. (-) Cash Paid Out / Expenses (₹)
+              <div className="p-3 rounded-lg bg-muted/20 border border-border space-y-1">
+                <label className="text-xs font-medium text-muted-foreground block">
+                  3. (-) Petty expenses paid
                 </label>
                 <div className="flex items-center gap-1.5">
-                  <span className="text-xs font-bold text-muted-foreground">₹</span>
+                  <span className="text-xs font-mono text-muted-foreground">₹</span>
                   <input
                     type="number"
                     min="0"
                     value={cashExpenses}
                     onChange={e => setCashExpenses(e.target.value)}
                     placeholder="0.00"
-                    className="w-full bg-background border border-border rounded px-2 py-1 text-xs font-bold font-mono text-rose-600 focus:ring-1 focus:ring-rose-500"
+                    className="w-full bg-background border border-border rounded px-2 py-1 text-xs font-semibold font-mono tabular-nums text-rose-600 dark:text-rose-400 focus:outline-hidden"
                   />
                 </div>
-                <span className="text-[9px] text-muted-foreground block">Petty cash paid from drawer (milk, gas, etc.)</span>
+                <span className="text-[10px] text-muted-foreground block">Petty cash paid from register</span>
               </div>
 
-              <div className="p-2.5 rounded-lg bg-primary/5 border border-primary/20 space-y-1">
-                <span className="text-[10px] font-bold text-primary uppercase block">
-                  4. Expected Cash in Till
+              <div className="p-3 rounded-lg bg-[#c59b27]/5 border border-[#c59b27]/20 space-y-1">
+                <span className="text-xs font-medium text-[#c59b27] block">
+                  4. Expected in drawer
                 </span>
-                <div className="text-base font-bold font-mono text-primary py-0.5">
+                <div className="text-sm font-bold font-mono tabular-nums text-foreground py-1">
                   ₹{expectedCashInDrawer.toFixed(2)}
                 </div>
-                <span className="text-[9px] text-muted-foreground block">Float + Cash Sales - Expenses</span>
+                <span className="text-[10px] text-muted-foreground block">Float + Cash Sales - Expenses</span>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div className="p-3 rounded-lg border border-border bg-background space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                    <Banknote className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Actual Physical Cash Counted (₹):</span>
+                  <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                    <Banknote className="w-3.5 h-3.5 text-muted-foreground" />
+                    <span>Actual counted cash in till</span>
                   </label>
                   <button
                     type="button"
                     onClick={() => setCountedCash(expectedCashInDrawer.toString())}
-                    className="text-[10px] text-primary hover:underline font-semibold cursor-pointer"
+                    className="text-xs text-[#c59b27] hover:underline font-medium cursor-pointer"
                   >
-                    Match Expected (₹{expectedCashInDrawer.toFixed(2)})
+                    Match expected (₹{expectedCashInDrawer.toFixed(2)})
                   </button>
                 </div>
                 <div className="flex items-center gap-2">
-                  <span className="text-base font-bold font-mono text-muted-foreground">₹</span>
+                  <span className="text-sm font-bold font-mono text-muted-foreground">₹</span>
                   <input
                     type="number"
                     min="0"
@@ -1279,38 +1340,38 @@ export default function ReportsClient({
                     value={countedCash}
                     onChange={e => setCountedCash(e.target.value)}
                     placeholder={expectedCashInDrawer.toFixed(2)}
-                    className="w-full text-base font-bold font-mono bg-muted/20 border border-border rounded-lg px-3 py-1.5 text-foreground focus:ring-2 focus:ring-primary"
+                    className="w-full text-sm font-semibold font-mono tabular-nums bg-muted/10 border border-border rounded-lg px-2.5 py-1 text-foreground focus:outline-hidden"
                   />
                 </div>
                 <p className="text-[10px] text-muted-foreground">
-                  Physically count all paper currency notes &amp; coins in the till at shift close.
+                  Physically count notes &amp; coins in the till at shift close
                 </p>
               </div>
 
               <div className="p-3 rounded-lg border border-border bg-background space-y-1.5">
-                <label className="text-xs font-bold text-foreground block">
-                  Expense Reason / Reconciliation Notes:
+                <label className="text-xs font-medium text-foreground block">
+                  Reconciliation notes &amp; expense reasons
                 </label>
                 <input
                   type="text"
                   value={expenseReason}
                   onChange={e => setExpenseReason(e.target.value)}
-                  placeholder="e.g. Bought milk ₹150, Gas cylinder ₹400, Change shortage..."
-                  className="w-full text-xs bg-muted/20 border border-border rounded-lg px-3 py-1.5 text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-primary"
+                  placeholder="e.g. Milk purchase ₹120, Cylinder tip ₹50..."
+                  className="w-full text-xs bg-muted/10 border border-border rounded-lg px-2.5 py-1.5 text-foreground placeholder:text-muted-foreground focus:outline-hidden"
                 />
                 <p className="text-[10px] text-muted-foreground">
-                  These audit notes will be permanently archived on the Z-Report and printed on thermal slip.
+                  Audit notes will be permanently archived on the Z-Report and printed on thermal slip
                 </p>
               </div>
             </div>
 
             {/* REAL-TIME DISCREPANCY BANNER */}
-            <div className={`p-3 rounded-xl border flex items-center justify-between text-xs font-bold ${
+            <div className={`p-3 rounded-xl border flex items-center justify-between text-xs font-medium ${
               cashVariance === 0
-                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-800 dark:text-emerald-300'
                 : cashVariance < 0
-                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-200'
-                  : 'bg-amber-500/10 border-amber-500/30 text-amber-800 dark:text-amber-200'
+                  ? 'bg-rose-500/10 border-rose-500/20 text-rose-800 dark:text-rose-300'
+                  : 'bg-amber-500/10 border-amber-500/20 text-amber-800 dark:text-amber-300'
             }`}>
               <div className="flex items-center gap-2">
                 {cashVariance === 0 ? (
@@ -1322,13 +1383,13 @@ export default function ReportsClient({
                 )}
                 <span>
                   {cashVariance === 0
-                    ? 'EXACT MATCH: Counted cash matches expected drawer balance perfectly (₹0.00 discrepancy).'
+                    ? 'Balanced: Counted cash matches expected drawer balance (₹0.00 variance)'
                     : cashVariance < 0
-                      ? `CASH SHORTAGE DETECTED: Physical drawer has ₹${Math.abs(cashVariance).toFixed(2)} less cash than expected!`
-                      : `CASH OVERAGE DETECTED: Physical drawer has ₹${cashVariance.toFixed(2)} more cash than expected.`}
+                      ? `Shortage: Physical drawer has ₹${Math.abs(cashVariance).toFixed(2)} less cash than expected`
+                      : `Overage: Physical drawer has ₹${cashVariance.toFixed(2)} more cash than expected`}
                 </span>
               </div>
-              <span className="font-mono text-xs">
+              <span className="font-mono tabular-nums text-xs font-semibold">
                 Variance: {cashVariance === 0 ? '₹0.00' : (cashVariance > 0 ? `+₹${cashVariance.toFixed(2)}` : `-₹${Math.abs(cashVariance).toFixed(2)}`)}
               </span>
             </div>
@@ -1336,43 +1397,43 @@ export default function ReportsClient({
 
           {/* LIVE SHIFT KEY METRICS CARDS */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-            <div className="p-3.5 rounded-xl bg-card border border-border shadow-2xs">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase block">Shift Net Sales</span>
-              <div className="text-xl font-bold font-mono text-primary mt-1">
+            <div className="p-4 rounded-xl bg-card border border-border shadow-2xs">
+              <span className="text-xs font-medium text-muted-foreground block">Shift net sales</span>
+              <div className="text-xl font-bold font-mono tabular-nums text-foreground mt-1">
                 ₹{financialMetrics.netSales.toFixed(2)}
               </div>
-              <span className="text-[10px] text-muted-foreground mt-0.5 block">
+              <span className="text-xs text-muted-foreground mt-0.5 block">
                 {validCompletedOrders.length} settled bill{validCompletedOrders.length === 1 ? '' : 's'}
               </span>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-card border border-border shadow-2xs">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase block">Cash Collections</span>
-              <div className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-400 mt-1">
-                ₹{(paymentMetrics.cashTotal + paymentMetrics.splitCash).toFixed(2)}
+            <div className="p-4 rounded-xl bg-card border border-border shadow-2xs">
+              <span className="text-xs font-medium text-muted-foreground block">Cash collections</span>
+              <div className="text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
+                ₹{paymentMetrics.totalCashCollected.toFixed(2)}
               </div>
-              <span className="text-[10px] text-muted-foreground mt-0.5 block">
+              <span className="text-xs text-muted-foreground mt-0.5 block">
                 {paymentMetrics.cashPercent.toFixed(1)}% of total turnover
               </span>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-card border border-border shadow-2xs">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase block">Digital &amp; UPI</span>
-              <div className="text-xl font-bold font-mono text-blue-600 dark:text-blue-400 mt-1">
-                ₹{(paymentMetrics.upiTotal + paymentMetrics.splitUpi).toFixed(2)}
+            <div className="p-4 rounded-xl bg-card border border-border shadow-2xs">
+              <span className="text-xs font-medium text-muted-foreground block">Digital &amp; UPI</span>
+              <div className="text-xl font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400 mt-1">
+                ₹{paymentMetrics.totalUpiCollected.toFixed(2)}
               </div>
-              <span className="text-[10px] text-muted-foreground mt-0.5 block">
+              <span className="text-xs text-muted-foreground mt-0.5 block">
                 {paymentMetrics.upiPercent.toFixed(1)}% of total turnover
               </span>
             </div>
 
-            <div className="p-3.5 rounded-xl bg-card border border-border shadow-2xs">
-              <span className="text-[10px] font-bold text-muted-foreground uppercase block">GST Tax Collected (5%)</span>
-              <div className="text-xl font-bold font-mono text-foreground mt-1">
+            <div className="p-4 rounded-xl bg-card border border-border shadow-2xs">
+              <span className="text-xs font-medium text-muted-foreground block">GST tax collected (5%)</span>
+              <div className="text-xl font-bold font-mono tabular-nums text-foreground mt-1">
                 ₹{financialMetrics.totalTax.toFixed(2)}
               </div>
-              <span className="text-[10px] text-muted-foreground mt-0.5 block font-mono">
-                CGST ₹{financialMetrics.cgst.toFixed(2)} | SGST ₹{financialMetrics.sgst.toFixed(2)}
+              <span className="text-xs text-muted-foreground mt-0.5 block font-mono">
+                CGST ₹{financialMetrics.cgst.toFixed(2)} · SGST ₹{financialMetrics.sgst.toFixed(2)}
               </span>
             </div>
           </div>
@@ -1381,26 +1442,26 @@ export default function ReportsClient({
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
               <div>
-                <h4 className="font-bold text-sm text-foreground flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-primary" />
+                <h4 className="font-semibold text-sm text-foreground flex items-center gap-2">
+                  <Calendar className="w-4 h-4 text-[#c59b27]" />
                   <span>Historical Z-Reports Audit Archive</span>
                 </h4>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Permanent daily closing summaries stored across database and audit logs.
+                  Permanent daily closing summaries stored across database and audit logs
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 {/* Period Range Filter Buttons */}
-                <div className="flex items-center gap-1 bg-muted/40 p-0.5 rounded-lg border border-border text-[11px]">
+                <div className="flex items-center gap-1 bg-muted/30 p-0.5 rounded-lg border border-border text-xs">
                   {(['7days', '30days', '90days', 'all'] as const).map(p => (
                     <button
                       key={p}
                       type="button"
                       onClick={() => handleZPeriodChange(p)}
-                      className={`px-2.5 py-1 rounded-md font-semibold cursor-pointer transition-colors ${
+                      className={`h-7 px-2.5 rounded-md font-medium cursor-pointer transition-colors ${
                         zPeriod === p
-                          ? 'bg-primary text-primary-foreground font-bold shadow-2xs'
+                          ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-xs'
                           : 'text-muted-foreground hover:text-foreground'
                       }`}
                     >
@@ -1412,10 +1473,10 @@ export default function ReportsClient({
                 <button
                   type="button"
                   onClick={exportZReportsToCSV}
-                  className="px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-bold flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  className="h-8 px-2.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium flex items-center gap-1.5 shadow-xs cursor-pointer"
                   title="Export historical Z-Reports archive to CSV"
                 >
-                  <Download className="w-3.5 h-3.5" />
+                  <Download className="w-3.5 h-3.5 text-muted-foreground" />
                   <span>CSV</span>
                 </button>
               </div>
@@ -1430,17 +1491,17 @@ export default function ReportsClient({
                   value={zSearchQuery}
                   onChange={e => setZSearchQuery(e.target.value)}
                   placeholder="Filter past reports by date (e.g. 2026-11-25) or revenue..."
-                  className="w-full bg-background border border-border rounded-lg pl-8.5 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:ring-1 focus:ring-primary"
+                  className="w-full bg-background border border-border rounded-lg pl-8.5 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden"
                 />
               </div>
               <button
                 type="button"
                 onClick={() => fetchZReports(zPeriod, true)}
                 disabled={isZReportsLoading}
-                className="px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-semibold flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                className="h-8 px-2.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium flex items-center gap-1 cursor-pointer disabled:opacity-50"
                 title="Reload Z-Reports archive"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isZReportsLoading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-3.5 h-3.5 text-muted-foreground ${isZReportsLoading ? 'animate-spin' : ''}`} />
                 <span>Refresh</span>
               </button>
             </div>
@@ -1448,15 +1509,15 @@ export default function ReportsClient({
             {/* Table of Historical Z-Reports */}
             <div className="border border-border rounded-xl overflow-hidden bg-card">
               <table className="w-full text-left text-xs">
-                <thead className="bg-muted/60 text-[10px] uppercase font-bold text-muted-foreground border-b border-border">
+                <thead className="bg-muted/40 text-xs font-semibold text-muted-foreground border-b border-border">
                   <tr>
-                    <th className="py-2.5 px-3">Date</th>
-                    <th className="py-2.5 px-3">Shift Status</th>
-                    <th className="py-2.5 px-3 text-right">Bills Settled</th>
+                    <th className="py-2.5 px-3">Business date</th>
+                    <th className="py-2.5 px-3">Shift status</th>
+                    <th className="py-2.5 px-3 text-right">Bills settled</th>
                     <th className="py-2.5 px-3 text-right">Cash</th>
-                    <th className="py-2.5 px-3 text-right">UPI / Online</th>
-                    <th className="py-2.5 px-3 text-right">Total Net Sales</th>
-                    <th className="py-2.5 px-3 text-center">Cash Reconciliation</th>
+                    <th className="py-2.5 px-3 text-right">UPI / online</th>
+                    <th className="py-2.5 px-3 text-right">Total net sales</th>
+                    <th className="py-2.5 px-3 text-center">Cash reconciliation</th>
                     <th className="py-2.5 px-3 text-right">Actions</th>
                   </tr>
                 </thead>
@@ -1620,21 +1681,21 @@ export default function ReportsClient({
           <div className="border border-border rounded-xl bg-card overflow-hidden shadow-2xs">
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-muted/60 text-[10px] uppercase font-bold text-muted-foreground border-b border-border">
+                <thead className="bg-muted/40 text-xs font-semibold text-muted-foreground border-b border-border">
                   <tr>
-                    <th className="py-2 px-3">Date/Time</th>
-                    <th className="py-2 px-3">Invoice #</th>
-                    <th className="py-2 px-3">Order ID</th>
-                    <th className="py-2 px-2">Type</th>
-                    <th className="py-2 px-2">Table/Token</th>
-                    <th className="py-2 px-3">Customer</th>
-                    <th className="py-2 px-2 text-right">Items</th>
-                    <th className="py-2 px-3 text-right">Subtotal</th>
-                    <th className="py-2 px-3 text-right">Tax (5%)</th>
-                    <th className="py-2 px-3 text-right">Total</th>
-                    <th className="py-2 px-2">Payment</th>
-                    <th className="py-2 px-2">Status</th>
-                    <th className="py-2 px-2 text-center">Action</th>
+                    <th className="py-2.5 px-3">Date / time</th>
+                    <th className="py-2.5 px-3">Invoice</th>
+                    <th className="py-2.5 px-3">Order ID</th>
+                    <th className="py-2.5 px-2">Type</th>
+                    <th className="py-2.5 px-2">Table / token</th>
+                    <th className="py-2.5 px-3">Customer</th>
+                    <th className="py-2.5 px-2 text-right">Items</th>
+                    <th className="py-2.5 px-3 text-right">Subtotal</th>
+                    <th className="py-2.5 px-3 text-right">GST 5%</th>
+                    <th className="py-2.5 px-3 text-right">Total</th>
+                    <th className="py-2.5 px-2">Payment</th>
+                    <th className="py-2.5 px-2">Status</th>
+                    <th className="py-2.5 px-2 text-center">Items</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1750,19 +1811,19 @@ export default function ReportsClient({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* Top Selling Products Table */}
           <div className="md:col-span-2 p-4 rounded-xl bg-card border border-border shadow-2xs space-y-3">
-            <h3 className="text-sm font-bold text-foreground flex items-center gap-1.5">
-              <UtensilsCrossed className="w-4 h-4 text-primary" />
-              <span>Dish Sales Performance ({productMetrics.topProducts.length} items)</span>
+            <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+              <UtensilsCrossed className="w-4 h-4 text-muted-foreground" />
+              <span>Dish sales performance ({productMetrics.topProducts.length} items)</span>
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
-                <thead className="bg-muted/60 text-[10px] uppercase font-bold text-muted-foreground border-b border-border">
+                <thead className="bg-muted/40 text-xs font-semibold text-muted-foreground border-b border-border">
                   <tr>
-                    <th className="py-2 px-2">#</th>
-                    <th className="py-2 px-3">Dish Name</th>
-                    <th className="py-2 px-3">Category</th>
-                    <th className="py-2 px-3 text-right">Qty Sold</th>
-                    <th className="py-2 px-3 text-right">Revenue</th>
+                    <th className="py-2.5 px-2">#</th>
+                    <th className="py-2.5 px-3">Dish name</th>
+                    <th className="py-2.5 px-3">Category</th>
+                    <th className="py-2.5 px-3 text-right">Quantity sold</th>
+                    <th className="py-2.5 px-3 text-right">Revenue</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border">
@@ -1782,9 +1843,9 @@ export default function ReportsClient({
 
           {/* Category Sales Share */}
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-3">
-            <h3 className="text-sm font-bold text-foreground flex items-center gap-1.5">
-              <Layers className="w-4 h-4 text-primary" />
-              <span>Category Revenue Share</span>
+            <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+              <Layers className="w-4 h-4 text-muted-foreground" />
+              <span>Category revenue share</span>
             </h3>
             <div className="space-y-3">
               {productMetrics.categorySales.map((c, idx) => {
@@ -1792,13 +1853,13 @@ export default function ReportsClient({
                 const percent = (c.revenue / totalRev) * 100;
                 return (
                   <div key={idx} className="space-y-1">
-                    <div className="flex justify-between text-xs font-semibold">
+                    <div className="flex justify-between text-xs font-medium">
                       <span>{c.categoryName}</span>
-                      <span className="font-mono">₹{c.revenue.toFixed(2)} ({percent.toFixed(1)}%)</span>
+                      <span className="font-mono tabular-nums">₹{c.revenue.toFixed(2)} ({percent.toFixed(1)}%)</span>
                     </div>
-                    <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
                       <div
-                        className="h-full bg-primary rounded-full transition-all"
+                        className="h-full bg-[#c59b27] rounded-full transition-all"
                         style={{ width: `${Math.min(100, Math.max(2, percent))}%` }}
                       />
                     </div>
@@ -1814,12 +1875,12 @@ export default function ReportsClient({
       {activeTab === 'hourly' && (
         <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-4">
           <div>
-            <h3 className="text-sm font-bold text-foreground flex items-center gap-1.5">
-              <BarChart3 className="w-4 h-4 text-primary" />
-              <span>Hourly Order Volume &amp; Peak Hour Distribution</span>
+            <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+              <BarChart3 className="w-4 h-4 text-muted-foreground" />
+              <span>Hourly order volume &amp; peak distribution</span>
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Analyzes incoming order volume throughout the day to detect peak kitchen rush periods
+              Incoming ticket volume by hour to identify kitchen rush periods
             </p>
           </div>
 
@@ -1839,20 +1900,20 @@ export default function ReportsClient({
                   }`}
                 >
                   <div className="flex items-center justify-between text-xs">
-                    <span className="font-bold font-mono text-foreground">{h.label}</span>
+                    <span className="font-semibold font-mono text-foreground">{h.label}</span>
                     {isPeak && (
-                      <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-[#c59b27] text-slate-950">
-                        Peak Rush 🔥
+                      <span className="px-1.5 py-0.2 rounded text-[10px] font-semibold bg-[#c59b27]/20 text-[#c59b27] border border-[#c59b27]/30">
+                        Peak rush
                       </span>
                     )}
                   </div>
 
                   <div className="mt-2 space-y-1">
-                    <div className="flex justify-between text-[11px] font-mono">
+                    <div className="flex justify-between text-[11px] font-mono tabular-nums">
                       <span className="text-muted-foreground">{h.orderCount} orders</span>
-                      <span className="font-bold text-foreground">₹{h.revenue.toFixed(2)}</span>
+                      <span className="font-semibold text-foreground">₹{h.revenue.toFixed(2)}</span>
                     </div>
-                    <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
                       <div
                         className={`h-full rounded-full transition-all ${
                           isPeak ? 'bg-[#c59b27]' : 'bg-primary'
@@ -1872,37 +1933,41 @@ export default function ReportsClient({
       {activeTab === 'payments' && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-2">
-            <div className="flex items-center justify-between text-xs font-bold text-muted-foreground uppercase">
-              <span className="flex items-center gap-1.5"><Banknote className="w-4 h-4 text-emerald-600" /> Cash Tendered</span>
-              <span>{paymentMetrics.cashPercent.toFixed(1)}%</span>
+            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+              <span className="flex items-center gap-1.5"><Banknote className="w-4 h-4 text-emerald-600" /> Cash collections</span>
+              <span className="font-mono tabular-nums font-semibold text-foreground">{paymentMetrics.cashPercent.toFixed(1)}%</span>
             </div>
-            <div className="text-2xl font-bold font-mono text-emerald-600 dark:text-emerald-400">
-              ₹{paymentMetrics.cashTotal.toFixed(2)}
+            <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
+              ₹{paymentMetrics.totalCashCollected.toFixed(2)}
             </div>
-            <span className="text-[11px] text-muted-foreground block">Direct cash payments received</span>
+            <span className="text-xs text-muted-foreground block">
+              Direct cash ₹{paymentMetrics.cashTotal.toFixed(2)} + Split cash ₹{paymentMetrics.splitCash.toFixed(2)}
+            </span>
           </div>
 
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-2">
-            <div className="flex items-center justify-between text-xs font-bold text-muted-foreground uppercase">
-              <span className="flex items-center gap-1.5"><QrCode className="w-4 h-4 text-blue-600" /> UPI QR Payments</span>
-              <span>{paymentMetrics.upiPercent.toFixed(1)}%</span>
+            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+              <span className="flex items-center gap-1.5"><QrCode className="w-4 h-4 text-blue-600" /> Digital &amp; UPI</span>
+              <span className="font-mono tabular-nums font-semibold text-foreground">{paymentMetrics.upiPercent.toFixed(1)}%</span>
             </div>
-            <div className="text-2xl font-bold font-mono text-blue-600 dark:text-blue-400">
-              ₹{paymentMetrics.upiTotal.toFixed(2)}
+            <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
+              ₹{paymentMetrics.totalUpiCollected.toFixed(2)}
             </div>
-            <span className="text-[11px] text-muted-foreground block">Digital UPI QR collections</span>
+            <span className="text-xs text-muted-foreground block">
+              Direct UPI ₹{paymentMetrics.upiTotal.toFixed(2)} + Split UPI ₹{paymentMetrics.splitUpi.toFixed(2)}
+            </span>
           </div>
 
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-2">
-            <div className="flex items-center justify-between text-xs font-bold text-muted-foreground uppercase">
-              <span className="flex items-center gap-1.5"><CreditCard className="w-4 h-4 text-purple-600" /> Split Tender</span>
-              <span>{paymentMetrics.splitPercent.toFixed(1)}%</span>
+            <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
+              <span className="flex items-center gap-1.5"><CreditCard className="w-4 h-4 text-purple-600" /> Card &amp; POS</span>
+              <span className="font-mono tabular-nums font-semibold text-foreground">{paymentMetrics.cardPercent.toFixed(1)}%</span>
             </div>
-            <div className="text-2xl font-bold font-mono text-purple-600 dark:text-purple-400">
-              ₹{paymentMetrics.splitTotal.toFixed(2)}
+            <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
+              ₹{paymentMetrics.totalCardCollected.toFixed(2)}
             </div>
-            <span className="text-[11px] text-muted-foreground block">
-              Cash: ₹{paymentMetrics.splitCash.toFixed(2)} • UPI: ₹{paymentMetrics.splitUpi.toFixed(2)}
+            <span className="text-xs text-muted-foreground block">
+              Direct card ₹{paymentMetrics.cardTotal.toFixed(2)} + Split card ₹{paymentMetrics.splitCard.toFixed(2)}
             </span>
           </div>
         </div>
@@ -1911,28 +1976,28 @@ export default function ReportsClient({
       {/* TAB 6: CANCELLATIONS REPORT */}
       {activeTab === 'cancellations' && (
         <div className="space-y-3">
-          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-between">
+          <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <XCircle className="w-4 h-4 text-rose-600" />
-              <span className="font-bold text-xs text-rose-800 dark:text-rose-200">
-                Cancelled / Voided Orders Log ({cancelledOrders.length})
+              <span className="font-semibold text-xs text-rose-800 dark:text-rose-200">
+                Cancelled / voided orders log ({cancelledOrders.length})
               </span>
             </div>
-            <span className="font-mono font-bold text-xs text-rose-700 dark:text-rose-300">
-              Total Voided Value: ₹{financialMetrics.totalCancelledValue.toFixed(2)}
+            <span className="font-mono tabular-nums font-semibold text-xs text-rose-700 dark:text-rose-300">
+              Total voided: ₹{financialMetrics.totalCancelledValue.toFixed(2)}
             </span>
           </div>
 
           <div className="border border-border rounded-xl bg-card overflow-hidden shadow-2xs">
             <table className="w-full text-left text-xs">
-              <thead className="bg-muted/60 text-[10px] uppercase font-bold text-muted-foreground border-b border-border">
+              <thead className="bg-muted/40 text-xs font-semibold text-muted-foreground border-b border-border">
                 <tr>
-                  <th className="py-2 px-3">Date/Time</th>
-                  <th className="py-2 px-3">Order ID</th>
-                  <th className="py-2 px-3">Table/Token</th>
-                  <th className="py-2 px-3">Server / Staff</th>
-                  <th className="py-2 px-4">Cancellation Reason</th>
-                  <th className="py-2 px-3 text-right">Voided Amount</th>
+                  <th className="py-2.5 px-3">Date / time</th>
+                  <th className="py-2.5 px-3">Order ID</th>
+                  <th className="py-2.5 px-3">Table / token</th>
+                  <th className="py-2.5 px-3">Server / staff</th>
+                  <th className="py-2.5 px-4">Cancellation reason</th>
+                  <th className="py-2.5 px-3 text-right">Voided amount</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
@@ -1945,16 +2010,16 @@ export default function ReportsClient({
                 ) : (
                   cancelledOrders.map((o: any) => (
                     <tr key={o.id} className="hover:bg-muted/20">
-                      <td className="py-2 px-3 font-mono text-[11px] text-muted-foreground">
+                      <td className="py-2.5 px-3 font-mono text-xs text-muted-foreground">
                         {new Date(o.cancelledAt || o.createdAt || Date.now()).toLocaleString()}
                       </td>
-                      <td className="py-2 px-3 font-mono font-bold text-foreground">{o.id}</td>
-                      <td className="py-2 px-3 font-mono">{o.tokenNumber ? `#${o.tokenNumber}` : o.tableNumber || '—'}</td>
-                      <td className="py-2 px-3">{o.waiterName || 'Staff'}</td>
-                      <td className="py-2 px-4 text-rose-600 dark:text-rose-400 font-medium">
+                      <td className="py-2.5 px-3 font-mono font-medium text-foreground">{o.id}</td>
+                      <td className="py-2.5 px-3 font-mono">{o.tokenNumber ? `#${o.tokenNumber}` : o.tableNumber || '—'}</td>
+                      <td className="py-2.5 px-3">{o.waiterName || 'Staff'}</td>
+                      <td className="py-2.5 px-4 text-rose-600 dark:text-rose-400 font-medium">
                         {o.cancelReason || 'Cancelled by staff'}
                       </td>
-                      <td className="py-2 px-3 text-right font-mono font-bold text-foreground">
+                      <td className="py-2.5 px-3 text-right font-mono tabular-nums font-semibold text-foreground">
                         ₹{Number(o.totalAmount || 0).toFixed(2)}
                       </td>
                     </tr>
@@ -1969,11 +2034,11 @@ export default function ReportsClient({
       {/* SHIFT CLOSE CONFIRMATION MODAL */}
       {isShiftCloseConfirmOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl max-w-md w-full p-5 shadow-2xl space-y-4">
+          <div className="bg-card border border-border rounded-xl max-w-md w-full p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-border">
-              <h3 className="font-bold text-sm text-foreground flex items-center gap-2">
-                <Lock className="w-4 h-4 text-red-600" />
-                <span>Confirm Shift Close &amp; Z-Report Archive</span>
+              <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
+                <Lock className="w-4 h-4 text-rose-600" />
+                <span>Confirm shift close &amp; Z-Report archive</span>
               </h3>
               <button
                 type="button"
@@ -1991,34 +2056,34 @@ export default function ReportsClient({
 
               {runningOrders.length > 0 && (
                 <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-amber-800 dark:text-amber-300">
-                  <span className="font-bold block">⚠️ Warning: {runningOrders.length} active order(s) remain open.</span>
+                  <span className="font-semibold block">Notice: {runningOrders.length} active ticket(s) remain open</span>
                   <span className="text-[11px]">These tables will carry over to the next shift until settled.</span>
                 </div>
               )}
 
-              <div className="p-3 rounded-xl bg-muted/30 border border-border space-y-1.5">
+              <div className="p-3 rounded-lg bg-muted/20 border border-border space-y-1.5">
                 <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Date Key:</span>
-                  <span className="font-mono font-bold text-foreground">{todayKey}</span>
+                  <span className="text-muted-foreground">Business date:</span>
+                  <span className="font-mono font-semibold text-foreground">{todayKey}</span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Total Net Sales:</span>
-                  <span className="font-mono font-bold text-primary">₹{financialMetrics.netSales.toFixed(2)}</span>
+                  <span className="text-muted-foreground">Total net sales:</span>
+                  <span className="font-mono tabular-nums font-semibold text-foreground">₹{financialMetrics.netSales.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Expected Cash in Till:</span>
-                  <span className="font-mono font-bold text-foreground">₹{expectedCashInDrawer.toFixed(2)}</span>
+                  <span className="text-muted-foreground">Expected in drawer:</span>
+                  <span className="font-mono tabular-nums font-semibold text-foreground">₹{expectedCashInDrawer.toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between items-center">
-                  <span className="text-muted-foreground">Actual Counted Cash:</span>
-                  <span className="font-mono font-bold text-foreground">₹{countedCashNum.toFixed(2)}</span>
+                  <span className="text-muted-foreground">Actual counted cash:</span>
+                  <span className="font-mono tabular-nums font-semibold text-foreground">₹{countedCashNum.toFixed(2)}</span>
                 </div>
-                <div className="flex justify-between items-center pt-1 border-t border-border/60">
-                  <span className="font-bold text-foreground">Cash Discrepancy:</span>
-                  <span className={`font-mono font-bold ${
-                    cashVariance === 0 ? 'text-emerald-600' : cashVariance < 0 ? 'text-rose-600' : 'text-amber-600'
+                <div className="flex justify-between items-center pt-1.5 border-t border-border">
+                  <span className="font-medium text-foreground">Cash variance:</span>
+                  <span className={`font-mono tabular-nums font-semibold ${
+                    cashVariance === 0 ? 'text-emerald-600 dark:text-emerald-400' : cashVariance < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'
                   }`}>
-                    {cashVariance === 0 ? '₹0.00 (Balanced)' : cashVariance < 0 ? `-₹${Math.abs(cashVariance).toFixed(2)} (Short)` : `+₹${cashVariance.toFixed(2)} (Over)`}
+                    {cashVariance === 0 ? '₹0.00 (Balanced)' : cashVariance < 0 ? `-₹${Math.abs(cashVariance).toFixed(2)} (Shortage)` : `+₹${cashVariance.toFixed(2)} (Overage)`}
                   </span>
                 </div>
               </div>
@@ -2028,7 +2093,7 @@ export default function ReportsClient({
               <button
                 type="button"
                 onClick={() => setIsShiftCloseConfirmOpen(false)}
-                className="px-3 py-1.5 rounded-lg border border-border hover:bg-muted text-xs font-semibold cursor-pointer"
+                className="h-8 px-3 rounded-lg border border-border hover:bg-muted text-xs font-medium cursor-pointer"
               >
                 Cancel
               </button>
@@ -2036,9 +2101,9 @@ export default function ReportsClient({
                 type="button"
                 onClick={handleConfirmCloseShift}
                 disabled={isClosingShift}
-                className="px-4 py-1.5 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-bold shadow-2xs transition-all disabled:opacity-50 cursor-pointer"
+                className="h-8 px-4 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
               >
-                {isClosingShift ? 'Closing Shift...' : 'Yes, Close Shift & Archive'}
+                {isClosingShift ? 'Closing Shift...' : 'Close Shift & Archive'}
               </button>
             </div>
           </div>
