@@ -3380,7 +3380,7 @@
       "autoPrintKot": true,
       "autoPrintTandoor": false,
       "autoPrintFrontDesk": false,
-      "autoBillDelayMinutes": 0,
+      "autoBillDelayMinutes": 30,
       "frontDeskPrintMode": "bill_only",
       "kitchenPrinterName": "",
       "tandoorPrinterName": "",

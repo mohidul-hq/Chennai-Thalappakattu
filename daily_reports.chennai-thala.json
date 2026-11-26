@@ -1,4 +1,29 @@
 {
   "lastResetBusinessDate": "2026-11-26",
-  "reports": []
+  "reports": [
+    {
+      "dateKey": "2026-11-26",
+      "formattedDate": "26 Nov 2026",
+      "closedAt": 1795677532534,
+      "isAutoClosed": false,
+      "totalOrders": 1,
+      "dineInOrders": 3,
+      "takeawayOrders": 3,
+      "completedOrders": 1,
+      "cancelledOrders": 0,
+      "totalRevenue": 360,
+      "cashRevenue": 0,
+      "upiRevenue": 360,
+      "cardRevenue": 0,
+      "totalDiscount": 0,
+      "totalTax": 17.14,
+      "itemsSold": [
+        {
+          "name": "Chicken Dum Biryani",
+          "quantity": 2,
+          "totalAmount": 360
+        }
+      ]
+    }
+  ]
 }
