@@ -1,8 +1,26 @@
 import fs from 'fs/promises';
+import fsSync from 'fs';
 import path from 'path';
 import { Db } from 'mongodb';
 import { getMongoDb } from './mongodb';
 import { ensureMongoIndexes } from './indexes';
+
+function getOutletMigrationFilePath(baseName: string, outletId: string): string {
+  if (outletId && outletId !== 'shifa-hotel') {
+    const candidates = [
+      `${baseName}.${outletId}.json`,
+      `${baseName}.${outletId.toLowerCase()}.json`,
+      `${baseName}.${outletId.replace(/[^a-zA-Z0-9_-]/g, '_')}.json`,
+      `${baseName}.Chennai-Thalappakattu.json`,
+      `${baseName}.chennai-thala.json`,
+    ];
+    for (const cand of candidates) {
+      const p = path.join(process.cwd(), cand);
+      if (fsSync.existsSync(p)) return p;
+    }
+  }
+  return path.join(process.cwd(), `${baseName}.json`);
+}
 
 export async function runAutoMigration(outletId: string = 'shifa-hotel'): Promise<{
   migrated: boolean;
@@ -67,7 +85,7 @@ export async function runAutoMigration(outletId: string = 'shifa-hotel'): Promis
 
   // 2. Migrate data.json (categories, items, settings)
   try {
-    const dataJsonPath = path.join(process.cwd(), 'data.json');
+    const dataJsonPath = getOutletMigrationFilePath('data', outletId);
     const rawData = await fs.readFile(dataJsonPath, 'utf-8');
     const parsedData = JSON.parse(rawData);
 
@@ -120,7 +138,7 @@ export async function runAutoMigration(outletId: string = 'shifa-hotel'): Promis
 
   // 3. Migrate active orders from orders.json
   try {
-    const ordersJsonPath = path.join(process.cwd(), 'orders.json');
+    const ordersJsonPath = getOutletMigrationFilePath('orders', outletId);
     const rawOrders = await fs.readFile(ordersJsonPath, 'utf-8');
     const parsedOrders = JSON.parse(rawOrders);
 
@@ -139,7 +157,7 @@ export async function runAutoMigration(outletId: string = 'shifa-hotel'): Promis
 
   // 4. Migrate history orders from orders_history.json
   try {
-    const historyJsonPath = path.join(process.cwd(), 'orders_history.json');
+    const historyJsonPath = getOutletMigrationFilePath('orders_history', outletId);
     const rawHistory = await fs.readFile(historyJsonPath, 'utf-8');
     const parsedHistory = JSON.parse(rawHistory);
 
@@ -158,7 +176,7 @@ export async function runAutoMigration(outletId: string = 'shifa-hotel'): Promis
 
   // 5. Migrate daily reports from daily_reports.json
   try {
-    const reportsJsonPath = path.join(process.cwd(), 'daily_reports.json');
+    const reportsJsonPath = getOutletMigrationFilePath('daily_reports', outletId);
     const rawReports = await fs.readFile(reportsJsonPath, 'utf-8');
     const parsedReports = JSON.parse(rawReports);
 

@@ -3952,7 +3952,7 @@ export default function POSClient({
                     }
                   >
                     <span>
-                      Parcel: {isFreeParcel ? 'Free ' : (packingFeeEnabled ? `+₹${packingCharge.toFixed(2)}` : 'Waived')}
+                      Parcel: {isFreeParcel ? 'Free (≤ ₹500)' : (packingFeeEnabled ? `+₹${packingCharge.toFixed(2)} (5%)` : 'Waived')}
                     </span>
                   </button>
                 );
