@@ -824,11 +824,10 @@ export default function ReportsClient({
               key={preset.id}
               type="button"
               onClick={() => handleRangeChange(preset.id as any)}
-              className={`h-7 px-2.5 rounded-md text-xs transition-colors cursor-pointer ${
-                dateRange === preset.id
-                  ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-xs'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-muted/60 font-medium'
-              }`}
+              className={`h-7 px-2.5 rounded-md text-xs transition-colors cursor-pointer ${dateRange === preset.id
+                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/60 font-medium'
+                }`}
             >
               {preset.label}
             </button>
@@ -836,11 +835,10 @@ export default function ReportsClient({
           <button
             type="button"
             onClick={() => setDateRange('custom')}
-            className={`h-7 px-2.5 rounded-md text-xs transition-colors cursor-pointer ${
-              dateRange === 'custom'
-                ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-xs'
-                : 'text-muted-foreground hover:text-foreground hover:bg-muted/60 font-medium'
-            }`}
+            className={`h-7 px-2.5 rounded-md text-xs transition-colors cursor-pointer ${dateRange === 'custom'
+              ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-xs'
+              : 'text-muted-foreground hover:text-foreground hover:bg-muted/60 font-medium'
+              }`}
           >
             Custom Range
           </button>
@@ -901,11 +899,10 @@ export default function ReportsClient({
         <button
           type="button"
           onClick={() => handleTabChange('summary')}
-          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
-            activeTab === 'summary'
-              ? 'border-[#c59b27] text-foreground font-semibold'
-              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
-          }`}
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${activeTab === 'summary'
+            ? 'border-[#c59b27] text-foreground font-semibold'
+            : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
+            }`}
         >
           <TrendingUp className="w-3.5 h-3.5 text-muted-foreground" />
           <span>Executive summary</span>
@@ -913,11 +910,10 @@ export default function ReportsClient({
         <button
           type="button"
           onClick={() => handleTabChange('zreport')}
-          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
-            activeTab === 'zreport'
-              ? 'border-[#c59b27] text-foreground font-semibold'
-              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
-          }`}
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${activeTab === 'zreport'
+            ? 'border-[#c59b27] text-foreground font-semibold'
+            : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
+            }`}
         >
           <FileText className="w-3.5 h-3.5 text-[#c59b27]" />
           <span>Z-Report &amp; Shift Close</span>
@@ -930,11 +926,10 @@ export default function ReportsClient({
         <button
           type="button"
           onClick={() => handleTabChange('detailed')}
-          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
-            activeTab === 'detailed'
-              ? 'border-[#c59b27] text-foreground font-semibold'
-              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
-          }`}
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${activeTab === 'detailed'
+            ? 'border-[#c59b27] text-foreground font-semibold'
+            : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
+            }`}
         >
           <Receipt className="w-3.5 h-3.5 text-muted-foreground" />
           <span>Detailed orders</span>
@@ -943,11 +938,10 @@ export default function ReportsClient({
         <button
           type="button"
           onClick={() => handleTabChange('products')}
-          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
-            activeTab === 'products'
-              ? 'border-[#c59b27] text-foreground font-semibold'
-              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
-          }`}
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${activeTab === 'products'
+            ? 'border-[#c59b27] text-foreground font-semibold'
+            : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
+            }`}
         >
           <UtensilsCrossed className="w-3.5 h-3.5 text-muted-foreground" />
           <span>Dish sales</span>
@@ -955,11 +949,10 @@ export default function ReportsClient({
         <button
           type="button"
           onClick={() => handleTabChange('hourly')}
-          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
-            activeTab === 'hourly'
-              ? 'border-[#c59b27] text-foreground font-semibold'
-              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
-          }`}
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${activeTab === 'hourly'
+            ? 'border-[#c59b27] text-foreground font-semibold'
+            : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
+            }`}
         >
           <Clock className="w-3.5 h-3.5 text-muted-foreground" />
           <span>Peak hours</span>
@@ -967,11 +960,10 @@ export default function ReportsClient({
         <button
           type="button"
           onClick={() => handleTabChange('payments')}
-          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
-            activeTab === 'payments'
-              ? 'border-[#c59b27] text-foreground font-semibold'
-              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
-          }`}
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${activeTab === 'payments'
+            ? 'border-[#c59b27] text-foreground font-semibold'
+            : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
+            }`}
         >
           <Banknote className="w-3.5 h-3.5 text-muted-foreground" />
           <span>Payment tender</span>
@@ -979,11 +971,10 @@ export default function ReportsClient({
         <button
           type="button"
           onClick={() => handleTabChange('cancellations')}
-          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${
-            activeTab === 'cancellations'
-              ? 'border-[#c59b27] text-foreground font-semibold'
-              : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
-          }`}
+          className={`h-9 px-3 text-xs flex items-center gap-1.5 transition-colors border-b-2 cursor-pointer shrink-0 ${activeTab === 'cancellations'
+            ? 'border-[#c59b27] text-foreground font-semibold'
+            : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
+            }`}
         >
           <XCircle className="w-3.5 h-3.5 text-rose-500" />
           <span>Cancellations</span>
@@ -1111,13 +1102,12 @@ export default function ReportsClient({
           {/* TOAST / ACTION NOTIFICATION */}
           {toastNotification && (
             <div
-              className={`p-3 rounded-xl border flex items-center justify-between text-xs font-bold animate-in fade-in slide-in-from-top-2 ${
-                toastNotification.type === 'success'
-                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
-                  : toastNotification.type === 'error'
-                    ? 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-200'
-                    : 'bg-primary/10 border-primary/30 text-primary'
-              }`}
+              className={`p-3 rounded-xl border flex items-center justify-between text-xs font-bold animate-in fade-in slide-in-from-top-2 ${toastNotification.type === 'success'
+                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-800 dark:text-emerald-300'
+                : toastNotification.type === 'error'
+                  ? 'bg-rose-500/10 border-rose-500/30 text-rose-800 dark:text-rose-200'
+                  : 'bg-primary/10 border-primary/30 text-primary'
+                }`}
             >
               <div className="flex items-center gap-2">
                 {toastNotification.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
@@ -1246,13 +1236,12 @@ export default function ReportsClient({
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <span className="text-xs text-muted-foreground">Status:</span>
-                <span className={`px-2 py-0.5 rounded text-xs font-mono font-medium ${
-                  cashVariance === 0
-                    ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
-                    : cashVariance < 0
-                      ? 'bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300'
-                      : 'bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300'
-                }`}>
+                <span className={`px-2 py-0.5 rounded text-xs font-mono font-medium ${cashVariance === 0
+                  ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
+                  : cashVariance < 0
+                    ? 'bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300'
+                    : 'bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300'
+                  }`}>
                   {cashVariance === 0 ? 'Balanced' : cashVariance < 0 ? `-₹${Math.abs(cashVariance).toFixed(2)} Short` : `+₹${cashVariance.toFixed(2)} Over`}
                 </span>
               </div>
@@ -1366,13 +1355,12 @@ export default function ReportsClient({
             </div>
 
             {/* REAL-TIME DISCREPANCY BANNER */}
-            <div className={`p-3 rounded-xl border flex items-center justify-between text-xs font-medium ${
-              cashVariance === 0
-                ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-800 dark:text-emerald-300'
-                : cashVariance < 0
-                  ? 'bg-rose-500/10 border-rose-500/20 text-rose-800 dark:text-rose-300'
-                  : 'bg-amber-500/10 border-amber-500/20 text-amber-800 dark:text-amber-300'
-            }`}>
+            <div className={`p-3 rounded-xl border flex items-center justify-between text-xs font-medium ${cashVariance === 0
+              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-800 dark:text-emerald-300'
+              : cashVariance < 0
+                ? 'bg-rose-500/10 border-rose-500/20 text-rose-800 dark:text-rose-300'
+                : 'bg-amber-500/10 border-amber-500/20 text-amber-800 dark:text-amber-300'
+              }`}>
               <div className="flex items-center gap-2">
                 {cashVariance === 0 ? (
                   <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
@@ -1459,11 +1447,10 @@ export default function ReportsClient({
                       key={p}
                       type="button"
                       onClick={() => handleZPeriodChange(p)}
-                      className={`h-7 px-2.5 rounded-md font-medium cursor-pointer transition-colors ${
-                        zPeriod === p
-                          ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-xs'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
+                      className={`h-7 px-2.5 rounded-md font-medium cursor-pointer transition-colors ${zPeriod === p
+                        ? 'bg-slate-900 text-white dark:bg-slate-100 dark:text-slate-900 font-semibold shadow-xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                        }`}
                     >
                       {p === '7days' ? '7 Days' : p === '30days' ? '30 Days' : p === '90days' ? '90 Days' : 'All Data'}
                     </button>
@@ -1544,11 +1531,10 @@ export default function ReportsClient({
                               </span>
                             </td>
                             <td className="py-2.5 px-3">
-                              <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${
-                                rep.isAutoClosed
-                                  ? 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30'
-                                  : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
-                              }`}>
+                              <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${rep.isAutoClosed
+                                ? 'bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/30'
+                                : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30'
+                                }`}>
                                 {rep.isAutoClosed ? 'Auto Shift Close' : 'Manager Closed'}
                               </span>
                             </td>
@@ -1566,13 +1552,12 @@ export default function ReportsClient({
                             </td>
                             <td className="py-2.5 px-3 text-center">
                               {cd ? (
-                                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${
-                                  cd.variance === 0
-                                    ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
-                                    : cd.variance < 0
-                                      ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                                      : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
-                                }`}>
+                                <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-bold ${cd.variance === 0
+                                  ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'
+                                  : cd.variance < 0
+                                    ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300'
+                                    : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'
+                                  }`}>
                                   {cd.variance === 0 ? '✓ Balanced' : cd.variance < 0 ? `-₹${Math.abs(cd.variance).toFixed(2)} Short` : `+₹${cd.variance.toFixed(2)} Over`}
                                 </span>
                               ) : (
@@ -1750,13 +1735,12 @@ export default function ReportsClient({
                             </td>
                             <td className="py-2 px-2 font-bold">
                               <span
-                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${
-                                  o.status === 'Completed'
-                                    ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
-                                    : o.status === 'Cancelled'
+                                className={`px-1.5 py-0.5 rounded text-[10px] font-mono ${o.status === 'Completed'
+                                  ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300'
+                                  : o.status === 'Cancelled'
                                     ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300'
                                     : 'bg-amber-500/15 text-amber-700 dark:text-amber-300'
-                                }`}
+                                  }`}
                               >
                                 {o.status}
                               </span>
@@ -1891,13 +1875,12 @@ export default function ReportsClient({
               return (
                 <div
                   key={h.hour}
-                  className={`p-3 rounded-xl border flex flex-col justify-between transition-all ${
-                    isPeak
-                      ? 'border-[#c59b27]/60 bg-[#c59b27]/10'
-                      : h.orderCount > 0
+                  className={`p-3 rounded-xl border flex flex-col justify-between transition-all ${isPeak
+                    ? 'border-[#c59b27]/60 bg-[#c59b27]/10'
+                    : h.orderCount > 0
                       ? 'border-border bg-card'
                       : 'border-border/40 bg-muted/20 opacity-60'
-                  }`}
+                    }`}
                 >
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-semibold font-mono text-foreground">{h.label}</span>
@@ -1915,9 +1898,8 @@ export default function ReportsClient({
                     </div>
                     <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
                       <div
-                        className={`h-full rounded-full transition-all ${
-                          isPeak ? 'bg-[#c59b27]' : 'bg-primary'
-                        }`}
+                        className={`h-full rounded-full transition-all ${isPeak ? 'bg-[#c59b27]' : 'bg-primary'
+                          }`}
                         style={{ width: `${Math.min(100, Math.max(h.orderCount > 0 ? 5 : 0, pct))}%` }}
                       />
                     </div>
@@ -2080,9 +2062,8 @@ export default function ReportsClient({
                 </div>
                 <div className="flex justify-between items-center pt-1.5 border-t border-border">
                   <span className="font-medium text-foreground">Cash variance:</span>
-                  <span className={`font-mono tabular-nums font-semibold ${
-                    cashVariance === 0 ? 'text-emerald-600 dark:text-emerald-400' : cashVariance < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'
-                  }`}>
+                  <span className={`font-mono tabular-nums font-semibold ${cashVariance === 0 ? 'text-emerald-600 dark:text-emerald-400' : cashVariance < 0 ? 'text-rose-600 dark:text-rose-400' : 'text-amber-600 dark:text-amber-400'
+                    }`}>
                     {cashVariance === 0 ? '₹0.00 (Balanced)' : cashVariance < 0 ? `-₹${Math.abs(cashVariance).toFixed(2)} (Shortage)` : `+₹${cashVariance.toFixed(2)} (Overage)`}
                   </span>
                 </div>
