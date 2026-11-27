@@ -1728,33 +1728,56 @@ export default function POSClient({
     playAudioFeedback('add');
   };
 
-  // URL search params sync (from Floor Manager / Table jump)
+  // URL search params sync (from Floor Manager / Table jump / Reopen to Cart)
   const searchParams = useSearchParams();
   const urlTable = searchParams?.get('table');
   const urlOrderId = searchParams?.get('orderId');
   const urlIsNew = searchParams?.get('isNew') === 'true';
   const urlGuestName = searchParams?.get('guestName');
+  const isReopened = searchParams?.get('reopened') === 'true';
   const hasProcessedUrlRef = useRef(false);
 
   useEffect(() => {
-    if (hasProcessedUrlRef.current || !urlTable) return;
-    const cleanT = normalizeTableNumber(urlTable);
-    if (!cleanT) return;
+    if (hasProcessedUrlRef.current) return;
+    if (!urlTable && !urlOrderId) return;
 
-    if (urlIsNew) {
-      hasProcessedUrlRef.current = true;
-      handleStartNewClientOnTable(cleanT, urlGuestName || undefined);
-    } else if (urlOrderId && liveOrders.length > 0) {
-      const targetOrder = liveOrders.find((o: any) => o.id === urlOrderId);
-      if (targetOrder) {
-        hasProcessedUrlRef.current = true;
-        handleLoadClientOrder(targetOrder);
+    const processOrderLoad = async () => {
+      let ordersList = liveOrders;
+      if (urlOrderId) {
+        let targetOrder = ordersList.find((o: any) => o?.id === urlOrderId || o?.id === `ORD-${urlOrderId}`);
+        if (!targetOrder) {
+          try {
+            const fresh = await getOrders();
+            setLiveOrders(fresh);
+            ordersList = fresh;
+            targetOrder = fresh.find((o: any) => o?.id === urlOrderId || o?.id === `ORD-${urlOrderId}`);
+          } catch { }
+        }
+        if (targetOrder) {
+          hasProcessedUrlRef.current = true;
+          handleLoadClientOrder(targetOrder);
+          if (isReopened) {
+            setSuccessToast(`Order #${targetOrder.invoiceNo || targetOrder.id} reopened into cart for editing.`);
+            setTimeout(() => setSuccessToast(''), 3500);
+          }
+          return;
+        }
       }
-    } else if (liveOrders.length > 0) {
-      hasProcessedUrlRef.current = true;
-      handleSelectTable(cleanT);
-    }
-  }, [urlTable, urlOrderId, urlIsNew, urlGuestName, liveOrders]);
+
+      if (urlTable) {
+        const cleanT = normalizeTableNumber(urlTable);
+        if (!cleanT) return;
+        hasProcessedUrlRef.current = true;
+        if (urlIsNew) {
+          handleStartNewClientOnTable(cleanT, urlGuestName || undefined);
+        } else {
+          handleSelectTable(cleanT);
+        }
+      }
+    };
+
+    processOrderLoad();
+  }, [urlTable, urlOrderId, urlIsNew, urlGuestName, isReopened, liveOrders]);
 
   const handleClearClientInPOS = (order: any) => {
     const label = order.customerName ? `${order.customerName} (Order: ${order.id})` : `Order ${order.id}`;
@@ -1790,7 +1813,10 @@ export default function POSClient({
   ) => {
     setIsSubmitting(true);
     try {
-      // 1. P0 IMMEDIATE PRINT DISPATCH: Send bill to printer immediately without awaiting database roundtrips
+      let anyPrintFailed = false;
+      let printErrMsg = '';
+
+      // 1. P0 IMMEDIATE LOCAL PRINT DISPATCH (<50ms): Dispatch to local printer
       if (shouldPrint) {
         const restaurantDetails = {
           name: settings?.restaurantName || 'Hotel',
@@ -1813,31 +1839,74 @@ export default function POSClient({
             isSettled: true,
             settledAt: Date.now(),
           };
-          markBillAsPrinted(o.id);
-          recordOrderPrint(o.id, 'bill').catch(() => { });
-          PrinterService.printCustomerBill(optimisticBillOrder, restaurantDetails, false, {
-            ...settings?.printer,
-            windowsPrinterName: frontDeskPrinter,
-          }).catch((err) => console.error('Immediate modal print error:', err));
+          try {
+            const pRes = await PrinterService.printCustomerBill(optimisticBillOrder, restaurantDetails, false, {
+              ...settings?.printer,
+              windowsPrinterName: frontDeskPrinter,
+            });
+            if (pRes?.success) {
+              markBillAsPrinted(o.id);
+              recordOrderPrint(o.id, 'bill').catch(() => { });
+            } else {
+              anyPrintFailed = true;
+              printErrMsg = pRes?.message || 'Front desk printer offline or out of paper';
+            }
+          } catch (pErr: any) {
+            anyPrintFailed = true;
+            printErrMsg = pErr?.message || 'Printer hardware error';
+          }
         }
       }
 
-      if (orderIds.length === 1) {
-        const res: any = await clearClientOrder(orderIds[0], selectedMode, splitData);
-        if (!res.success) throw new Error(res.error || 'Failed to settle order');
-      } else {
-        const res: any = await settleMultipleOrders(orderIds, selectedMode, splitData);
-        if (!res.success) throw new Error(res.error || 'Failed to settle table orders');
+      // 2. LOGICAL STATUS COUPLING:
+      // If print was requested but failed -> Mark as Pending (status: 'New', isSettled: false, paymentMode: 'Pending')
+      // If print completed (or print not requested) -> Mark as Paid (status: 'Completed', isSettled: true)
+      const isPaid = shouldPrint ? !anyPrintFailed : true;
+
+      if (!isPaid) {
+        // Warning: printer failed to print bill
+        setLiveOrders((prev) =>
+          prev.map((o) =>
+            orderIds.includes(o.id)
+              ? {
+                  ...o,
+                  status: 'New',
+                  isSettled: false,
+                  settledAt: undefined,
+                  paymentMode: 'Pending',
+                }
+              : o
+          )
+        );
+        setSuccessToast(`⚠️ Bill could not be printed (${printErrMsg || 'Printer error'}). Order marked as Pending!`);
+        setTimeout(() => setSuccessToast(''), 5000);
+        return;
       }
+
+      // 3. 0ms INSTANT OPTIMISTIC REACT STATE UPDATE:
+      // Instantly mark orders as settled in React state. activeOrdersByTable recalculates in 0ms,
+      // and TableSeatingModal & POS table bar immediately flip to GREEN!
+      setLiveOrders((prev) =>
+        prev.map((o) =>
+          orderIds.includes(o.id)
+            ? {
+                ...o,
+                status: 'Completed',
+                isSettled: true,
+                settledAt: Date.now(),
+                paymentMode: selectedMode,
+                splitPayment: splitData,
+              }
+            : o
+        )
+      );
 
       playAudioFeedback('settle');
       clearCart();
-      const fresh = await getOrders();
-      setLiveOrders(fresh);
 
-      // Check if table still has remaining clients
+      // Check if table still has remaining seated clients
       const cleanT = normalizeTableNumber(tableNumber);
-      const remaining = fresh.filter((o: any) =>
+      const remaining = liveOrders.filter((o: any) =>
         isOrderActiveAndUnsettled(o) &&
         !orderIds.includes(o.id) &&
         normalizeTableNumber(o.tableNumber) === cleanT
@@ -1846,9 +1915,40 @@ export default function POSClient({
         handleLoadClientOrder(remaining[0]);
         setSuccessToast(`Settled! Switched to remaining client (${remaining[0].customerName || 'Client'}) on Table ${tableNumber}.`);
       } else {
-        setSuccessToast(`Table ${tableNumber} is now vacant!`);
+        setSuccessToast(`Bill printed! Table ${tableNumber} is now vacant.`);
       }
       setTimeout(() => setSuccessToast(''), 4000);
+
+      try {
+        if ('BroadcastChannel' in window) {
+          const bc = new BroadcastChannel('hotel_pos_auto_print');
+          bc.postMessage({
+            type: 'ORDER_SETTLED',
+            orderId: orderIds[0],
+            orderIds,
+          });
+          bc.close();
+        }
+      } catch { }
+
+      // 4. ASYNCHRONOUS BACKGROUND SERVER SYNC & LOCALDB CLEANUP:
+      // Runs completely in background without blocking the cashier
+      (async () => {
+        try {
+          if (orderIds.length === 1) {
+            await clearClientOrder(orderIds[0], selectedMode, splitData);
+          } else {
+            await settleMultipleOrders(orderIds, selectedMode, splitData);
+          }
+          // Server confirmed success: free / prune settled records from IndexedDB LocalDB
+          for (const oid of orderIds) {
+            await OfflineStorage.removeOfflineOrder(oid);
+          }
+        } catch (serverErr) {
+          console.warn('Background modal settlement sync failed:', serverErr);
+        }
+        getOrders().then(setLiveOrders).catch(() => { });
+      })();
     } finally {
       setIsSubmitting(false);
     }
@@ -2270,69 +2370,113 @@ export default function POSClient({
       const batchKey = addonKotBatch ? `${placedOrder.id}_b${batchNum}` : `${placedOrder.id}_initial`;
 
       // =========================================================================
-      // P0 REQUIREMENT: IMMEDIATE PRINT DISPATCH (<50ms)
-      // Dispatches immediately to local printer without waiting for server response
+      // P0 REQUIREMENT: IMMEDIATE PRINT DISPATCH (<50ms) & LOGICAL STATUS COUPLING
+      // Dispatches immediately to local printer without waiting for remote server
       // =========================================================================
-      (async () => {
+      // 1. Dispatch KOT to Kitchen immediately if needed (never blocks cashier)
+      if (effectivePrintType === 'kot' || effectivePrintType === 'both') {
+        markKotBatchAsPrinted(placedOrder.id, batchNum);
         try {
-          if (effectivePrintType === 'kot' || effectivePrintType === 'both') {
-            markKotBatchAsPrinted(placedOrder.id, batchNum);
-            try {
-              const autoKotList = JSON.parse(localStorage.getItem('hotel_pos_auto_printed_kot_batches') || '[]');
-              if (!autoKotList.includes(batchKey)) {
-                autoKotList.push(batchKey);
-                localStorage.setItem('hotel_pos_auto_printed_kot_batches', JSON.stringify(autoKotList.slice(-200)));
-              }
-              localStorage.setItem(`hotel_pos_print_lock_kot_${batchKey}`, (Date.now() + 86400000).toString());
-            } catch { }
+          const autoKotList = JSON.parse(localStorage.getItem('hotel_pos_auto_printed_kot_batches') || '[]');
+          if (!autoKotList.includes(batchKey)) {
+            autoKotList.push(batchKey);
+            localStorage.setItem('hotel_pos_auto_printed_kot_batches', JSON.stringify(autoKotList.slice(-200)));
+          }
+          localStorage.setItem(`hotel_pos_print_lock_kot_${batchKey}`, (Date.now() + 86400000).toString());
+        } catch { }
 
-            await PrinterService.printKOT(kotData, false, {
+        PrinterService.printKOT(kotData, false, {
+          ...settings?.printer,
+          windowsPrinterName: kitchenPrinter,
+          openingOfferEnabled: isOfferActive,
+        }).then(() => {
+          recordOrderPrint(placedOrder.id, 'kot').catch(() => { });
+        }).catch((err) => console.error('Immediate KOT print error:', err));
+      }
+
+      // 2. Physical Bill Print Check: If customer bill was requested to settle, execute print and verify outcome
+      let billPrintSuccess = true;
+      let billPrintErrorMessage = '';
+
+      if (effectivePrintType === 'bill' || effectivePrintType === 'both') {
+        try {
+          let printResult: { success: boolean; message?: string };
+          if (effectivePrintType === 'both' && settings?.printer?.frontDeskPrintMode === 'kot_and_bill') {
+            printResult = await PrinterService.printKOTAndBill(kotData, placedOrder, restaurantDetails, {
               ...settings?.printer,
-              windowsPrinterName: kitchenPrinter,
+              windowsPrinterName: frontDeskPrinter,
               openingOfferEnabled: isOfferActive,
             });
-            recordOrderPrint(placedOrder.id, 'kot').catch(() => { });
+          } else {
+            printResult = await PrinterService.printCustomerBill(placedOrder, restaurantDetails, false, {
+              ...settings?.printer,
+              windowsPrinterName: frontDeskPrinter,
+            });
           }
-
-          if (effectivePrintType === 'bill' || effectivePrintType === 'both') {
+          billPrintSuccess = printResult?.success ?? false;
+          if (!billPrintSuccess) {
+            billPrintErrorMessage = printResult?.message || 'Front desk printer offline or out of paper';
+          } else {
             markBillAsPrinted(placedOrder.id, 1);
-            if (effectivePrintType === 'both' && settings?.printer?.frontDeskPrintMode === 'kot_and_bill') {
-              await PrinterService.printKOTAndBill(kotData, placedOrder, restaurantDetails, {
-                ...settings?.printer,
-                windowsPrinterName: frontDeskPrinter,
-                openingOfferEnabled: isOfferActive,
-              });
-            } else {
-              await PrinterService.printCustomerBill(placedOrder, restaurantDetails, false, {
-                ...settings?.printer,
-                windowsPrinterName: frontDeskPrinter,
-              });
-            }
             recordOrderPrint(placedOrder.id, 'bill').catch(() => { });
           }
-        } catch (printErr) {
-          console.error('Immediate local print error:', printErr);
+        } catch (printErr: any) {
+          billPrintSuccess = false;
+          billPrintErrorMessage = printErr?.message || 'Printer hardware error';
         }
-      })();
+      }
+
+      // 3. LOGICAL UPDATE:
+      // If bill print was requested but failed -> Mark as Pending (status: 'New', isSettled: false, paymentMode: 'Pending')
+      // If bill print completed (or no bill requested) -> Mark as Paid (status: 'Completed', isSettled: true)
+      const isSettlingAttempt = status === 'Completed';
+      const isMarkedPaid = isSettlingAttempt ? (effectivePrintType === 'none' || billPrintSuccess) : false;
+
+      placedOrder.isSettled = isMarkedPaid;
+      placedOrder.status = isMarkedPaid ? 'Completed' : (isSettlingAttempt ? 'New' : status);
+      placedOrder.paymentMode = isMarkedPaid ? selectedPayMode : (isSettlingAttempt ? 'Pending' : selectedPayMode);
+      placedOrder.settledAt = isMarkedPaid ? Date.now() : undefined;
+
+      orderPayload.isSettled = placedOrder.isSettled;
+      orderPayload.status = placedOrder.status;
+      orderPayload.paymentMode = placedOrder.paymentMode;
+      orderPayload.settledAt = placedOrder.settledAt;
+
+      // 4. INSTANT 0ms OPTIMISTIC REACT STATE UPDATE:
+      // Updates liveOrders in React state immediately so POS table buttons and TableSeatingModal turn GREEN in 0ms!
+      setLiveOrders((prevOrders) => {
+        const exists = prevOrders.some((o: any) => o.id === placedOrder.id);
+        if (exists) {
+          return prevOrders.map((o: any) => o.id === placedOrder.id ? { ...o, ...placedOrder } : o);
+        }
+        return [placedOrder, ...prevOrders];
+      });
 
       // Local UI feedback and state release happens immediately!
       playAudioFeedback('settle');
       setLastPlacedOrder(placedOrder);
 
       const invTag = placedOrder.invoiceNo ? ` [Inv #${placedOrder.invoiceNo}]` : '';
-      const toastMsg = effectivePrintType === 'both'
-        ? `Order ${placedOrder.id}${invTag} placed! Printing KOT & Bill...`
-        : `Order ${placedOrder.id}${invTag} placed successfully!`;
+      let toastMsg = '';
+      if (isSettlingAttempt && !billPrintSuccess) {
+        toastMsg = `⚠️ Bill could not be printed (${billPrintErrorMessage}). Order marked as Pending!`;
+      } else if (effectivePrintType === 'both') {
+        toastMsg = `Order ${placedOrder.id}${invTag} placed! Printing KOT & Bill...`;
+      } else if (isMarkedPaid) {
+        toastMsg = `Bill printed! Order ${placedOrder.id}${invTag} marked as Paid.`;
+      } else {
+        toastMsg = `Order ${placedOrder.id}${invTag} placed successfully!`;
+      }
 
       setSuccessToast(toastMsg);
-      setTimeout(() => setSuccessToast(''), 4000);
+      setTimeout(() => setSuccessToast(''), 4500);
 
       try {
         localStorage.setItem('hotel_pos_order_sync_timestamp', Date.now().toString());
         if ('BroadcastChannel' in window) {
           const bc = new BroadcastChannel('hotel_pos_auto_print');
           bc.postMessage({
-            type: status === 'Completed' ? 'ORDER_SETTLED' : 'ORDER_CREATED',
+            type: isMarkedPaid ? 'ORDER_SETTLED' : 'ORDER_CREATED',
             orderId: placedOrder.id,
             alreadyPrintedKot: effectivePrintType === 'kot' || effectivePrintType === 'both',
             batchNumber: batchNum,
@@ -2359,17 +2503,15 @@ export default function POSClient({
         getNextTakeawayTokenNumber().then((next: string) => {
           if (next) setTakeawayToken(next);
         }).catch(() => { });
-      } else if (status === 'Completed') {
-        const justSettledId = settlingOrderId;
+      } else if (isMarkedPaid) {
+        const justSettledId = settlingOrderId || placedOrder.id;
         setSettlingOrderId(null);
         setIsNewClientMode(false);
         clearCart();
         const cleanT = normalizeTableNumber(tableNumber);
         // Check if there are remaining seated clients on this table from current liveOrders
         const remainingOnT = liveOrders.filter((o: any) =>
-          !o.isSettled &&
-          o.status !== 'Cancelled' &&
-          !(o.status === 'Completed' && o.invoiceNo) &&
+          isOrderActiveAndUnsettled(o) &&
           o.id !== justSettledId &&
           normalizeTableNumber(o.tableNumber) === cleanT
         );
@@ -2381,7 +2523,7 @@ export default function POSClient({
           setSuccessToast(`Table ${tableNumber} is now fully vacant!`);
         }
       } else {
-        // Dine-In running order (KOT fired): order remains active on table
+        // Dine-In running order or pending print: order remains active on table
         if (placedOrder?.id) {
           setSettlingOrderId(placedOrder.id);
           setIsNewClientMode(false);
@@ -2412,7 +2554,7 @@ export default function POSClient({
         if (isNetworkOnline) {
           try {
             if (settlingOrderId) {
-              if (status === 'Completed') {
+              if (isMarkedPaid) {
                 const settleRes = await settleOrderPayment(settlingOrderId, selectedPayMode, splitData, placedOrder.invoiceNo, {
                   items: posItems,
                   subtotal,
@@ -2471,6 +2613,9 @@ export default function POSClient({
           };
           await OfflineStorage.saveOfflineOrder(offlineOrder as OfflineOrder);
           offlineSyncEngine.broadcastQueueChange();
+        } else {
+          // Server confirmed success: free / prune settled records from IndexedDB LocalDB
+          await OfflineStorage.removeOfflineOrder(placedOrder.id);
         }
 
         // Refresh live orders silently in background

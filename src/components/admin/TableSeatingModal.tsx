@@ -235,6 +235,7 @@ export default function TableSeatingModal({
           if (
             ev.data?.type === 'ORDER_CREATED' ||
             ev.data?.type === 'ORDER_UPDATED' ||
+            ev.data?.type === 'ORDER_SETTLED' ||
             ev.data?.type === 'FORCE_REFRESH'
           ) {
             if (onRefreshOrders) {
