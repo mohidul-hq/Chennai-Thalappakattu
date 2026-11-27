@@ -1646,6 +1646,7 @@ async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
   boundedOrders.forEach((o) => {
     if (o?.id) ordersById.set(o.id, o);
   });
+  cachedReportsStore = null;
   ordersMemoryCache = {
     orders: boundedOrders,
     ordersById,
@@ -4273,6 +4274,11 @@ export async function getHistoricalZReports(options?: GetZReportsOptions): Promi
     days = 365;
   } else if (typeof options?.days === 'number' && options.days > 0) {
     days = options.days;
+  }
+
+  if (options?.forceRefresh) {
+    cachedReportsStore = null;
+    ordersMemoryCache = null;
   }
 
   const store = await getDailyReportsStore(true);

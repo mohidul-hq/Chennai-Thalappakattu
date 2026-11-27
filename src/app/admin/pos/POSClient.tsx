@@ -2388,10 +2388,11 @@ export default function POSClient({
       setTimeout(() => setSuccessToast(''), 4000);
 
       try {
+        localStorage.setItem('hotel_pos_order_sync_timestamp', Date.now().toString());
         if ('BroadcastChannel' in window) {
           const bc = new BroadcastChannel('hotel_pos_auto_print');
           bc.postMessage({
-            type: 'ORDER_CREATED',
+            type: status === 'Completed' ? 'ORDER_SETTLED' : 'ORDER_CREATED',
             orderId: placedOrder.id,
             alreadyPrintedKot: effectivePrintType === 'kot' || effectivePrintType === 'both',
             batchNumber: batchNum,
