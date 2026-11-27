@@ -4405,6 +4405,7 @@ export async function getHistoricalZReports(options?: GetZReportsOptions): Promi
     return meaningfulReports;
   }
   return meaningfulReports.slice(0, days);
+  return meaningfulReports.slice(0, days);
 }
 
 /**
