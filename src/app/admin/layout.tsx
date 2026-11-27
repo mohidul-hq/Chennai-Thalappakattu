@@ -142,16 +142,27 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
 
     updateBadge();
-    const interval = setInterval(updateBadge, 5000);
+    const interval = setInterval(updateBadge, 20000);
     const handleVisibility = () => {
       if (!document.hidden) updateBadge();
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        bc = new BroadcastChannel('hotel_pos_auto_print');
+        bc.onmessage = () => {
+          updateBadge();
+        };
+      }
+    } catch {}
+
     return () => {
       unsub();
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
+      if (bc) bc.close();
     };
   }, [isLoginPage]);
 

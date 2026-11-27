@@ -159,9 +159,30 @@ export default function AdminDashboardClient({
   useEffect(() => {
     fetchFreshData(false);
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       fetchFreshData(false);
-    }, 5000);
-    return () => clearInterval(interval);
+    }, 20000);
+
+    const handleVisibility = () => {
+      if (!document.hidden) fetchFreshData(false);
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        bc = new BroadcastChannel('hotel_pos_auto_print');
+        bc.onmessage = () => {
+          fetchFreshData(false);
+        };
+      }
+    } catch {}
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (bc) bc.close();
+    };
   }, [fetchFreshData]);
 
   const [isTableQrOpen, setIsTableQrOpen] = useState(false);

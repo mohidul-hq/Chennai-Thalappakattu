@@ -13,12 +13,14 @@ async function ensureReady(outletId: string) {
 
   if (!migrationChecked) {
     migrationChecked = true;
-    try {
-      await ensureMongoIndexes(db);
-      await runAutoMigration(outletId);
-    } catch (err) {
+    // Run index initialization and auto-migration non-blockingly in the background
+    // so the initial cold-start query does not stall waiting for 17 indexes to build on MongoDB Atlas
+    Promise.all([
+      ensureMongoIndexes(db),
+      runAutoMigration(outletId),
+    ]).catch((err) => {
       console.warn('[Repository] Setup check warning:', (err as Error)?.message);
-    }
+    });
   }
 
   return db;

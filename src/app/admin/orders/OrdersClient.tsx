@@ -538,7 +538,7 @@ export default function OrdersClient({
     };
 
     checkOrdersAndAutoPrint();
-    const interval = setInterval(checkOrdersAndAutoPrint, 4000);
+    const interval = setInterval(checkOrdersAndAutoPrint, 8000);
 
     const handleVisibility = () => {
       if (!document.hidden) {
@@ -547,10 +547,21 @@ export default function OrdersClient({
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        bc = new BroadcastChannel('hotel_pos_auto_print');
+        bc.onmessage = () => {
+          checkOrdersAndAutoPrint();
+        };
+      }
+    } catch {}
+
     return () => {
       isMounted = false;
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
+      if (bc) bc.close();
     };
   }, []);
 

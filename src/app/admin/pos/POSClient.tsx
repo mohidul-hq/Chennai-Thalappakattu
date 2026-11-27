@@ -971,7 +971,10 @@ export default function POSClient({
     };
 
     fetchLive(true);
-    const interval = setInterval(() => fetchLive(false), 4000);
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      fetchLive(false);
+    }, 8000);
 
     let bc: BroadcastChannel | null = null;
     try {
@@ -1136,7 +1139,7 @@ export default function POSClient({
       }
     };
 
-    const interval = setInterval(checkCatalogFreshness, 20000);
+    const interval = setInterval(checkCatalogFreshness, 60000);
     window.addEventListener('focus', checkCatalogFreshness);
 
     // Instant cross-tab update broadcast
