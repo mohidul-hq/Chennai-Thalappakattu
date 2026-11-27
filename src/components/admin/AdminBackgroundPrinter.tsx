@@ -404,7 +404,7 @@ export default function AdminBackgroundPrinter() {
         const isFirstPoll = prevTimestamp === '0';
         const hasNewOrderOnServer = currentTimestamp !== prevTimestamp;
 
-        const isPeriodicSweep = isAnyAuto && pollCountRef.current % 5 === 0;
+        const isPeriodicSweep = isAnyAuto && pollCountRef.current % 25 === 0;
 
         if (isFirstPoll || hasNewOrderOnServer || autoPrintJustEnabled || forceSweep || isPeriodicSweep) {
           const freshOrders = await getOrders();

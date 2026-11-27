@@ -321,15 +321,21 @@ async function writeOutletFiles(baseName: string, dataStr: string): Promise<void
   const primaryPath = getOutletScopedFilePath(baseName);
   await atomicWriteFile(primaryPath, dataStr);
 
-  // If Chennai Thalappakattu outlet, sync both naming variants
+  // If Chennai Thalappakattu outlet, sync both naming variants in background without blocking mutex sequentially
   if (isChennaiThalaOutlet()) {
     const p1 = path.join(process.cwd(), `${baseName}.Chennai-Thalappakattu.json`);
     const p2 = path.join(process.cwd(), `${baseName}.chennai-thala.json`);
+    const extraSyncs: Promise<void>[] = [];
     if (primaryPath !== p1) {
-      await atomicWriteFile(p1, dataStr);
+      extraSyncs.push(atomicWriteFile(p1, dataStr));
     }
     if (primaryPath !== p2) {
-      await atomicWriteFile(p2, dataStr);
+      extraSyncs.push(atomicWriteFile(p2, dataStr));
+    }
+    if (extraSyncs.length > 0) {
+      Promise.all(extraSyncs).catch((err) => {
+        console.warn('[writeOutletFiles] Alias sync warning:', err?.message || err);
+      });
     }
   }
 }
@@ -562,15 +568,23 @@ async function getDbCore(outletId: string): Promise<any> {
   }
 }
 
-async function saveDb(data: any): Promise<void> {
+async function saveDb(data: any, changedSlice?: 'categories' | 'items' | 'settings'): Promise<void> {
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
     try {
-      await Promise.all([
-        data.categories ? saveMongoCategories(outletId, data.categories) : Promise.resolve(true),
-        data.items ? saveMongoItems(outletId, data.items) : Promise.resolve(true),
-        data.settings ? saveMongoSettings(outletId, data.settings) : Promise.resolve(true),
-      ]);
+      if (changedSlice === 'settings') {
+        if (data.settings) await saveMongoSettings(outletId, data.settings);
+      } else if (changedSlice === 'items') {
+        if (data.items) await saveMongoItems(outletId, data.items);
+      } else if (changedSlice === 'categories') {
+        if (data.categories) await saveMongoCategories(outletId, data.categories);
+      } else {
+        await Promise.all([
+          data.categories ? saveMongoCategories(outletId, data.categories) : Promise.resolve(true),
+          data.items ? saveMongoItems(outletId, data.items) : Promise.resolve(true),
+          data.settings ? saveMongoSettings(outletId, data.settings) : Promise.resolve(true),
+        ]);
+      }
     } catch (mongoErr) {
       console.warn('[MongoDB] saveDb error:', (mongoErr as Error)?.message);
     }
@@ -760,7 +774,7 @@ async function flushVisitorCount(): Promise<void> {
       const db = await getDb();
       if (!db.settings) db.settings = {};
       db.settings.visitors = (db.settings.visitors || 0) + countToAdd;
-      await saveDb(db);
+      await saveDb(db, 'settings');
     });
   } catch (err) {
     console.error('Error flushing visitor count:', err);
@@ -814,7 +828,7 @@ export async function addCategory(name: string) {
     const newId = numericIds.length > 0 ? Math.max(...numericIds) + 1 : 1;
     const newCat = { id: newId, name: String(name || '').trim(), status: 'Active' };
     db.categories.push(newCat);
-    await saveDb(db);
+    await saveDb(db, 'categories');
   });
   revalidatePath('/');
   revalidatePath('/menu');
@@ -834,7 +848,7 @@ export async function deleteCategory(id: number | string) {
         const isMatch = (hasValidNum && Number(c.id) === numId) || String(c.id) === String(id);
         return !isMatch;
       });
-      await saveDb(db);
+      await saveDb(db, 'categories');
     }
   });
   revalidatePath('/');
@@ -855,7 +869,7 @@ export async function updateCategory(id: number | string, data: any) {
         const isMatch = (hasValidNum && Number(c.id) === numId) || String(c.id) === String(id);
         return isMatch ? { ...c, ...data, id: c.id } : c;
       });
-      await saveDb(db);
+      await saveDb(db, 'categories');
     }
   });
   revalidatePath('/');
@@ -884,7 +898,7 @@ export async function reorderCategories(orderedIds: number[]) {
     }
 
     db.categories = sortedCategories;
-    await saveDb(db);
+    await saveDb(db, 'categories');
   });
   revalidatePath('/');
   revalidatePath('/menu');
@@ -932,7 +946,7 @@ export async function addItem(itemData: any) {
     const nextCode = itemData.code?.trim() || generateDishInitialsCode(itemData.name) || String(newId);
     const newItem = { id: newId, ...itemData, code: nextCode };
     db.items.push(newItem);
-    await saveDb(db);
+    await saveDb(db, 'items');
   });
   revalidatePath('/');
   revalidatePath('/menu');
@@ -971,7 +985,7 @@ export async function updateMenuItem(id: number | string, itemData: any) {
           });
         }
 
-        await saveDb(db);
+        await saveDb(db, 'items');
       }
     });
     revalidatePath('/');
@@ -996,7 +1010,7 @@ export async function deleteItem(id: number | string) {
         const isMatch = (hasValidNum && Number(i.id) === numId) || String(i.id) === String(id);
         return !isMatch;
       });
-      await saveDb(db);
+      await saveDb(db, 'items');
     }
   });
   revalidatePath('/');
@@ -1011,7 +1025,7 @@ export async function updateSettings(settingsData: any) {
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     db.settings = { ...db.settings, ...settingsData };
-    await saveDb(db);
+    await saveDb(db, 'settings');
   });
   revalidatePath('/');
   revalidatePath('/menu');
@@ -1060,7 +1074,7 @@ export async function toggleMaintenanceMode(password: string, status: boolean) {
   const db = await getDb();
   if (!db.settings) db.settings = {};
   db.settings.isMaintenanceMode = status;
-  await saveDb(db);
+  await saveDb(db, 'settings');
 
   revalidatePath('/');
   revalidatePath('/menu');
@@ -1285,14 +1299,14 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
   };
 
   const now = Date.now();
-  // High-traffic in-memory acceleration (TTL 1500ms):
+  // High-traffic in-memory acceleration (TTL 6000ms):
   // When multiple clients or polling loops fetch orders concurrently under heavy load,
-  // serve directly from memory cache if refreshed within 1.5 seconds.
+  // serve directly from memory cache if refreshed within 6 seconds.
   // Note: All state-changing actions (saveOrders, updateOrderStatus, placeOrder)
   // immediately update ordersMemoryCache, so writes are ALWAYS 100% real-time!
   if (
     ordersMemoryCache &&
-    now - ordersMemoryCache.mtimeMs < 1500 &&
+    now - ordersMemoryCache.mtimeMs < 6000 &&
     ordersMemoryCache.businessDateKey === currentBusinessDate &&
     ordersMemoryCache.isFiltered === filterCurrentDay
   ) {
@@ -1647,6 +1661,7 @@ async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
     if (o?.id) ordersById.set(o.id, o);
   });
   cachedReportsStore = null;
+  dailySummaryMemoryCache = null;
   ordersMemoryCache = {
     orders: boundedOrders,
     ordersById,
@@ -2268,7 +2283,7 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
           });
         }
       }
-      await saveOrders(orders);
+      await saveOrders(orders, [orders[index]]);
     } else if (isCancelled) {
       // Check if order exists in orders_history and update it there as well
       try {
@@ -2314,8 +2329,6 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
   revalidatePath('/admin/orders');
   revalidatePath('/admin/pos');
   revalidatePath('/order-status');
-  revalidatePath('/menu');
-  revalidatePath('/');
   return { success: true };
 }
 
@@ -2474,7 +2487,7 @@ export async function mergeTableOrders(
     primary.roundOff = 0;
     primary.totalAmount = mergedMenuTotalAfterDiscount;
 
-    await saveOrders(orders);
+    await saveOrders(orders, [primary, ...secondaries]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -2592,7 +2605,7 @@ export async function voidOrderItem(
     order.kotBatches = [...(order.kotBatches || []), voidKotBatch];
     order.pendingKotBatch = voidKotBatch;
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/orders');
@@ -2734,7 +2747,7 @@ export async function settleOrderPayment(
       order.invoiceNo = isCustomValid ? customInvoiceNo : await getNextInvoiceNumber();
     }
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -2893,7 +2906,7 @@ export async function updateRunningOrder(
       order.status = 'Preparing';
     }
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -2953,7 +2966,7 @@ export async function reopenOrderForEditing(orderId: string): Promise<ReopenOrde
     order.reopenedAt = Date.now();
     order.updatedAt = Date.now();
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -3010,7 +3023,7 @@ export async function transferTableOrder(
       }));
     }
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -3068,7 +3081,7 @@ export async function updateOrderCustomerInfo(
     }
     order.updatedAt = Date.now();
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -3134,7 +3147,8 @@ export async function settleMultipleOrders(
       return { success: false, error: 'No active unsettled orders found matching the provided IDs.' };
     }
 
-    await saveOrders(orders);
+    const changedOrders = orders.filter((o) => settledIds.includes(o.id));
+    await saveOrders(orders, changedOrders.length > 0 ? changedOrders : undefined);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -3203,7 +3217,8 @@ export async function clearTableOrders(
     }
 
     if (clearedOrderIds.length > 0) {
-      await saveOrders(orders);
+      const changedOrders = orders.filter((o) => clearedOrderIds.includes(o.id));
+      await saveOrders(orders, changedOrders.length > 0 ? changedOrders : undefined);
       revalidatePath('/admin');
       revalidatePath('/admin/pos');
       revalidatePath('/admin/orders');
@@ -3261,7 +3276,7 @@ export async function clearClientOrder(
       order.invoiceNo = await getNextInvoiceNumber();
     }
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -3382,7 +3397,8 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
     }
 
     if (ordersModified) {
-      await saveOrders(orders);
+      const newlySynced = orders.filter((o) => syncedIds.includes(o.id));
+      await saveOrders(orders, newlySynced.length > 0 ? newlySynced : undefined);
       if (redis) {
         try {
           await redis.set(latestOrderTimeKey(), Date.now().toString());
@@ -3449,7 +3465,8 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
     }
 
     if (modified) {
-      await saveOrders(orders);
+      const updatedOrders = orders.filter((o) => syncedIds.includes(o.id));
+      await saveOrders(orders, updatedOrders.length > 0 ? updatedOrders : undefined);
     }
   });
 
@@ -3457,7 +3474,6 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
   revalidatePath('/admin/orders');
   revalidatePath('/admin/pos');
   revalidatePath('/order-status');
-  revalidatePath('/menu');
   return { success: true, syncedIds };
 }
 
@@ -4004,7 +4020,15 @@ export async function getNextTakeawayTokenNumber(): Promise<string> {
 
 const dailyReportsKey = () => `${getRedisPrefix()}:daily_reports`;
 let cachedReportsStore: { outletId: string; data: DailyReportsStore; timestamp: number } | null = null;
-const REPORTS_CACHE_TTL_MS = 5000; // 5-second in-memory cache to prevent disk contention
+const REPORTS_CACHE_TTL_MS = 30000; // 30-second in-memory cache to prevent repeated MongoDB queries
+
+let dailySummaryMemoryCache: {
+  outletId: string;
+  dateKey: string;
+  data: any;
+  timestamp: number;
+} | null = null;
+const DAILY_SUMMARY_CACHE_TTL_MS = 20000; // 20-second in-memory cache for instant dashboard polling
 
 export async function getDailyReportsStore(skipAdminCheck = false): Promise<DailyReportsStore> {
   if (!skipAdminCheck) {
@@ -4070,6 +4094,7 @@ export async function getDailyReportsStore(skipAdminCheck = false): Promise<Dail
 async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
   const outletId = getActiveOutletId();
   cachedReportsStore = { outletId, data: store, timestamp: Date.now() };
+  dailySummaryMemoryCache = null;
   if (isMongoConfigured()) {
     try {
       await saveMongoDailyReportsStore(outletId, store);
@@ -4448,8 +4473,19 @@ export async function syncAndVerifyAllReportsAction(): Promise<{
 
 export async function getDailySalesSummary(targetDateKey?: string): Promise<any> {
   await assertAdminSession();
-  await checkAndAutoResetShiftCore();
+  const outletId = getActiveOutletId();
   const dateKey = targetDateKey || getBusinessDateKey();
+
+  if (
+    dailySummaryMemoryCache &&
+    dailySummaryMemoryCache.outletId === outletId &&
+    dailySummaryMemoryCache.dateKey === dateKey &&
+    Date.now() - dailySummaryMemoryCache.timestamp < DAILY_SUMMARY_CACHE_TTL_MS
+  ) {
+    return dailySummaryMemoryCache.data;
+  }
+
+  await checkAndAutoResetShiftCore();
   const orders = await getOrdersInternal(true, false);
   const store = await getDailyReportsStore(true);
   const archivedToday = store.reports.find(r => r.dateKey === dateKey);
@@ -4467,7 +4503,7 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
   const yesterdayRevenue = yesterdayReport?.totalRevenue || 0;
   const yesterdayOrders = yesterdayReport?.totalOrders || 0;
 
-  return {
+  const result = {
     date: report.formattedDate,
     dateKey: report.dateKey,
     totalOrders: report.totalOrders,
@@ -4489,6 +4525,15 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
       amount: it.totalAmount,
     })),
   };
+
+  dailySummaryMemoryCache = {
+    outletId,
+    dateKey,
+    data: result,
+    timestamp: Date.now(),
+  };
+
+  return result;
 }
 
 export async function getInstalledWindowsPrinters(): Promise<string[]> {

@@ -159,9 +159,30 @@ export default function AdminDashboardClient({
   useEffect(() => {
     fetchFreshData(false);
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       fetchFreshData(false);
-    }, 5000);
-    return () => clearInterval(interval);
+    }, 20000);
+
+    const handleVisibility = () => {
+      if (!document.hidden) fetchFreshData(false);
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        bc = new BroadcastChannel('hotel_pos_auto_print');
+        bc.onmessage = () => {
+          fetchFreshData(false);
+        };
+      }
+    } catch {}
+
+    return () => {
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (bc) bc.close();
+    };
   }, [fetchFreshData]);
 
   const [isTableQrOpen, setIsTableQrOpen] = useState(false);
@@ -342,7 +363,11 @@ export default function AdminDashboardClient({
     const map = new Map<string, any[]>();
     (orders || []).forEach((o) => {
       const s = String(o?.status || '').toLowerCase().trim();
-      const isSettled = o?.isSettled === true || (s === 'completed' && (!o?.paymentMode || String(o?.paymentMode).toLowerCase() !== 'pending'));
+      const isSettled =
+        o?.isSettled === true ||
+        (s === 'completed' && (!o?.paymentMode || String(o?.paymentMode).toLowerCase() !== 'pending')) ||
+        s === 'paid' ||
+        String(o?.paymentStatus || '').toLowerCase() === 'paid';
       if (!isCancelledOrder(o) && !isSettled) {
         if (o?.orderType === 'Takeaway' || String(o?.orderType || '').toLowerCase() === 'takeaway') return;
         const t = normalizeTableNumber(o?.tableNumber);
