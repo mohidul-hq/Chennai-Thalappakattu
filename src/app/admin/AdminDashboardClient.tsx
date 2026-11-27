@@ -342,7 +342,11 @@ export default function AdminDashboardClient({
     const map = new Map<string, any[]>();
     (orders || []).forEach((o) => {
       const s = String(o?.status || '').toLowerCase().trim();
-      const isSettled = o?.isSettled === true || (s === 'completed' && (!o?.paymentMode || String(o?.paymentMode).toLowerCase() !== 'pending'));
+      const isSettled =
+        o?.isSettled === true ||
+        (s === 'completed' && (!o?.paymentMode || String(o?.paymentMode).toLowerCase() !== 'pending')) ||
+        s === 'paid' ||
+        String(o?.paymentStatus || '').toLowerCase() === 'paid';
       if (!isCancelledOrder(o) && !isSettled) {
         if (o?.orderType === 'Takeaway' || String(o?.orderType || '').toLowerCase() === 'takeaway') return;
         const t = normalizeTableNumber(o?.tableNumber);

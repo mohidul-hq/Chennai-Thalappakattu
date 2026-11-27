@@ -136,11 +136,11 @@ export default function TableSeatingModal({
     setTimeout(() => setToastMessage(''), 3500);
   };
 
-  const broadcastTableUpdate = () => {
+  const broadcastTableUpdate = (extraData?: any) => {
     try {
       if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
         const bc = new BroadcastChannel('hotel_pos_auto_print');
-        bc.postMessage({ type: 'FORCE_REFRESH' });
+        bc.postMessage(extraData || { type: 'FORCE_REFRESH' });
         bc.close();
       }
     } catch {}
@@ -272,15 +272,27 @@ export default function TableSeatingModal({
     return Array.from({ length: count }, (_, i) => (i + 1).toString());
   }, [count]);
 
+  const isSameOrder = (id1: any, id2: any): boolean => {
+    if (!id1 || !id2) return false;
+    const s1 = String(id1).trim();
+    const s2 = String(id2).trim();
+    if (s1 === s2) return true;
+    const clean1 = s1.replace(/^ord[-_:]*/i, '');
+    const clean2 = s2.replace(/^ord[-_:]*/i, '');
+    return clean1 === clean2;
+  };
+
   const isOrderActiveAndUnsettled = (o: any): boolean => {
     if (!o) return false;
     const s = String(o.status || '').toLowerCase().trim();
     if (s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt)) return false;
     if (o.isSettled === true) return false;
-    if (o.isSettled === false) return true;
     if (s === 'completed' && (!o.paymentMode || String(o.paymentMode).toLowerCase() !== 'pending')) {
       return false;
     }
+    if (s === 'paid') return false;
+    if (String(o.paymentStatus || '').toLowerCase() === 'paid') return false;
+    if (o.isSettled === false) return true;
     return true;
   };
 
@@ -513,7 +525,24 @@ export default function TableSeatingModal({
       if (!res.success) throw new Error(res.error || 'Failed to settle table orders');
       showToast(res.message || 'All table bills settled!');
     }
-    broadcastTableUpdate();
+
+    // Prune drafts from localStorage so POS never restores old items
+    try {
+      const saved = localStorage.getItem('hotel_pos_table_drafts');
+      if (saved) {
+        const draftsObj = JSON.parse(saved);
+        const cleanT = normalizeTableNumber(actionModalConfig?.tableNumber);
+        delete draftsObj[`T${cleanT}`];
+        delete draftsObj[cleanT];
+        localStorage.setItem('hotel_pos_table_drafts', JSON.stringify(draftsObj));
+      }
+    } catch { }
+
+    broadcastTableUpdate({
+      type: 'ORDER_SETTLED',
+      orderIds,
+      tableNumber: actionModalConfig?.tableNumber || '',
+    });
     onRefreshOrders?.();
   };
 

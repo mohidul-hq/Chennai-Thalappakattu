@@ -805,6 +805,15 @@ export default function POSClient({
   // Live occupied tables & order tracking
   const [liveOrders, setLiveOrders] = useState<any[]>([]);
   const [settlingOrderId, setSettlingOrderId] = useState<string | null>(null);
+  const settlingOrderIdRef = useRef<string | null>(null);
+  useEffect(() => {
+    settlingOrderIdRef.current = settlingOrderId;
+  }, [settlingOrderId]);
+
+  const tableNumberRef = useRef<string>(tableNumber);
+  useEffect(() => {
+    tableNumberRef.current = tableNumber;
+  }, [tableNumber]);
 
   // Calibrated Waiter/Staff List - reliably populates from settings, live orders, and local cache
   const configuredWaiters: string[] = useMemo(() => {
@@ -875,6 +884,31 @@ export default function POSClient({
     }
   };
 
+  const isSameOrder = (id1: any, id2: any): boolean => {
+    if (!id1 || !id2) return false;
+    const s1 = String(id1).trim();
+    const s2 = String(id2).trim();
+    if (s1 === s2) return true;
+    const clean1 = s1.replace(/^ord[-_:]*/i, '');
+    const clean2 = s2.replace(/^ord[-_:]*/i, '');
+    return clean1 === clean2;
+  };
+
+  // Helper to determine if an order keeps a table occupied until cashier settles
+  const isOrderActiveAndUnsettled = (o: any): boolean => {
+    if (!o) return false;
+    const s = String(o.status || '').toLowerCase().trim();
+    if (s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt)) return false;
+    if (o.isSettled === true) return false;
+    if (s === 'completed' && (!o.paymentMode || String(o.paymentMode).toLowerCase() !== 'pending')) {
+      return false;
+    }
+    if (s === 'paid') return false;
+    if (String(o.paymentStatus || '').toLowerCase() === 'paid') return false;
+    if (o.isSettled === false) return true;
+    return true;
+  };
+
   // Poll live active orders with timestamp check to avoid heavy unneeded queries
   const lastLiveTimestampRef = useRef<string>('0');
   useEffect(() => {
@@ -893,6 +927,42 @@ export default function POSClient({
           if (isMounted) {
             setLiveOrders(orders);
             lastLiveTimestampRef.current = currentTimestamp;
+
+            // Prune stale drafts whose orders have already been settled
+            let draftsPruned = false;
+            tableDraftsRef.current.forEach((draft, key) => {
+              if (draft.settlingOrderId) {
+                const stillActive = orders.some((o: any) =>
+                  isSameOrder(o.id, draft.settlingOrderId) && isOrderActiveAndUnsettled(o)
+                );
+                if (!stillActive) {
+                  tableDraftsRef.current.delete(key);
+                  draftsPruned = true;
+                }
+              }
+            });
+            if (draftsPruned) {
+              try {
+                const draftsObj: Record<string, any> = {};
+                tableDraftsRef.current.forEach((val, key) => {
+                  if (val.cart.length > 0) draftsObj[key] = val;
+                });
+                localStorage.setItem('hotel_pos_table_drafts', JSON.stringify(draftsObj));
+              } catch { }
+            }
+
+            // If the currently loaded order in POS was settled elsewhere, clear cart immediately
+            if (settlingOrderIdRef.current) {
+              const currentActive = orders.find((o: any) =>
+                isSameOrder(o.id, settlingOrderIdRef.current) && isOrderActiveAndUnsettled(o)
+              );
+              if (!currentActive) {
+                clearCart();
+                setSettlingOrderId(null);
+                setCustomerName('');
+                setCustomerPhone('');
+              }
+            }
           }
         }
       } catch {
@@ -908,9 +978,27 @@ export default function POSClient({
       if ('BroadcastChannel' in window) {
         bc = new BroadcastChannel('hotel_pos_auto_print');
         bc.onmessage = (event) => {
-          if (
+          if (event.data?.type === 'ORDER_SETTLED') {
+            const settledIds: string[] = event.data.orderIds || (event.data.orderId ? [event.data.orderId] : []);
+            const settledTable = event.data.tableNumber ? normalizeTableNumber(event.data.tableNumber) : null;
+            if (settledTable) {
+              tableDraftsRef.current.delete(`T${settledTable}`);
+              tableDraftsRef.current.delete(settledTable);
+            }
+            if (settlingOrderIdRef.current && settledIds.some(id => isSameOrder(id, settlingOrderIdRef.current))) {
+              clearCart();
+              setSettlingOrderId(null);
+              setCustomerName('');
+              setCustomerPhone('');
+            } else if (settledTable && normalizeTableNumber(tableNumberRef.current) === settledTable) {
+              clearCart();
+              setSettlingOrderId(null);
+              setCustomerName('');
+              setCustomerPhone('');
+            }
+            fetchLive(true);
+          } else if (
             event.data?.type === 'ORDER_CREATED' ||
-            event.data?.type === 'ORDER_SETTLED' ||
             event.data?.type === 'ORDER_UPDATED' ||
             event.data?.type === 'FORCE_REFRESH'
           ) {
@@ -936,19 +1024,6 @@ export default function POSClient({
       if (bc) bc.close();
     };
   }, []);
-
-  // Helper to determine if an order keeps a table occupied until cashier settles
-  const isOrderActiveAndUnsettled = (o: any): boolean => {
-    if (!o) return false;
-    const s = String(o.status || '').toLowerCase().trim();
-    if (s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt)) return false;
-    if (o.isSettled === true) return false;
-    if (o.isSettled === false) return true;
-    if (s === 'completed' && (!o.paymentMode || String(o.paymentMode).toLowerCase() !== 'pending')) {
-      return false;
-    }
-    return true;
-  };
 
   const normalizeTableNumber = (val: string | number | null | undefined): string => {
     return String(val || '')
@@ -1699,23 +1774,54 @@ export default function POSClient({
     setIsNewClientMode(false);
 
     // 2. Check if there is an in-progress local draft for target table
-    const targetDraft = tableDraftsRef.current.get(targetKey);
+    const targetDraft = tableDraftsRef.current.get(targetKey) || tableDraftsRef.current.get(cleanT || t);
+    const ordersOnT = activeOrdersByTable.get(cleanT) || [];
+
     if (targetDraft && targetDraft.cart.length > 0) {
-      setCart(targetDraft.cart);
-      setCustomerName(targetDraft.customerName);
-      setCustomerPhone(targetDraft.customerPhone);
-      setWaiterName(targetDraft.waiterName);
-      setSettlingOrderId(targetDraft.settlingOrderId);
-      setDiscountType(targetDraft.discountType);
-      setDiscountValue(targetDraft.discountValue);
-      setSuccessToast(`Restored Table ${targetKey} draft (${targetDraft.cart.length} items)`);
-      setTimeout(() => setSuccessToast(''), 1500);
-      playAudioFeedback('add');
-      return;
+      // If the draft was tied to an order that is now settled or cancelled, invalidate it!
+      if (targetDraft.settlingOrderId) {
+        const orderStillActive = ordersOnT.some((o: any) => isSameOrder(o.id, targetDraft.settlingOrderId));
+        if (!orderStillActive) {
+          // The order that this draft belonged to has ALREADY been settled!
+          tableDraftsRef.current.delete(targetKey);
+          tableDraftsRef.current.delete(cleanT || t);
+          try {
+            const draftsObj: Record<string, any> = {};
+            tableDraftsRef.current.forEach((val, key) => {
+              if (val.cart.length > 0) draftsObj[key] = val;
+            });
+            localStorage.setItem('hotel_pos_table_drafts', JSON.stringify(draftsObj));
+          } catch { }
+        } else {
+          setCart(targetDraft.cart);
+          setCustomerName(targetDraft.customerName);
+          setCustomerPhone(targetDraft.customerPhone);
+          setWaiterName(targetDraft.waiterName);
+          setSettlingOrderId(targetDraft.settlingOrderId);
+          setDiscountType(targetDraft.discountType);
+          setDiscountValue(targetDraft.discountValue);
+          setSuccessToast(`Restored Table ${targetKey} draft (${targetDraft.cart.length} items)`);
+          setTimeout(() => setSuccessToast(''), 1500);
+          playAudioFeedback('add');
+          return;
+        }
+      } else if (ordersOnT.length === 0) {
+        // Unplaced draft on an available table
+        setCart(targetDraft.cart);
+        setCustomerName(targetDraft.customerName);
+        setCustomerPhone(targetDraft.customerPhone);
+        setWaiterName(targetDraft.waiterName);
+        setSettlingOrderId(null);
+        setDiscountType(targetDraft.discountType);
+        setDiscountValue(targetDraft.discountValue);
+        setSuccessToast(`Restored Table ${targetKey} draft (${targetDraft.cart.length} items)`);
+        setTimeout(() => setSuccessToast(''), 1500);
+        playAudioFeedback('add');
+        return;
+      }
     }
 
-    // 3. If no local draft, check if server has an active unsettled order on this table
-    const ordersOnT = activeOrdersByTable.get(cleanT) || [];
+    // 3. If no valid local draft, check if server has an active unsettled order on this table
     if (ordersOnT.length >= 1) {
       handleLoadClientOrder(ordersOnT[0]);
       if (ordersOnT.length > 1) {
@@ -1754,21 +1860,25 @@ export default function POSClient({
     const processOrderLoad = async () => {
       let ordersList = liveOrders;
       if (urlOrderId) {
-        let targetOrder = ordersList.find((o: any) => o?.id === urlOrderId || o?.id === `ORD-${urlOrderId}`);
+        let targetOrder = ordersList.find((o: any) => isSameOrder(o?.id, urlOrderId));
         if (!targetOrder) {
           try {
             const fresh = await getOrders();
             setLiveOrders(fresh);
             ordersList = fresh;
-            targetOrder = fresh.find((o: any) => o?.id === urlOrderId || o?.id === `ORD-${urlOrderId}`);
+            targetOrder = fresh.find((o: any) => isSameOrder(o?.id, urlOrderId));
           } catch { }
         }
         if (targetOrder) {
           hasProcessedUrlRef.current = true;
-          handleLoadClientOrder(targetOrder);
-          if (isReopened) {
-            setSuccessToast(`Order #${targetOrder.invoiceNo || targetOrder.id} reopened into cart for editing.`);
-            setTimeout(() => setSuccessToast(''), 3500);
+          if (isReopened || isOrderActiveAndUnsettled(targetOrder)) {
+            handleLoadClientOrder(targetOrder);
+            if (isReopened) {
+              setSuccessToast(`Order #${targetOrder.invoiceNo || targetOrder.id} reopened into cart for editing.`);
+              setTimeout(() => setSuccessToast(''), 3500);
+            }
+          } else {
+            handleSelectTable(targetOrder.tableNumber || urlTable || '1');
           }
           return;
         }
@@ -1877,7 +1987,7 @@ export default function POSClient({
         // Warning: printer failed to print bill
         setLiveOrders((prev) =>
           prev.map((o) =>
-            orderIds.includes(o.id)
+            orderIds.some(id => isSameOrder(id, o.id))
               ? {
                   ...o,
                   status: 'New',
@@ -1898,7 +2008,7 @@ export default function POSClient({
       // and TableSeatingModal & POS table bar immediately flip to GREEN!
       setLiveOrders((prev) =>
         prev.map((o) =>
-          orderIds.includes(o.id)
+          orderIds.some(id => isSameOrder(id, o.id))
             ? {
                 ...o,
                 status: 'Completed',
@@ -1912,20 +2022,39 @@ export default function POSClient({
       );
 
       playAudioFeedback('settle');
-      clearCart();
 
-      // Check if table still has remaining seated clients
-      const cleanT = normalizeTableNumber(tableNumber);
-      const remaining = liveOrders.filter((o: any) =>
-        isOrderActiveAndUnsettled(o) &&
-        !orderIds.includes(o.id) &&
-        normalizeTableNumber(o.tableNumber) === cleanT
-      );
-      if (remaining.length > 0) {
-        handleLoadClientOrder(remaining[0]);
-        setSuccessToast(`Settled! Switched to remaining client (${remaining[0].customerName || 'Client'}) on Table ${tableNumber}.`);
+      const modalTableNum = actionModalConfig?.tableNumber || tableNumber;
+      const cleanModalT = normalizeTableNumber(modalTableNum);
+      const isCurrentTable = normalizeTableNumber(tableNumber) === cleanModalT;
+
+      // Always clear drafts for the settled table so old items can never reappear
+      tableDraftsRef.current.delete(`T${cleanModalT}`);
+      tableDraftsRef.current.delete(cleanModalT);
+      try {
+        const draftsObj: Record<string, any> = {};
+        tableDraftsRef.current.forEach((val, key) => {
+          if (val.cart.length > 0) draftsObj[key] = val;
+        });
+        localStorage.setItem('hotel_pos_table_drafts', JSON.stringify(draftsObj));
+      } catch { }
+
+      if (isCurrentTable) {
+        clearCart();
+        setSettlingOrderId(null);
+        // Check if table still has remaining seated clients
+        const remaining = liveOrders.filter((o: any) =>
+          isOrderActiveAndUnsettled(o) &&
+          !orderIds.some(id => isSameOrder(id, o.id)) &&
+          normalizeTableNumber(o.tableNumber) === cleanModalT
+        );
+        if (remaining.length > 0) {
+          handleLoadClientOrder(remaining[0]);
+          setSuccessToast(`Settled! Switched to remaining client (${remaining[0].customerName || 'Client'}) on Table ${modalTableNum}.`);
+        } else {
+          setSuccessToast(`Bill printed! Table ${modalTableNum} is now vacant.`);
+        }
       } else {
-        setSuccessToast(`Bill printed! Table ${tableNumber} is now vacant.`);
+        setSuccessToast(`Bill printed! Table ${modalTableNum} is settled.`);
       }
       setTimeout(() => setSuccessToast(''), 4000);
 
@@ -1936,6 +2065,7 @@ export default function POSClient({
             type: 'ORDER_SETTLED',
             orderId: orderIds[0],
             orderIds,
+            tableNumber: modalTableNum,
           });
           bc.close();
         }
@@ -2455,9 +2585,15 @@ export default function POSClient({
       // 4. INSTANT 0ms OPTIMISTIC REACT STATE UPDATE:
       // Updates liveOrders in React state immediately so POS table buttons and TableSeatingModal turn GREEN in 0ms!
       setLiveOrders((prevOrders) => {
-        const exists = prevOrders.some((o: any) => o.id === placedOrder.id);
+        const exists = prevOrders.some((o: any) =>
+          isSameOrder(o.id, placedOrder.id) || (settlingOrderId && isSameOrder(o.id, settlingOrderId))
+        );
         if (exists) {
-          return prevOrders.map((o: any) => o.id === placedOrder.id ? { ...o, ...placedOrder } : o);
+          return prevOrders.map((o: any) =>
+            isSameOrder(o.id, placedOrder.id) || (settlingOrderId && isSameOrder(o.id, settlingOrderId))
+              ? { ...o, ...placedOrder }
+              : o
+          );
         }
         return [placedOrder, ...prevOrders];
       });
@@ -2488,6 +2624,8 @@ export default function POSClient({
           bc.postMessage({
             type: isMarkedPaid ? 'ORDER_SETTLED' : 'ORDER_CREATED',
             orderId: placedOrder.id,
+            orderIds: [placedOrder.id, ...(settlingOrderId ? [settlingOrderId] : [])],
+            tableNumber: finalTableNumber,
             alreadyPrintedKot: effectivePrintType === 'kot' || effectivePrintType === 'both',
             batchNumber: batchNum,
           });
@@ -2496,8 +2634,11 @@ export default function POSClient({
       } catch { }
 
       // Clear table drafts so old cart items never leak or reappear
+      const cleanT = normalizeTableNumber(tableNumber);
       const currentDraftKey = getDraftKey(orderType, tableNumber);
       tableDraftsRef.current.delete(currentDraftKey);
+      tableDraftsRef.current.delete(`T${cleanT}`);
+      tableDraftsRef.current.delete(cleanT);
       try {
         const draftsObj: Record<string, any> = {};
         tableDraftsRef.current.forEach((val, key) => {
@@ -2518,11 +2659,12 @@ export default function POSClient({
         setSettlingOrderId(null);
         setIsNewClientMode(false);
         clearCart();
-        const cleanT = normalizeTableNumber(tableNumber);
         // Check if there are remaining seated clients on this table from current liveOrders
         const remainingOnT = liveOrders.filter((o: any) =>
           isOrderActiveAndUnsettled(o) &&
-          o.id !== justSettledId &&
+          !isSameOrder(o.id, justSettledId) &&
+          !isSameOrder(o.id, settlingOrderId) &&
+          !isSameOrder(o.id, placedOrder?.id) &&
           normalizeTableNumber(o.tableNumber) === cleanT
         );
 
@@ -5007,10 +5149,14 @@ export default function POSClient({
             if (isNew) {
               handleStartNewClientOnTable(cleanT, newName);
             } else if (orderId) {
-              const matched = liveOrders.find((o) => o.id === orderId);
+              const matched = liveOrders.find((o) => isSameOrder(o.id, orderId));
               if (matched) {
                 handleLoadClientOrder(matched);
+              } else {
+                handleSelectTable(cleanT);
               }
+            } else {
+              handleSelectTable(cleanT);
             }
           }}
         />
