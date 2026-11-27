@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useMemo } from 'react';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import {
   getLatestOrderTimestamp,
   updateOrderStatus,
@@ -11,6 +12,7 @@ import {
   getDailySalesSummary,
   recordOrderPrint,
   voidOrderItem,
+  reopenOrderForEditing,
 } from '@/app/actions';
 import {
   Bell,
@@ -46,6 +48,7 @@ import {
   Minimize2,
   LayoutGrid,
   Download,
+  RotateCcw,
 } from 'lucide-react';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import {
@@ -86,6 +89,7 @@ export default function OrdersClient({
   initialSettings?: any;
   initialDailySummary?: any;
 }) {
+  const router = useRouter();
   const [orders, setOrders] = useState<any[]>(initialOrders);
   const [dailySummary, setDailySummary] = useState<any>(initialDailySummary || null);
   const [showAllCompleted, setShowAllCompleted] = useState(false);
@@ -971,6 +975,24 @@ export default function OrdersClient({
     }
   };
 
+  // Reopen Settled / Takeaway Order back to POS Cart for editing or recalculating
+  const handleReopenToCart = async (order: any) => {
+    if (!order?.id) return;
+    try {
+      addToast('info', `Reopening order #${order.invoiceNo || order.id} to cart...`);
+      const res = await reopenOrderForEditing(order.id);
+      if (res?.success) {
+        addToast('success', res.message || 'Order reopened into active status!');
+        const targetTable = order.tableNumber ? `&table=${encodeURIComponent(order.tableNumber)}` : '';
+        router.push(`/admin/pos?orderId=${order.id}&reopened=true${targetTable}`);
+      } else {
+        addToast('error', res?.error || 'Failed to reopen order');
+      }
+    } catch (err: any) {
+      addToast('error', err?.message || 'Error reopening order');
+    }
+  };
+
   // Direct Test Receipt Print
   const handleTestPrint = async () => {
     addToast('info', 'Printing test ticket to thermal printer...');
@@ -1494,9 +1516,22 @@ export default function OrdersClient({
                 </button>
               )}
               {isCompleted && (
-                <div className="flex-1 flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-medium min-h-[42px]">
-                  <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                  <span className="truncate text-xs font-medium">Completed &bull; Served</span>
+                <div className="flex-1 flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-medium min-h-[42px] flex-1 min-w-[130px]">
+                    <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span className="truncate text-xs font-medium">Completed &bull; Served</span>
+                  </div>
+                  {(order.businessDateKey || getBusinessDateKey(order.createdAt || Date.now())) === currentBusinessDate && (
+                    <button
+                      type="button"
+                      onClick={() => handleReopenToCart(order)}
+                      className="px-3 py-2 border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs active:scale-95"
+                      title="Reopen order to POS cart to add items, modify bill, or re-settle"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      <span>Reopen to Cart</span>
+                    </button>
+                  )}
                 </div>
               )}
               {(isNew || isPrep) && (
@@ -2567,6 +2602,21 @@ export default function OrdersClient({
               </div>
 
               <div className="flex items-center gap-2">
+                {selectedOrderForDetail.status === 'Completed' &&
+                  (selectedOrderForDetail.businessDateKey || getBusinessDateKey(selectedOrderForDetail.createdAt || Date.now())) === currentBusinessDate && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      handleReopenToCart(selectedOrderForDetail);
+                      setSelectedOrderForDetail(null);
+                    }}
+                    className="px-3 py-1.5 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                    title="Reopen order to POS cart to add items, modify bill, or re-settle"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>Reopen to Cart</span>
+                  </button>
+                )}
                 {selectedOrderForDetail.status !== 'Cancelled' && (
                   <button
                     type="button"
