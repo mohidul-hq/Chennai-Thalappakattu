@@ -908,7 +908,12 @@ export default function POSClient({
       if ('BroadcastChannel' in window) {
         bc = new BroadcastChannel('hotel_pos_auto_print');
         bc.onmessage = (event) => {
-          if (event.data?.type === 'ORDER_CREATED') {
+          if (
+            event.data?.type === 'ORDER_CREATED' ||
+            event.data?.type === 'ORDER_SETTLED' ||
+            event.data?.type === 'ORDER_UPDATED' ||
+            event.data?.type === 'FORCE_REFRESH'
+          ) {
             fetchLive(true);
           }
         };
@@ -939,15 +944,18 @@ export default function POSClient({
     if (s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt)) return false;
     if (o.isSettled === true) return false;
     if (o.isSettled === false) return true;
-    // Backward-compat for legacy orders without explicit isSettled flag:
-    if (s === 'completed' && o.paymentMode && String(o.paymentMode).toLowerCase() !== 'pending' && o.invoiceNo) {
+    if (s === 'completed' && (!o.paymentMode || String(o.paymentMode).toLowerCase() !== 'pending')) {
       return false;
     }
     return true;
   };
 
   const normalizeTableNumber = (val: string | number | null | undefined): string => {
-    return String(val || '').toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
+    return String(val || '')
+      .toLowerCase()
+      .replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '')
+      .replace(/^0+(\d+)/, '$1')
+      .trim();
   };
 
   // Group all active unsettled orders by table number to detect multiple bills on same table
@@ -955,6 +963,7 @@ export default function POSClient({
     const map = new Map<string, any[]>();
     liveOrders.forEach((o) => {
       if (isOrderActiveAndUnsettled(o)) {
+        if (o.orderType === 'Takeaway' || String(o.orderType || '').toLowerCase() === 'takeaway') return;
         const t = normalizeTableNumber(o.tableNumber);
         if (t && !t.includes('takeaway')) {
           const list = map.get(t) || [];
@@ -3286,13 +3295,13 @@ export default function POSClient({
             type="button"
             onClick={() => setIsTableSeatingModalOpen(true)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer shadow-2xs ${totalOccupiedTablesCount > 0
-              ? 'bg-[#c59b27]/15 border-[#c59b27]/40 text-[#c59b27] dark:text-[#e0b73c] hover:bg-[#c59b27]/25'
+              ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/20'
               : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
               }`}
             title="Open Floor Plan Manager (Alt+M)"
           >
             <LayoutGrid className="w-3.5 h-3.5" />
-            <span className={`w-2 h-2 rounded-full ${totalOccupiedTablesCount > 0 ? 'bg-[#c59b27] animate-pulse' : 'bg-emerald-500'}`} />
+            <span className={`w-2 h-2 rounded-full ${totalOccupiedTablesCount > 0 ? 'bg-red-600 animate-pulse' : 'bg-emerald-500'}`} />
             <span>
               {totalOccupiedTablesCount > 0
                 ? `Floor Plan (${totalOccupiedTablesCount} Occupied)`
@@ -3858,12 +3867,12 @@ export default function POSClient({
                   return (
                     <span
                       className={`px-2.5 py-0.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border shadow-2xs shrink-0 select-none ${isOcc
-                        ? 'bg-[#c59b27]/15 border-[#c59b27]/40 text-[#c59b27] dark:text-[#e0b73c]'
+                        ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'
                         : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
                         }`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${isOcc ? 'bg-[#c59b27] animate-pulse' : 'bg-emerald-500'}`} />
-                      <span>{isOcc ? `Occ ${tableTotal}` : 'Ava'}</span>
+                      <span className={`w-1.5 h-1.5 rounded-full ${isOcc ? 'bg-red-600 animate-pulse' : 'bg-emerald-500'}`} />
+                      <span>{isOcc ? `Occ ₹${tableTotal}` : 'Available'}</span>
                     </span>
                   );
                 })()}
