@@ -49,6 +49,7 @@ const normalizeTableNumber = (val: string | number | null | undefined): string =
     .trim()
     .toLowerCase()
     .replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '')
+    .replace(/^0+(\d+)/, '$1')
     .trim();
 };
 
@@ -339,9 +340,12 @@ export default function AdminDashboardClient({
   // Active Occupied Tables Map
   const activeTablesMap = useMemo(() => {
     const map = new Map<string, any[]>();
-    orders.forEach((o) => {
-      if (!isCancelledOrder(o) && !o.isSettled && !(o.status === 'Completed' && o.invoiceNo)) {
-        const t = String(o.tableNumber || '').toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
+    (orders || []).forEach((o) => {
+      const s = String(o?.status || '').toLowerCase().trim();
+      const isSettled = o?.isSettled === true || (s === 'completed' && (!o?.paymentMode || String(o?.paymentMode).toLowerCase() !== 'pending'));
+      if (!isCancelledOrder(o) && !isSettled) {
+        if (o?.orderType === 'Takeaway' || String(o?.orderType || '').toLowerCase() === 'takeaway') return;
+        const t = normalizeTableNumber(o?.tableNumber);
         if (t && !t.includes('takeaway')) {
           const list = map.get(t) || [];
           list.push(o);
@@ -944,8 +948,8 @@ export default function AdminDashboardClient({
               <button
                 onClick={() => setTableStatusFilter('occupied')}
                 className={`px-2.5 py-1 rounded-lg font-medium transition-all cursor-pointer ${tableStatusFilter === 'occupied'
-                    ? 'bg-[#c59b27] text-slate-950 font-bold shadow-2xs'
-                    : 'text-amber-700 dark:text-[#c59b27] hover:text-[#c59b27]'
+                    ? 'bg-red-600 text-white font-bold shadow-2xs'
+                    : 'text-red-700 dark:text-red-400 hover:text-red-800'
                   }`}
               >
                 Occupied <span className="font-mono ml-0.5 text-[11px]">{totalOccupiedTables}</span>
@@ -983,12 +987,12 @@ export default function AdminDashboardClient({
                 onClick={() => setSelectedDashboardTable(clean)}
                 className={`p-2.5 rounded-xl border transition-all cursor-pointer flex flex-col justify-between select-none min-h-[66px] ${isSelected
                     ? isOcc
-                      ? 'bg-[#c59b27]/15 dark:bg-[#c59b27]/25 border-[#c59b27] ring-2 ring-[#c59b27] shadow-sm scale-[1.03]'
+                      ? 'bg-red-500/15 dark:bg-red-500/25 border-red-500 ring-2 ring-red-500 shadow-sm scale-[1.03]'
                       : isCln
                         ? 'bg-slate-100 dark:bg-slate-800 border-slate-500 ring-2 ring-slate-500 shadow-sm scale-[1.03]'
                         : 'bg-emerald-50 dark:bg-emerald-950/70 border-emerald-500 ring-2 ring-emerald-600 shadow-sm scale-[1.03]'
                     : isOcc
-                      ? 'bg-[#c59b27]/10 dark:bg-[#c59b27]/15 border-[#c59b27]/30 hover:border-[#c59b27]/60 hover:bg-[#c59b27]/20 text-amber-900 dark:text-[#e0b73c]'
+                      ? 'bg-red-500/10 dark:bg-red-500/15 border-red-500/30 hover:border-red-500/60 hover:bg-red-500/20 text-red-900 dark:text-red-300'
                       : isCln
                         ? 'bg-slate-100/70 dark:bg-slate-800/40 border-slate-300 dark:border-slate-700 hover:border-slate-400 text-slate-700 dark:text-slate-300'
                         : 'bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-900/60 hover:border-emerald-400 hover:bg-emerald-100/60 text-emerald-900 dark:text-emerald-200'
@@ -1000,7 +1004,7 @@ export default function AdminDashboardClient({
                   </span>
                   <span
                     className={`w-2 h-2 rounded-full shrink-0 ${isOcc
-                        ? 'bg-[#c59b27] animate-pulse'
+                        ? 'bg-red-600 animate-pulse'
                         : isCln
                           ? 'bg-slate-400'
                           : 'bg-emerald-500'
@@ -1011,7 +1015,7 @@ export default function AdminDashboardClient({
                 <div className="mt-1 flex items-center justify-between text-[10px]">
                   {isOcc ? (
                     <>
-                      <span className="font-mono font-bold text-[#c59b27]">
+                      <span className="font-mono font-bold text-red-600">
                         ₹{Math.round(tableTotal)}
                       </span>
                       <span className="text-muted-foreground truncate max-w-[50px]">
@@ -1038,7 +1042,7 @@ export default function AdminDashboardClient({
             <div className="flex items-center gap-3">
               <div
                 className={`w-12 h-12 rounded-xl flex items-center justify-center font-bold text-lg shadow-xs shrink-0 ${isSelectedOccupied
-                    ? 'bg-slate-900 text-[#c59b27] dark:bg-slate-800 border border-[#c59b27]/40 shadow-xs'
+                    ? 'bg-red-600 text-white shadow-xs'
                     : isSelectedCleaning
                       ? 'bg-slate-800 text-slate-300 dark:bg-slate-800 border border-slate-700 shadow-xs'
                       : 'bg-emerald-600 text-white shadow-emerald-500/20'
@@ -1054,7 +1058,7 @@ export default function AdminDashboardClient({
                   </h2>
                   <span
                     className={`px-2.5 py-0.5 rounded-full text-xs font-bold uppercase tracking-wider flex items-center gap-1.5 ${isSelectedOccupied
-                        ? 'bg-[#c59b27]/15 text-[#c59b27] dark:text-[#e0b73c] border border-[#c59b27]/30'
+                        ? 'bg-red-500/15 text-red-600 dark:text-red-400 border border-red-500/30'
                         : isSelectedCleaning
                           ? 'bg-slate-100 text-slate-700 dark:bg-slate-800/80 dark:text-slate-300 border border-slate-200 dark:border-slate-700'
                           : 'bg-emerald-100 text-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800'
@@ -1062,7 +1066,7 @@ export default function AdminDashboardClient({
                   >
                     <span
                       className={`w-2 h-2 rounded-full ${isSelectedOccupied
-                          ? 'bg-[#c59b27] animate-pulse'
+                          ? 'bg-red-600 animate-pulse'
                           : isSelectedCleaning
                             ? 'bg-slate-400'
                             : 'bg-emerald-500'

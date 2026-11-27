@@ -788,6 +788,7 @@ export default function POSClient({
 
   // Enter Key Quick Actions & Hold Indicator state (Short = Add, Double = KOT, Hold = Bill)
   const enterHoldTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const enterPressStartTimeRef = useRef<number>(0);
   const isLongPressTriggeredRef = useRef<boolean>(false);
   const lastEnterTapTimeRef = useRef<number>(0);
   const justAddedItemViaEnterRef = useRef<boolean>(false);
@@ -907,7 +908,12 @@ export default function POSClient({
       if ('BroadcastChannel' in window) {
         bc = new BroadcastChannel('hotel_pos_auto_print');
         bc.onmessage = (event) => {
-          if (event.data?.type === 'ORDER_CREATED') {
+          if (
+            event.data?.type === 'ORDER_CREATED' ||
+            event.data?.type === 'ORDER_SETTLED' ||
+            event.data?.type === 'ORDER_UPDATED' ||
+            event.data?.type === 'FORCE_REFRESH'
+          ) {
             fetchLive(true);
           }
         };
@@ -938,15 +944,18 @@ export default function POSClient({
     if (s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt)) return false;
     if (o.isSettled === true) return false;
     if (o.isSettled === false) return true;
-    // Backward-compat for legacy orders without explicit isSettled flag:
-    if (s === 'completed' && o.paymentMode && String(o.paymentMode).toLowerCase() !== 'pending' && o.invoiceNo) {
+    if (s === 'completed' && (!o.paymentMode || String(o.paymentMode).toLowerCase() !== 'pending')) {
       return false;
     }
     return true;
   };
 
   const normalizeTableNumber = (val: string | number | null | undefined): string => {
-    return String(val || '').toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
+    return String(val || '')
+      .toLowerCase()
+      .replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '')
+      .replace(/^0+(\d+)/, '$1')
+      .trim();
   };
 
   // Group all active unsettled orders by table number to detect multiple bills on same table
@@ -954,6 +963,7 @@ export default function POSClient({
     const map = new Map<string, any[]>();
     liveOrders.forEach((o) => {
       if (isOrderActiveAndUnsettled(o)) {
+        if (o.orderType === 'Takeaway' || String(o.orderType || '').toLowerCase() === 'takeaway') return;
         const t = normalizeTableNumber(o.tableNumber);
         if (t && !t.includes('takeaway')) {
           const list = map.get(t) || [];
@@ -2676,6 +2686,19 @@ export default function POSClient({
     }
   };
 
+  // Stable refs to prevent stale closure bugs in global keyboard event listeners
+  const handleSubmitOrderRef = useRef(handleSubmitOrder);
+  handleSubmitOrderRef.current = handleSubmitOrder;
+
+  const handleQuickCashSettleRef = useRef(handleQuickCashSettle);
+  handleQuickCashSettleRef.current = handleQuickCashSettle;
+
+  const isSubmittingRef = useRef(isSubmitting);
+  isSubmittingRef.current = isSubmitting;
+
+  const cartRef = useRef(cart);
+  cartRef.current = cart;
+
   // Comprehensive keyboard-only navigation for zero-mouse operations
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -2685,17 +2708,34 @@ export default function POSClient({
       const isTokenFocused = target === tokenInputRef.current;
 
       // 0a. Zero-Mouse Enter Actions (Two Short Enters for KOT, Long Enter for Bill):
-      // - Long Enter (Hold for 500ms): Settle Bill & Print Invoice
+      // - Long Enter (Hold for 380ms): Settle Bill & Print Invoice
       // - Two Short Enters (<450ms): Fire KOT to Kitchen
       if (e.key === 'Enter') {
-        const isOtherInput = isTyping && target !== searchInputRef.current;
+        const isTextarea = target?.tagName === 'TEXTAREA';
         const isSearchWithQuery = isSearchFocused && searchQuery.trim().length > 0;
 
-        if (!isOtherInput && !isSearchWithQuery && !isCustomItemModalOpen && !showShortcutsModal && !isTableSeatingModalOpen) {
-          if (cart.length > 0) {
+        if (!isTextarea && !isSearchWithQuery && !isCustomItemModalOpen && !showShortcutsModal && !isTableSeatingModalOpen) {
+          if (cartRef.current.length > 0) {
             e.preventDefault();
-            if (e.repeat) return; // Ignore continuous OS key repetition
 
+            // Continuous OS key repetition handler while holding Enter:
+            if (e.repeat) {
+              const elapsed = enterPressStartTimeRef.current > 0 ? (Date.now() - enterPressStartTimeRef.current) : 0;
+              if (elapsed >= 380 && !isLongPressTriggeredRef.current && !isSubmittingRef.current) {
+                if (enterHoldTimerRef.current) {
+                  clearTimeout(enterHoldTimerRef.current);
+                  enterHoldTimerRef.current = null;
+                }
+                isLongPressTriggeredRef.current = true;
+                setIsHoldingEnterForBill(false);
+                showEnterToast('Bill & Settle Triggered! (Hold Enter)', 'bill');
+                handleSubmitOrderRef.current('Completed', 'bill');
+              }
+              return;
+            }
+
+            // Fresh initial press (first keydown)
+            enterPressStartTimeRef.current = Date.now();
             isLongPressTriggeredRef.current = false;
             setIsHoldingEnterForBill(true);
 
@@ -2706,11 +2746,11 @@ export default function POSClient({
             enterHoldTimerRef.current = setTimeout(() => {
               isLongPressTriggeredRef.current = true;
               setIsHoldingEnterForBill(false);
-              if (!isSubmitting) {
+              if (!isSubmittingRef.current && cartRef.current.length > 0) {
                 showEnterToast('Bill & Settle Triggered! (Hold Enter)', 'bill');
-                handleSubmitOrder('Completed', 'bill');
+                handleSubmitOrderRef.current('Completed', 'bill');
               }
-            }, 500);
+            }, 380);
           } else if (!e.repeat) {
             e.preventDefault();
             showEnterToast('Cart is empty. Add dishes before printing Bill or KOT!', 'hint');
@@ -2833,8 +2873,8 @@ export default function POSClient({
       // 6. Settle Bill & Print Invoice (F9, F10)
       if (e.key === 'F9' || e.key === 'F10') {
         e.preventDefault();
-        if (cart.length > 0 && !isSubmitting) {
-          handleSubmitOrder('Completed', 'bill');
+        if (cartRef.current.length > 0 && !isSubmittingRef.current) {
+          handleSubmitOrderRef.current('Completed', 'bill');
         }
         return;
       }
@@ -2842,8 +2882,8 @@ export default function POSClient({
       // 7. Fire KOT to Kitchen (F6 or Alt+K)
       if (e.key === 'F6' || (e.altKey && (e.key === 'k' || e.key === 'K'))) {
         e.preventDefault();
-        if (cart.length > 0 && !isSubmitting) {
-          handleSubmitOrder('New', 'kot');
+        if (cartRef.current.length > 0 && !isSubmittingRef.current) {
+          handleSubmitOrderRef.current('New', 'kot');
         }
         return;
       }
@@ -2851,8 +2891,8 @@ export default function POSClient({
       // 8. Quick Cash Settle (Alt+Q)
       if (e.altKey && (e.key === 'q' || e.key === 'Q')) {
         e.preventDefault();
-        if (cart.length > 0 && !isSubmitting) {
-          handleQuickCashSettle();
+        if (cartRef.current.length > 0 && !isSubmittingRef.current) {
+          handleQuickCashSettleRef.current();
         }
         return;
       }
@@ -2912,16 +2952,25 @@ export default function POSClient({
         }
         setIsHoldingEnterForBill(false);
 
-        // If long press (Hold Enter for Bill) was triggered, clear flags and finish
-        if (isLongPressTriggeredRef.current) {
-          isLongPressTriggeredRef.current = false;
+        // If this Enter press was used to add an item from food search, do NOT count it towards KOT or Bill
+        if (justAddedItemViaEnterRef.current) {
+          justAddedItemViaEnterRef.current = false;
           lastEnterTapTimeRef.current = 0;
+          enterPressStartTimeRef.current = 0;
           return;
         }
 
-        // If this Enter press was used to add an item from food search, do NOT count it towards KOT
-        if (justAddedItemViaEnterRef.current) {
-          justAddedItemViaEnterRef.current = false;
+        const pressDuration = enterPressStartTimeRef.current > 0 ? (Date.now() - enterPressStartTimeRef.current) : 0;
+        enterPressStartTimeRef.current = 0;
+
+        // If long press was already triggered by timer/repeat OR held for >= 350ms, settle bill immediately
+        if (isLongPressTriggeredRef.current || pressDuration >= 350) {
+          if (!isLongPressTriggeredRef.current && !isSubmittingRef.current && cartRef.current.length > 0) {
+            isLongPressTriggeredRef.current = true;
+            showEnterToast('Bill & Settle Triggered! (Hold Enter)', 'bill');
+            handleSubmitOrderRef.current('Completed', 'bill');
+          }
+          isLongPressTriggeredRef.current = false;
           lastEnterTapTimeRef.current = 0;
           return;
         }
@@ -2937,8 +2986,8 @@ export default function POSClient({
           !isCustomItemModalOpen &&
           !showShortcutsModal &&
           !isTableSeatingModalOpen &&
-          cart.length > 0 &&
-          !isSubmitting
+          cartRef.current.length > 0 &&
+          !isSubmittingRef.current
         ) {
           const now = Date.now();
           const timeSinceLastTap = now - lastEnterTapTimeRef.current;
@@ -2947,7 +2996,7 @@ export default function POSClient({
             // Two short Enters detected! Fire KOT to Kitchen
             lastEnterTapTimeRef.current = 0;
             showEnterToast('KOT Fired to Kitchen! (Double Enter ↵ ↵)', 'kot');
-            handleSubmitOrder('New', 'kot');
+            handleSubmitOrderRef.current('New', 'kot');
           } else {
             // First short tap: Record timestamp and give a friendly hint
             lastEnterTapTimeRef.current = now;
@@ -3246,13 +3295,13 @@ export default function POSClient({
             type="button"
             onClick={() => setIsTableSeatingModalOpen(true)}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer shadow-2xs ${totalOccupiedTablesCount > 0
-              ? 'bg-[#c59b27]/15 border-[#c59b27]/40 text-[#c59b27] dark:text-[#e0b73c] hover:bg-[#c59b27]/25'
+              ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/20'
               : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
               }`}
             title="Open Floor Plan Manager (Alt+M)"
           >
             <LayoutGrid className="w-3.5 h-3.5" />
-            <span className={`w-2 h-2 rounded-full ${totalOccupiedTablesCount > 0 ? 'bg-[#c59b27] animate-pulse' : 'bg-emerald-500'}`} />
+            <span className={`w-2 h-2 rounded-full ${totalOccupiedTablesCount > 0 ? 'bg-red-600 animate-pulse' : 'bg-emerald-500'}`} />
             <span>
               {totalOccupiedTablesCount > 0
                 ? `Floor Plan (${totalOccupiedTablesCount} Occupied)`
@@ -3818,12 +3867,12 @@ export default function POSClient({
                   return (
                     <span
                       className={`px-2.5 py-0.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border shadow-2xs shrink-0 select-none ${isOcc
-                        ? 'bg-[#c59b27]/15 border-[#c59b27]/40 text-[#c59b27] dark:text-[#e0b73c]'
+                        ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400'
                         : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
                         }`}
                     >
-                      <span className={`w-1.5 h-1.5 rounded-full ${isOcc ? 'bg-[#c59b27] animate-pulse' : 'bg-emerald-500'}`} />
-                      <span>{isOcc ? `Occ ${tableTotal}` : 'Ava'}</span>
+                      <span className={`w-1.5 h-1.5 rounded-full ${isOcc ? 'bg-red-600 animate-pulse' : 'bg-emerald-500'}`} />
+                      <span>{isOcc ? `Occ ₹${tableTotal}` : 'Available'}</span>
                     </span>
                   );
                 })()}
@@ -4540,7 +4589,7 @@ export default function POSClient({
             <div>
               <div className="text-xs font-bold flex items-center gap-2">
                 <span>HOLDING ENTER: Printing Bill & Settle...</span>
-                <span className="text-[10px] font-mono px-1.5 py-0.5 bg-primary/20 text-primary font-bold rounded">0.5s</span>
+                <span className="text-[10px] font-mono px-1.5 py-0.5 bg-primary/20 text-primary font-bold rounded">Hold ↵</span>
               </div>
               <p className="text-[10px] text-zinc-400 mt-0.5">
                 Release now to cancel • Double-tap Enter for Kitchen KOT
