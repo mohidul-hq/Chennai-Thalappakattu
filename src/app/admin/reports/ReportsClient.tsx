@@ -1150,11 +1150,20 @@ export default function ReportsClient({
                     Tables are currently dining or awaiting settlement. Please settle or void them in POS before closing shift to prevent lost revenue.
                   </p>
                   <div className="flex flex-wrap gap-1.5 mt-2">
-                    {runningOrders.map(o => (
-                      <span key={o.id} className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 font-mono text-[10px] font-medium">
-                        {o.tableNumber ? `Table ${o.tableNumber}` : `#${o.id}`} • ₹{Number(o.totalAmount || 0).toFixed(2)}
-                      </span>
-                    ))}
+                    {runningOrders.map(o => {
+                      const orderShift = o.originalBusinessDateKey || (o.createdAt ? getBusinessDateKey(o.createdAt) : todayKey);
+                      const isOvernight = orderShift !== todayKey;
+                      return (
+                        <span key={o.id} className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 font-mono text-[10px] font-medium flex items-center gap-1.5">
+                          <span>{o.tableNumber ? `Table ${o.tableNumber}` : `#${o.id}`} • ₹{Number(o.totalAmount || 0).toFixed(2)}</span>
+                          {isOvernight && (
+                            <span className="px-1 py-0.2 rounded bg-amber-600/30 text-amber-950 dark:text-amber-100 font-sans text-[9px] font-semibold tracking-wide">
+                              Overnight ({orderShift.slice(5)})
+                            </span>
+                          )}
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
               </div>
