@@ -2086,7 +2086,13 @@ export async function placeOrderCore(
 
     // NEW CUSTOMER ORDER:
     // Placed from a new device, or >1 hour has elapsed, or admin POS order
-    const orderId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+    const requestedId = (isAdmin && orderData?.id && String(orderData.id).startsWith('ORD-'))
+      ? String(orderData.id).trim()
+      : '';
+    const isIdTaken = Boolean(requestedId && orders.some((o: any) => o?.id === requestedId));
+    const orderId = (requestedId && !isIdTaken)
+      ? requestedId
+      : `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
     const initialItemsWithBatch = sanitizedItems.map((it: any) => ({ ...it, batchNumber: 1, isAddon: false }));
     // Auto-disambiguate client names if multiple guests are seated at the same table
     let resolvedCustomerName = cleanCustomerName;

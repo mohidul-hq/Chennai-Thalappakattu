@@ -1790,50 +1790,44 @@ export default function POSClient({
   ) => {
     setIsSubmitting(true);
     try {
+      // 1. P0 IMMEDIATE PRINT DISPATCH: Send bill to printer immediately without awaiting database roundtrips
+      if (shouldPrint) {
+        const restaurantDetails = {
+          name: settings?.restaurantName || 'Hotel',
+          address: settings?.address,
+          phone: settings?.phone,
+          gstin: settings?.gstin,
+          fssai: settings?.fssai,
+          tagline: (settings as any)?.tagline || 'Delighting Our Guest With The True Taste Of Biryani',
+        };
+        const frontDeskPrinter = settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '';
+        const targetOrders = (actionModalConfig?.orders && actionModalConfig.orders.length > 0)
+          ? actionModalConfig.orders
+          : liveOrders.filter((x: any) => orderIds.includes(x.id));
+
+        for (const o of targetOrders) {
+          const optimisticBillOrder = {
+            ...o,
+            paymentMode: selectedMode,
+            splitPayment: splitData,
+            isSettled: true,
+            settledAt: Date.now(),
+          };
+          markBillAsPrinted(o.id);
+          recordOrderPrint(o.id, 'bill').catch(() => { });
+          PrinterService.printCustomerBill(optimisticBillOrder, restaurantDetails, false, {
+            ...settings?.printer,
+            windowsPrinterName: frontDeskPrinter,
+          }).catch((err) => console.error('Immediate modal print error:', err));
+        }
+      }
+
       if (orderIds.length === 1) {
         const res: any = await clearClientOrder(orderIds[0], selectedMode, splitData);
         if (!res.success) throw new Error(res.error || 'Failed to settle order');
-        if (shouldPrint && res.order) {
-          const restaurantDetails = {
-            name: settings?.restaurantName || 'Hotel',
-            address: settings?.address,
-            phone: settings?.phone,
-            gstin: settings?.gstin,
-            fssai: settings?.fssai,
-            tagline: (settings as any)?.tagline || 'Delighting Our Guest With The True Taste Of Biryani',
-          };
-          markBillAsPrinted(res.order.id);
-          recordOrderPrint(res.order.id, 'bill').catch(() => { });
-          PrinterService.printCustomerBill(res.order, restaurantDetails, false, {
-            ...settings?.printer,
-            windowsPrinterName: settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '',
-          });
-        }
       } else {
         const res: any = await settleMultipleOrders(orderIds, selectedMode, splitData);
         if (!res.success) throw new Error(res.error || 'Failed to settle table orders');
-        if (shouldPrint) {
-          const restaurantDetails = {
-            name: settings?.restaurantName || 'Hotel',
-            address: settings?.address,
-            phone: settings?.phone,
-            gstin: settings?.gstin,
-            fssai: settings?.fssai,
-            tagline: (settings as any)?.tagline || 'Delighting Our Guest With The True Taste Of Biryani',
-          };
-          const freshOrders = await getOrders();
-          for (const oid of orderIds) {
-            const o = freshOrders.find((x: any) => x.id === oid);
-            if (o) {
-              markBillAsPrinted(o.id);
-              recordOrderPrint(o.id, 'bill').catch(() => { });
-              PrinterService.printCustomerBill(o, restaurantDetails, false, {
-                ...settings?.printer,
-                windowsPrinterName: settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '',
-              });
-            }
-          }
-        }
       }
 
       playAudioFeedback('settle');
@@ -2112,8 +2106,19 @@ export default function POSClient({
         }
       }
 
+      // Look up existing order if settling an active order
+      const existingOrder = settlingOrderId
+        ? liveOrders.find((o: any) => o.id === settlingOrderId)
+        : null;
+
+      // Deterministic order ID and invoice number
+      const optimisticOrderId = settlingOrderId || `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+      const resolvedInvoiceNo = (existingOrder?.invoiceNo) ||
+        (invoiceNo && !invoiceNo.startsWith('INV-OFF-') ? invoiceNo : OfflineStorage.getNextOfflineInvoiceNo());
+
       const orderPayload = {
-        invoiceNo,
+        id: optimisticOrderId,
+        invoiceNo: resolvedInvoiceNo,
         tableNumber: finalTableNumber,
         tokenNumber: orderType === 'Takeaway' ? (takeawayToken.trim() || undefined) : undefined,
         orderType,
@@ -2138,124 +2143,56 @@ export default function POSClient({
         businessDateKey: getBusinessDateKey(),
       };
 
-      let placedOrder: any = null;
-      let isPlacedOffline = false;
+      // Calculate add-on KOT batch in memory if updating an active running order
       let addonKotBatch: any = null;
-
-      // Check online status before attempting remote action
-      const isNetworkOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-
-      if (isNetworkOnline) {
-        try {
-          if (settlingOrderId) {
-            if (status === 'Completed') {
-              const settleRes = await settleOrderPayment(settlingOrderId, selectedPayMode, splitData, invoiceNo, {
-                items: posItems,
-                subtotal,
-                discountAmount,
-                packingCharge,
-                taxAmount,
-                roundOff,
-                totalAmount: grandTotal,
-                waiterName: waiterName.trim() || undefined,
-                customerName: customerName.trim() || undefined,
-              });
-              if (settleRes && settleRes.success && settleRes.order) {
-                placedOrder = {
-                  ...settleRes.order,
-                  items: settleRes.order.items || posItems,
-                  subtotal,
-                  discountAmount,
-                  packingCharge,
-                  taxAmount,
-                  roundOff,
-                  totalAmount: grandTotal,
-                  invoiceNo: settleRes.order.invoiceNo || invoiceNo,
-                  paymentMode: selectedPayMode,
-                  splitPayment: splitData,
-                };
-              } else {
-                isPlacedOffline = true;
-              }
-            } else {
-              const updateRes = await updateRunningOrder(settlingOrderId, {
-                items: posItems,
-                subtotal,
-                discountAmount,
-                packingCharge,
-                taxAmount,
-                roundOff,
-                totalAmount: grandTotal,
-                waiterName: waiterName.trim() || undefined,
-                customerName: customerName.trim() || undefined,
-              });
-              if (updateRes && updateRes.success && updateRes.order) {
-                placedOrder = {
-                  ...updateRes.order,
-                  items: updateRes.order.items || posItems,
-                  subtotal,
-                  discountAmount,
-                  packingCharge,
-                  taxAmount,
-                  roundOff,
-                  totalAmount: grandTotal,
-                  invoiceNo: updateRes.order.invoiceNo || invoiceNo,
-                };
-                if (updateRes.newKotBatch) {
-                  addonKotBatch = updateRes.newKotBatch;
-                }
-              } else {
-                isPlacedOffline = true;
-              }
-            }
-          } else {
-            const res = await Promise.race([
-              placeOrder(orderPayload, idempotencyKey),
-              new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Network timeout')), 12000)),
-            ]);
-            if (res && res.success && 'orderId' in res) {
-              placedOrder = {
-                ...(res.order || orderPayload),
-                id: (res as any).orderId,
-                items: res.order?.items || posItems,
-              };
-            } else {
-              isPlacedOffline = true;
-            }
+      if (settlingOrderId && existingOrder) {
+        const existingItems = Array.isArray(existingOrder.items) ? existingOrder.items : [];
+        const currentBatches = Array.isArray(existingOrder.kotBatches) && existingOrder.kotBatches.length > 0 ? existingOrder.kotBatches : [];
+        const nextBatchNumber = currentBatches.length + 1;
+        const newItemsForKot: any[] = [];
+        for (const inc of posItems) {
+          const match = existingItems.find((e: any) =>
+            (e.id !== undefined && inc.id !== undefined && e.id === inc.id) ||
+            (e.name && inc.name && e.name.toLowerCase().trim() === inc.name.toLowerCase().trim() && Number(e.price) === Number(inc.price))
+          );
+          if (!match) {
+            newItemsForKot.push({
+              ...inc,
+              batchNumber: nextBatchNumber,
+              isAddon: true,
+            });
+          } else if (Number(inc.quantity) > Number(match.quantity)) {
+            newItemsForKot.push({
+              ...inc,
+              quantity: Number(inc.quantity) - Number(match.quantity),
+              batchNumber: nextBatchNumber,
+              isAddon: true,
+            });
           }
-        } catch (serverErr) {
-          console.warn('Server unreachable, saving order offline:', serverErr);
-          isPlacedOffline = true;
         }
-      } else {
-        isPlacedOffline = true;
+        if (newItemsForKot.length > 0) {
+          addonKotBatch = {
+            id: `KOT-${Date.now()}`,
+            batchNumber: nextBatchNumber,
+            timestamp: Date.now(),
+            orderId: settlingOrderId,
+            tableNumber: finalTableNumber,
+            customerName: customerName.trim() || existingOrder.customerName || undefined,
+            waiterName: waiterName.trim() || existingOrder.waiterName || undefined,
+            type: 'ADDON',
+            items: newItemsForKot,
+          };
+        }
       }
 
-      // If offline or remote action failed, generate deterministic offline order
-      if (isPlacedOffline) {
-        const termId = OfflineStorage.getTerminalId();
-        const offlineOrderId = OfflineStorage.getNextOfflineOrderId();
-        const offlineInvoice = invoiceNo && !invoiceNo.startsWith('INV-OFF') ? invoiceNo : OfflineStorage.getNextOfflineInvoiceNo();
-
-        placedOrder = {
-          ...orderPayload,
-          id: offlineOrderId,
-          invoiceNo: offlineInvoice,
-          idempotencyKey,
-          terminalId: termId,
-          isOffline: true,
-          synced: false,
-        };
-
-        await OfflineStorage.saveOfflineOrder(placedOrder as OfflineOrder);
-        offlineSyncEngine.broadcastQueueChange();
-      }
-
-      playAudioFeedback('settle');
-      if (waiterName.trim()) {
-        placedOrder.waiterName = waiterName.trim();
-      }
-      setLastPlacedOrder(placedOrder);
+      const placedOrder: any = {
+        ...orderPayload,
+        id: optimisticOrderId,
+        invoiceNo: resolvedInvoiceNo,
+        items: posItems,
+        waiterName: waiterName.trim() || existingOrder?.waiterName || undefined,
+        customerName: customerName.trim() || existingOrder?.customerName || undefined,
+      };
 
       // Determine what KOT data needs to be printed:
       // If settling an existing order and no new add-on items were added, DO NOT re-fire the whole meal to the kitchen!
@@ -2267,7 +2204,7 @@ export default function POSClient({
       // Guarantee promo free items are included if offer is active, or eliminated if offer is closed
       let baseKotItems = (settlingOrderId && addonKotBatch && addonKotBatch.items)
         ? [...addonKotBatch.items]
-        : ((placedOrder.items && placedOrder.items.length > 0) ? [...placedOrder.items] : [...cart]);
+        : [...posItems];
 
       if (isOfferActive) {
         const hasPromoInKot = baseKotItems.some(
@@ -2327,14 +2264,16 @@ export default function POSClient({
         tagline: (settings as any)?.tagline || 'Delighting Our Guest With The True Taste Of Biryani',
       };
 
-      // 1. Silent asynchronous print triggers in background (never blocks UI thread or freezes cashier)
       const kitchenPrinter = settings?.printer?.kitchenPrinterName || settings?.printer?.windowsPrinterName || '';
       const frontDeskPrinter = settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '';
-
       const batchNum = addonKotBatch ? (addonKotBatch.batchNumber || 1) : 1;
       const batchKey = addonKotBatch ? `${placedOrder.id}_b${batchNum}` : `${placedOrder.id}_initial`;
 
-      const triggerBackgroundPrinting = async () => {
+      // =========================================================================
+      // P0 REQUIREMENT: IMMEDIATE PRINT DISPATCH (<50ms)
+      // Dispatches immediately to local printer without waiting for server response
+      // =========================================================================
+      (async () => {
         try {
           if (effectivePrintType === 'kot' || effectivePrintType === 'both') {
             markKotBatchAsPrinted(placedOrder.id, batchNum);
@@ -2352,7 +2291,7 @@ export default function POSClient({
               windowsPrinterName: kitchenPrinter,
               openingOfferEnabled: isOfferActive,
             });
-            if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'kot').catch(() => { });
+            recordOrderPrint(placedOrder.id, 'kot').catch(() => { });
           }
 
           if (effectivePrintType === 'bill' || effectivePrintType === 'both') {
@@ -2369,20 +2308,21 @@ export default function POSClient({
                 windowsPrinterName: frontDeskPrinter,
               });
             }
-            if (!isPlacedOffline) recordOrderPrint(placedOrder.id, 'bill').catch(() => { });
+            recordOrderPrint(placedOrder.id, 'bill').catch(() => { });
           }
         } catch (printErr) {
-          console.error('Background print error:', printErr);
+          console.error('Immediate local print error:', printErr);
         }
-      };
-      triggerBackgroundPrinting();
+      })();
+
+      // Local UI feedback and state release happens immediately!
+      playAudioFeedback('settle');
+      setLastPlacedOrder(placedOrder);
 
       const invTag = placedOrder.invoiceNo ? ` [Inv #${placedOrder.invoiceNo}]` : '';
-      const toastMsg = isPlacedOffline
-        ? `Order ${placedOrder.id} saved offline & printed! (Queued for auto-sync)`
-        : effectivePrintType === 'both'
-          ? `Order ${placedOrder.id}${invTag} placed! Printing KOT & Bill...`
-          : `Order ${placedOrder.id}${invTag} placed successfully!`;
+      const toastMsg = effectivePrintType === 'both'
+        ? `Order ${placedOrder.id}${invTag} placed! Printing KOT & Bill...`
+        : `Order ${placedOrder.id}${invTag} placed successfully!`;
 
       setSuccessToast(toastMsg);
       setTimeout(() => setSuccessToast(''), 4000);
@@ -2399,11 +2339,9 @@ export default function POSClient({
           });
           bc.close();
         }
-      } catch {
-        // ignore
-      }
+      } catch { }
 
-      // 2. Clear table drafts to ensure old cart items never leak or reappear
+      // Clear table drafts so old cart items never leak or reappear
       const currentDraftKey = getDraftKey(orderType, tableNumber);
       tableDraftsRef.current.delete(currentDraftKey);
       try {
@@ -2415,66 +2353,135 @@ export default function POSClient({
       } catch { }
 
       if (orderType === 'Takeaway') {
-        // Takeaway orders immediately clear cart for the next customer
         clearCart();
         setSettlingOrderId(null);
         setIsNewClientMode(false);
         getNextTakeawayTokenNumber().then((next: string) => {
           if (next) setTakeawayToken(next);
         }).catch(() => { });
-        getOrders().then(setLiveOrders).catch(() => { });
       } else if (status === 'Completed') {
         const justSettledId = settlingOrderId;
         setSettlingOrderId(null);
         setIsNewClientMode(false);
         clearCart();
         const cleanT = normalizeTableNumber(tableNumber);
-        getOrders().then(fresh => {
-          setLiveOrders(fresh);
-          // Check if there are remaining seated clients on this table
-          const remainingOnT = fresh.filter((o: any) =>
-            !o.isSettled &&
-            o.status !== 'Cancelled' &&
-            !(o.status === 'Completed' && o.invoiceNo) &&
-            o.id !== justSettledId &&
-            normalizeTableNumber(o.tableNumber) === cleanT
-          );
+        // Check if there are remaining seated clients on this table from current liveOrders
+        const remainingOnT = liveOrders.filter((o: any) =>
+          !o.isSettled &&
+          o.status !== 'Cancelled' &&
+          !(o.status === 'Completed' && o.invoiceNo) &&
+          o.id !== justSettledId &&
+          normalizeTableNumber(o.tableNumber) === cleanT
+        );
 
-          if (remainingOnT.length > 0) {
-            handleLoadClientOrder(remainingOnT[0]);
-            setSuccessToast(`Client settled! Switched to remaining client (${remainingOnT[0].customerName || 'Client'}) on Table ${tableNumber}.`);
-          } else {
-            setSuccessToast(`Table ${tableNumber} is now fully vacant!`);
-          }
-        }).catch(() => { });
+        if (remainingOnT.length > 0) {
+          handleLoadClientOrder(remainingOnT[0]);
+          setSuccessToast(`Client settled! Switched to remaining client (${remainingOnT[0].customerName || 'Client'}) on Table ${tableNumber}.`);
+        } else {
+          setSuccessToast(`Table ${tableNumber} is now fully vacant!`);
+        }
       } else {
         // Dine-In running order (KOT fired): order remains active on table
         if (placedOrder?.id) {
           setSettlingOrderId(placedOrder.id);
           setIsNewClientMode(false);
         }
-        getOrders().then(setLiveOrders).catch(() => { });
       }
 
-      if (isPlacedOffline) {
-        setInvoiceNo(OfflineStorage.getNextOfflineInvoiceNo());
-      } else {
-        getNextInvoiceNumber()
-          .then(setInvoiceNo)
-          .catch(() => {
-            setInvoiceNo(OfflineStorage.getNextOfflineInvoiceNo());
-          });
-      }
+      // Pre-fetch next invoice number for next transaction
+      getNextInvoiceNumber()
+        .then(setInvoiceNo)
+        .catch(() => {
+          setInvoiceNo(OfflineStorage.getNextOfflineInvoiceNo());
+        });
+
+      // Release submitting lock immediately so cashier can process next customer
+      setIsSubmitting(false);
+      setTimeout(() => {
+        searchInputRef.current?.focus();
+      }, 50);
+
+      // =========================================================================
+      // BACKGROUND PERSISTENCE & REMOTE RECONCILIATION
+      // Runs completely asynchronously without blocking the cashier or printing
+      // =========================================================================
+      (async () => {
+        let isSavedOnline = false;
+        const isNetworkOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+
+        if (isNetworkOnline) {
+          try {
+            if (settlingOrderId) {
+              if (status === 'Completed') {
+                const settleRes = await settleOrderPayment(settlingOrderId, selectedPayMode, splitData, placedOrder.invoiceNo, {
+                  items: posItems,
+                  subtotal,
+                  discountAmount,
+                  packingCharge,
+                  taxAmount,
+                  roundOff,
+                  totalAmount: grandTotal,
+                  waiterName: waiterName.trim() || undefined,
+                  customerName: customerName.trim() || undefined,
+                });
+                if (settleRes && settleRes.success) {
+                  isSavedOnline = true;
+                }
+              } else {
+                const updateRes = await updateRunningOrder(settlingOrderId, {
+                  items: posItems,
+                  subtotal,
+                  discountAmount,
+                  packingCharge,
+                  taxAmount,
+                  roundOff,
+                  totalAmount: grandTotal,
+                  waiterName: waiterName.trim() || undefined,
+                  customerName: customerName.trim() || undefined,
+                });
+                if (updateRes && updateRes.success) {
+                  isSavedOnline = true;
+                }
+              }
+            } else {
+              const res = await Promise.race([
+                placeOrder(orderPayload, idempotencyKey),
+                new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Network timeout')), 12000)),
+              ]);
+              if (res && res.success && 'orderId' in res) {
+                isSavedOnline = true;
+              }
+            }
+          } catch (serverErr) {
+            console.warn('Background server sync error, saving offline fallback:', serverErr);
+          }
+        }
+
+        if (!isSavedOnline) {
+          // Guaranteed offline storage persistence and sync queue
+          const termId = OfflineStorage.getTerminalId();
+          const offlineOrder = {
+            ...orderPayload,
+            id: placedOrder.id,
+            invoiceNo: placedOrder.invoiceNo,
+            idempotencyKey,
+            terminalId: termId,
+            isOffline: true,
+            synced: false,
+          };
+          await OfflineStorage.saveOfflineOrder(offlineOrder as OfflineOrder);
+          offlineSyncEngine.broadcastQueueChange();
+        }
+
+        // Refresh live orders silently in background
+        getOrders().then(setLiveOrders).catch(() => { });
+      })();
+
     } catch (e: any) {
       console.error('POS order execution error:', e);
       setSuccessToast('Order processed locally with emergency recovery');
       setTimeout(() => setSuccessToast(''), 4000);
-    } finally {
       setIsSubmitting(false);
-      // Auto-return keyboard focus to food search input for seamless continuous punching
-      setTimeout(() => {
-        searchInputRef.current?.focus();
-      }, 50);
     }
   };
 
