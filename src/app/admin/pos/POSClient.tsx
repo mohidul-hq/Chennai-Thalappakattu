@@ -75,6 +75,7 @@ import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 import { OfflineOrder } from '@/lib/offline/types';
 import { calculateOpeningOffer, isPromoEligibleDish } from '@/lib/promotion';
+import { getBusinessDateKey } from '@/lib/reports';
 import PrintPreviewModal from '@/components/pos/PrintPreviewModal';
 import { WaiterCombobox, WaiterComboboxHandle } from '@/components/pos/WaiterCombobox';
 import PrinterSelectionModal from '@/components/pos/PrinterSelectionModal';
@@ -2134,6 +2135,7 @@ export default function POSClient({
         isSettled: status === 'Completed',
         settledAt: status === 'Completed' ? Date.now() : undefined,
         createdAt: Date.now(),
+        businessDateKey: getBusinessDateKey(),
       };
 
       let placedOrder: any = null;

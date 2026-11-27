@@ -2155,6 +2155,7 @@ export async function placeOrderCore(
       notes: orderData.notes ? String(orderData.notes).slice(0, 300).trim() : undefined,
       status: initialStatus,
       createdAt: timestamp,
+      businessDateKey: getBusinessDateKey(timestamp),
       kotPrintCount: 0,
       kotPrinted: false,
       printCount: 0,
@@ -2703,6 +2704,15 @@ export async function settleOrderPayment(
       };
     }
 
+    const currentShift = getBusinessDateKey(timestamp);
+    const createdShift = order.businessDateKey || getBusinessDateKey(order.createdAt || timestamp);
+    if (createdShift !== currentShift) {
+      order.originalBusinessDateKey = createdShift;
+      order.carriedOverFromShift = createdShift;
+    }
+    // Attribute the financial settlement to the shift where payment was collected
+    order.businessDateKey = currentShift;
+    order.settledBusinessDateKey = currentShift;
     order.isSettled = true;
     order.settledAt = timestamp;
     order.status = 'Completed';
@@ -4454,7 +4464,7 @@ export async function printSilentViaWindows(
 
       await execFilePromise(
         'powershell.exe',
-        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+        ['-NoProfile', '-NoLogo', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
         {
           timeout: 12000,
           env: {
