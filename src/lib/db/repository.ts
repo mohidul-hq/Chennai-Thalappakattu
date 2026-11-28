@@ -447,13 +447,17 @@ export async function getMongoDailyReportsStore(outletId: string): Promise<Daily
   try {
     const reports = await db
       .collection('daily_sales_reports')
-      .find({ outletId })
+      .find({ outletId: { $regex: new RegExp(`^${outletId}$`, 'i') } })
       .sort({ dateKey: -1 })
       .limit(365) // 1 full year of daily Z-reports instantly accessible
       .toArray();
 
-    const lastReport = reports[0];
-    const lastResetBusinessDate = lastReport?.dateKey || getBusinessDateKey();
+    // Check meta document in counters collection for lastResetBusinessDate
+    const metaDoc = await db.collection('counters').findOne({
+      outletId: { $regex: new RegExp(`^${outletId}$`, 'i') },
+      name: 'daily_reports_meta',
+    });
+    const lastResetBusinessDate = metaDoc?.lastResetBusinessDate || getBusinessDateKey();
 
     const cleanReports: DailyReportSummary[] = reports.map(r => ({
       dateKey: r.dateKey,
@@ -489,20 +493,39 @@ export async function saveMongoDailyReportsStore(outletId: string, store: DailyR
   if (!db) return false;
 
   try {
+    // Persist lastResetBusinessDate so server restarts and lambdas retain accurate shift state
+    if (store.lastResetBusinessDate) {
+      await db.collection('counters').updateOne(
+        { outletId, name: 'daily_reports_meta' },
+        { $set: { lastResetBusinessDate: store.lastResetBusinessDate, updatedAt: new Date() } },
+        { upsert: true }
+      );
+    }
+
     if (Array.isArray(store.reports) && store.reports.length > 0) {
-      const ops = store.reports.map(r => ({
-        updateOne: {
-          filter: { outletId, dateKey: r.dateKey },
-          update: {
-            $set: {
-              ...r,
-              outletId,
-              updatedAt: Date.now(),
+      // Safeguard: Never allow an empty 0-order report to overwrite an existing day with valid sales in MongoDB
+      const ops = store.reports.map(r => {
+        const isEmptyReport = (Number(r.totalOrders) || 0) === 0 && (Number(r.totalRevenue) || 0) === 0;
+        return {
+          updateOne: {
+            filter: isEmptyReport
+              ? {
+                  outletId,
+                  dateKey: r.dateKey,
+                  $or: [{ totalOrders: 0 }, { totalOrders: { $exists: false } }],
+                }
+              : { outletId, dateKey: r.dateKey },
+            update: {
+              $set: {
+                ...r,
+                outletId,
+                updatedAt: Date.now(),
+              },
             },
+            upsert: !isEmptyReport,
           },
-          upsert: true,
-        },
-      }));
+        };
+      });
       await db.collection('daily_sales_reports').bulkWrite(ops, { ordered: false });
     }
     return true;

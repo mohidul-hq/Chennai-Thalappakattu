@@ -60,7 +60,6 @@ import {
 } from '@/lib/printer/printerStorage';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
-import ZReportModal from '@/components/admin/ZReportModal';
 import CancelOrderModal from '@/components/admin/CancelOrderModal';
 import { getBusinessDateKey } from '@/lib/reports';
 import { KOTBatch, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
@@ -214,7 +213,6 @@ export default function OrdersClient({
   const [printingOrderId, setPrintingOrderId] = useState<string | null>(null);
   const [printingAction, setPrintingAction] = useState<'kot' | 'bill' | 'both' | null>(null);
   const [isPrintingZReport, setIsPrintingZReport] = useState(false);
-  const [isZModalOpen, setIsZModalOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastItem[]>([]);
 
   const addToast = (type: 'info' | 'success' | 'error', message: string) => {
@@ -1655,7 +1653,7 @@ export default function OrdersClient({
           )}
 
           <button
-            onClick={() => setIsZModalOpen(true)}
+            onClick={() => router.push('/admin/reports?tab=zreport')}
             className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-bold transition-all shadow-xs cursor-pointer"
             title="View, Print & Download Z-Reports & Shift Audits / 6-Month Data"
           >
@@ -2412,22 +2410,6 @@ export default function OrdersClient({
           </div>
         </div>
       )}
-
-      {/* 7-Day Historical Z-Report & 2:00 AM Shift Roll Modal */}
-      <ZReportModal
-        isOpen={isZModalOpen}
-        onClose={() => setIsZModalOpen(false)}
-        restaurantName={restaurantDetails.name}
-        onShiftReset={async () => {
-          const [fresh, freshSummary] = await Promise.all([
-            getOrders(),
-            getDailySalesSummary(),
-          ]);
-          setOrders(fresh);
-          setDailySummary(freshSummary);
-        }}
-        onToast={addToast}
-      />
 
       {/* Cancel Order In-App Modal */}
       {cancellingOrder && (

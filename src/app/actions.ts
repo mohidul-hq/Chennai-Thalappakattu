@@ -4174,11 +4174,33 @@ async function checkAndAutoResetShiftCore(): Promise<boolean> {
 
   if (store.lastResetBusinessDate !== currentBusinessDate) {
     const previousDateKey = store.lastResetBusinessDate;
-    const orders = await getOrdersInternal(true);
-    const previousZReport = computeZReportFromOrders(orders, previousDateKey, true);
+    
+    // Cross-reference both active and archived historical orders to compute the full shift report
+    const [allActive, allHistory] = await Promise.all([
+      getOrdersInternal(true, false),
+      getArchivedOrdersInternal(2000),
+    ]);
+    const orderMap = new Map<string, any>();
+    allActive.forEach((o) => { if (o?.id) orderMap.set(o.id, o); });
+    allHistory.forEach((o) => { if (o?.id && !orderMap.has(o.id)) orderMap.set(o.id, o); });
+    const allOrders = Array.from(orderMap.values());
 
-    store.reports = store.reports.filter(r => r.dateKey !== previousDateKey);
-    store.reports.unshift(previousZReport);
+    const shiftOrders = allOrders.filter((o) => {
+      if (!o) return false;
+      const orderDate = o.businessDateKey || (o.createdAt ? getBusinessDateKey(o.createdAt) : null);
+      return orderDate === previousDateKey;
+    });
+
+    const previousZReport = computeZReportFromOrders(shiftOrders, previousDateKey, true);
+
+    // Safeguard: Never overwrite an existing valid report with a zero-order dummy report
+    const existingReport = store.reports.find(r => r.dateKey === previousDateKey);
+    if (previousZReport.totalOrders === 0 && existingReport && (existingReport.totalOrders > 0 || existingReport.totalRevenue > 0)) {
+      // Keep existing valid report
+    } else {
+      store.reports = store.reports.filter(r => r.dateKey !== previousDateKey);
+      store.reports.unshift(previousZReport);
+    }
 
     // Maintain a full 365-day history of daily rollups for annual analytics
     if (store.reports.length > 365) {
@@ -4190,15 +4212,15 @@ async function checkAndAutoResetShiftCore(): Promise<boolean> {
     // Auto-clean at 2:00 AM: archive completed/cancelled orders from previous shifts.
     // ALWAYS preserve all unsettled active orders (New, Preparing, Ready, Served tables that haven't paid yet)
     // AND all orders placed in the new/current business day!
-    const freshOrders = orders.filter((o: any) => {
+    const freshOrders = allActive.filter((o: any) => {
       const s = String(o.status || '').toLowerCase().trim();
       const isUnsettledTable = !o.isSettled && s !== 'cancelled' && s !== 'canceled' && s !== 'completed';
       if (isUnsettledTable) return true;
       return getBusinessDateKey(o.createdAt) === currentBusinessDate;
     });
 
-    if (freshOrders.length !== orders.length) {
-      const archived = orders.filter((o: any) => !freshOrders.includes(o));
+    if (freshOrders.length !== allActive.length) {
+      const archived = allActive.filter((o: any) => !freshOrders.includes(o));
       if (archived.length > 0) {
         await appendToOrdersHistory(archived);
       }
@@ -4432,10 +4454,11 @@ export async function getHistoricalZReports(options?: GetZReportsOptions): Promi
   store.reports.forEach(r => reportMap.set(r.dateKey, r));
   reportMap.set(currentBusinessDate, todayReport);
 
-  // High-performance query optimization: Only query raw historical archives from MongoDB if forceRefresh is explicitly requested
-  // or if pre-aggregated daily reports store is empty, saving 90%+ Vercel CPU and database execution time
-  if (options?.forceRefresh || store.reports.length === 0) {
-    const archiveLimit = range === 'all' || days > 90 ? 2000 : days > 30 ? 600 : 200;
+  // High-performance query optimization: query raw historical archives from MongoDB if forceRefresh is explicitly requested,
+  // or if pre-aggregated daily reports store is empty, or if any historical report within the range has 0 orders
+  const hasIncompleteReports = store.reports.some(r => r.totalOrders === 0 && r.dateKey !== currentBusinessDate);
+  if (options?.forceRefresh || store.reports.length === 0 || hasIncompleteReports) {
+    const archiveLimit = range === 'all' || days > 90 ? 2000 : days > 30 ? 600 : 300;
     const archivedOrders = await getArchivedOrdersInternal(archiveLimit);
 
     // Build unified map of unique orders
@@ -4475,7 +4498,6 @@ export async function getHistoricalZReports(options?: GetZReportsOptions): Promi
   if (range === 'all') {
     return meaningfulReports;
   }
-  return meaningfulReports.slice(0, days);
   return meaningfulReports.slice(0, days);
 }
 

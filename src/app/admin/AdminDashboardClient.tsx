@@ -37,7 +37,6 @@ import {
 } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import TableQrModal from '@/components/admin/TableQrModal';
-import ZReportModal from '@/components/admin/ZReportModal';
 import TableSeatingModal from '@/components/admin/TableSeatingModal';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import { getOrders, getDailySalesSummary, syncAndVerifyAllReportsAction } from '@/app/actions';
@@ -186,7 +185,6 @@ export default function AdminDashboardClient({
   }, [fetchFreshData]);
 
   const [isTableQrOpen, setIsTableQrOpen] = useState(false);
-  const [isZReportOpen, setIsZReportOpen] = useState(false);
   const [isTableSeatingOpen, setIsTableSeatingOpen] = useState(false);
   const [isSyncingReports, setIsSyncingReports] = useState(false);
   const [formattedDate, setFormattedDate] = useState('');
@@ -724,11 +722,6 @@ export default function AdminDashboardClient({
         onClose={() => setIsTableQrOpen(false)}
         restaurantName={restaurantName}
       />
-      <ZReportModal
-        isOpen={isZReportOpen}
-        onClose={() => setIsZReportOpen(false)}
-        restaurantName={restaurantName}
-      />
       <TableSeatingModal
         isOpen={isTableSeatingOpen}
         onClose={() => setIsTableSeatingOpen(false)}
@@ -806,7 +799,7 @@ export default function AdminDashboardClient({
 
           {/* Z-Reports Audit Trigger */}
           <button
-            onClick={() => setIsZReportOpen(true)}
+            onClick={() => router.push('/admin/reports?tab=zreport')}
             className="px-3 py-1.5 text-xs font-semibold text-foreground bg-card hover:bg-muted rounded-lg border border-border shadow-2xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
             title="Open Z-Reports & Shift Audit (F8)"
           >
@@ -1513,7 +1506,7 @@ export default function AdminDashboardClient({
 
           <div className="flex items-center gap-2 flex-wrap">
             <button
-              onClick={() => setIsZReportOpen(true)}
+              onClick={() => router.push('/admin/reports?tab=zreport')}
               className="px-3 py-1.5 rounded-xl bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 font-bold text-xs flex items-center gap-1.5 shadow-xs cursor-pointer transition-all active:scale-95"
             >
               <FileSpreadsheet className="w-3.5 h-3.5" />
