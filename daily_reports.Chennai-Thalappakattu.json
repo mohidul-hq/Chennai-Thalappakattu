@@ -1,27 +1,713 @@
 {
-  "lastResetBusinessDate": "2026-11-26",
+  "lastResetBusinessDate": "2026-11-28",
   "reports": [
     {
-      "dateKey": "2026-11-26",
-      "formattedDate": "26 Nov 2026",
-      "closedAt": 1795677532534,
-      "isAutoClosed": false,
-      "totalOrders": 1,
-      "dineInOrders": 3,
-      "takeawayOrders": 3,
-      "completedOrders": 1,
+      "outletId": "Chennai-Thalappakattu",
+      "dateKey": "2026-11-25",
+      "formattedDate": "25 Nov 2026",
+      "closedAt": 1795827028555,
+      "isAutoClosed": true,
+      "totalOrders": 328,
+      "dineInOrders": 18,
+      "takeawayOrders": 310,
+      "completedOrders": 328,
       "cancelledOrders": 0,
-      "totalRevenue": 360,
-      "cashRevenue": 0,
-      "upiRevenue": 360,
+      "totalRevenue": 149704,
+      "cashRevenue": 146740,
+      "upiRevenue": 2964,
       "cardRevenue": 0,
       "totalDiscount": 0,
-      "totalTax": 17.14,
+      "totalTax": 6814.4700000000075,
       "itemsSold": [
         {
+          "name": "Chicken 65 Biryani",
+          "quantity": 342,
+          "totalAmount": 68400
+        },
+        {
           "name": "Chicken Dum Biryani",
+          "quantity": 339,
+          "totalAmount": 61020
+        },
+        {
+          "name": "Chicken Dum Biryani (FREE PROMO)",
+          "quantity": 157,
+          "totalAmount": 0
+        },
+        {
+          "name": "Chicken 65 Biryani (FREE PROMO)",
+          "quantity": 157,
+          "totalAmount": 0
+        },
+        {
+          "name": "Butter Naan",
+          "quantity": 12,
+          "totalAmount": 960
+        },
+        {
+          "name": "Butter Chicken Masala",
+          "quantity": 10,
+          "totalAmount": 3100
+        },
+        {
+          "name": "Shan-e Tandoori (Half)",
+          "quantity": 7,
+          "totalAmount": 2660
+        },
+        {
+          "name": "Chicken 65",
+          "quantity": 6,
+          "totalAmount": 1140
+        },
+        {
+          "name": "Plain Naan",
+          "quantity": 5,
+          "totalAmount": 250
+        },
+        {
+          "name": "Chicken Tikka",
+          "quantity": 3,
+          "totalAmount": 780
+        },
+        {
+          "name": "Chicken Fried Rice",
+          "quantity": 3,
+          "totalAmount": 660
+        },
+        {
+          "name": "Boneless 65",
+          "quantity": 2,
+          "totalAmount": 420
+        },
+        {
+          "name": "Shan-e Tandoori",
+          "quantity": 2,
+          "totalAmount": 1220
+        },
+        {
+          "name": "Butter Tandoori Roti",
+          "quantity": 2,
+          "totalAmount": 120
+        },
+        {
+          "name": "Chicken Masala",
+          "quantity": 2,
+          "totalAmount": 590
+        },
+        {
+          "name": "Chilli Chicken",
+          "quantity": 2,
+          "totalAmount": 580
+        },
+        {
+          "name": "Egg Fried Rice",
+          "quantity": 2,
+          "totalAmount": 340
+        },
+        {
+          "name": "Liver Fry (200 gm)",
+          "quantity": 2,
+          "totalAmount": 320
+        },
+        {
+          "name": "Chicken Lollipop",
+          "quantity": 1,
+          "totalAmount": 320
+        },
+        {
+          "name": "Kadai Egg Masala",
+          "quantity": 1,
+          "totalAmount": 260
+        }
+      ]
+    },
+    {
+      "outletId": "Chennai-Thalappakattu",
+      "dateKey": "2026-11-26",
+      "formattedDate": "26 Nov 2026",
+      "closedAt": 1795827028556,
+      "isAutoClosed": true,
+      "totalOrders": 326,
+      "dineInOrders": 103,
+      "takeawayOrders": 223,
+      "completedOrders": 326,
+      "cancelledOrders": 4,
+      "totalRevenue": 145194.95,
+      "cashRevenue": 130729.95,
+      "upiRevenue": 14465,
+      "cardRevenue": 0,
+      "totalDiscount": 0,
+      "totalTax": 6812.490000000019,
+      "itemsSold": [
+        {
+          "name": "Chicken 65 Biryani",
+          "quantity": 323,
+          "totalAmount": 64600
+        },
+        {
+          "name": "Chicken Dum Biryani",
+          "quantity": 241,
+          "totalAmount": 43380
+        },
+        {
+          "name": "Tandoori Roti",
+          "quantity": 16,
+          "totalAmount": 800
+        },
+        {
+          "name": "Chicken 65",
+          "quantity": 14,
+          "totalAmount": 2660
+        },
+        {
+          "name": "Butter Naan",
+          "quantity": 13,
+          "totalAmount": 1040
+        },
+        {
+          "name": "SPLASH",
+          "quantity": 12,
+          "totalAmount": 240
+        },
+        {
+          "name": "Chicken Pakoda (200 gm)",
+          "quantity": 11,
+          "totalAmount": 1650
+        },
+        {
+          "name": "Chicken Fried Rice",
+          "quantity": 9,
+          "totalAmount": 1980
+        },
+        {
+          "name": "Mini Pack Dum Biryani",
+          "quantity": 7,
+          "totalAmount": 2450
+        },
+        {
+          "name": "Vegetable Biryani",
+          "quantity": 6,
+          "totalAmount": 1140
+        },
+        {
+          "name": "Butter Chicken Masala",
+          "quantity": 5,
+          "totalAmount": 1550
+        },
+        {
+          "name": "Chilli Chicken",
+          "quantity": 5,
+          "totalAmount": 1450
+        },
+        {
+          "name": "Mini Pack 65 Biryani",
+          "quantity": 4,
+          "totalAmount": 1560
+        },
+        {
+          "name": "Plain Biryani (Khuska)",
+          "quantity": 4,
+          "totalAmount": 560
+        },
+        {
+          "name": "Lollipop 65",
+          "quantity": 4,
+          "totalAmount": 880
+        },
+        {
+          "name": "EGG",
+          "quantity": 4,
+          "totalAmount": 95
+        },
+        {
+          "name": "Shan-e Tandoori (Half)",
+          "quantity": 4,
+          "totalAmount": 1520
+        },
+        {
+          "name": "Butter Tandoori Roti",
+          "quantity": 4,
+          "totalAmount": 240
+        },
+        {
+          "name": "Cheese Naan",
+          "quantity": 3,
+          "totalAmount": 330
+        },
+        {
+          "name": "Leg Pieces (2 pcs)",
           "quantity": 2,
           "totalAmount": 360
+        },
+        {
+          "name": "Egg Biryani (2 eggs)",
+          "quantity": 2,
+          "totalAmount": 300
+        },
+        {
+          "name": "Liver Fry (200 gm)",
+          "quantity": 2,
+          "totalAmount": 320
+        },
+        {
+          "name": "Tandoori Chicken Biryani",
+          "quantity": 2,
+          "totalAmount": 640
+        },
+        {
+          "name": "Chicken Manchurian",
+          "quantity": 2,
+          "totalAmount": 610
+        },
+        {
+          "name": "Afgani Tandoori (Half)",
+          "quantity": 2,
+          "totalAmount": 760
+        },
+        {
+          "name": "Garlic Chicken Fried Rice",
+          "quantity": 2,
+          "totalAmount": 500
+        },
+        {
+          "name": "Kadai Chicken Masala",
+          "quantity": 2,
+          "totalAmount": 660
+        },
+        {
+          "name": "Steam Rice",
+          "quantity": 2,
+          "totalAmount": 220
+        },
+        {
+          "name": "Dal Tadka",
+          "quantity": 2,
+          "totalAmount": 420
+        },
+        {
+          "name": "Egg Curry",
+          "quantity": 2,
+          "totalAmount": 460
+        },
+        {
+          "name": "Chilli Paneer",
+          "quantity": 2,
+          "totalAmount": 520
+        },
+        {
+          "name": "Paneer Do Pyaza",
+          "quantity": 2,
+          "totalAmount": 580
+        },
+        {
+          "name": "Lemon Chicken",
+          "quantity": 1,
+          "totalAmount": 290
+        },
+        {
+          "name": "Chicken Wings 65",
+          "quantity": 1,
+          "totalAmount": 220
+        },
+        {
+          "name": "Soft Liver Fry",
+          "quantity": 1,
+          "totalAmount": 170
+        },
+        {
+          "name": "Shan-e Tandoori",
+          "quantity": 1,
+          "totalAmount": 610
+        },
+        {
+          "name": "Paneer Biryani",
+          "quantity": 1,
+          "totalAmount": 210
+        },
+        {
+          "name": "Veg Pulao",
+          "quantity": 1,
+          "totalAmount": 150
+        },
+        {
+          "name": "Prawns Butter Masala",
+          "quantity": 1,
+          "totalAmount": 390
+        },
+        {
+          "name": "Paneer Butter Masala",
+          "quantity": 1,
+          "totalAmount": 290
+        },
+        {
+          "name": "Chicken Tikka",
+          "quantity": 1,
+          "totalAmount": 260
+        },
+        {
+          "name": "Aloo Kulcha",
+          "quantity": 1,
+          "totalAmount": 110
+        },
+        {
+          "name": "Chicken Kolhapuri",
+          "quantity": 1,
+          "totalAmount": 300
+        },
+        {
+          "name": "Chicken 65 Biryani (5 Persons)",
+          "quantity": 1,
+          "totalAmount": 1200
+        },
+        {
+          "name": "Tandoori Butter Chicken",
+          "quantity": 1,
+          "totalAmount": 450
+        },
+        {
+          "name": "Chilli Prawns",
+          "quantity": 1,
+          "totalAmount": 360
+        },
+        {
+          "name": "Dragon Chicken",
+          "quantity": 1,
+          "totalAmount": 310
+        },
+        {
+          "name": "Kadai Paneer",
+          "quantity": 1,
+          "totalAmount": 280
+        },
+        {
+          "name": "Prawns Masala",
+          "quantity": 1,
+          "totalAmount": 370
+        },
+        {
+          "name": "Kadai Prawns",
+          "quantity": 1,
+          "totalAmount": 390
+        },
+        {
+          "name": "Saunti Chicken Masala",
+          "quantity": 1,
+          "totalAmount": 350
+        },
+        {
+          "name": "Prawns Tikka Masala",
+          "quantity": 1,
+          "totalAmount": 399
+        },
+        {
+          "name": "Reshmi Kebab",
+          "quantity": 1,
+          "totalAmount": 270
+        },
+        {
+          "name": "Mixed Fried Rice (Chicken, Egg & Prawn)",
+          "quantity": 1,
+          "totalAmount": 330
+        },
+        {
+          "name": "Methi Murgh",
+          "quantity": 1,
+          "totalAmount": 330
+        },
+        {
+          "name": "Egg Fried Rice",
+          "quantity": 1,
+          "totalAmount": 170
+        },
+        {
+          "name": "Garlic Naan",
+          "quantity": 1,
+          "totalAmount": 100
+        },
+        {
+          "name": "Prawns 65",
+          "quantity": 1,
+          "totalAmount": 310
+        }
+      ]
+    },
+    {
+      "outletId": "Chennai-Thalappakattu",
+      "dateKey": "2026-11-27",
+      "formattedDate": "27 Nov 2026",
+      "closedAt": 1795827028556,
+      "isAutoClosed": true,
+      "totalOrders": 239,
+      "dineInOrders": 52,
+      "takeawayOrders": 187,
+      "completedOrders": 239,
+      "cancelledOrders": 0,
+      "totalRevenue": 114971.45,
+      "cashRevenue": 110132.5,
+      "upiRevenue": 4838.95,
+      "cardRevenue": 0,
+      "totalDiscount": 0,
+      "totalTax": 5380.880000000003,
+      "itemsSold": [
+        {
+          "name": "Chicken 65 Biryani",
+          "quantity": 235,
+          "totalAmount": 47000
+        },
+        {
+          "name": "Chicken Dum Biryani",
+          "quantity": 127,
+          "totalAmount": 22860
+        },
+        {
+          "name": "Butter Naan",
+          "quantity": 38,
+          "totalAmount": 3040
+        },
+        {
+          "name": "SPLASH",
+          "quantity": 18,
+          "totalAmount": 360
+        },
+        {
+          "name": "Mutton Biryani",
+          "quantity": 15,
+          "totalAmount": 6750
+        },
+        {
+          "name": "Chicken Pakoda (200 gm)",
+          "quantity": 14,
+          "totalAmount": 2100
+        },
+        {
+          "name": "Chicken Lollipop",
+          "quantity": 12,
+          "totalAmount": 3840
+        },
+        {
+          "name": "Plain Biryani (Khuska)",
+          "quantity": 10,
+          "totalAmount": 1400
+        },
+        {
+          "name": "Vegetable Biryani",
+          "quantity": 9,
+          "totalAmount": 1710
+        },
+        {
+          "name": "Chicken 65",
+          "quantity": 8,
+          "totalAmount": 1520
+        },
+        {
+          "name": "Tandoori Roti",
+          "quantity": 8,
+          "totalAmount": 400
+        },
+        {
+          "name": "Butter Chicken Masala",
+          "quantity": 8,
+          "totalAmount": 2480
+        },
+        {
+          "name": "Chicken Fried Rice",
+          "quantity": 5,
+          "totalAmount": 1100
+        },
+        {
+          "name": "Egg Biryani (2 eggs)",
+          "quantity": 4,
+          "totalAmount": 600
+        },
+        {
+          "name": "Leg Pieces (2 pcs)",
+          "quantity": 4,
+          "totalAmount": 720
+        },
+        {
+          "name": "Shan-e Tandoori (Half)",
+          "quantity": 4,
+          "totalAmount": 1520
+        },
+        {
+          "name": "Butter Tandoori Roti",
+          "quantity": 4,
+          "totalAmount": 240
+        },
+        {
+          "name": "Shan-e Tandoori",
+          "quantity": 3,
+          "totalAmount": 1830
+        },
+        {
+          "name": "Mini Pack Dum Biryani",
+          "quantity": 3,
+          "totalAmount": 1050
+        },
+        {
+          "name": "Mix Veg Kulcha",
+          "quantity": 3,
+          "totalAmount": 390
+        },
+        {
+          "name": "soft live masala",
+          "quantity": 2,
+          "totalAmount": 580
+        },
+        {
+          "name": "Malai Chicken Masala",
+          "quantity": 2,
+          "totalAmount": 640
+        },
+        {
+          "name": "Mini Pack 65 Biryani",
+          "quantity": 2,
+          "totalAmount": 780
+        },
+        {
+          "name": "Veg Fried Rice",
+          "quantity": 2,
+          "totalAmount": 340
+        },
+        {
+          "name": "Dragon Chicken",
+          "quantity": 2,
+          "totalAmount": 620
+        },
+        {
+          "name": "Dal Fry",
+          "quantity": 2,
+          "totalAmount": 420
+        },
+        {
+          "name": "Malai Tandoori (Half)",
+          "quantity": 2,
+          "totalAmount": 760
+        },
+        {
+          "name": "Chicken Curry",
+          "quantity": 1,
+          "totalAmount": 295
+        },
+        {
+          "name": "Chicken 65 Biryani (7 Persons)",
+          "quantity": 1,
+          "totalAmount": 1600
+        },
+        {
+          "name": "Garlic Chicken Fried Rice",
+          "quantity": 1,
+          "totalAmount": 250
+        },
+        {
+          "name": "Tandoori Chicken Biryani",
+          "quantity": 1,
+          "totalAmount": 320
+        },
+        {
+          "name": "Chicken Lababdar",
+          "quantity": 1,
+          "totalAmount": 299
+        },
+        {
+          "name": "Lollipop 65",
+          "quantity": 1,
+          "totalAmount": 220
+        },
+        {
+          "name": "Kadai Chicken Masala",
+          "quantity": 1,
+          "totalAmount": 330
+        },
+        {
+          "name": "Chicken Kolhapuri",
+          "quantity": 1,
+          "totalAmount": 300
+        },
+        {
+          "name": "Mutton Curry",
+          "quantity": 1,
+          "totalAmount": 420
+        },
+        {
+          "name": "Jeera Rice",
+          "quantity": 1,
+          "totalAmount": 150
+        },
+        {
+          "name": "Veg Maharani",
+          "quantity": 1,
+          "totalAmount": 280
+        },
+        {
+          "name": "Chilli Chicken",
+          "quantity": 1,
+          "totalAmount": 290
+        },
+        {
+          "name": "Malai Chicken Tikka",
+          "quantity": 1,
+          "totalAmount": 270
+        },
+        {
+          "name": "Prawns Biryani",
+          "quantity": 1,
+          "totalAmount": 380
+        },
+        {
+          "name": "Paneer Biryani",
+          "quantity": 1,
+          "totalAmount": 210
+        },
+        {
+          "name": "Schezwan Chicken Fried Rice",
+          "quantity": 1,
+          "totalAmount": 290
+        },
+        {
+          "name": "Liver Fry (200 gm)",
+          "quantity": 1,
+          "totalAmount": 160
+        },
+        {
+          "name": "Chicken Tikka",
+          "quantity": 1,
+          "totalAmount": 260
+        },
+        {
+          "name": "Chicken Masala",
+          "quantity": 1,
+          "totalAmount": 295
+        },
+        {
+          "name": "Garlic Naan",
+          "quantity": 1,
+          "totalAmount": 100
+        },
+        {
+          "name": "Crispy Sesame Chicken",
+          "quantity": 1,
+          "totalAmount": 290
+        },
+        {
+          "name": "Mixed Fried Rice (Chicken, Egg & Prawn)",
+          "quantity": 1,
+          "totalAmount": 330
+        },
+        {
+          "name": "Boneless 65",
+          "quantity": 1,
+          "totalAmount": 210
+        },
+        {
+          "name": "Paneer Kulcha",
+          "quantity": 1,
+          "totalAmount": 140
+        },
+        {
+          "name": "Kadai Paneer",
+          "quantity": 1,
+          "totalAmount": 280
         }
       ]
     }

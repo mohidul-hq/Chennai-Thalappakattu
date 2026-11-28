@@ -80,6 +80,8 @@ export default function ReportsClient({
   const [expandedOrderIds, setExpandedOrderIds] = useState<Set<string>>(new Set());
   const [orderTypeFilter, setOrderTypeFilter] = useState<'all' | 'dinein' | 'takeaway'>('all');
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'cash' | 'upi' | 'split'>('all');
+  const [detailedPage, setDetailedPage] = useState<number>(1);
+  const [detailedPageSize, setDetailedPageSize] = useState<number>(25);
 
   // Z-Report & Cash Drawer Reconciliation State (Integrated Shift Close & Balancing)
   const [zReportsList, setZReportsList] = useState<DailyReportSummary[]>(initialZReports || []);
@@ -127,17 +129,18 @@ export default function ReportsClient({
       const ordersPromise = isCustom
         ? (async () => {
             if (!customStartDate || !customEndDate) return orders;
-            const all = await getAdminOrders({ dateRange: 'all', limit: 1000 });
-            const startMs = new Date(`${customStartDate}T00:00:00`).getTime();
-            const endMs = new Date(`${customEndDate}T23:59:59`).getTime();
-            return (all || []).filter((o: any) => {
-              const t = Number(o.createdAt || 0);
-              return t >= startMs && t <= endMs;
+            return await getAdminOrders({
+              dateRange: 'custom',
+              startDate: customStartDate,
+              endDate: customEndDate,
             });
           })()
         : getAdminOrders({ dateRange: rangeParam as any });
 
-      const zReportsPromise = getHistoricalZReports({ range: zPeriod, forceRefresh: force });
+      // Decouple Z-Reports: Only fetch historical Z-reports if currently viewing Z-report tab or when explicitly forced
+      const zReportsPromise = (force || activeTab === 'zreport')
+        ? getHistoricalZReports({ range: zPeriod, forceRefresh: force })
+        : Promise.resolve(null);
 
       const [data, freshZReports] = await Promise.all([ordersPromise, zReportsPromise]);
       if (Array.isArray(data)) {
@@ -290,14 +293,12 @@ export default function ReportsClient({
     if (!customStartDate || !customEndDate) return;
     setIsLoading(true);
     try {
-      const all = await getAdminOrders({ dateRange: 'all', limit: 1000 });
-      const startMs = new Date(`${customStartDate}T00:00:00`).getTime();
-      const endMs = new Date(`${customEndDate}T23:59:59`).getTime();
-      const filtered = (all || []).filter((o: any) => {
-        const t = Number(o.createdAt || 0);
-        return t >= startMs && t <= endMs;
+      const filtered = await getAdminOrders({
+        dateRange: 'custom',
+        startDate: customStartDate,
+        endDate: customEndDate,
       });
-      setOrders(filtered);
+      setOrders(filtered || []);
       lastFetchedTimeRef.current = Date.now();
       setLastSyncTime(Date.now());
     } catch (err) {
@@ -607,6 +608,16 @@ export default function ReportsClient({
       );
     });
   }, [effectiveOrders, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredDetailedOrders.length / detailedPageSize));
+  const paginatedDetailedOrders = useMemo(() => {
+    const start = (detailedPage - 1) * detailedPageSize;
+    return filteredDetailedOrders.slice(start, start + detailedPageSize);
+  }, [filteredDetailedOrders, detailedPage, detailedPageSize]);
+
+  useEffect(() => {
+    setDetailedPage(1);
+  }, [searchQuery, dateRange, orderTypeFilter, paymentFilter, orders]);
 
   const toggleRowExpand = (id: string) => {
     setExpandedOrderIds(prev => {
@@ -1871,7 +1882,7 @@ export default function ReportsClient({
                       </td>
                     </tr>
                   ) : (
-                    filteredDetailedOrders.map((o: any) => {
+                    paginatedDetailedOrders.map((o: any) => {
                       const isExpanded = expandedOrderIds.has(o.id);
                       return (
                         <React.Fragment key={o.id}>
@@ -1967,6 +1978,64 @@ export default function ReportsClient({
               </table>
             </div>
           </div>
+
+          {/* Pagination Controls */}
+          {filteredDetailedOrders.length > 0 && (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-3 px-3 py-2.5 bg-card border border-border rounded-xl text-xs shadow-2xs">
+              <div className="flex items-center gap-2 text-muted-foreground">
+                <span>
+                  Showing{' '}
+                  <span className="font-semibold text-foreground font-mono">
+                    {Math.min((detailedPage - 1) * detailedPageSize + 1, filteredDetailedOrders.length)}
+                  </span>{' '}
+                  to{' '}
+                  <span className="font-semibold text-foreground font-mono">
+                    {Math.min(detailedPage * detailedPageSize, filteredDetailedOrders.length)}
+                  </span>{' '}
+                  of <span className="font-semibold text-foreground font-mono">{filteredDetailedOrders.length}</span> orders
+                </span>
+                <span className="hidden sm:inline text-border">|</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="hidden sm:inline">Per page:</span>
+                  <select
+                    value={detailedPageSize}
+                    onChange={(e) => {
+                      setDetailedPageSize(Number(e.target.value));
+                      setDetailedPage(1);
+                    }}
+                    className="bg-background border border-border rounded px-1.5 py-0.5 text-xs font-medium cursor-pointer"
+                  >
+                    <option value={25}>25</option>
+                    <option value={50}>50</option>
+                    <option value={100}>100</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setDetailedPage(p => Math.max(1, p - 1))}
+                  disabled={detailedPage <= 1}
+                  className="px-2.5 py-1 rounded border border-border bg-background hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer"
+                >
+                  Previous
+                </button>
+                <span className="px-2 font-mono text-muted-foreground">
+                  Page <strong className="text-foreground">{detailedPage}</strong> of{' '}
+                  <strong className="text-foreground">{totalPages}</strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setDetailedPage(p => Math.min(totalPages, p + 1))}
+                  disabled={detailedPage >= totalPages}
+                  className="px-2.5 py-1 rounded border border-border bg-background hover:bg-muted disabled:opacity-40 disabled:cursor-not-allowed font-medium transition-colors cursor-pointer"
+                >
+                  Next
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
