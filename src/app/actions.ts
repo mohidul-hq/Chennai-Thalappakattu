@@ -39,6 +39,7 @@ import {
   getMongoDailyReportsStore,
   saveMongoDailyReportsStore,
   runMongoRetentionCheck,
+  getMongoOrdersByDateFilter,
 } from '@/lib/db/repository';
 
 export type { DailyReportSummary, DailyReportsStore };
@@ -1551,24 +1552,47 @@ export async function getArchivedOrders(limit = 100): Promise<any[]> {
  * Strictly requires verified admin session.
  */
 export async function getAdminOrders(options?: {
-  dateRange?: 'today' | 'yesterday' | '7days' | '30days' | 'all';
+  dateRange?: 'today' | 'yesterday' | '7days' | '30days' | 'all' | 'custom';
+  startDate?: string;
+  endDate?: string;
   limit?: number;
 }): Promise<any[]> {
   await assertAdminSession();
   const range = options?.dateRange || 'today';
+  const outletId = getActiveOutletId();
 
-  // Fast path: for 'today', all active shift orders reside in active orders storage!
-  // Skipping archived historical files makes dashboard & reports query instantaneous (~2ms).
+  // 1. High-performance indexed path directly through MongoDB
+  if (isMongoConfigured()) {
+    try {
+      const mongoOrders = await getMongoOrdersByDateFilter(outletId, {
+        dateRange: range,
+        startDate: options?.startDate,
+        endDate: options?.endDate,
+        limit: options?.limit,
+      });
+      if (Array.isArray(mongoOrders)) {
+        return mongoOrders;
+      }
+    } catch (err) {
+      console.warn('[MongoDB] getAdminOrders indexed query fallback:', err);
+    }
+  }
+
+  // 2. Fallback for file-based / local storage
+  const todayKey = getBusinessDateKey();
   if (range === 'today') {
     const active = await getAllActiveOrders(true);
-    const todayKey = getBusinessDateKey();
     return (active || []).filter((o) => {
       const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
-      return orderDate === todayKey || (!o.isSettled && o.status !== 'Cancelled');
+      if (orderDate === todayKey) return true;
+      const s = String(o.status || '').toLowerCase().trim();
+      const isUnsettledTable = !o.isSettled && s !== 'cancelled' && s !== 'completed';
+      const isRecent = Number(o.createdAt || 0) >= Date.now() - 16 * 60 * 60 * 1000;
+      return isUnsettledTable && isRecent;
     }).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
   }
 
-  const archiveLimit = range === 'yesterday' ? 200 : range === '7days' ? 500 : options?.limit || 1000;
+  const archiveLimit = range === 'yesterday' ? 300 : range === '7days' ? 600 : range === '30days' ? 1000 : options?.limit || 1500;
   const [active, archived] = await Promise.all([
     getAllActiveOrders(true),
     getArchivedOrdersInternal(archiveLimit),
@@ -1601,6 +1625,14 @@ export async function getAdminOrders(options?: {
   if (range === '30days') {
     const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
     return all.filter((o) => Number(o.createdAt || 0) >= cutoff);
+  }
+  if (range === 'custom' && options?.startDate && options?.endDate) {
+    const startMs = new Date(`${options.startDate}T00:00:00`).getTime();
+    const endMs = new Date(`${options.endDate}T23:59:59.999`).getTime();
+    return all.filter((o) => {
+      const t = Number(o.createdAt || 0);
+      return t >= startMs && t <= endMs;
+    });
   }
   return all;
 }
@@ -3362,6 +3394,10 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
         finalInvoiceNo = await getNextInvoiceNumber();
       }
 
+      const orderCreatedAt = Number(rawOrder.createdAt) || Date.now();
+      const isCompleted = (rawOrder.status || 'Completed') === 'Completed';
+      const isSettled = Boolean(rawOrder.isSettled || isCompleted || (rawOrder.paymentMode && String(rawOrder.paymentMode).toLowerCase() !== 'pending'));
+
       const newOrder = {
         ...rawOrder,
         id: orderId,
@@ -3372,7 +3408,10 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
         tableNumber: cleanTable,
         customerName: cleanCustomerName,
         status: rawOrder.status || 'Completed',
-        createdAt: Number(rawOrder.createdAt) || Date.now(),
+        isSettled,
+        settledAt: isSettled ? (Number(rawOrder.settledAt) || orderCreatedAt) : undefined,
+        businessDateKey: rawOrder.businessDateKey || getBusinessDateKey(orderCreatedAt),
+        createdAt: orderCreatedAt,
         idempotencyKey,
         isOfflineSync: true,
         syncedAt: Date.now(),
@@ -4253,6 +4292,13 @@ export async function executeDailyShiftResetCron(options?: {
     if (completedOrSettled.length > 0) {
       await appendToOrdersHistory(completedOrSettled);
     }
+
+    // Keep only genuinely unsettled active dining tables for the new shift and prune active orders storage
+    const remainingActive = allActive.filter((o) => {
+      const s = String(o.status || '').toLowerCase().trim();
+      return !o.isSettled && s !== 'cancelled' && s !== 'canceled' && s !== 'completed';
+    });
+    await saveOrders(remainingActive);
 
     // Invalidate Next.js cache paths
     try {

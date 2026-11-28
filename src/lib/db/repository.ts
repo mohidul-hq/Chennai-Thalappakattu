@@ -208,13 +208,16 @@ export async function getMongoActiveOrders(
         outletId,
         $or: [
           { businessDateKey: targetDate },
-          { createdAt: { $gte: Date.now() - 36 * 60 * 60 * 1000 } },
-          { isSettled: false, status: { $nin: ['Cancelled', 'cancelled', 'Completed', 'completed'] } },
+          {
+            isSettled: false,
+            status: { $nin: ['Cancelled', 'cancelled', 'Completed', 'completed'] },
+            createdAt: { $gte: Date.now() - 16 * 60 * 60 * 1000 },
+          },
         ],
       };
     }
 
-    const docs = await db.collection('orders_active').find(query).sort({ createdAt: -1 }).toArray();
+    const docs = await db.collection('orders_active').find(query, { projection: { pendingKotBatch: 0, kotBatches: 0 } }).sort({ createdAt: -1 }).toArray();
     const rawOrders = docs.map(d => {
       const { _id, ...rest } = d;
       return rest;
@@ -231,11 +234,97 @@ export async function getMongoActiveOrders(
       const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
       if (orderDate === targetDate) return true;
       const s = String(o.status || '').toLowerCase().trim();
-      return !o.isSettled && s !== 'cancelled' && s !== 'completed';
+      const isUnsettledTable = !o.isSettled && s !== 'cancelled' && s !== 'completed';
+      const isRecent = Number(o.createdAt || 0) >= Date.now() - 16 * 60 * 60 * 1000;
+      return isUnsettledTable && isRecent;
     });
   } catch (err) {
     console.error('[Repository] getMongoActiveOrders error:', err);
     return null;
+  }
+}
+
+/**
+ * High-performance indexed orders query by date range directly in MongoDB.
+ * Avoids loading the full database into memory and uses compound B-tree indexes.
+ */
+export async function getMongoOrdersByDateFilter(
+  outletId: string,
+  filter: {
+    dateRange: 'today' | 'yesterday' | '7days' | '30days' | 'all' | 'custom';
+    startDate?: string;
+    endDate?: string;
+    limit?: number;
+  }
+): Promise<any[]> {
+  const db = await ensureReady(outletId);
+  if (!db) return [];
+
+  try {
+    const limit = filter.limit || 1000;
+    const todayKey = getBusinessDateKey();
+    const yesterdayDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const yKey = getBusinessDateKey(yesterdayDate.getTime());
+    const projection = { pendingKotBatch: 0, kotBatches: 0, trackingToken: 0 };
+
+    if (filter.dateRange === 'today') {
+      const docs = await db.collection('orders_active').find({
+        outletId,
+        $or: [
+          { businessDateKey: todayKey },
+          {
+            isSettled: false,
+            status: { $nin: ['Cancelled', 'cancelled', 'Completed', 'completed'] },
+            createdAt: { $gte: Date.now() - 16 * 60 * 60 * 1000 },
+          },
+        ],
+      }, { projection }).sort({ createdAt: -1 }).toArray();
+
+      return docs.map(d => {
+        const { _id, ...rest } = d;
+        return rest;
+      }).filter((o: any) => {
+        const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+        if (orderDate === todayKey) return true;
+        const s = String(o.status || '').toLowerCase().trim();
+        const isUnsettledTable = !o.isSettled && s !== 'cancelled' && s !== 'completed';
+        const isRecent = Number(o.createdAt || 0) >= Date.now() - 16 * 60 * 60 * 1000;
+        return isUnsettledTable && isRecent;
+      });
+    }
+
+    let historyQuery: any = { outletId };
+    if (filter.dateRange === 'yesterday') {
+      historyQuery = { outletId, businessDateKey: yKey };
+    } else if (filter.dateRange === '7days') {
+      historyQuery = { outletId, createdAt: { $gte: Date.now() - 7 * 24 * 60 * 60 * 1000 } };
+    } else if (filter.dateRange === '30days') {
+      historyQuery = { outletId, createdAt: { $gte: Date.now() - 30 * 24 * 60 * 60 * 1000 } };
+    } else if (filter.dateRange === 'custom' && filter.startDate && filter.endDate) {
+      const startMs = new Date(`${filter.startDate}T00:00:00`).getTime();
+      const endMs = new Date(`${filter.endDate}T23:59:59.999`).getTime();
+      historyQuery = { outletId, createdAt: { $gte: startMs, $lte: endMs } };
+    }
+
+    const [historyDocs, activeDocs] = await Promise.all([
+      db.collection('orders_history').find(historyQuery, { projection }).sort({ createdAt: -1 }).limit(limit).toArray(),
+      db.collection('orders_active').find(historyQuery, { projection }).sort({ createdAt: -1 }).toArray(),
+    ]);
+
+    const map = new Map<string, any>();
+    activeDocs.forEach(d => {
+      const { _id, ...rest } = d;
+      if (rest.id) map.set(rest.id, rest);
+    });
+    historyDocs.forEach(d => {
+      const { _id, ...rest } = d;
+      if (rest.id && !map.has(rest.id)) map.set(rest.id, rest);
+    });
+
+    return Array.from(map.values()).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  } catch (err) {
+    console.error('[Repository] getMongoOrdersByDateFilter error:', err);
+    return [];
   }
 }
 
@@ -255,9 +344,8 @@ export async function saveMongoActiveOrders(
   try {
     // High-performance selective write: if specific changed orders are specified,
     // only upsert those documents to minimize network bandwidth and database write latency.
-    const targetOrders = (Array.isArray(changedOrders) && changedOrders.length > 0)
-      ? changedOrders
-      : orders;
+    const isSelective = Array.isArray(changedOrders) && changedOrders.length > 0;
+    const targetOrders = isSelective ? changedOrders : orders;
 
     if (targetOrders.length > 0) {
       const ops = targetOrders
@@ -277,6 +365,16 @@ export async function saveMongoActiveOrders(
         await db.collection('orders_active').bulkWrite(ops, { ordered: false });
       }
     }
+
+    // Full active list sync: delete any active orders not present in current active list
+    if (!isSelective) {
+      const activeIds = orders.map((o) => o?.id).filter(Boolean);
+      await db.collection('orders_active').deleteMany({
+        outletId,
+        id: { $nin: activeIds },
+      });
+    }
+
     return true;
   } catch (err) {
     console.error('[Repository] saveMongoActiveOrders error:', err);
