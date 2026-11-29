@@ -1,6 +1,13 @@
 {
   "categories": [
     {
+      "id": 23,
+      "name": "Combo Deals & Meals",
+      "icon": "\ud83c\udf71",
+      "description": "Curated value combos & meal plans",
+      "status": "Active"
+    },
+    {
       "id": 1,
       "name": "Chicken Starters & Fry",
       "status": "Active",
@@ -145,7 +152,8 @@
       "description": "A non-vegetarian starter prepared in a bold, savoury restaurant-style seasoning.",
       "isSpecial": false,
       "code": "c65",
-      "sortOrder": 1
+      "sortOrder": 1,
+      "isPopular": true
     },
     {
       "id": 2,
@@ -234,7 +242,7 @@
       "status": "Available",
       "image": "",
       "description": "A non-vegetarian starter prepared in a bold, savoury restaurant-style seasoning.",
-      "isSpecial": false,
+      "isSpecial": true,
       "code": "cw65",
       "sortOrder": 8
     },
@@ -262,7 +270,8 @@
       "description": "Aromatic, flavourful rice preparation served as a satisfying non-vegetarian biryani.",
       "isSpecial": false,
       "code": "cdb",
-      "sortOrder": 10
+      "sortOrder": 10,
+      "isPopular": true
     },
     {
       "id": 11,
@@ -301,7 +310,8 @@
       "description": "Aromatic, flavourful rice preparation served as a satisfying non-vegetarian biryani.",
       "isSpecial": false,
       "code": "mb",
-      "sortOrder": 13
+      "sortOrder": 13,
+      "isLimited": true
     },
     {
       "id": 14,
@@ -312,7 +322,7 @@
       "status": "Available",
       "image": "",
       "description": "Aromatic, flavourful rice preparation served as a satisfying non-vegetarian biryani.",
-      "isSpecial": false,
+      "isSpecial": true,
       "code": "pb",
       "sortOrder": 14
     },
@@ -3344,6 +3354,197 @@
       "isSpecial": false,
       "code": "gj",
       "sortOrder": 247
+    },
+    {
+      "id": 301,
+      "name": "Biryani Solo Feast Combo",
+      "categoryId": 23,
+      "price": 320,
+      "originalPrice": 390,
+      "savingsAmount": 70,
+      "isCombo": true,
+      "comboItems": [
+        {
+          "name": "Thalappakattu Chicken Biryani",
+          "quantity": 1,
+          "portion": "Regular",
+          "dietary": "Non-Veg"
+        },
+        {
+          "name": "Chicken 65",
+          "quantity": 1,
+          "portion": "2 Pcs",
+          "dietary": "Non-Veg"
+        },
+        {
+          "name": "Fresh Mint Lime Soda",
+          "quantity": 1,
+          "portion": "300 ml",
+          "dietary": "Non-Veg"
+        }
+      ],
+      "dietary": "Non-Veg",
+      "status": "Unavailable",
+      "image": "https://recipe52.com/wp-content/uploads/2022/02/chicken-65-fb-1-of-1-1.jpg",
+      "description": "Authentic Thalappakattu Chicken Biryani paired with crispy Chicken 65 and chilled Fresh Mint Lime Soda. Best for 1 person.",
+      "badge": "Save \u20b970",
+      "isSpecial": true,
+      "isPopular": true,
+      "code": "c-biryani-solo",
+      "sortOrder": 1
+    },
+    {
+      "id": 302,
+      "name": "Malabar Parotta Feast Combo",
+      "categoryId": 23,
+      "price": 240,
+      "originalPrice": 300,
+      "savingsAmount": 60,
+      "isCombo": true,
+      "comboItems": [
+        {
+          "name": "Malabar Parotta",
+          "quantity": 3,
+          "portion": "Flaky & Hot"
+        },
+        {
+          "name": "Chicken Chukka Gravy",
+          "quantity": 1,
+          "portion": "Rich Gravy"
+        },
+        {
+          "name": "Fresh Lime Soda",
+          "quantity": 1,
+          "portion": "300 ml"
+        }
+      ],
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1626777552726-4a6b54c97e46?w=600&auto=format&fit=crop&q=80",
+      "description": "3 flaky golden Malabar parottas with spicy Chicken Chukka gravy and chilled lime soda.",
+      "badge": "Save \u20b960",
+      "isSpecial": true,
+      "isPopular": true,
+      "code": "c-parotta-feast",
+      "sortOrder": 2
+    },
+    {
+      "id": 303,
+      "name": "Tandoori Delight Combo",
+      "categoryId": 23,
+      "price": 299,
+      "originalPrice": 360,
+      "savingsAmount": 61,
+      "isCombo": true,
+      "comboItems": [
+        {
+          "name": "Chicken Tikka Kebab",
+          "quantity": 1,
+          "portion": "4 Pcs"
+        },
+        {
+          "name": "Butter Naan",
+          "quantity": 2,
+          "portion": "Clay Oven"
+        },
+        {
+          "name": "Dal Makhani / Gravy",
+          "quantity": 1,
+          "portion": "Rich Creamy"
+        }
+      ],
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1599488615731-7e5c2823ff28?w=600&auto=format&fit=crop&q=80",
+      "description": "Juicy clay-oven Chicken Tikka with 2 Butter Naans and rich Dal Makhani gravy.",
+      "badge": "Save \u20b961",
+      "isSpecial": false,
+      "isPopular": true,
+      "code": "c-tandoori-delight",
+      "sortOrder": 3
+    },
+    {
+      "id": 304,
+      "name": "Veg Feast Solo Combo",
+      "categoryId": 23,
+      "price": 250,
+      "originalPrice": 310,
+      "savingsAmount": 60,
+      "isCombo": true,
+      "comboItems": [
+        {
+          "name": "Aromatic Veg Biryani",
+          "quantity": 1,
+          "portion": "Regular"
+        },
+        {
+          "name": "Crispy Paneer 65",
+          "quantity": 1,
+          "portion": "Crispy Cubes"
+        },
+        {
+          "name": "Fresh Lime Juice",
+          "quantity": 1,
+          "portion": "300 ml"
+        }
+      ],
+      "dietary": "Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1563379091339-03b21ab4a4f8?w=600&auto=format&fit=crop&q=80",
+      "description": "Fragrant Veg Biryani served with golden Paneer 65 and chilled Fresh Lime juice.",
+      "badge": "Save \u20b960",
+      "isSpecial": false,
+      "isPopular": true,
+      "code": "c-veg-solo",
+      "sortOrder": 4
+    },
+    {
+      "id": 305,
+      "name": "Thalappakattu Duo Feast (2 Pax)",
+      "categoryId": 23,
+      "price": 620,
+      "originalPrice": 750,
+      "savingsAmount": 130,
+      "isCombo": true,
+      "comboItems": [
+        {
+          "name": "Thalappakattu Chicken Biryani",
+          "quantity": 2,
+          "portion": "2 Full Portions"
+        },
+        {
+          "name": "Chicken Pepper Fry",
+          "quantity": 1,
+          "portion": "Full Plate"
+        },
+        {
+          "name": "Mojitos & Soda",
+          "quantity": 2,
+          "portion": "2 Drinks"
+        }
+      ],
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "https://images.unsplash.com/photo-1589302168068-964664d93dc0?w=600&auto=format&fit=crop&q=80",
+      "description": "The ultimate feast for two: 2 Chicken Biryanis, 1 Chicken Pepper Fry, and 2 refreshing Mojitos. Save \u20b9130!",
+      "badge": "Bestseller (Save \u20b9130)",
+      "isSpecial": true,
+      "isPopular": true,
+      "code": "c-duo-feast",
+      "sortOrder": 5
+    },
+    {
+      "id": 306,
+      "name": "combo test",
+      "code": "ct",
+      "categoryId": 23,
+      "price": 2599,
+      "dietary": "Non-Veg",
+      "status": "Available",
+      "image": "",
+      "description": "",
+      "isSpecial": false,
+      "isPopular": false
     }
   ],
   "settings": {

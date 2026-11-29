@@ -309,8 +309,8 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
         
         {/* Stamp Card */}
         <div className="bg-white dark:bg-card rounded-3xl shadow-xl shadow-primary/5 border border-primary/10 p-8 text-center relative overflow-hidden">
-          <h2 className="text-2xl font-extrabold mb-2 text-foreground flex items-center justify-center gap-2">
-            {justEarned ? '🎉 Stamp Earned!' : 'Collect Stamps'}
+          <h2 className="text-xl font-bold mb-2 text-foreground flex items-center justify-center gap-2">
+            {justEarned ? 'Stamp Earned' : 'Collect Stamps'}
           </h2>
           <p className="text-sm text-muted-foreground mb-8 font-medium">Earn gifts on your favorite visits!</p>
           
@@ -528,7 +528,7 @@ export default function LoyaltyClient({ settings }: { settings: any }) {
       {showPinModal && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
           <div className="bg-white dark:bg-card rounded-2xl shadow-2xl p-6 w-full max-w-sm">
-            <h3 className="text-xl font-bold mb-2 text-center text-foreground">Almost there! 🌟</h3>
+            <h3 className="text-lg font-bold mb-2 text-center text-foreground">Staff PIN Verification</h3>
             <p className="text-sm text-muted-foreground text-center mb-6">Please show this screen to your server so they can securely unlock your stamp.</p>
             
             <input 

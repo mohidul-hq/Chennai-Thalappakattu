@@ -39,6 +39,7 @@ import {
   LayoutGrid,
   User,
   UserCheck,
+  Gift,
 } from 'lucide-react';
 import QRCode from 'qrcode';
 import {
@@ -158,6 +159,10 @@ const consolidateOrderItems = (rawItems: any[]): POSOrderItem[] => {
         quantity: Number(it.quantity) || 1,
         dietary: it.dietary,
         notes: it.notes || '',
+        isCombo: it.isCombo,
+        originalPrice: it.originalPrice,
+        savingsAmount: it.savingsAmount,
+        comboItems: it.comboItems,
       });
     }
   }
@@ -1544,6 +1549,10 @@ export default function POSClient({
           quantity: addQuantity,
           dietary: item.dietary,
           notes: '',
+          isCombo: item.isCombo,
+          originalPrice: item.originalPrice,
+          savingsAmount: item.savingsAmount,
+          comboItems: item.comboItems,
         },
       ];
     });
@@ -2833,16 +2842,16 @@ export default function POSClient({
 
   // Stable refs to prevent stale closure bugs in global keyboard event listeners
   const handleSubmitOrderRef = useRef(handleSubmitOrder);
-  handleSubmitOrderRef.current = handleSubmitOrder;
-
   const handleQuickCashSettleRef = useRef(handleQuickCashSettle);
-  handleQuickCashSettleRef.current = handleQuickCashSettle;
-
   const isSubmittingRef = useRef(isSubmitting);
-  isSubmittingRef.current = isSubmitting;
-
   const cartRef = useRef(cart);
-  cartRef.current = cart;
+
+  useEffect(() => {
+    handleSubmitOrderRef.current = handleSubmitOrder;
+    handleQuickCashSettleRef.current = handleQuickCashSettle;
+    isSubmittingRef.current = isSubmitting;
+    cartRef.current = cart;
+  });
 
   // Comprehensive keyboard-only navigation for zero-mouse operations
   useEffect(() => {
@@ -3883,9 +3892,14 @@ export default function POSClient({
                             <span className="text-[10px]">{isVeg ? 'Veg' : 'Non-Veg'}</span>
                           </div>
                           <div className="flex items-center gap-1">
+                            {item.isCombo && (
+                              <span className="font-bold text-[9px] px-1.5 py-0.2 rounded bg-blue-600 text-white shadow-2xs">
+                                COMBO
+                              </span>
+                            )}
                             {isOfferActive && isPromoEligibleDish(item) && (
-                              <span className="font-bold text-[9px] px-1.5 py-0.2 rounded bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow-2xs animate-pulse">
-                                🎁 B2G1
+                              <span className="font-bold text-[9px] px-1.5 py-0.2 rounded bg-amber-600 text-white shadow-2xs">
+                                B2G1
                               </span>
                             )}
                             {searchQuery.trim().length > 0 && filteredItems.length > 1 && idx < 9 && (
@@ -3918,6 +3932,13 @@ export default function POSClient({
                           {renderHighlightedText(item.name, parsedSearch.queryText || searchQuery)}
                         </h4>
 
+                        {/* Combo sub-items summary */}
+                        {item.isCombo && item.comboItems && item.comboItems.length > 0 && (
+                          <p className="text-[10px] text-muted-foreground line-clamp-1 mt-0.5">
+                            {item.comboItems.map((ci: any) => `${ci.quantity}x ${ci.name}`).join(' + ')}
+                          </p>
+                        )}
+
                         {/* Keyboard Highlighted Selection Cue */}
                         {isHighlighted && (
                           <div className="mt-0.5 flex items-center">
@@ -3933,9 +3954,16 @@ export default function POSClient({
 
                       {/* Price and Compact Fast Add / Quantity Controls */}
                       <div className="flex items-center justify-between mt-1.5 pt-1.5 border-t border-border/40">
-                        <span className="text-xs font-bold font-mono text-foreground">
-                          ₹{item.price}
-                        </span>
+                        <div className="flex items-center gap-1">
+                          <span className="text-xs font-bold font-mono text-foreground">
+                            ₹{item.price}
+                          </span>
+                          {item.originalPrice && Number(item.originalPrice) > Number(item.price) && (
+                            <span className="text-[10px] line-through text-muted-foreground font-mono">
+                              ₹{item.originalPrice}
+                            </span>
+                          )}
+                        </div>
 
                         {cartItem ? (
                           <div
@@ -4182,10 +4210,20 @@ export default function POSClient({
                                 Custom
                               </span>
                             )}
+                            {item.isCombo && (
+                              <span className="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-400 border border-blue-500/25">
+                                Combo
+                              </span>
+                            )}
                           </div>
                           <span className="text-xs font-semibold text-muted-foreground mt-0.5 block">
                             ₹{item.price} each
                           </span>
+                          {item.isCombo && item.comboItems && item.comboItems.length > 0 && (
+                            <span className="text-[11px] text-muted-foreground mt-0.5 block truncate">
+                              Inc: {item.comboItems.map((ci: any) => `${ci.quantity}x ${ci.name}`).join(', ')}
+                            </span>
+                          )}
                         </div>
                       </div>
 
@@ -4247,15 +4285,32 @@ export default function POSClient({
               const totalFree = offerResult.freeItems.reduce((acc, it) => acc + it.quantity, 0);
               const itemSummaries = offerResult.freeItems.map(it => `+${it.quantity} ${it.name.replace(' (FREE PROMO)', '')}`).join(' & ');
               return (
-                <div className="mx-2 my-1.5 p-2 bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-emerald-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between text-xs">
+                <div className="mx-2 my-1.5 p-2 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between text-xs">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="text-sm">🎁</span>
-                    <span className="font-bold text-amber-800 dark:text-amber-300">
+                    <Gift className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span className="font-semibold text-amber-800 dark:text-amber-300">
                       Opening Offer: {itemSummaries} FREE
                     </span>
                   </div>
                   <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400 font-bold">
-                    Included on KOT & Bill
+                    Included on KOT &amp; Bill
+                  </span>
+                </div>
+              );
+            })()}
+            {cart.some(i => i.isCombo && (i.savingsAmount || 0) > 0) && (() => {
+              const comboSavings = cart.reduce((acc, it) => acc + ((Number(it.savingsAmount) || 0) * (Number(it.quantity) || 1)), 0);
+              if (comboSavings <= 0) return null;
+              return (
+                <div className="mx-2 my-1.5 p-2 bg-blue-500/10 border border-blue-500/30 rounded-lg flex items-center justify-between text-xs">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0" />
+                    <span className="font-semibold text-blue-800 dark:text-blue-300">
+                      Combo Savings: ₹{comboSavings.toFixed(2)} OFF
+                    </span>
+                  </div>
+                  <span className="text-[10px] font-mono text-blue-700 dark:text-blue-400 font-bold">
+                    Applied
                   </span>
                 </div>
               );

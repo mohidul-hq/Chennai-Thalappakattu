@@ -1781,12 +1781,23 @@ export async function placeOrderCore(
           ? String(rawItem.id)
           : `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`));
 
+    const isCombo = Boolean(catalogItem?.isCombo || rawItem.isCombo);
+    const comboItems = Array.isArray(catalogItem?.comboItems)
+      ? catalogItem.comboItems
+      : (Array.isArray(rawItem.comboItems) ? rawItem.comboItems : undefined);
+    const originalPrice = Number(catalogItem?.originalPrice || rawItem.originalPrice) || undefined;
+    const savingsAmount = Number(catalogItem?.savingsAmount || rawItem.savingsAmount) || undefined;
+
     sanitizedItems.push({
       id: finalId,
       name,
       price,
       quantity,
       dietary,
+      isCombo: isCombo || undefined,
+      comboItems: comboItems || undefined,
+      originalPrice,
+      savingsAmount,
       notes: rawItem.notes ? String(rawItem.notes).slice(0, 200) : undefined,
     });
   }

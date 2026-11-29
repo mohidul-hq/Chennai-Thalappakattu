@@ -24,6 +24,7 @@ import {
   Flame,
   ArrowRight,
   ShoppingBag,
+  Layers,
 } from 'lucide-react';
 import { trackVisitor, placeOrder } from '@/app/actions';
 import FoodCookingScreen, { CookingOrderData, formatTableDisplay } from '@/components/FoodCookingScreen';
@@ -99,7 +100,7 @@ function DishImage({
 function PriceTag({ price, size = 'md' }: { price: number; size?: 'sm' | 'md' | 'lg' }) {
   if (size === 'sm') {
     return (
-      <span className="inline-flex items-baseline font-mono">
+      <span className="inline-flex items-baseline font-mono tabular-nums">
         <span className="text-[10px] font-medium text-muted-foreground mr-0.5">₹</span>
         <span className="font-extrabold text-xs text-foreground tracking-tight">{price}</span>
       </span>
@@ -107,43 +108,145 @@ function PriceTag({ price, size = 'md' }: { price: number; size?: 'sm' | 'md' | 
   }
   if (size === 'lg') {
     return (
-      <span className="inline-flex items-baseline font-mono">
+      <span className="inline-flex items-baseline font-mono tabular-nums">
         <span className="text-xs font-semibold text-muted-foreground mr-0.5">₹</span>
         <span className="font-black text-xl text-foreground tracking-tight">{price}</span>
       </span>
     );
   }
   return (
-    <span className="inline-flex items-baseline font-mono">
+    <span className="inline-flex items-baseline font-mono tabular-nums">
       <span className="text-[11px] font-semibold text-muted-foreground mr-0.5">₹</span>
       <span className="font-black text-[17px] text-foreground tracking-tight">{price}</span>
     </span>
   );
 }
 
-// Clean, sleek, light psychological social proof badging (WITHOUT emojis)
-function getSocialBadge(item: any, isOfferActive = true) {
+export interface FoodieHighlight {
+  type: 'offer' | 'limited' | 'special' | 'popular' | 'combo' | 'regular';
+  label: string;
+  sublabel?: string;
+  cardBorderClass: string;
+  cardBgClass: string;
+  shadowClass: string;
+  badgeClass: string;
+  imageBadgeClass: string;
+  icon: 'gift' | 'clock' | 'sparkles' | 'flame' | 'layers' | null;
+}
+
+export function getDishFoodieHighlight(item: any, isOfferActive = true): FoodieHighlight {
+  if (!item) {
+    return {
+      type: 'regular',
+      label: '',
+      cardBorderClass: 'border-black/[0.06] dark:border-white/[0.08]',
+      cardBgClass: 'bg-white dark:bg-[#141416]',
+      shadowClass: 'dish-card-shadow hover:dish-card-shadow-hover',
+      badgeClass: '',
+      imageBadgeClass: '',
+      icon: null,
+    };
+  }
+
   const isDum = Number(item.id) === 10 || item.name?.trim().toLowerCase() === 'chicken dum biryani';
   const isC65 = Number(item.id) === 11 || item.name?.trim().toLowerCase() === 'chicken 65 biryani';
+
+  // 1. Promotional Opening Offer (Herb Emerald)
   if (isOfferActive && (isDum || isC65)) {
     return {
-      text: 'BUY 2 GET 1 FREE',
-      badgeClass: 'bg-emerald-700 text-white font-black',
+      type: 'offer',
+      label: 'Buy 2 Get 1 Free',
+      sublabel: 'Opening Offer',
+      cardBorderClass: 'border-emerald-300 dark:border-emerald-500/40 border-l-[4px] border-l-emerald-600',
+      cardBgClass: 'bg-gradient-to-r from-emerald-50/70 via-white to-white dark:from-emerald-950/20 dark:via-[#141416] dark:to-[#141416]',
+      shadowClass: 'shadow-[0_2px_14px_rgba(16,185,129,0.12)]',
+      badgeClass: 'bg-emerald-600 text-white font-black',
+      imageBadgeClass: 'bg-emerald-600/95 text-white font-bold',
+      icon: 'gift',
     };
   }
+
+  // 2. Limited Batch / Daily Fresh Batch (Smoked Crimson Berry)
+  if (item.isLimited) {
+    return {
+      type: 'limited',
+      label: 'Limited Batch',
+      sublabel: 'Daily Fresh Batch',
+      cardBorderClass: 'border-rose-300 dark:border-rose-500/40 border-l-[4px] border-l-rose-500',
+      cardBgClass: 'bg-gradient-to-r from-rose-50/70 via-white to-white dark:from-rose-950/20 dark:via-[#141416] dark:to-[#141416]',
+      shadowClass: 'shadow-[0_2px_14px_rgba(244,63,94,0.10)]',
+      badgeClass: 'bg-rose-500 text-white font-bold',
+      imageBadgeClass: 'bg-rose-500/95 text-white font-bold',
+      icon: 'clock',
+    };
+  }
+
+  // 3. Chef\'s Choice / House Specialty (Golden Saffron Amber)
   if (item.isSpecial) {
     return {
-      text: "Chef's Choice",
-      badgeClass: 'bg-amber-500/95 text-white',
+      type: 'special',
+      label: "Chef's Choice",
+      sublabel: 'Master Recipe',
+      cardBorderClass: 'border-amber-300 dark:border-amber-500/40 border-l-[4px] border-l-amber-500',
+      cardBgClass: 'bg-gradient-to-r from-amber-50/70 via-white to-white dark:from-amber-950/20 dark:via-[#141416] dark:to-[#141416]',
+      shadowClass: 'shadow-[0_2px_14px_rgba(245,158,11,0.12)]',
+      badgeClass: 'bg-amber-500 text-white font-bold',
+      imageBadgeClass: 'bg-amber-500/95 text-white font-bold',
+      icon: 'sparkles',
     };
   }
+
+  // 4. Popular / Bestseller (Smoked Paprika Terracotta)
   if (item.isPopular) {
     return {
-      text: 'Bestseller',
-      badgeClass: 'bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white',
+      type: 'popular',
+      label: 'Bestseller',
+      sublabel: 'Most Loved',
+      cardBorderClass: 'border-orange-300 dark:border-orange-500/40 border-l-[4px] border-l-orange-500',
+      cardBgClass: 'bg-gradient-to-r from-orange-50/70 via-white to-white dark:from-orange-950/20 dark:via-[#141416] dark:to-[#141416]',
+      shadowClass: 'shadow-[0_2px_14px_rgba(249,115,22,0.12)]',
+      badgeClass: 'bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white font-bold',
+      imageBadgeClass: 'bg-[#FF5722]/95 text-white font-bold',
+      icon: 'flame',
     };
   }
-  return null;
+
+  // 5. Value Feast / Combo Deal (Royal Azure Indigo)
+  if (item.isCombo) {
+    return {
+      type: 'combo',
+      label: 'Value Feast',
+      sublabel: 'Combo Meal',
+      cardBorderClass: 'border-blue-300 dark:border-blue-500/40 border-l-[4px] border-l-blue-600',
+      cardBgClass: 'bg-gradient-to-r from-blue-50/70 via-white to-white dark:from-blue-950/20 dark:via-[#141416] dark:to-[#141416]',
+      shadowClass: 'shadow-[0_2px_14px_rgba(37,99,235,0.10)]',
+      badgeClass: 'bg-blue-600 text-white font-bold',
+      imageBadgeClass: 'bg-blue-600/95 text-white font-bold',
+      icon: 'layers',
+    };
+  }
+
+  // Regular quiet card
+  return {
+    type: 'regular',
+    label: '',
+    cardBorderClass: 'border-black/[0.06] dark:border-white/[0.08]',
+    cardBgClass: 'bg-white dark:bg-[#141416]',
+    shadowClass: 'dish-card-shadow hover:dish-card-shadow-hover',
+    badgeClass: '',
+    imageBadgeClass: '',
+    icon: null,
+  };
+}
+
+// Clean, sleek, light psychological social proof badging (WITHOUT emojis)
+function getSocialBadge(item: any, isOfferActive = true) {
+  const highlight = getDishFoodieHighlight(item, isOfferActive);
+  if (highlight.type === 'regular') return null;
+  return {
+    text: highlight.label,
+    badgeClass: highlight.imageBadgeClass,
+  };
 }
 
 // Common Food Typo Dictionary for smart restaurant search correction
@@ -1290,11 +1393,15 @@ export default function MenuClient({
               <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide snap-x -mx-4 px-4">
                 {popularDishes.slice(0, 10).map((item) => {
                   const qty = getCartItemQuantity(item.id);
-                  const badge = getSocialBadge(item, isOfferActive);
+                  const highlight = getDishFoodieHighlight(item, isOfferActive);
                   return (
                     <div
                       key={`popular-${item.id}`}
-                      className="snap-center shrink-0 w-[156px] bg-white dark:bg-[#141416] rounded-2xl border border-black/[0.06] dark:border-white/[0.08] dish-card-shadow p-2.5 flex flex-col justify-between group"
+                      className={`snap-center shrink-0 w-[156px] rounded-2xl border ${
+                        highlight.type !== 'regular'
+                          ? `${highlight.cardBorderClass} ${highlight.cardBgClass} ${highlight.shadowClass}`
+                          : 'border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#141416] dish-card-shadow'
+                      } p-2.5 flex flex-col justify-between group`}
                     >
                       {/* Image & Sleek Badges (No Emojis) */}
                       <div
@@ -1329,11 +1436,11 @@ export default function MenuClient({
                           </div>
                         )}
 
-                        {/* Social Proof Tag (Clean without Emoji) */}
-                        {badge && (
+                        {/* Foodie Highlight Badge */}
+                        {highlight.type !== 'regular' && (
                           <div className="absolute top-1.5 left-1.5">
-                            <span className={`px-2 py-0.5 rounded-full text-[8.5px] font-black uppercase tracking-wider shadow-2xs backdrop-blur-xs ${badge.badgeClass}`}>
-                              {badge.text}
+                            <span className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider shadow-2xs backdrop-blur-xs ${highlight.imageBadgeClass}`}>
+                              {highlight.label}
                             </span>
                           </div>
                         )}
@@ -1419,10 +1526,15 @@ export default function MenuClient({
               <div className="flex gap-3 overflow-x-auto pb-2 scrollbar-hide snap-x -mx-4 px-4">
                 {specialItems.map((item) => {
                   const qty = getCartItemQuantity(item.id);
+                  const highlight = getDishFoodieHighlight(item, isOfferActive);
                   return (
                     <div
                       key={`special-${item.id}`}
-                      className="snap-center shrink-0 w-[156px] bg-white dark:bg-[#141416] rounded-2xl border border-black/[0.06] dark:border-white/[0.08] dish-card-shadow p-2.5 flex flex-col justify-between group"
+                      className={`snap-center shrink-0 w-[156px] rounded-2xl border ${
+                        highlight.type !== 'regular'
+                          ? `${highlight.cardBorderClass} ${highlight.cardBgClass} ${highlight.shadowClass}`
+                          : 'border-black/[0.06] dark:border-white/[0.08] bg-white dark:bg-[#141416] dish-card-shadow'
+                      } p-2.5 flex flex-col justify-between group`}
                     >
                       <div
                         onClick={() => setSelectedItem(item)}
@@ -1437,12 +1549,14 @@ export default function MenuClient({
                           </p>
                         </div>
 
-                        {/* Clean Badge without Emoji */}
-                        <div className="absolute top-1.5 left-1.5">
-                          <span className="px-2 py-0.5 rounded-full text-[8.5px] font-black uppercase tracking-wider bg-amber-500/95 text-white shadow-2xs backdrop-blur-xs">
-                            Chef&apos;s Choice
-                          </span>
-                        </div>
+                        {/* Foodie Highlight Badge */}
+                        {highlight.type !== 'regular' && (
+                          <div className="absolute top-1.5 left-1.5">
+                            <span className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider shadow-2xs backdrop-blur-xs ${highlight.imageBadgeClass}`}>
+                              {highlight.label}
+                            </span>
+                          </div>
+                        )}
                       </div>
 
                       <p
@@ -1548,11 +1662,11 @@ export default function MenuClient({
               ) : (
                 filteredItems.map((item) => {
                   const qty = getCartItemQuantity(item.id);
-                  const badge = getSocialBadge(item, isOfferActive);
+                  const highlight = getDishFoodieHighlight(item, isOfferActive);
                   return (
                     <div
                       key={item.id}
-                      className="group bg-white dark:bg-[#141416] rounded-2xl border border-black/[0.06] dark:border-white/[0.08] dish-card-shadow hover:dish-card-shadow-hover transition-all duration-200 p-3.5 mb-3 flex gap-3.5 items-stretch relative"
+                      className={`group rounded-2xl border ${highlight.cardBorderClass} ${highlight.cardBgClass} ${highlight.shadowClass} transition-all duration-200 p-3.5 mb-3 flex gap-3.5 items-stretch relative`}
                     >
                       {/* Left: Dish Information */}
                       <div
@@ -1560,31 +1674,52 @@ export default function MenuClient({
                         onClick={() => setSelectedItem(item)}
                       >
                         <div>
-                          {/* Dietary Tag */}
-                          {settings.showDietary && (
-                            <div className="flex items-center gap-1.5 mb-1.5">
-                              <span
-                                className={`w-3.5 h-3.5 rounded-sm flex items-center justify-center border ${
-                                  item.dietary === 'Veg' ? 'border-emerald-600' : 'border-rose-600'
-                                }`}
-                              >
+                          {/* Dietary & Foodie Highlight Badge Row */}
+                          <div className="flex items-center flex-wrap gap-1.5 mb-1.5">
+                            {/* "Little Word" Foodie Highlight Chip */}
+                            {highlight.type !== 'regular' && (
+                              <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider shadow-2xs ${highlight.badgeClass}`}>
+                                {highlight.icon === 'flame' && <Flame className="w-2.5 h-2.5 fill-current" />}
+                                {highlight.icon === 'sparkles' && <Sparkles className="w-2.5 h-2.5" />}
+                                {highlight.icon === 'clock' && <Clock className="w-2.5 h-2.5" />}
+                                {highlight.icon === 'gift' && <Gift className="w-2.5 h-2.5" />}
+                                {highlight.icon === 'layers' && <Layers className="w-2.5 h-2.5" />}
+                                <span>{highlight.label}</span>
+                              </span>
+                            )}
+
+                            {/* Dietary Tag */}
+                            {settings.showDietary && (
+                              <div className="flex items-center gap-1">
                                 <span
-                                  className={`w-1.5 h-1.5 rounded-full ${
-                                    item.dietary === 'Veg' ? 'bg-emerald-600' : 'bg-rose-600'
+                                  className={`w-3.5 h-3.5 rounded-sm flex items-center justify-center border ${
+                                    item.dietary === 'Veg' ? 'border-emerald-600' : 'border-rose-600'
                                   }`}
-                                />
+                                >
+                                  <span
+                                    className={`w-1.5 h-1.5 rounded-full ${
+                                      item.dietary === 'Veg' ? 'bg-emerald-600' : 'bg-rose-600'
+                                    }`}
+                                  />
+                                </span>
+                                <span
+                                  className={`text-[10px] font-bold ${
+                                    item.dietary === 'Veg'
+                                      ? 'text-emerald-700 dark:text-emerald-400'
+                                      : 'text-rose-600 dark:text-rose-400'
+                                  }`}
+                                >
+                                  {item.dietary}
+                                </span>
+                              </div>
+                            )}
+
+                            {highlight.sublabel && (
+                              <span className="text-[10px] text-muted-foreground font-medium hidden sm:inline">
+                                &bull; {highlight.sublabel}
                               </span>
-                              <span
-                                className={`text-[10px] font-bold ${
-                                  item.dietary === 'Veg'
-                                    ? 'text-emerald-700 dark:text-emerald-400'
-                                    : 'text-rose-600 dark:text-rose-400'
-                                }`}
-                              >
-                                {item.dietary}
-                              </span>
-                            </div>
-                          )}
+                            )}
+                          </div>
 
                           {/* Dish Name */}
                           <h3 className="font-bold text-[15px] text-foreground leading-snug line-clamp-2 group-hover:text-[#FF5722] transition-colors">
@@ -1613,7 +1748,7 @@ export default function MenuClient({
 
                       {/* Right: Fixed Aspect Ratio Image & Direct "Add" CTA */}
                       <div className="flex flex-col items-center justify-between shrink-0 w-[110px]">
-                        {/* Image Container with Sleek Social Badge Overlay (NO Emojis) */}
+                        {/* Image Container with Sleek Foodie Badge Overlay */}
                         <div
                           onClick={() => setSelectedItem(item)}
                           className="w-[110px] h-[92px] relative rounded-xl overflow-hidden bg-slate-100 dark:bg-zinc-800 shadow-2xs cursor-pointer group-hover:scale-[1.02] transition-transform"
@@ -1621,12 +1756,12 @@ export default function MenuClient({
                           <DishImage src={item.image} alt={item.name} sizes="110px" />
                           <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent pointer-events-none" />
 
-                          {badge && (
+                          {highlight.type !== 'regular' && (
                             <div className="absolute top-1 left-1 right-1 flex justify-start pointer-events-none">
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[8px] font-black uppercase tracking-wider shadow-2xs backdrop-blur-xs truncate ${badge.badgeClass}`}
+                                className={`px-1.5 py-0.5 rounded-full text-[7.5px] font-black uppercase tracking-wider shadow-2xs backdrop-blur-xs truncate ${highlight.imageBadgeClass}`}
                               >
-                                {badge.text}
+                                {highlight.label}
                               </span>
                             </div>
                           )}
@@ -1769,17 +1904,24 @@ export default function MenuClient({
                 <DishImage src={selectedItem.image} alt={selectedItem.name} sizes="440px" priority />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/50 via-transparent to-transparent pointer-events-none" />
 
-                {getSocialBadge(selectedItem) && (
-                  <div className="absolute top-3 left-3">
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[9px] font-black uppercase tracking-wider shadow-md ${
-                        getSocialBadge(selectedItem)?.badgeClass
-                      }`}
-                    >
-                      {getSocialBadge(selectedItem)?.text}
-                    </span>
-                  </div>
-                )}
+                {(() => {
+                  const modalHighlight = getDishFoodieHighlight(selectedItem, isOfferActive);
+                  if (modalHighlight.type === 'regular') return null;
+                  return (
+                    <div className="absolute top-3 left-3">
+                      <span
+                        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shadow-md backdrop-blur-xs ${modalHighlight.imageBadgeClass}`}
+                      >
+                        {modalHighlight.icon === 'flame' && <Flame className="w-3 h-3 fill-current" />}
+                        {modalHighlight.icon === 'sparkles' && <Sparkles className="w-3 h-3" />}
+                        {modalHighlight.icon === 'clock' && <Clock className="w-3 h-3" />}
+                        {modalHighlight.icon === 'gift' && <Gift className="w-3 h-3" />}
+                        {modalHighlight.icon === 'layers' && <Layers className="w-3 h-3" />}
+                        <span>{modalHighlight.label}</span>
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* Header Info */}
@@ -1788,6 +1930,15 @@ export default function MenuClient({
                   <h2 className="text-[20px] font-black text-foreground leading-tight">
                     {selectedItem.name}
                   </h2>
+                  {(() => {
+                    const modalHighlight = getDishFoodieHighlight(selectedItem, isOfferActive);
+                    if (modalHighlight.type === 'regular' || !modalHighlight.sublabel) return null;
+                    return (
+                      <p className="text-[11px] font-bold text-muted-foreground mt-0.5">
+                        {modalHighlight.sublabel}
+                      </p>
+                    );
+                  })()}
                   {settings.showDietary && (
                     <div className="mt-1 flex items-center gap-1.5">
                       <span

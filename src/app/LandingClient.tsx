@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, MapPin, Phone, ChefHat, Clock, Flame } from 'lucide-react';
+import { ArrowRight, MapPin, Phone, ChefHat, Clock, Flame, Gift } from 'lucide-react';
 import { useEffect, useState, useMemo } from 'react';
 
 import { trackVisitor } from '@/app/actions';
@@ -126,42 +126,39 @@ export default function LandingClient({
           </div>
 
           <div className="relative w-full max-w-[320px]">
-            {/* Appetite-stimulating glowing background */}
-            <div className="absolute inset-0 bg-gradient-to-r from-[#FF5722] to-[#E63946] rounded-2xl blur-lg opacity-40 animate-pulse"></div>
-            
             <Link 
               href="/menu" 
-              className="group relative w-full h-14 rounded-2xl bg-gradient-to-r from-[#FF5722] to-[#E63946] hover:from-[#f4511e] hover:to-[#d63031] flex items-center justify-center gap-3 text-white font-black text-base shadow-[0_8px_25px_rgba(255,87,34,0.35)] hover:shadow-[0_12px_32px_rgba(255,87,34,0.45)] hover:-translate-y-0.5 active:scale-[0.98] transition-all duration-200 tap-target-44"
+              className="group relative w-full h-12 rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 flex items-center justify-center gap-2.5 text-white dark:text-slate-900 font-semibold text-sm shadow-sm active:scale-[0.98] transition-all tap-target-44"
             >
               <span>Explore Menu</span>
-              <ArrowRight className="w-5 h-5 group-hover:translate-x-1.5 transition-transform" />
+              <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </Link>
           </div>
 
           {activeOrderId && mounted ? (
             <Link 
               href={`/order-status?id=${activeOrderId}${activeOrderToken ? `&token=${encodeURIComponent(activeOrderToken)}` : ''}`}
-              className="relative w-full max-w-[320px] flex items-center justify-between bg-card border-2 border-orange-500/50 text-foreground p-4 rounded-2xl shadow-md hover:bg-muted/50 transition-all -mt-4 group animate-pulse tap-target-44"
+              className="relative w-full max-w-[320px] flex items-center justify-between bg-card border border-amber-500/30 text-foreground p-3.5 rounded-xl shadow-xs hover:bg-muted/40 transition-all -mt-4 group tap-target-44"
             >
               <div className="flex items-center gap-3 relative z-10">
-                <div className="w-10 h-10 bg-orange-500/10 rounded-full flex items-center justify-center shrink-0 text-[#FF5722]">
-                  <ChefHat className="w-5 h-5" />
+                <div className="w-9 h-9 bg-amber-500/10 rounded-lg flex items-center justify-center shrink-0 text-amber-600 dark:text-amber-400">
+                  <ChefHat className="w-4.5 h-4.5" />
                 </div>
                 <div className="flex flex-col text-left">
-                  <span className="font-bold text-sm leading-tight text-[#FF5722]">Food Cooking in Kitchen 👨‍🍳</span>
-                  <span className="text-muted-foreground text-xs font-mono">#{activeOrderId}</span>
+                  <span className="font-semibold text-xs leading-tight text-amber-800 dark:text-amber-300">Food Cooking in Kitchen</span>
+                  <span className="text-muted-foreground text-[11px] font-mono">#{activeOrderId}</span>
                 </div>
               </div>
-              <div className="relative z-10 bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white px-3.5 py-1.5 rounded-lg text-xs font-bold shadow-sm">
+              <div className="relative z-10 bg-slate-900 dark:bg-white text-white dark:text-slate-900 px-3 py-1.5 rounded-lg text-xs font-semibold shadow-xs">
                 View
               </div>
             </Link>
           ) : mounted ? (
             <Link
               href="/order-status"
-              className="w-full max-w-[320px] h-12 rounded-xl bg-card border border-border hover:border-orange-500/50 text-foreground flex items-center justify-center gap-2 text-xs font-semibold shadow-xs hover:bg-muted/40 transition-all -mt-4 tap-target-44"
+              className="w-full max-w-[320px] h-11 rounded-xl bg-card border border-border hover:border-slate-400 text-foreground flex items-center justify-center gap-2 text-xs font-medium shadow-2xs hover:bg-muted/40 transition-all -mt-4 tap-target-44"
             >
-              <ChefHat className="w-4 h-4 text-[#FF5722]" />
+              <ChefHat className="w-4 h-4 text-slate-500" />
               <span>Check Order Status</span>
             </Link>
           ) : null}
@@ -169,18 +166,18 @@ export default function LandingClient({
           {settings?.loyalty?.enabled && mounted && (
             <Link 
               href="/loyalty"
-              className="relative w-full max-w-[320px] flex items-center justify-between bg-card border-2 border-primary text-foreground p-4 rounded-xl shadow-sm hover:bg-muted/50 transition-colors -mt-4 group"
+              className="relative w-full max-w-[320px] flex items-center justify-between bg-card border border-border text-foreground p-3.5 rounded-xl shadow-xs hover:bg-muted/40 transition-colors -mt-4 group"
             >
               <div className="flex items-center gap-3 relative z-10">
-                <div className="w-10 h-10 bg-primary/10 rounded-full flex items-center justify-center shrink-0">
-                  <span className="text-xl">🎁</span>
+                <div className="w-9 h-9 bg-primary/10 rounded-lg flex items-center justify-center shrink-0 text-primary">
+                  <Gift className="w-4.5 h-4.5" />
                 </div>
                 <div className="flex flex-col text-left">
-                  <span className="font-bold text-base leading-tight">My Gifts</span>
+                  <span className="font-semibold text-sm leading-tight">My Gifts</span>
                   <span className="text-muted-foreground text-xs font-medium">You have {stamps} stamp{stamps !== 1 ? 's' : ''}</span>
                 </div>
               </div>
-              <div className="relative z-10 bg-primary text-primary-foreground px-4 py-2 rounded-lg text-sm font-bold shadow-sm">
+              <div className="relative z-10 bg-primary text-primary-foreground px-3.5 py-1.5 rounded-lg text-xs font-semibold shadow-xs">
                 View
               </div>
             </Link>

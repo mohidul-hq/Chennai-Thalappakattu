@@ -45,6 +45,13 @@ export interface PrinterConfig {
   openingOfferEnabled?: boolean;
 }
 
+export interface ComboSubItem {
+  name: string;
+  quantity: number;
+  portion?: string;
+  dietary?: 'Veg' | 'Non-Veg' | string;
+}
+
 export interface KOTItem {
   id?: number | string;
   name: string;
@@ -55,6 +62,8 @@ export interface KOTItem {
   isVoided?: boolean;
   voidReason?: string;
   isPromoFree?: boolean;
+  isCombo?: boolean;
+  comboItems?: ComboSubItem[];
 }
 
 export interface KOTBatch {
@@ -95,6 +104,10 @@ export interface POSOrderItem {
   voidReason?: string;
   voidedAt?: number;
   isPromoFree?: boolean;
+  isCombo?: boolean;
+  originalPrice?: number;
+  savingsAmount?: number;
+  comboItems?: ComboSubItem[];
 }
 
 export interface POSOrder {
