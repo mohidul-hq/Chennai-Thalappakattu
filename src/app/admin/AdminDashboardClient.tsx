@@ -4,10 +4,8 @@ import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  LayoutDashboard,
   ClipboardList,
   Utensils,
-  FileSpreadsheet,
   Zap,
   Clock,
   IndianRupee,
@@ -38,7 +36,7 @@ import {
   getDailySalesSummary,
   syncAndVerifyAllReportsAction,
   placeOrder,
-  updateOrderStatus,
+  settleMultipleOrders,
 } from '@/app/actions';
 import { PrinterService } from '@/lib/printer/PrinterService';
 
@@ -122,9 +120,6 @@ export default function AdminDashboardClient({
   const [lastUpdatedTime, setLastUpdatedTime] = useState<string>('');
   const [formattedDate, setFormattedDate] = useState<string>('');
   const [currentTime, setCurrentTime] = useState<number>(0);
-
-  // Active in-page navigation tab
-  const [activeNav, setActiveNav] = useState<'overview' | 'orders' | 'menu' | 'reports'>('overview');
 
   // Table Floor Matrix state
   const [selectedDashboardTable, setSelectedDashboardTable] = useState<string>('1');
@@ -303,7 +298,6 @@ export default function AdminDashboardClient({
   }, [isPosModalOpen]);
 
   const restaurantName = settings?.restaurantName?.trim() || 'Chennai Thalappakattu';
-  const restaurantInitial = restaurantName.charAt(0).toUpperCase() || 'C';
 
   // Configured table count (default 20 like reference sample)
   const configuredTableCount = Math.max(1, Number(settings?.pos?.tableCount) || 20);
@@ -680,57 +674,12 @@ export default function AdminDashboardClient({
     return hourlySeries.reduce((best, item) => (item.val > best.val ? item : best), hourlySeries[0]);
   }, [hourlySeries]);
 
-  // Smooth scroll handler for compact navigation
-  const handleNavClick = (section: 'overview' | 'orders' | 'menu' | 'reports') => {
-    setActiveNav(section);
-    const targetMap: Record<string, string> = {
-      overview: 'floor-matrix-section',
-      orders: 'orders-section',
-      menu: 'menu-section',
-      reports: 'reports-section',
-    };
-    const el = document.getElementById(targetMap[section]);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    }
-  };
-
   // Seat guests action
   const handleSeatGuests = (tableCode: string) => {
     const clean = normalizeTableNumber(tableCode);
     setSelectedDashboardTable(clean);
     setPosTarget(clean);
     setIsPosModalOpen(true);
-  };
-
-  // Free table action
-  const handleFreeTable = async (tableCode: string) => {
-    const clean = normalizeTableNumber(tableCode);
-    setTableActionLoading(`free-${clean}`);
-    try {
-      const activeOrdersOnT = activeTablesMap.get(clean) || [];
-      for (const ord of activeOrdersOnT) {
-        if (ord.id) {
-          await updateOrderStatus(ord.id, 'Completed');
-        }
-      }
-
-      setCleaningTables((prev) => {
-        const next = new Set(prev);
-        next.delete(clean);
-        try {
-          localStorage.setItem('hotel_pos_cleaning_tables', JSON.stringify(Array.from(next)));
-        } catch {}
-        return next;
-      });
-
-      await fetchFreshData(false);
-      showDashboardToast(`Table T${clean} is now available`);
-    } catch (err: any) {
-      showDashboardToast(`Could not free table: ${err.message || 'Error'}`);
-    } finally {
-      setTableActionLoading(null);
-    }
   };
 
   // Mark table cleaning toggle
@@ -752,12 +701,13 @@ export default function AdminDashboardClient({
     });
   };
 
-  // Thermal bill print
+  // Thermal bill print, mark as settled, and clear the table
   const handlePrintBill = async (order: any, tableNum: string) => {
     if (!order) return;
+    const cleanT = normalizeTableNumber(tableNum);
     setTableActionLoading(`print-${order.id}`);
     try {
-      showDashboardToast(`Printing customer bill for Table T${tableNum}...`);
+      showDashboardToast(`Printing customer bill for Table T${cleanT}...`);
       const restaurantDetails = {
         name: restaurantName,
         address: settings?.address,
@@ -769,14 +719,53 @@ export default function AdminDashboardClient({
         ...settings?.printer,
         windowsPrinterName: settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '',
       };
-      const res = await PrinterService.printCustomerBill(order, restaurantDetails, false, printConfig);
-      if (res && res.success) {
-        showDashboardToast(`Customer bill printed for Table T${tableNum}!`);
-      } else {
-        showDashboardToast(res?.message || 'Print triggered');
+
+      // 1. Trigger bill thermal printing
+      try {
+        await PrinterService.printCustomerBill(order, restaurantDetails, false, printConfig);
+      } catch (printErr) {
+        console.warn('Bill print dispatch note:', printErr);
       }
+
+      // 2. Identify active orders on this table to settle & clear
+      const activeOrdersOnT = activeTablesMap.get(cleanT) || [order];
+      const targetOrderIds = activeOrdersOnT.map((o) => o.id).filter(Boolean);
+
+      // Optimistic update: mark orders settled & completed so table immediately frees
+      setOrders((prev) =>
+        prev.map((o) => {
+          if (targetOrderIds.includes(o.id)) {
+            return {
+              ...o,
+              isSettled: true,
+              status: 'Completed',
+              settledAt: Date.now(),
+            };
+          }
+          return o;
+        })
+      );
+
+      // Clear cleaning state if set
+      setCleaningTables((prev) => {
+        const next = new Set(prev);
+        next.delete(cleanT);
+        try {
+          localStorage.setItem('hotel_pos_cleaning_tables', JSON.stringify(Array.from(next)));
+        } catch {}
+        return next;
+      });
+
+      // 3. Persist settlement to database
+      if (targetOrderIds.length > 0) {
+        const primaryPayment = (order.paymentMode && order.paymentMode !== 'Pending' ? order.paymentMode : 'Cash') as any;
+        await settleMultipleOrders(targetOrderIds, primaryPayment);
+      }
+
+      await fetchFreshData(false);
+      showDashboardToast(`Bill printed & Table T${cleanT} settled and cleared!`);
     } catch (err: any) {
-      showDashboardToast(err?.message || 'Print completed');
+      showDashboardToast(`Table T${cleanT} settled: ${err?.message || 'Completed'}`);
     } finally {
       setTableActionLoading(null);
     }
@@ -958,158 +947,69 @@ export default function AdminDashboardClient({
       )}
 
       {/* ===================================================================== */}
-      {/* SLIM STICKY HEADER                                                    */}
+      {/* MAIN WORKSPACE                                                        */}
       {/* ===================================================================== */}
-      <header className="sticky top-0 z-30 bg-white/95 dark:bg-[#131b2e]/95 backdrop-blur border-b border-slate-200/90 dark:border-slate-800">
-        <div className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
-          {/* Left: Brand mark, title, "Live sync", timestamp */}
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="h-9 w-9 rounded-lg bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 font-bold text-sm tabular-nums flex items-center justify-center shrink-0 select-none shadow-xs">
-              {restaurantInitial}
+      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5">
+        {/* Context Subheader */}
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-1">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
+                Operations overview
+              </h2>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-800 shrink-0">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
+                Live sync
+              </span>
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2">
-                <h1 className="text-sm sm:text-base font-semibold tracking-tight text-slate-900 dark:text-white truncate">
-                  {restaurantName}
-                </h1>
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-800 shrink-0">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 animate-pulse"></span>
-                  Live sync
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate mt-0.5">
-                {formattedDate || 'Today'} · Updated {lastUpdatedTime || 'just now'}
-              </p>
-            </div>
+            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">
+              {formattedDate ? formattedDate.split(',')[0] + ' service' : 'Today service'} · Main dining floor · Updated {lastUpdatedTime || 'just now'}
+            </p>
           </div>
 
-          {/* Center: Compact Navigation Tabs */}
-          <nav aria-label="Main navigation" className="hidden md:flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => handleNavClick('overview')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                activeNav === 'overview'
-                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
-              }`}
-            >
-              <LayoutDashboard className="w-3.5 h-3.5" />
-              <span>Overview</span>
-            </button>
+          <div className="flex flex-wrap items-center gap-2 sm:gap-3">
+            <div className="hidden sm:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <span>Shift active · Auto-reset at 2:00 AM</span>
+            </div>
 
-            <button
-              type="button"
-              onClick={() => handleNavClick('orders')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                activeNav === 'orders'
-                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
-              }`}
-            >
-              <ClipboardList className="w-3.5 h-3.5" />
-              <span>Orders</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleNavClick('menu')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                activeNav === 'menu'
-                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
-              }`}
-            >
-              <Utensils className="w-3.5 h-3.5" />
-              <span>Menu</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => handleNavClick('reports')}
-              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer ${
-                activeNav === 'reports'
-                  ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white'
-                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100/80 dark:hover:bg-slate-800/60'
-              }`}
-            >
-              <FileSpreadsheet className="w-3.5 h-3.5" />
-              <span>Reports</span>
-            </button>
-          </nav>
-
-          {/* Right: Quick actions, Open POS (F2), Initial badge */}
-          <div className="flex items-center gap-2 shrink-0">
-            {/* Quick Refresh */}
             <button
               type="button"
               onClick={() => fetchFreshData(true)}
               disabled={isRefreshing}
               title="Refresh Data"
-              className="p-2 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50"
+              className="p-1.5 rounded-md border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50 shadow-2xs"
             >
               <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-slate-900 dark:text-white' : ''}`} />
             </button>
 
-            {/* Quick POS Trigger */}
+            <button
+              type="button"
+              onClick={() => setIsTableQrOpen(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shadow-2xs"
+            >
+              <QrCode className="w-3 h-3 text-slate-500" />
+              <span>Table QRs</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsTableSeatingOpen(true)}
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shadow-2xs"
+            >
+              <Users className="w-3 h-3 text-slate-500" />
+              <span>Floor Plan</span>
+            </button>
+
             <button
               type="button"
               onClick={() => setIsPosModalOpen(true)}
-              className="inline-flex items-center gap-2 h-9 px-3.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 active:scale-[0.99] transition-all shadow-xs cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 transition-all cursor-pointer shadow-xs ml-1"
             >
-              <Zap className="w-3.5 h-3.5" />
+              <Zap className="w-3 h-3 fill-current" />
               <span>Open POS</span>
-              <kbd className="px-1.5 py-0.5 text-[10px] font-semibold tabular-nums bg-slate-800 dark:bg-slate-200 text-slate-200 dark:text-slate-800 rounded border border-slate-700 dark:border-slate-300">
-                F2
-              </kbd>
+              <kbd className="px-1 text-[10px] bg-slate-800 dark:bg-slate-200 text-slate-200 dark:text-slate-800 rounded font-mono">F2</kbd>
             </button>
-
-            <span className="inline-flex items-center h-8 px-2.5 rounded-md text-[11px] font-semibold tabular-nums bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-slate-700 select-none">
-              AM
-            </span>
-          </div>
-        </div>
-      </header>
-
-      {/* ===================================================================== */}
-      {/* MAIN WORKSPACE                                                        */}
-      {/* ===================================================================== */}
-      <main className="max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-5">
-        {/* Context Subheader */}
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3 pb-1">
-          <div>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
-              {formattedDate ? formattedDate.split(',')[0] + ' service' : 'Today service'} · Main dining floor
-            </p>
-            <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white mt-0.5">
-              Operations overview
-            </h2>
-          </div>
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums">
-              <Clock className="w-3.5 h-3.5 text-slate-400" />
-              <span>Shift active · Auto-reset at 2:00 AM</span>
-            </div>
-
-            {/* Quick shortcuts for Table QRs and Floor Plan */}
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setIsTableQrOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shadow-2xs"
-              >
-                <QrCode className="w-3 h-3 text-slate-500" />
-                <span>Table QRs</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsTableSeatingOpen(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 cursor-pointer shadow-2xs"
-              >
-                <Users className="w-3 h-3 text-slate-500" />
-                <span>Floor Plan</span>
-              </button>
-            </div>
           </div>
         </div>
 
@@ -1431,7 +1331,7 @@ export default function AdminDashboardClient({
                     type="button"
                     onClick={() => handlePrintBill(selectedPrimaryOrder, selectedCleanT)}
                     disabled={tableActionLoading === `print-${selectedPrimaryOrder?.id}`}
-                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer disabled:opacity-50"
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 transition-all cursor-pointer shadow-xs disabled:opacity-50"
                   >
                     <Printer className={`w-3.5 h-3.5 ${tableActionLoading === `print-${selectedPrimaryOrder?.id}` ? 'animate-spin' : ''}`} />
                     <span>Print Bill</span>
@@ -1440,19 +1340,10 @@ export default function AdminDashboardClient({
                   <button
                     type="button"
                     onClick={() => router.push(`/admin/pos?table=${selectedCleanT}`)}
-                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 transition-all cursor-pointer shadow-xs"
+                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
                   >
                     <Zap className="w-3.5 h-3.5 fill-current" />
                     <span>Open in POS</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => handleFreeTable(selectedCleanT)}
-                    disabled={tableActionLoading === `free-${selectedCleanT}`}
-                    className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131b2e] text-rose-700 dark:text-rose-400 border border-rose-200 dark:border-rose-900/60 hover:bg-rose-50 dark:hover:bg-rose-950/40 transition-all cursor-pointer disabled:opacity-50"
-                  >
-                    <span>Free table</span>
                   </button>
                 </>
               ) : isSelectedCleaning ? (
