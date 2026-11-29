@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Gift, Sparkles, Store, MapPin, Users, User, UserCheck, X, Plus, Phone, FileText, FileSpreadsheet, Printer, QrCode, Receipt, Calculator, Monitor, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Play, Terminal, Keyboard, ChefHat, Flame, UtensilsCrossed, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock } from 'lucide-react';
+import { Save, Gift, Store, MapPin, Users, User, UserCheck, X, Phone, FileText, FileSpreadsheet, Printer, QrCode, Receipt, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Terminal, Keyboard, ChefHat, Flame, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock, Share2 } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword, getDatabaseMetricsAction, triggerDatabaseRetentionAction, resetInvoiceSequence } from '@/app/actions';
 import { saveStoredPrinterConfig, getStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
@@ -278,13 +278,6 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
     }
   };
 
-  useEffect(() => {
-    refreshPrinters();
-    if (typeof window !== 'undefined') {
-      setAppUrl(window.location.origin);
-    }
-  }, []);
-
   // Windows Desktop POS App download state
   const [appUrl, setAppUrl] = useState<string>('');
   const [downloadPassword, setDownloadPassword] = useState<string>('');
@@ -292,6 +285,13 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
   const [downloadError, setDownloadError] = useState<string>('');
   const [downloadSuccess, setDownloadSuccess] = useState<string>('');
+
+  useEffect(() => {
+    refreshPrinters();
+    if (typeof window !== 'undefined') {
+      setAppUrl(window.location.origin);
+    }
+  }, []);
 
   const handleUnlockDownload = async () => {
     if (!downloadPassword.trim()) {
@@ -687,42 +687,43 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       </header>
 
       {/* Settings Navigation Tabs */}
-      <div className="sticky top-16 lg:top-18 z-20 bg-background/95 backdrop-blur-md py-2 border-b border-border/60 -mx-2 px-2 sm:mx-0 sm:px-0">
-        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+      <div className="sticky top-16 lg:top-18 z-20 bg-background/95 backdrop-blur-md py-2.5 border-b border-border/60 -mx-2 px-2 sm:mx-0 sm:px-0">
+        <nav className="inline-flex items-center gap-1.5 p-1 rounded-xl bg-muted/60 border border-border/60 overflow-x-auto max-w-full no-scrollbar shadow-2xs">
           {[
             { id: 'all', label: 'All Settings', icon: Sliders },
             { id: 'profile', label: 'Profile & Brand', icon: Store },
             { id: 'pos', label: 'POS & Billing', icon: Receipt },
             { id: 'printers', label: 'Thermal Printers', icon: Printer },
-            { id: 'desktop', label: 'Windows Desktop App', icon: Laptop },
-            { id: 'danger', label: 'Danger Zone & DB', icon: AlertCircle },
+            { id: 'desktop', label: 'Desktop App', icon: Laptop },
+            { id: 'danger', label: 'Danger Zone', icon: AlertCircle },
           ].map(tab => {
             const Icon = tab.icon;
             const isActive = activeSettingsTab === tab.id;
             return (
               <button
                 key={tab.id}
+                type="button"
                 onClick={() => setActiveSettingsTab(tab.id as any)}
-                className={`flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium whitespace-nowrap transition-all cursor-pointer shrink-0 ${
+                className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs transition-all cursor-pointer whitespace-nowrap shrink-0 ${
                   isActive
-                    ? 'bg-primary text-primary-foreground font-semibold shadow-xs'
-                    : 'bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border'
+                    ? 'bg-background text-foreground font-bold shadow-xs border border-border/70'
+                    : 'text-muted-foreground hover:text-foreground hover:bg-background/40 font-medium'
                 }`}
               >
-                <Icon className="w-3.5 h-3.5" />
+                <Icon className={`w-3.5 h-3.5 ${isActive ? 'text-primary' : 'text-muted-foreground'}`} />
                 <span>{tab.label}</span>
               </button>
             );
           })}
-        </div>
+        </nav>
       </div>
 
       <div className="flex flex-col gap-6">
         {/* Grand Opening Offer Control Banner */}
-        <section className="bg-gradient-to-r from-amber-500/10 via-orange-500/10 to-rose-500/10 border-2 border-orange-500/30 rounded-2xl shadow-xs overflow-hidden">
+        <section className="bg-emerald-500/5 dark:bg-emerald-950/20 border border-emerald-500/30 rounded-2xl shadow-xs overflow-hidden">
           <div className="p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-start gap-3.5">
-              <div className="w-11 h-11 rounded-xl bg-gradient-to-br from-[#FF5722] to-[#E63946] text-white flex items-center justify-center shrink-0 shadow-xs">
+              <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-xs">
                 <Gift className="w-5 h-5" />
               </div>
               <div>
@@ -813,7 +814,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           </div>
         </section>
 
-        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+        <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden">
           <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
             <FileText className="w-5 h-5 text-muted-foreground" />
             <h2 className="font-semibold text-lg">Menu Preferences</h2>
@@ -860,7 +861,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           </div>
         </section>
 
-        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+        <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden">
           <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
             <FileText className="w-5 h-5 text-muted-foreground" />
             <h2 className="font-semibold text-lg">Appearance</h2>
@@ -900,8 +901,9 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           </div>
         </section>
 
-        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+        <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden">
           <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
+            <Gift className="w-5 h-5 text-muted-foreground" />
             <h2 className="font-semibold text-lg">Loyalty Program</h2>
           </div>
           
@@ -950,9 +952,10 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           </div>
         </section>
 
-        <section className="bg-card border border-border rounded-lg shadow-sm overflow-hidden">
+        <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden">
           <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
-            <h2 className="font-semibold text-lg">Social Media & Reviews</h2>
+            <Share2 className="w-5 h-5 text-muted-foreground" />
+            <h2 className="font-semibold text-lg">Social Media &amp; Reviews</h2>
           </div>
           
           <div className="p-6 flex flex-col gap-5">
@@ -1144,77 +1147,6 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
               )}
             </div>
           </div>
-
-            {/* Core Keyboard Navigation & Shortcuts Table */}
-            <div className="pt-2">
-              <div className="flex items-center justify-between pb-2 mb-3 border-b border-border">
-                <div className="flex items-center gap-2">
-                  <Keyboard className="w-4 h-4 text-[#c59b27]" />
-                  <h3 className="font-bold text-sm text-foreground">Core Keyboard Shortcuts &amp; Navigation</h3>
-                </div>
-                <span className="text-[11px] text-muted-foreground font-mono">Zero-Mouse Terminal Operations</span>
-              </div>
-
-              <div className="border border-border rounded-xl overflow-hidden bg-card shadow-2xs">
-                <table className="w-full text-left text-xs border-collapse">
-                  <thead>
-                    <tr className="bg-[#0b132b] text-white border-b border-slate-800 text-[11px] font-semibold uppercase tracking-wider">
-                      <th className="py-2.5 px-3">Action / Operation</th>
-                      <th className="py-2.5 px-3">Shortcut Key</th>
-                      <th className="py-2.5 px-3">Execution Scope</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-border/80">
-                    <tr className="hover:bg-muted/40 transition-colors">
-                      <td className="py-2.5 px-3 font-semibold text-foreground">Operations Dashboard</td>
-                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-muted border border-border text-foreground">F1 / Alt+1</kbd></td>
-                      <td className="py-2.5 px-3 text-muted-foreground">Universal / Global Navigation</td>
-                    </tr>
-                    <tr className="hover:bg-muted/40 transition-colors">
-                      <td className="py-2.5 px-3 font-semibold text-foreground">POS Billing Terminal</td>
-                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-[#c59b27] text-slate-950">F2 / Alt+2</kbd></td>
-                      <td className="py-2.5 px-3 text-muted-foreground">Direct Billing &amp; Counter Checkout</td>
-                    </tr>
-                    <tr className="hover:bg-muted/40 transition-colors">
-                      <td className="py-2.5 px-3 font-semibold text-foreground">Kitchen Queue &amp; Live Orders</td>
-                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-muted border border-border text-foreground">F3 / Alt+3</kbd></td>
-                      <td className="py-2.5 px-3 text-muted-foreground">Live KOT Tracking &amp; Prep Timer</td>
-                    </tr>
-                    <tr className="hover:bg-muted/40 transition-colors">
-                      <td className="py-2.5 px-3 font-semibold text-foreground">Floor Plan &amp; Table Manager</td>
-                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-muted border border-border text-foreground">F4 / Alt+4</kbd></td>
-                      <td className="py-2.5 px-3 text-muted-foreground">Visual Table Seating &amp; Status</td>
-                    </tr>
-                    <tr className="hover:bg-muted/40 transition-colors">
-                      <td className="py-2.5 px-3 font-semibold text-foreground">Complete &amp; Settle Bill</td>
-                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-[#c59b27] text-slate-950">F9 / Ctrl+Enter</kbd></td>
-                      <td className="py-2.5 px-3 text-muted-foreground">POS Cart Checkout &amp; Thermal Print</td>
-                    </tr>
-                    <tr className="hover:bg-muted/40 transition-colors">
-                      <td className="py-2.5 px-3 font-semibold text-foreground">Fire KOT to Kitchen</td>
-                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-muted border border-border text-foreground">F6 / Alt+K</kbd></td>
-                      <td className="py-2.5 px-3 text-muted-foreground">Kitchen Station Printer Dispatch</td>
-                    </tr>
-                    <tr className="hover:bg-muted/40 transition-colors">
-                      <td className="py-2.5 px-3 font-semibold text-foreground">Search Dish by Name or Code</td>
-                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-muted border border-border text-foreground">/ or F3</kbd></td>
-                      <td className="py-2.5 px-3 text-muted-foreground">Instant Dish Autofocus &amp; Multiplier</td>
-                    </tr>
-                    <tr className="hover:bg-muted/40 transition-colors">
-                      <td className="py-2.5 px-3 font-semibold text-foreground">7-Day Daily Z-Reports</td>
-                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-muted border border-border text-foreground">F8 (Global)</kbd></td>
-                      <td className="py-2.5 px-3 text-muted-foreground">Daily Shift Audit &amp; Reconciliation</td>
-                    </tr>
-                    <tr className="hover:bg-muted/40 transition-colors">
-                      <td className="py-2.5 px-3 font-semibold text-foreground">Toggle Collapsible Sidebar Rail</td>
-                      <td className="py-2.5 px-3"><kbd className="px-2 py-0.5 rounded font-mono font-bold bg-muted border border-border text-foreground">[ or Ctrl+B</kbd></td>
-                      <td className="py-2.5 px-3 text-muted-foreground">Maximize Screen Real Estate</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
         </section>
         )}
 
@@ -1284,154 +1216,6 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                   </div>
                 </div>
               </div>
-            </div>
-
-            
-            {/* Station Hardware Routing Table with Clear Test Triggers */}
-            <div className="border border-border rounded-xl overflow-hidden bg-card shadow-2xs">
-              <div className="px-4 py-3 bg-[#0b132b] text-white border-b border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Printer className="w-4 h-4 text-[#c59b27]" />
-                  <h3 className="font-bold text-sm text-white">Hardware Routing &amp; Station Assignment Table</h3>
-                </div>
-                <span className="text-[11px] text-slate-400 font-mono">3 Configured Hardware Nodes</span>
-              </div>
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-muted/60 text-muted-foreground border-b border-border text-[11px] font-semibold uppercase tracking-wider">
-                    <th className="py-2.5 px-3">Station &amp; Role</th>
-                    <th className="py-2.5 px-3">Hardware Device</th>
-                    <th className="py-2.5 px-3">Paper Width</th>
-                    <th className="py-2.5 px-3">Auto-Print Mode</th>
-                    <th className="py-2.5 px-3">Station Status</th>
-                    <th className="py-2.5 px-3 text-right">Test Trigger</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/80">
-                  <tr className="hover:bg-muted/30 transition-colors">
-                    <td className="py-3 px-3">
-                      <div className="flex items-center gap-2">
-                        <div className="p-1.5 rounded-md bg-amber-500/15 text-amber-700 dark:text-amber-300">
-                          <ChefHat className="w-3.5 h-3.5" />
-                        </div>
-                        <div>
-                          <strong className="text-foreground block">Normal Kitchen Station</strong>
-                          <span className="text-[11px] text-muted-foreground">Curries, Biryani, Starters, Chinese</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 font-mono text-foreground font-semibold">
-                      {selectedKitchenPrinter || 'Default Windows Printer'}
-                    </td>
-                    <td className="py-3 px-3 text-muted-foreground font-mono">80mm Thermal</td>
-                    <td className="py-3 px-3">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${kitchenAutoPrint ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
-                        {kitchenAutoPrint ? 'Instant KOT' : 'Manual Trigger'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-semibold ${kitchenPrinterEnabled ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-muted text-muted-foreground'}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${kitchenPrinterEnabled ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                        <span>{kitchenPrinterEnabled ? 'Active' : 'Disabled'}</span>
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <button
-                        type="button"
-                        onClick={handleTestPrintKitchen}
-                        disabled={isTestingKitchen || !kitchenPrinterEnabled}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 shadow-2xs"
-                        title="Trigger test thermal receipt print for Kitchen Station"
-                      >
-                        <Printer className={`w-3.5 h-3.5 text-[#c59b27] ${isTestingKitchen ? 'animate-spin' : ''}`} />
-                        <span>{isTestingKitchen ? 'Printing...' : 'Test Kitchen Print'}</span>
-                      </button>
-                    </td>
-                  </tr>
-
-                  <tr className="hover:bg-muted/30 transition-colors">
-                    <td className="py-3 px-3">
-                      <div className="flex items-center gap-2">
-                        <div className="p-1.5 rounded-md bg-orange-500/15 text-orange-700 dark:text-orange-300">
-                          <Flame className="w-3.5 h-3.5" />
-                        </div>
-                        <div>
-                          <strong className="text-foreground block">Tandoor Kitchen Station</strong>
-                          <span className="text-[11px] text-muted-foreground">Tandoori, Kebabs, Rotis, Naans</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 font-mono text-foreground font-semibold">
-                      {selectedTandoorPrinter || 'Default Windows Printer'}
-                    </td>
-                    <td className="py-3 px-3 text-muted-foreground font-mono">80mm Thermal</td>
-                    <td className="py-3 px-3">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${tandoorAutoPrint ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
-                        {tandoorAutoPrint ? 'Instant KOT' : 'Manual Trigger'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-semibold ${tandoorPrinterEnabled ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-muted text-muted-foreground'}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${tandoorPrinterEnabled ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                        <span>{tandoorPrinterEnabled ? 'Active' : 'Disabled'}</span>
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <button
-                        type="button"
-                        onClick={handleTestPrintTandoor}
-                        disabled={isTestingTandoor || !tandoorPrinterEnabled}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 shadow-2xs"
-                        title="Trigger test thermal receipt print for Tandoor Station"
-                      >
-                        <Printer className={`w-3.5 h-3.5 text-[#c59b27] ${isTestingTandoor ? 'animate-spin' : ''}`} />
-                        <span>{isTestingTandoor ? 'Printing...' : 'Test Tandoor Print'}</span>
-                      </button>
-                    </td>
-                  </tr>
-
-                  <tr className="hover:bg-muted/30 transition-colors">
-                    <td className="py-3 px-3">
-                      <div className="flex items-center gap-2">
-                        <div className="p-1.5 rounded-md bg-blue-500/15 text-blue-700 dark:text-blue-300">
-                          <Building2 className="w-3.5 h-3.5" />
-                        </div>
-                        <div>
-                          <strong className="text-foreground block">Front Desk Cashier</strong>
-                          <span className="text-[11px] text-muted-foreground">Customer GST Invoices &amp; Settlement Slips</span>
-                        </div>
-                      </div>
-                    </td>
-                    <td className="py-3 px-3 font-mono text-foreground font-semibold">
-                      {selectedFrontDeskPrinter || 'Default Windows Printer'}
-                    </td>
-                    <td className="py-3 px-3 text-muted-foreground font-mono">80mm / 58mm Bill</td>
-                    <td className="py-3 px-3">
-                      <span className={`px-2 py-0.5 rounded text-[10px] font-semibold ${frontDeskAutoPrint ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400' : 'bg-muted text-muted-foreground'}`}>
-                        {frontDeskAutoPrint ? 'Auto on Settle' : 'Manual Trigger'}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-semibold ${frontDeskPrinterEnabled ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20' : 'bg-muted text-muted-foreground'}`}>
-                        <span className={`w-1.5 h-1.5 rounded-full ${frontDeskPrinterEnabled ? 'bg-emerald-500' : 'bg-slate-400'}`} />
-                        <span>{frontDeskPrinterEnabled ? 'Active' : 'Disabled'}</span>
-                      </span>
-                    </td>
-                    <td className="py-3 px-3 text-right">
-                      <button
-                        type="button"
-                        onClick={handleTestPrintFrontDesk}
-                        disabled={isTestingFrontDesk || !frontDeskPrinterEnabled}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 shadow-2xs"
-                        title="Trigger test customer invoice receipt print for Front Desk"
-                      >
-                        <Printer className={`w-3.5 h-3.5 text-[#c59b27] ${isTestingFrontDesk ? 'animate-spin' : ''}`} />
-                        <span>{isTestingFrontDesk ? 'Printing...' : 'Test Front Desk Print'}</span>
-                      </button>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
             </div>
 
             {/* Station 1, 2, 3 Cards Grid */}
@@ -1952,154 +1736,6 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           </div>
 
           <div className="p-6 flex flex-col gap-5">
-            <div>
-              <p className="text-sm text-muted-foreground leading-relaxed">
-                Download the standalone, portable Windows desktop client for cashier and kitchen PCs. 
-                Configured for <strong>100% silent direct thermal printing</strong> with zero browser popups, 
-                automatic printer detection, and 1-click desktop shortcuts.
-              </p>
-            </div>
-
-            {/* Direct Instant .EXE Download Banner */}
-            <div className="flex flex-wrap items-center justify-between gap-3 p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20">
-              <div className="flex flex-col">
-                <span className="text-sm font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-2">
-                  <Laptop className="w-4 h-4 text-emerald-600" />
-                  Instant Download Windows Desktop App (.exe)
-                </span>
-                <span className="text-xs text-muted-foreground mt-0.5">
-                  Pre-configured for silent thermal printing with zero browser popups. Runs on any Windows 10/11 PC.
-                </span>
-              </div>
-              <div className="flex items-center gap-2 flex-wrap">
-                <a
-                  href="/api/download-app?type=portable"
-                  download="Hotel-POS.exe"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs shadow-sm transition-all"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  Download Hotel-POS.exe
-                </a>
-                <a
-                  href="/api/download-app?type=installer"
-                  download="Hotel-POS-Setup.exe"
-                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-background hover:bg-muted text-foreground border border-border font-bold text-xs shadow-xs transition-all"
-                >
-                  <Monitor className="w-3.5 h-3.5 text-blue-500" />
-                  Download Hotel-POS-Setup.exe
-                </a>
-              </div>
-            </div>
-
-            
-            {/* Software Packages & Drivers Clean Table */}
-            <div className="border border-border rounded-xl overflow-hidden bg-card shadow-2xs">
-              <div className="px-4 py-3 bg-[#0b132b] text-white border-b border-slate-800 flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <Laptop className="w-4 h-4 text-[#c59b27]" />
-                  <h3 className="font-bold text-sm text-white">FlowPOS Desktop Application Packages &amp; Drivers</h3>
-                </div>
-                <span className="text-[11px] text-slate-400 font-mono">Windows Native Distribution</span>
-              </div>
-              <table className="w-full text-left text-xs border-collapse">
-                <thead>
-                  <tr className="bg-muted/60 text-muted-foreground border-b border-border text-[11px] font-semibold uppercase tracking-wider">
-                    <th className="py-2.5 px-3">Package Name</th>
-                    <th className="py-2.5 px-3">Description</th>
-                    <th className="py-2.5 px-3">Platform</th>
-                    <th className="py-2.5 px-3">Format</th>
-                    <th className="py-2.5 px-3 text-right">Download Trigger</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-border/80">
-                  <tr className="hover:bg-muted/30 transition-colors">
-                    <td className="py-3 px-3 font-semibold text-foreground">
-                      FlowPOS Portable Executable
-                    </td>
-                    <td className="py-3 px-3 text-muted-foreground">
-                      Zero-install portable cashier desktop app for Windows terminals
-                    </td>
-                    <td className="py-3 px-3 font-mono text-muted-foreground">Win 10/11 x64</td>
-                    <td className="py-3 px-3"><span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-400">.EXE</span></td>
-                    <td className="py-3 px-3 text-right">
-                      <a
-                        href="/api/download-app?type=portable"
-                        download="Hotel-POS.exe"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 font-bold text-xs shadow-xs transition-all cursor-pointer"
-                      >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>Download .EXE</span>
-                      </a>
-                    </td>
-                  </tr>
-
-                  <tr className="hover:bg-muted/30 transition-colors">
-                    <td className="py-3 px-3 font-semibold text-foreground">
-                      FlowPOS Windows Installer Setup
-                    </td>
-                    <td className="py-3 px-3 text-muted-foreground">
-                      Full installer setup with desktop shortcuts &amp; auto-start support
-                    </td>
-                    <td className="py-3 px-3 font-mono text-muted-foreground">Win 10/11 x64</td>
-                    <td className="py-3 px-3"><span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-400">.EXE</span></td>
-                    <td className="py-3 px-3 text-right">
-                      <a
-                        href="/api/download-app?type=installer"
-                        download="Hotel-POS-Setup.exe"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground font-semibold text-xs transition-colors cursor-pointer shadow-2xs"
-                      >
-                        <Download className="w-3.5 h-3.5 text-blue-600" />
-                        <span>Download Setup</span>
-                      </a>
-                    </td>
-                  </tr>
-
-                  <tr className="hover:bg-muted/30 transition-colors">
-                    <td className="py-3 px-3 font-semibold text-foreground">
-                      Silent Thermal Launcher Script
-                    </td>
-                    <td className="py-3 px-3 text-muted-foreground">
-                      Windows Batch script enabling silent ESC/POS thermal printing with zero browser dialogs
-                    </td>
-                    <td className="py-3 px-3 font-mono text-muted-foreground">Batch Shell</td>
-                    <td className="py-3 px-3"><span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-400">.BAT</span></td>
-                    <td className="py-3 px-3 text-right">
-                      <a
-                        href="/api/admin/download-pos-bat"
-                        download="Hotel-POS.bat"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground font-semibold text-xs transition-colors cursor-pointer shadow-2xs"
-                      >
-                        <Download className="w-3.5 h-3.5 text-amber-600" />
-                        <span>Download .BAT</span>
-                      </a>
-                    </td>
-                  </tr>
-
-                  <tr className="hover:bg-muted/30 transition-colors">
-                    <td className="py-3 px-3 font-semibold text-foreground">
-                      SSL Security Certificate &amp; Trust Root
-                    </td>
-                    <td className="py-3 px-3 text-muted-foreground">
-                      Localhost SSL certificate for secure hardware WebBluetooth and WebUSB access
-                    </td>
-                    <td className="py-3 px-3 font-mono text-muted-foreground">X.509 Cert</td>
-                    <td className="py-3 px-3"><span className="px-2 py-0.5 rounded font-mono text-[10px] font-bold bg-slate-500/15 text-slate-700 dark:text-slate-400">.CER</span></td>
-                    <td className="py-3 px-3 text-right">
-                      <a
-                        href="/FlowPOS.cer"
-                        download="FlowPOS.cer"
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-foreground font-semibold text-xs transition-colors cursor-pointer shadow-2xs"
-                      >
-                        <Download className="w-3.5 h-3.5 text-slate-600 dark:text-slate-400" />
-                        <span>Download .CER</span>
-                      </a>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-
             {!isAppUnlocked ? (
               <div className="border border-border/80 rounded-xl p-5 bg-muted/20 flex flex-col gap-3">
                 <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
@@ -2605,10 +2241,10 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           </section>
         )}
 
-        <div className="flex justify-end pt-4">
-          <button onClick={handleSave} className="flex items-center gap-2 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 px-6 py-2.5 rounded-xl font-semibold text-xs shadow-xs transition-colors cursor-pointer">
+        <div className="flex justify-end pt-4 pb-8">
+          <button onClick={handleSave} className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-6 py-2.5 rounded-xl font-semibold text-xs shadow-xs transition-all active:scale-95 cursor-pointer">
             <Save className="w-4 h-4" />
-            Save All Settings
+            <span>Save All Settings</span>
           </button>
         </div>
       </div>
