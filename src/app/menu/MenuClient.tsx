@@ -625,7 +625,7 @@ export default function MenuClient({
   const isTakeaway = orderType === 'Takeaway';
   const getCartCount = () => cart.reduce((acc, i) => acc + i.quantity, 0);
   const getCartTotal = () => cart.reduce((acc, i) => acc + (i.price * i.quantity), 0);
-  const getPackingCharge = () => isTakeaway ? Math.round((getCartTotal() * 0.05) * 100) / 100 : 0;
+  const getPackingCharge = () => (isTakeaway && getCartTotal() > 500) ? Math.round((getCartTotal() * 0.05) * 100) / 100 : 0;
   const getCartPayableTotal = () => Math.round((getCartTotal() + getPackingCharge()) * 100) / 100;
   const getCartItemQuantity = (id: number) => cart.find(i => i.id === id)?.quantity || 0;
 
@@ -661,7 +661,7 @@ export default function MenuClient({
     const finalTable = isTakeawayOrder ? 'Takeaway' : (tableNumber.trim() || activeOrderData?.tableNumber || '').trim();
     const isCancelled = activeOrderData?.status === 'Cancelled';
     const effectiveOrderId = isCancelled ? undefined : (activeOrderId || undefined);
-    const packingCharge = isTakeawayOrder ? Math.round((getCartTotal() * 0.05) * 100) / 100 : 0;
+    const packingCharge = (isTakeawayOrder && getCartTotal() > 500) ? Math.round((getCartTotal() * 0.05) * 100) / 100 : 0;
     const finalTotal = Math.round((getCartTotal() + packingCharge) * 100) / 100;
 
     const orderData = {
@@ -723,11 +723,12 @@ export default function MenuClient({
           : Date.now();
 
         const currentRounds = res.batchNumber || res.order?.totalRounds || (isReorderingSameSession && existingSession.rounds ? existingSession.rounds + 1 : 1);
+        const resolvedTable = res.order?.tableNumber || finalTable;
 
         const newSession = {
           orderId: newOrderId,
           trackingToken: newToken,
-          tableNumber: finalTable,
+          tableNumber: resolvedTable,
           tokenNumber: res.order?.tokenNumber || (existingSession ? existingSession.tokenNumber : undefined),
           orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
           placedAt: initialPlacedAt,
@@ -737,8 +738,8 @@ export default function MenuClient({
         if (typeof window !== 'undefined') {
           localStorage.setItem('shifa_active_order_session', JSON.stringify(newSession));
           localStorage.setItem('shifa_last_order_id', newOrderId);
-          if (finalTable) {
-            localStorage.setItem('shifa_table_number', finalTable);
+          if (resolvedTable) {
+            localStorage.setItem('shifa_table_number', resolvedTable);
           }
 
           try {
@@ -776,7 +777,7 @@ export default function MenuClient({
         } else {
           setActiveOrderData({
             id: newOrderId,
-            tableNumber: finalTable,
+            tableNumber: resolvedTable,
             tokenNumber: res.order?.tokenNumber,
             orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
             packingCharge,
@@ -2209,6 +2210,18 @@ export default function MenuClient({
                   </button>
                 </div>
 
+                {/* Takeaway Parcel Charge Policy Notice */}
+                {orderType === 'Takeaway' && (
+                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs font-semibold mb-4">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400 shrink-0"></span>
+                    <span>
+                      {getCartTotal() <= 500
+                        ? 'Free parcel packing on orders ≤ ₹500 (5% applies above ₹500)'
+                        : 'Takeaway parcel packing: 5% applied on orders > ₹500'}
+                    </span>
+                  </div>
+                )}
+
                 {/* Table Identification (Dine-In Only) & Guest Name */}
                 <div className="bg-white dark:bg-[#141416] border border-border/80 rounded-2xl p-4 dish-card-shadow mb-4">
                   {orderType === 'Dine-In' && (
@@ -2287,8 +2300,10 @@ export default function MenuClient({
                       </div>
                       {isTakeaway && (
                         <div className="flex justify-between items-center text-xs text-muted-foreground">
-                          <span>Takeaway Packing (5%)</span>
-                          <span className="font-mono font-bold text-foreground">+₹{getPackingCharge().toFixed(2)}</span>
+                          <span>Takeaway Packing {getCartTotal() <= 500 ? '(Orders ≤ ₹500)' : '(5%)'}</span>
+                          <span className={`font-mono font-bold ${getCartTotal() <= 500 ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'}`}>
+                            {getCartTotal() <= 500 ? '₹0.00 (Free)' : `+₹${getPackingCharge().toFixed(2)}`}
+                          </span>
                         </div>
                       )}
                       <div className="flex justify-between items-center text-xs text-muted-foreground">
@@ -2310,8 +2325,10 @@ export default function MenuClient({
                       </div>
                       {isTakeaway && (
                         <div className="flex justify-between items-center text-xs text-muted-foreground">
-                          <span>Takeaway Packing / Parcel Charge (5%)</span>
-                          <span className="font-mono font-bold text-foreground">+₹{getPackingCharge().toFixed(2)}</span>
+                          <span>Takeaway Packing {getCartTotal() <= 500 ? '(Orders ≤ ₹500)' : '(5%)'}</span>
+                          <span className={`font-mono font-bold ${getCartTotal() <= 500 ? 'text-emerald-600 dark:text-emerald-400' : 'text-foreground'}`}>
+                            {getCartTotal() <= 500 ? '₹0.00 (Free)' : `+₹${getPackingCharge().toFixed(2)}`}
+                          </span>
                         </div>
                       )}
                       <div className="border-t border-border/80 pt-2 flex justify-between items-center text-foreground font-black text-base">
