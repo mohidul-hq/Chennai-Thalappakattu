@@ -14,46 +14,6 @@ import {
   voidOrderItem,
   reopenOrderForEditing,
 } from '@/app/actions';
-import {
-  Bell,
-  BellOff,
-  Volume2,
-  CheckCircle,
-  XCircle,
-  ChefHat,
-  Clock,
-  X,
-  Trash2,
-  RefreshCw,
-  TableProperties,
-  Printer,
-  Receipt,
-  FileSpreadsheet,
-  Sliders,
-  Zap,
-  Building2,
-  Wifi,
-  WifiOff,
-  ShoppingBag,
-  UtensilsCrossed,
-  Banknote,
-  QrCode,
-  CreditCard,
-  Search,
-  Tag,
-  Filter,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  ChevronsLeft,
-  ChevronsRight,
-  Timer,
-  Maximize2,
-  Minimize2,
-  LayoutGrid,
-  Download,
-  RotateCcw,
-} from 'lucide-react';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import {
   getStoredPrinterConfig,
@@ -1118,6 +1078,9 @@ export default function OrdersClient({
   // Filter orders by active tab, channel, date range, payment status, and search query
   const filteredOrders = useMemo(() => {
     const baseList = dateRange === 'today' ? todayOrders : orders;
+    const searchQ = searchQuery.trim().toLowerCase();
+    const searchCleanQ = searchQ.replace(/[\/\-\s]/g, '');
+
     return baseList.filter(o => {
       if (!o) return false;
 
@@ -1146,10 +1109,8 @@ export default function OrdersClient({
         if (!isPending) return false;
       }
 
-      // Comprehensive search query filter (Invoice ID, Order ID, Takeaway Token, Phone, Name, Table, Items)
-      if (searchQuery.trim()) {
-        const q = searchQuery.trim().toLowerCase();
-        const cleanQ = q.replace(/[\/\-\s]/g, '');
+      // Fast pre-calculated search query filter (Invoice ID, Order ID, Takeaway Token, Phone, Name, Table, Items)
+      if (searchQ) {
         const oid = String(o.id || '').toLowerCase();
         const inv = String(o.invoiceNo || '').toLowerCase();
         const cleanInv = inv.replace(/[\/\-\s]/g, '');
@@ -1160,14 +1121,14 @@ export default function OrdersClient({
         const waiter = String(o.waiterName || '').toLowerCase();
         const items = Array.isArray(o.items) ? o.items.map((i: any) => String(i.name || '').toLowerCase()).join(' ') : '';
 
-        const matchesOid = oid.includes(q) || oid.replace(/^ord-/, '').includes(q.replace(/^ord-/, ''));
-        const matchesInv = inv.includes(q) || cleanInv.includes(cleanQ) || (inv.split('/').pop()?.includes(q) ?? false);
-        const matchesToken = token.includes(q) || token === q || `token ${token}`.includes(q) || `#${token}`.includes(q);
-        const matchesPhone = phone.includes(q);
-        const matchesTable = table.includes(q) || `table ${table}`.includes(q) || `t${table}`.includes(q);
-        const matchesCust = cust.includes(q);
-        const matchesItems = items.includes(q);
-        const matchesWaiter = waiter.includes(q);
+        const matchesOid = oid.includes(searchQ) || oid.replace(/^ord-/, '').includes(searchQ.replace(/^ord-/, ''));
+        const matchesInv = inv.includes(searchQ) || cleanInv.includes(searchCleanQ) || (inv.split('/').pop()?.includes(searchQ) ?? false);
+        const matchesToken = token.includes(searchQ) || token === searchQ || `token ${token}`.includes(searchQ) || `#${token}`.includes(searchQ);
+        const matchesPhone = phone.includes(searchQ);
+        const matchesTable = table.includes(searchQ) || `table ${table}`.includes(searchQ) || `t${table}`.includes(searchQ);
+        const matchesCust = cust.includes(searchQ);
+        const matchesItems = items.includes(searchQ);
+        const matchesWaiter = waiter.includes(searchQ);
 
         return matchesOid || matchesInv || matchesToken || matchesPhone || matchesTable || matchesCust || matchesItems || matchesWaiter;
       }
@@ -1219,6 +1180,11 @@ export default function OrdersClient({
     const isNew = isNewStatus(order.status);
     const isCancelled = isCancelledStatus(order.status);
 
+    const isTakeaway = order.tableNumber?.toLowerCase().includes('takeaway');
+    const tableLabel = isTakeaway
+      ? `Parcel${order.customerName && order.customerName !== 'Guest' ? ` · ${order.customerName}` : ''}`
+      : `Table ${order.tableNumber}${order.customerName && order.customerName !== 'Guest' ? ` · ${order.customerName}` : ''}${order.waiterName ? ` (${order.waiterName})` : ''}`;
+
     return (
       <div
         key={order.id}
@@ -1234,9 +1200,9 @@ export default function OrdersClient({
       >
         {/* Top Ticket Header Banner */}
         <div
-          className={`flex items-center justify-between px-4 py-3 border-b ${
+          className={`flex items-center justify-between px-3.5 py-2.5 border-b text-xs ${
             isCancelled
-              ? 'bg-rose-500/15 border-rose-500/30'
+              ? 'bg-rose-500/10 border-rose-500/25'
               : isNew
               ? 'bg-slate-100/60 dark:bg-slate-900/60 border-slate-200 dark:border-slate-800'
               : isPrep
@@ -1244,154 +1210,112 @@ export default function OrdersClient({
               : 'bg-emerald-500/10 border-emerald-500/20'
           }`}
         >
-          <div className="flex items-center gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 flex-wrap">
             {/* Table / Parcel Identifier */}
-            <span className={`px-2.5 py-1 rounded-md text-xs font-bold font-mono shadow-2xs flex items-center gap-1.5 ${
-              order.tableNumber?.toLowerCase().includes('takeaway')
+            <span className={`px-2 py-0.5 rounded text-xs font-bold font-mono ${
+              isTakeaway
                 ? 'bg-slate-800 text-white dark:bg-slate-700'
                 : 'bg-slate-950 text-[#c59b27] dark:bg-slate-900 border border-[#c59b27]/40'
             }`}>
-              {order.tableNumber?.toLowerCase().includes('takeaway') ? (
-                <>
-                  <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>Parcel{order.customerName && order.customerName !== 'Guest' ? ` • ${order.customerName}` : ''}</span>
-                </>
-              ) : (
-                <>
-                  <LayoutGrid className="w-3.5 h-3.5" />
-                  <span>T{order.tableNumber}{order.customerName && order.customerName !== 'Guest' ? ` • ${order.customerName}` : ''}{order.waiterName ? ` • Waiter: ${order.waiterName}` : ''}</span>
-                </>
-              )}
+              {tableLabel}
             </span>
 
-            {/* Clearly Identified Order Tracking ID Badge */}
+            {/* Order Tracking ID Badge */}
             <span
-              className="text-[11px] font-mono font-bold bg-muted text-foreground border border-border px-2 py-0.5 rounded-md flex items-center gap-1 shadow-2xs"
+              className="text-[11px] font-mono font-medium bg-muted text-foreground border border-border px-1.5 py-0.5 rounded"
               title={`Order Tracking ID: ${order.id}`}
             >
-              <Tag className="w-3 h-3 text-indigo-500" />
-              <span>{order.id}</span>
+              {order.id}
             </span>
 
-            {/* Clearly Identified Official Tax Invoice Badge (if settled/billed) */}
+            {/* Tax Invoice Badge or Running Badge */}
             {order.invoiceNo ? (
               <span
-                className="text-[11px] font-mono font-bold bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/35 px-2 py-0.5 rounded-md flex items-center gap-1 shadow-2xs"
-                title={`Official Tax Invoice: #${order.invoiceNo}`}
+                className="text-[11px] font-mono font-bold bg-emerald-500/15 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 px-1.5 py-0.5 rounded"
+                title={`Invoice: #${order.invoiceNo}`}
               >
-                <Receipt className="w-3 h-3 text-emerald-600 dark:text-emerald-400" />
-                <span>Inv: #{order.invoiceNo}</span>
+                Inv #{order.invoiceNo}
               </span>
             ) : (
               <span
-                className="text-[10px] font-mono font-semibold bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 px-1.5 py-0.5 rounded-md"
-                title="Running dining order (Invoice generated upon settlement)"
+                className="text-[10px] font-mono font-medium bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 px-1.5 py-0.5 rounded"
               >
                 Running
               </span>
             )}
 
             {(order.isMerged || (Array.isArray(order.kotBatches) && order.kotBatches.length > 1)) && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-1.5 py-0.5 rounded-md shadow-2xs">
-                Merged ({order.kotBatches?.length || order.totalRounds || 2} Rounds)
+              <span className="text-[10px] font-bold bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30 px-1.5 py-0.5 rounded">
+                Round {order.kotBatches?.length || order.totalRounds || 2}
               </span>
             )}
             {(order.isOffline || (order.id && String(order.id).startsWith('ORD-OFF'))) && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded-md shadow-2xs">
-                <WifiOff className="w-2.5 h-2.5 text-amber-600" /> Offline
+              <span className="text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1.5 py-0.5 rounded">
+                Offline
               </span>
             )}
             {isCompleted && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded-md shadow-2xs">
-                <CheckCircle className="w-2.5 h-2.5" /> Served
+              <span className="text-[10px] font-bold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 px-1.5 py-0.5 rounded">
+                Served
               </span>
             )}
             {isCancelled && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 px-2 py-0.5 rounded-md shadow-2xs">
-                <XCircle className="w-2.5 h-2.5" /> CANCELLED
+              <span className="text-[10px] font-bold bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 px-1.5 py-0.5 rounded">
+                Cancelled
               </span>
             )}
-            {/* Auto Bill Timing Status Badge */}
-            {autoPrintFrontDeskEnabled && !order.invoiceNo && !order.billPrintCount && !order.printCount && !isCompleted && !isCancelled && (() => {
-              const delayMs = (autoBillDelayMinutes || 0) * 60 * 1000;
-              const orderTime = Number(order.createdAt) || Date.now();
-              const elapsed = Date.now() - orderTime;
-              const remainingMs = Math.max(0, delayMs - elapsed);
-              const remainingMins = Math.ceil(remainingMs / 60000);
-
-              if (delayMs > 0 && remainingMs > 0) {
-                return (
-                  <span
-                    className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 px-1.5 py-0.5 rounded-md shadow-2xs"
-                    title={`Auto Bill scheduled to print in ${remainingMins} minute${remainingMins > 1 ? 's' : ''}`}
-                  >
-                    <Clock className="w-2.5 h-2.5 text-blue-600 dark:text-blue-400" />
-                    <span>Auto Bill: {remainingMins}m</span>
-                  </span>
-                );
-              }
-              return (
-                <span
-                  className="inline-flex items-center gap-1 text-[10px] font-bold bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 px-1.5 py-0.5 rounded-md shadow-2xs"
-                  title="Auto Bill ready or printing"
-                >
-                  <Receipt className="w-2.5 h-2.5 text-blue-600 dark:text-blue-400" />
-                  <span>Auto Bill: {autoBillDelayMinutes === 0 ? 'Insta' : 'Ready'}</span>
-                </span>
-              );
-            })()}
           </div>
-          <div className="flex items-center gap-2.5">
+
+          <div className="flex items-center gap-2">
             {(order.updatedAt || order.createdAt) && (
-              <span
-                className="flex items-center gap-1 text-[11px] text-muted-foreground font-medium"
-                title={new Date(order.updatedAt || order.createdAt).toLocaleTimeString()}
-              >
-                <Clock className="w-3 h-3 text-muted-foreground/70" />
+              <span className="text-[11px] text-muted-foreground font-mono">
                 {timeAgo(order.updatedAt || order.createdAt)}
               </span>
             )}
-            <span className="font-semibold text-sm font-mono tabular-nums text-foreground">₹{order.totalAmount}</span>
+            <span className="font-bold text-sm font-mono tabular-nums text-foreground">
+              ₹{order.totalAmount}
+            </span>
           </div>
         </div>
 
-        {/* Items List - Prominent Quantities & Professional FSSAI Dietary Badge */}
-        <div className="px-4 py-3 space-y-2 flex-1 bg-background/50">
+        {/* Items List */}
+        <div className="px-3.5 py-2.5 space-y-1.5 flex-1 bg-background/50">
           {order.items?.map((item: any, idx: number) => {
             const isVeg = item.dietary === 'Veg';
             const isVoided = Boolean(item.isVoided);
             const canVoid = !isVoided && order.status !== 'Cancelled' && !order.isSettled;
 
             return (
-              <div key={idx} className={`flex justify-between items-center text-xs ${isVoided ? 'opacity-60' : ''}`}>
+              <div key={idx} className={`flex justify-between items-center text-xs ${isVoided ? 'opacity-50' : ''}`}>
                 <span className="flex items-center gap-2 min-w-0">
-                  <span className={`${isVoided ? 'bg-slate-400 dark:bg-slate-700' : 'bg-slate-900 dark:bg-slate-100'} text-white dark:text-slate-900 font-mono font-medium text-xs px-2 py-0.5 rounded-md min-w-[28px] text-center shrink-0 border border-slate-700 dark:border-slate-300 shadow-2xs`}>
-                    [ {item.quantity}× ]
+                  <span className={`${isVoided ? 'bg-slate-400 dark:bg-slate-700' : 'bg-slate-900 dark:bg-slate-100'} text-white dark:text-slate-900 font-mono font-medium text-[11px] px-1.5 py-0.2 rounded min-w-[24px] text-center shrink-0`}>
+                    {item.quantity}×
                   </span>
+                  {/* FSSAI veg / non-veg dietary marker */}
                   <span
-                    className={`w-3.5 h-3.5 rounded-xs border flex items-center justify-center p-0.5 shrink-0 ${
+                    className={`w-3 h-3 rounded-xs border flex items-center justify-center p-0.5 shrink-0 ${
                       isVeg ? 'border-emerald-600 bg-emerald-50 dark:bg-emerald-950/30' : 'border-red-600 bg-red-50 dark:bg-red-950/30'
                     }`}
                     title={item.dietary || 'Non-Veg'}
                   >
-                    <span className={`w-1.5 h-1.5 rounded-full ${isVeg ? 'bg-emerald-600' : 'bg-red-600'}`} />
+                    <span className={`w-1 h-1 rounded-full ${isVeg ? 'bg-emerald-600' : 'bg-red-600'}`} />
                   </span>
-                  <span className={`font-bold truncate ${isVoided ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                  <span className={`font-medium truncate ${isVoided ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                     {item.name}
                   </span>
                   {isVoided && (
-                    <span className="text-[9px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 px-1 py-0.5 rounded shrink-0">
+                    <span className="text-[9px] font-bold bg-rose-500/15 text-rose-700 dark:text-rose-400 px-1 py-0.2 rounded shrink-0">
                       VOID: {item.voidReason || 'Cancelled'}
                     </span>
                   )}
                   {!isVoided && item.batchNumber && item.batchNumber > 1 && (
-                    <span className="text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30 px-1 py-0.5 rounded font-mono shrink-0">
+                    <span className="text-[9px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 px-1 py-0.2 rounded font-mono shrink-0">
                       Add-on #{item.batchNumber}
                     </span>
                   )}
                 </span>
                 <span className="flex items-center gap-1.5 shrink-0 ml-2">
-                  <span className={`font-mono font-semibold text-[11px] ${isVoided ? 'line-through text-muted-foreground/60' : 'text-muted-foreground'}`}>
+                  <span className={`font-mono text-[11px] ${isVoided ? 'line-through text-muted-foreground/60' : 'text-muted-foreground'}`}>
                     ₹{item.price * item.quantity}
                   </span>
                   {canVoid && (
@@ -1405,10 +1329,10 @@ export default function OrdersClient({
                         });
                         setVoidReason('Kitchen Out of Stock');
                       }}
-                      className="p-1 rounded-md text-muted-foreground/60 hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer"
+                      className="p-1 rounded text-muted-foreground hover:text-rose-600 hover:bg-rose-500/10 transition-colors cursor-pointer text-xs font-bold leading-none"
                       title="Void / Cancel this item"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      ✕
                     </button>
                   )}
                 </span>
@@ -1418,96 +1342,76 @@ export default function OrdersClient({
         </div>
 
         {/* Direct Thermal Print Toolbar */}
-        <div className="px-4 py-2 border-t border-border/80 bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
-          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+        <div className="px-3.5 py-2 border-t border-border/70 bg-muted/20 flex items-center justify-between gap-2 flex-wrap">
+          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground font-mono">
             {order.paymentMode && (
-              <span className="bg-muted px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider text-muted-foreground border border-border/60 flex items-center gap-1.5">
-                {String(order.paymentMode).toLowerCase().includes('upi') ? (
-                  <QrCode className="w-3 h-3 text-blue-500" />
-                ) : String(order.paymentMode).toLowerCase().includes('card') ? (
-                  <CreditCard className="w-3 h-3 text-purple-500" />
-                ) : (
-                  <Banknote className="w-3 h-3 text-emerald-500" />
-                )}
-                <span>{order.paymentMode}</span>
+              <span className="bg-muted px-1.5 py-0.5 rounded text-[10px] font-bold uppercase tracking-wider text-muted-foreground border border-border/60">
+                {order.paymentMode}
               </span>
             )}
             {order.kotPrintCount ? (
-              <span className="bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold px-2 py-0.5 rounded-md text-[10px] border border-amber-500/20">
+              <span className="bg-amber-500/10 text-amber-700 dark:text-amber-300 font-bold px-1.5 py-0.5 rounded text-[10px] border border-amber-500/20">
                 KOT ×{order.kotPrintCount}
               </span>
             ) : null}
             {order.printCount ? (
-              <span className="bg-blue-500/10 text-blue-700 dark:text-blue-300 font-bold px-2 py-0.5 rounded-md text-[10px] border border-blue-500/20">
+              <span className="bg-blue-500/10 text-blue-700 dark:text-blue-300 font-bold px-1.5 py-0.5 rounded text-[10px] border border-blue-500/20">
                 Bill ×{order.printCount}
               </span>
             ) : null}
-            {!order.kotPrintCount && !order.printCount && !order.paymentMode && (
-              <span className="text-muted-foreground/80 font-medium text-[10px]">Print Ready</span>
-            )}
           </div>
 
-          <div className="flex items-center gap-1.5 ml-auto">
+          <div className="flex items-center gap-1 ml-auto">
             <button
               type="button"
               onClick={() => setSelectedOrderForDetail(order)}
-              className="px-2 py-1.5 rounded-lg border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted font-bold text-xs flex items-center gap-1 transition-all cursor-pointer shadow-2xs"
-              title="View full order itemization, taxes & audit info"
+              className="px-2 py-1 rounded-md border border-border bg-card text-muted-foreground hover:text-foreground hover:bg-muted font-semibold text-xs transition-all cursor-pointer"
+              title="View full order itemization & taxes"
             >
-              <span>Details</span>
+              Details
             </button>
             <button
               onClick={() => handleDirectPrintKOT(order)}
               disabled={printingOrderId === order.id}
-              className={`px-2.5 py-1.5 rounded-lg border font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs ${
+              className={`px-2.5 py-1 rounded-md border font-semibold text-xs transition-all disabled:opacity-50 cursor-pointer ${
                 order.pendingKotBatch
-                  ? 'border-[#c59b27] bg-[#c59b27] text-slate-950 animate-pulse'
-                  : 'border-border bg-card text-foreground hover:bg-[#c59b27]/10 hover:text-[#c59b27] hover:border-[#c59b27]/30'
+                  ? 'border-[#c59b27] bg-[#c59b27] text-slate-950 font-bold'
+                  : 'border-border bg-card text-foreground hover:bg-muted'
               }`}
-              title={order.pendingKotBatch ? `Print Pending Add-on KOT (Round #${order.pendingKotBatch.batchNumber})` : 'Direct Print Kitchen Ticket (KOT)'}
+              title="Print Kitchen Ticket (KOT)"
             >
-              <Printer className="w-3.5 h-3.5" />
-              <span>
-                {order.pendingKotBatch
-                  ? `Add-on KOT #${order.pendingKotBatch.batchNumber}`
-                  : (order.isMerged && (order.totalRounds || 1) > 1)
-                  ? `KOT (R#${order.totalRounds})`
-                  : 'KOT'}
-              </span>
+              {order.pendingKotBatch
+                ? `KOT Round #${order.pendingKotBatch.batchNumber}`
+                : (order.isMerged && (order.totalRounds || 1) > 1)
+                ? `KOT (R#${order.totalRounds})`
+                : 'KOT'}
             </button>
             <button
               onClick={() => handleDirectPrintBill(order)}
               disabled={printingOrderId === order.id}
-              className="px-2.5 py-1.5 rounded-lg border border-border bg-card text-foreground hover:bg-muted font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
-              title="Direct Print 1 copy of Customer Bill"
+              className="px-2.5 py-1 rounded-md border border-border bg-card text-foreground hover:bg-muted font-semibold text-xs transition-all disabled:opacity-50 cursor-pointer"
+              title="Print Customer Bill"
             >
-              <Receipt className="w-3.5 h-3.5" />
-              <span>{order.isMerged ? `Merged Bill (${order.totalRounds || 2}R)` : 'Bill'}</span>
+              {order.isMerged ? `Bill (${order.totalRounds || 2}R)` : 'Bill'}
             </button>
             <button
               onClick={() => handleDirectPrintBoth(order)}
               disabled={printingOrderId === order.id}
-              className="px-2.5 py-1.5 rounded-lg border border-border bg-card text-foreground hover:bg-muted font-bold text-xs flex items-center gap-1.5 transition-all disabled:opacity-50 active:scale-95 cursor-pointer shadow-2xs"
-              title="Direct Print Both KOT & Bill (1 copy each)"
+              className="px-2 py-1 rounded-md border border-border bg-card text-foreground hover:bg-muted font-semibold text-xs transition-all disabled:opacity-50 cursor-pointer"
+              title="Print Both KOT & Bill"
             >
-              <Zap className="w-3.5 h-3.5" />
-              <span>Both</span>
+              Both
             </button>
           </div>
         </div>
 
         {/* Interactive Status Indicator & Action Bar */}
-        <div className="flex items-center justify-between gap-2 px-4 pb-3.5 pt-2.5 bg-muted/15 border-t border-border/70">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-muted/10 border-t border-border/70">
           {isCancelled ? (
             <div className="flex-1 flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap">
-              <div className="flex items-center gap-2 bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300 px-3 py-2 rounded-xl text-xs font-bold min-h-[42px] flex-1 min-w-0">
-                <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                <div className="min-w-0">
-                  <div className="truncate text-xs font-bold">Order Cancelled</div>
-                  <div className="text-[10px] font-normal text-muted-foreground truncate">
-                    {order.cancelReason || 'Cancelled by staff'}
-                  </div>
-                </div>
+              <div className="text-xs text-rose-700 dark:text-rose-300">
+                <span className="font-bold">Cancelled: </span>
+                <span>{order.cancelReason || 'Cancelled by staff'}</span>
               </div>
               <button
                 type="button"
@@ -1523,11 +1427,10 @@ export default function OrdersClient({
                     console.warn('Failed to print cancellation ticket:', err);
                   }
                 }}
-                className="px-3 py-2 border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs active:scale-95"
+                className="px-2.5 py-1 border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 rounded-md text-xs font-semibold cursor-pointer"
                 title="Reprint Kitchen Cancellation Ticket"
               >
-                <Printer className="w-3.5 h-3.5" />
-                <span>Reprint Void</span>
+                Reprint Void
               </button>
             </div>
           ) : (
@@ -1535,48 +1438,36 @@ export default function OrdersClient({
               {isNew && (
                 <button
                   onClick={() => handleUpdateStatus(order.id, 'Preparing')}
-                  className="flex-1 flex items-center justify-between gap-2 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 px-3.5 py-2.5 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer min-h-[40px] group"
+                  className="flex-1 flex items-center justify-between px-3 py-2 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 rounded-lg text-xs font-bold transition-colors cursor-pointer"
                   title="Send order to Kitchen now"
                 >
-                  <div className="flex items-center gap-2 truncate">
-                    <ChefHat className="w-4 h-4 shrink-0" />
-                    <span className="truncate">Send to Kitchen</span>
-                  </div>
-                  <span className="text-[11px] font-medium opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
-                    Start &rarr;
-                  </span>
+                  <span>Start Cooking</span>
+                  <span>→</span>
                 </button>
               )}
               {isPrep && (
                 <button
                   onClick={() => handleUpdateStatus(order.id, 'Completed')}
-                  className="flex-1 flex items-center justify-between gap-2 bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2.5 rounded-lg text-xs font-semibold shadow-xs transition-colors cursor-pointer min-h-[40px] group"
+                  className="flex-1 flex items-center justify-between px-3 py-2 bg-emerald-600 hover:bg-emerald-700 text-white rounded-lg text-xs font-bold transition-colors cursor-pointer"
                   title="Mark order Ready and Served"
                 >
-                  <div className="flex items-center gap-2 truncate">
-                    <CheckCircle className="w-4 h-4 shrink-0" />
-                    <span className="truncate">Mark Ready &amp; Served</span>
-                  </div>
-                  <span className="text-[11px] font-medium opacity-90 group-hover:translate-x-0.5 transition-transform flex items-center">
-                    Done &rarr;
-                  </span>
+                  <span>Mark Served &amp; Ready</span>
+                  <span>→</span>
                 </button>
               )}
               {isCompleted && (
                 <div className="flex-1 flex items-center justify-between gap-2 flex-wrap">
-                  <div className="flex items-center gap-2 bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 px-3.5 py-2 rounded-xl text-xs font-medium min-h-[42px] flex-1 min-w-[130px]">
-                    <CheckCircle className="w-4 h-4 text-emerald-600 shrink-0" />
-                    <span className="truncate text-xs font-medium">Completed &bull; Served</span>
-                  </div>
+                  <span className="text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                    ✓ Completed &amp; Served
+                  </span>
                   {(order.businessDateKey || getBusinessDateKey(order.createdAt || Date.now())) === currentBusinessDate && (
                     <button
                       type="button"
                       onClick={() => handleReopenToCart(order)}
-                      className="px-3 py-2 border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shrink-0 cursor-pointer shadow-2xs active:scale-95"
+                      className="px-2.5 py-1 border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary rounded-md text-xs font-semibold cursor-pointer"
                       title="Reopen order to POS cart to add items, modify bill, or re-settle"
                     >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      <span>Reopen to Cart</span>
+                      Reopen to Cart
                     </button>
                   )}
                 </div>
@@ -1584,10 +1475,10 @@ export default function OrdersClient({
               {(isNew || isPrep) && (
                 <button
                   onClick={() => setCancellingOrder(order)}
-                  className="w-10 h-10 flex items-center justify-center border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 rounded-lg active:scale-95 transition-all shrink-0 cursor-pointer"
-                  title="Cancel Order (Sends VOID ticket to kitchen)"
+                  className="px-2.5 py-2 border border-rose-500/30 text-rose-600 hover:bg-rose-500/10 rounded-lg text-xs font-semibold transition-all shrink-0 cursor-pointer"
+                  title="Cancel Order"
                 >
-                  <X className="w-4 h-4" />
+                  Cancel
                 </button>
               )}
             </>
@@ -1605,191 +1496,144 @@ export default function OrdersClient({
     }`}>
       {/* Top Operations Bar */}
       <div className="rounded-xl border border-border bg-card p-3 sm:p-4 shadow-xs flex flex-col lg:flex-row justify-between items-stretch lg:items-center gap-3">
-        {/* Left: Clean Live Indicator & Quick Counts */}
-        <div className="flex items-center gap-3 min-w-0">
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-[#c59b27]/10 border border-[#c59b27]/30 text-[#c59b27] dark:text-[#e0b73c]">
+        {/* Left: Operational Status & Sync State */}
+        <div className="flex items-center gap-3 min-w-0 flex-wrap">
+          <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400">
             <span className="relative flex h-2 w-2">
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-[#c59b27]"></span>
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
             </span>
-            <span className="text-xs font-medium">Live orders</span>
+            <span className="text-xs font-semibold uppercase tracking-wider">Live Kitchen</span>
           </div>
 
           <div className="h-5 w-[1px] bg-border hidden sm:block" />
 
-          {/* Active Orders Summary Pill */}
+          {/* Quick Summary Counts */}
           <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <span className="font-semibold text-foreground">
-              {newOrders.length + preparingOrders.length} in kitchen
+              {newOrders.length + preparingOrders.length} in queue
             </span>
-            <span>&bull;</span>
+            <span>·</span>
             <span>{totalDoneTodayCount} completed</span>
           </div>
-        </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          {/* Full Screen Toggle */}
-          <button
-            type="button"
-            onClick={toggleKdsFullscreen}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-bold transition-all shadow-xs cursor-pointer ${
-              isKdsFullscreen
-                ? 'border-[#c59b27] bg-[#c59b27] text-slate-950 font-bold'
-                : 'border-border bg-card hover:bg-muted text-foreground'
-            }`}
-            title={isKdsFullscreen ? 'Exit Full Screen Mode' : 'Enter Full Screen KDS Mode'}
-          >
-            {isKdsFullscreen ? (
-              <>
-                <Minimize2 className="w-3.5 h-3.5" />
-                <span>Exit Fullscreen</span>
-              </>
-            ) : (
-              <>
-                <Maximize2 className="w-3.5 h-3.5 text-[#c59b27]" />
-                <span>Full Screen</span>
-              </>
-            )}
-          </button>
-          {/* Offline / Online Network Indicator Pill & Sync Action */}
+          <div className="h-5 w-[1px] bg-border hidden sm:block" />
+
+          {/* Offline / Online Network Indicator */}
           {syncState.status === 'syncing' ? (
-            <div className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-500/15 text-blue-700 dark:text-blue-300 border border-blue-500/30 text-xs font-bold shadow-xs">
-              <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin" />
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20 text-xs font-medium">
+              <span className="inline-block animate-spin text-xs">↻</span>
               <span>Syncing...</span>
             </div>
           ) : syncState.status === 'offline' ? (
             <button
               onClick={handleManualRefresh}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95"
-              title="Working Offline. Click to test connection and sync pending orders now."
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 border border-amber-500/25 text-xs font-medium transition-all cursor-pointer"
+              title="Working Offline. Click to test connection and sync."
             >
-              <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
-              <span>
-                Offline {syncState.pendingCount > 0 ? `(${syncState.pendingCount} Queued)` : ''}
-              </span>
-              <span className="text-[10px] underline ml-0.5 opacity-80">Sync</span>
+              <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+              <span>Offline {syncState.pendingCount > 0 ? `(${syncState.pendingCount} Queued)` : ''}</span>
+              <span className="underline ml-1">Sync</span>
             </button>
           ) : syncState.pendingCount > 0 ? (
             <button
               onClick={handleManualRefresh}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-blue-500/15 hover:bg-blue-500/25 text-blue-800 dark:text-blue-200 border border-blue-500/30 text-xs font-bold transition-all shadow-xs cursor-pointer active:scale-95"
-              title="Online. Pending updates queued for sync. Click to sync immediately."
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-800 dark:text-blue-300 border border-blue-500/25 text-xs font-medium transition-all cursor-pointer"
+              title="Pending updates queued for sync. Click to sync."
             >
-              <RefreshCw className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-              <span>
-                Online • {syncState.pendingCount} to Sync
-              </span>
+              <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
+              <span>Online · {syncState.pendingCount} to Sync</span>
             </button>
           ) : (
-            <div
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20 text-xs font-bold shadow-xs"
-              title="Connected to server. Offline-first protection active."
-            >
-              <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-              <Wifi className="w-3.5 h-3.5 text-emerald-600" />
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 text-xs font-medium">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
               <span>Online</span>
             </div>
           )}
+        </div>
 
+        {/* Right: Operational Controls */}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Audio Alerts Toggle */}
           <button
-            onClick={() => router.push('/admin/reports?tab=zreport')}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20 text-xs font-bold transition-all shadow-xs cursor-pointer"
-            title="View, Print & Download Z-Reports & Shift Audits / 6-Month Data"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
-            <span>Z-Reports</span>
-          </button>
-
-          <a
-            href="/api/admin/reports/download?range=6months"
-            download
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-[#c59b27]/40 bg-[#c59b27]/10 text-slate-900 dark:text-[#c59b27] hover:bg-[#c59b27]/20 text-xs font-bold transition-all shadow-xs cursor-pointer"
-            title="Download 6-Month Consolidated Sales & Shift Audit (.CSV)"
-          >
-            <Download className="w-4 h-4 text-[#c59b27]" />
-            <span>Download 6M Data</span>
-          </a>
-
-          <button
-            onClick={handleToggleAutoPrintKitchen}
-            className={`flex items-center gap-1.5 px-3 py-2 rounded-xl border text-xs font-bold transition-all shadow-xs cursor-pointer ${
-              autoPrintKitchenEnabled
-                ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
+            onClick={toggleSoundAlerts}
+            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+              soundEnabled
+                ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
                 : 'border-border bg-card text-muted-foreground hover:bg-muted'
             }`}
-            title="Auto-Print KOT to Kitchen Printer on Order Arrival"
+            title={soundEnabled ? 'Audio alerts active for new incoming orders' : 'Audio alerts muted'}
           >
-            <ChefHat className={`w-4 h-4 ${autoPrintKitchenEnabled ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`} />
-            <span>Auto KOT: {autoPrintKitchenEnabled ? 'ON' : 'OFF'}</span>
+            {soundEnabled ? 'Alerts On' : 'Alerts Muted'}
           </button>
 
-          {/* Auto Bill Timing Preset Control */}
+          {/* Auto KOT Toggle */}
+          <button
+            onClick={handleToggleAutoPrintKitchen}
+            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+              autoPrintKitchenEnabled
+                ? 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-300 hover:bg-amber-500/20'
+                : 'border-border bg-card text-muted-foreground hover:bg-muted'
+            }`}
+            title="Auto-Print KOT to kitchen printer on order arrival"
+          >
+            Auto KOT: {autoPrintKitchenEnabled ? 'ON' : 'OFF'}
+          </button>
+
+          {/* Auto Bill Preset Dropdown */}
           <div className="relative">
-            <div className="flex items-center rounded-xl border border-border/80 bg-card overflow-hidden shadow-xs">
+            <div className="flex items-center rounded-lg border border-border bg-card overflow-hidden">
               <button
                 type="button"
                 onClick={handleToggleAutoPrintFrontDesk}
-                className={`flex items-center gap-1.5 px-3 py-2 text-xs font-bold transition-all cursor-pointer ${
+                className={`px-3 py-1.5 text-xs font-semibold transition-all cursor-pointer ${
                   autoPrintFrontDeskEnabled
-                    ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 hover:bg-blue-500/25'
+                    ? 'bg-blue-500/10 text-blue-700 dark:text-blue-300 hover:bg-blue-500/20'
                     : 'text-muted-foreground hover:bg-muted'
                 }`}
                 title="Toggle Auto-Print Front Desk Customer Bill"
               >
-                <Receipt className={`w-4 h-4 ${autoPrintFrontDeskEnabled ? 'text-blue-600 dark:text-blue-400' : 'text-muted-foreground'}`} />
-                <span>
-                  Auto Bill: {autoPrintFrontDeskEnabled ? (autoBillDelayMinutes === 0 ? 'Insta' : `${autoBillDelayMinutes}m`) : 'OFF'}
-                </span>
+                Auto Bill: {autoPrintFrontDeskEnabled ? (autoBillDelayMinutes === 0 ? 'Insta' : `${autoBillDelayMinutes}m`) : 'OFF'}
               </button>
               <button
                 type="button"
                 onClick={() => setShowAutoBillPopover(!showAutoBillPopover)}
-                className={`px-2 py-2 border-l border-border/60 text-xs font-bold transition-all cursor-pointer hover:bg-muted ${
-                  autoPrintFrontDeskEnabled ? 'text-blue-700 dark:text-blue-300' : 'text-muted-foreground'
-                }`}
-                title="Choose Auto Bill Timing (Insta, 1m, 3m, 5m, 7m, 10m, 15m, 20m, 25m, 30m)"
+                className="px-2 py-1.5 border-l border-border text-xs text-muted-foreground hover:bg-muted cursor-pointer"
+                title="Choose Auto Bill Timing"
               >
-                <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAutoBillPopover ? 'rotate-180 text-blue-600' : ''}`} />
+                ▾
               </button>
             </div>
 
-            {/* Timing Dropdown / Popover */}
             {showAutoBillPopover && (
-              <div className="absolute right-0 top-full mt-2 w-72 bg-card border border-border rounded-2xl shadow-xl p-3 z-50 animate-[fadeIn_0.15s_ease-out]">
-                <div className="flex items-center justify-between pb-2 mb-2 border-b border-border/80">
-                  <div className="flex items-center gap-1.5">
-                    <Clock className="w-3.5 h-3.5 text-blue-600" />
-                    <span className="font-bold text-xs text-foreground">Auto Bill Timing</span>
-                  </div>
+              <div className="absolute right-0 top-full mt-2 w-72 bg-card border border-border rounded-xl shadow-xl p-3 z-50">
+                <div className="flex items-center justify-between pb-2 mb-2 border-b border-border">
+                  <span className="font-semibold text-xs text-foreground">Auto Bill Timing</span>
                   <button
                     type="button"
                     onClick={() => setShowAutoBillPopover(false)}
-                    className="p-1 rounded-md text-muted-foreground hover:text-foreground cursor-pointer"
+                    className="p-1 rounded text-muted-foreground hover:text-foreground text-xs cursor-pointer"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    ✕
                   </button>
                 </div>
                 <p className="text-[11px] text-muted-foreground mb-2.5 leading-snug">
-                  Choose how long after an order is placed before the customer bill prints automatically:
+                  Choose delay before customer bill prints automatically:
                 </p>
 
-                {/* OFF Option */}
                 <button
                   type="button"
                   onClick={() => handleSelectAutoBillTiming(null)}
-                  className={`w-full py-1.5 px-2.5 rounded-lg text-xs font-bold flex items-center justify-between transition-all mb-2 cursor-pointer ${
+                  className={`w-full py-1.5 px-2.5 rounded-lg text-xs font-semibold flex items-center justify-between transition-all mb-2 cursor-pointer ${
                     !autoPrintFrontDeskEnabled
                       ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30'
                       : 'bg-muted/40 text-muted-foreground hover:bg-muted border border-transparent'
                   }`}
                 >
-                  <span className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-rose-500" />
-                    <span>Auto Bill Disabled (OFF)</span>
-                  </span>
-                  {!autoPrintFrontDeskEnabled && <CheckCircle className="w-3.5 h-3.5 text-rose-600" />}
+                  <span>Auto Bill Disabled (OFF)</span>
+                  {!autoPrintFrontDeskEnabled && <span className="text-rose-600 font-bold">✓</span>}
                 </button>
 
-                {/* Timing Grid: Insta, 1, 3, 5, 7, 10, 15, 20, 25, 30 */}
                 <div className="grid grid-cols-5 gap-1.5">
                   {(AUTO_BILL_TIMING_OPTIONS || []).map((opt) => {
                     const isSelected = autoPrintFrontDeskEnabled && autoBillDelayMinutes === opt.value;
@@ -1798,126 +1642,119 @@ export default function OrdersClient({
                         key={opt.value}
                         type="button"
                         onClick={() => handleSelectAutoBillTiming(opt.value)}
-                        className={`py-1.5 px-1 rounded-lg text-xs font-bold text-center transition-all cursor-pointer flex flex-col items-center justify-center ${
+                        className={`py-1.5 px-1 rounded-md text-xs font-bold text-center transition-all cursor-pointer ${
                           isSelected
-                            ? 'bg-blue-600 text-white shadow-xs ring-2 ring-blue-400'
-                            : 'bg-muted/50 hover:bg-muted text-foreground border border-border/60 hover:border-blue-500/50'
+                            ? 'bg-blue-600 text-white shadow-xs'
+                            : 'bg-muted/50 hover:bg-muted text-foreground border border-border/60'
                         }`}
                         title={opt.desc}
                       >
-                        <span>{opt.label}</span>
+                        {opt.label}
                       </button>
                     );
                   })}
-                </div>
-                <div className="mt-2.5 pt-2 border-t border-border/60 text-[10px] text-muted-foreground flex items-center justify-between">
-                  <span>Current: <strong>{autoPrintFrontDeskEnabled ? (autoBillDelayMinutes === 0 ? 'Insta (0m)' : `${autoBillDelayMinutes}m delay`) : 'OFF'}</strong></span>
-                  <span className="text-blue-600 dark:text-blue-400 font-medium">10 Presets</span>
                 </div>
               </div>
             )}
           </div>
 
+          {/* Full Screen Toggle */}
+          <button
+            type="button"
+            onClick={toggleKdsFullscreen}
+            className={`px-3 py-1.5 rounded-lg border text-xs font-semibold transition-all cursor-pointer ${
+              isKdsFullscreen
+                ? 'border-[#c59b27] bg-[#c59b27] text-slate-950 font-bold'
+                : 'border-border bg-card hover:bg-muted text-foreground'
+            }`}
+            title={isKdsFullscreen ? 'Exit Full Screen' : 'Enter Full Screen KDS Mode'}
+          >
+            {isKdsFullscreen ? 'Exit Fullscreen' : 'Full Screen'}
+          </button>
+
+          {/* Refresh Button */}
+          <button
+            onClick={handleManualRefresh}
+            disabled={isRefreshing}
+            className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold transition-all cursor-pointer disabled:opacity-50"
+            title="Refresh Orders"
+          >
+            {isRefreshing ? 'Refreshing…' : 'Refresh'}
+          </button>
+
+          {/* Test Print */}
           <button
             onClick={handleTestPrint}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card text-foreground hover:bg-muted text-xs font-bold transition-all shadow-xs cursor-pointer"
-            title="Direct Print Test Receipt"
+            className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold transition-all cursor-pointer"
+            title="Print test ticket"
           >
-            <Printer className="w-4 h-4 text-blue-600" />
-            <span className="hidden sm:inline">Test Print</span>
+            Test Print
+          </button>
+
+          {/* Quick Nav Links */}
+          <button
+            onClick={() => router.push('/admin/reports?tab=zreport')}
+            className="px-3 py-1.5 rounded-lg border border-border bg-card text-foreground hover:bg-muted text-xs font-semibold transition-all cursor-pointer"
+            title="View Z-Reports"
+          >
+            Z-Reports
           </button>
 
           <Link
             href="/admin/settings"
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-card text-foreground hover:bg-muted text-xs font-bold transition-all shadow-xs cursor-pointer"
-            title="Hardware & Printer Settings"
+            className="px-3 py-1.5 rounded-lg border border-border bg-card text-foreground hover:bg-muted text-xs font-semibold transition-all cursor-pointer"
+            title="Settings"
           >
-            <Sliders className="w-4 h-4 text-blue-600" />
-            <span className="hidden sm:inline">Settings</span>
+            Settings
           </Link>
-
-          <button
-            onClick={handleManualRefresh}
-            disabled={isRefreshing}
-            className="flex items-center gap-2 px-3 py-2 rounded-xl border border-border bg-card text-muted-foreground hover:bg-muted text-sm transition-all cursor-pointer"
-            title="Refresh Orders"
-          >
-            <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
-          </button>
-
-          <button
-            onClick={toggleSoundAlerts}
-            className={`flex items-center gap-2 px-4 py-2 rounded-xl border transition-all shadow-xs text-xs font-bold cursor-pointer ${
-              soundEnabled
-                ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25'
-                : 'border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25'
-            }`}
-            title={soundEnabled ? 'Order sound alerts are ON (click to mute)' : 'Order sound alerts are MUTED (click to enable)'}
-          >
-            {soundEnabled ? (
-              <>
-                <Volume2 className="w-4 h-4" /> Alerts On
-              </>
-            ) : (
-              <>
-                <BellOff className="w-4 h-4" /> Enable Alerts
-              </>
-            )}
-          </button>
         </div>
       </div>
 
       {/* KPI Stats Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5 sm:gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 sm:gap-4">
         {/* New Orders */}
-        <div className="bg-card border border-border rounded-xl p-3.5 sm:p-4 flex items-center gap-3.5 shadow-xs">
-          <div className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 w-11 h-11 rounded-lg flex items-center justify-center shrink-0 border border-border">
-            <Bell className="w-5 h-5" />
+        <div className="bg-card border border-border border-l-4 border-l-blue-500 rounded-xl p-4 shadow-xs flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">New Orders</span>
+            <span className="text-[10px] font-semibold font-mono bg-blue-500/10 text-blue-700 dark:text-blue-300 px-2 py-0.5 rounded">Incoming</span>
           </div>
-          <div className="min-w-0">
-            <p className="text-2xl sm:text-3xl font-bold font-mono text-foreground tracking-tight leading-none">
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-bold font-mono text-foreground tabular-nums tracking-tight">
               {newOrders.length}
-            </p>
-            <p className="text-xs font-medium text-muted-foreground mt-1">
-              New orders
-            </p>
+            </span>
+            <span className="text-xs text-muted-foreground">tickets to dispatch</span>
           </div>
         </div>
 
         {/* In Kitchen */}
-        <div className="bg-card border border-border rounded-xl p-3.5 sm:p-4 flex items-center gap-3.5 shadow-xs">
-          <div className="bg-[#c59b27]/10 text-[#c59b27] w-11 h-11 rounded-lg flex items-center justify-center shrink-0 border border-[#c59b27]/30">
-            <ChefHat className="w-5 h-5" />
+        <div className="bg-card border border-border border-l-4 border-l-[#c59b27] rounded-xl p-4 shadow-xs flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">In Kitchen</span>
+            <span className="text-[10px] font-semibold font-mono bg-[#c59b27]/10 text-[#c59b27] px-2 py-0.5 rounded">Cooking</span>
           </div>
-          <div className="min-w-0">
-            <p className="text-2xl sm:text-3xl font-bold font-mono text-[#c59b27] tracking-tight leading-none">
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-bold font-mono text-[#c59b27] tabular-nums tracking-tight">
               {preparingOrders.length}
-            </p>
-            <p className="text-xs font-medium text-muted-foreground mt-1">
-              In kitchen queue
-            </p>
+            </span>
+            <span className="text-xs text-muted-foreground">in active prep</span>
           </div>
         </div>
 
         {/* Done Today */}
-        <div className="bg-card border border-border rounded-xl p-3.5 sm:p-4 flex items-center gap-3.5 shadow-xs">
-          <div className="bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 w-11 h-11 rounded-lg flex items-center justify-center shrink-0 border border-emerald-500/20">
-            <CheckCircle className="w-5 h-5" />
+        <div className="bg-card border border-border border-l-4 border-l-emerald-500 rounded-xl p-4 shadow-xs flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Completed Today</span>
+            {totalDoneTodayRevenue > 0 && (
+              <span className="text-xs font-bold font-mono text-emerald-700 dark:text-emerald-300 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                ₹{totalDoneTodayRevenue.toLocaleString('en-IN')}
+              </span>
+            )}
           </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              <p className="text-2xl sm:text-3xl font-bold font-mono text-foreground tracking-tight leading-none">
-                {totalDoneTodayCount}
-              </p>
-              {totalDoneTodayRevenue > 0 && (
-                <span className="text-xs font-semibold font-mono text-[#c59b27] truncate bg-[#c59b27]/10 px-2 py-0.5 rounded-md border border-[#c59b27]/30">
-                  ₹{totalDoneTodayRevenue.toLocaleString('en-IN')}
-                </span>
-              )}
-            </div>
-            <p className="text-xs font-medium text-muted-foreground mt-1">
-              Completed today
-            </p>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-3xl font-bold font-mono text-foreground tabular-nums tracking-tight">
+              {totalDoneTodayCount}
+            </span>
+            <span className="text-xs text-muted-foreground">orders served</span>
           </div>
         </div>
       </div>
@@ -1925,11 +1762,11 @@ export default function OrdersClient({
       {/* Primary Status Tabs & Search Controls */}
       <div className="bg-card border border-border rounded-xl p-3 shadow-xs flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3">
         {/* Primary Segmented Tabs: Running, Completed, All, Void */}
-        <div className="flex items-center p-1 bg-muted/60 border border-border/80 rounded-xl gap-1 overflow-x-auto scrollbar-hide shrink-0">
+        <div className="flex items-center p-1 bg-muted/60 border border-border/80 rounded-lg gap-1 overflow-x-auto scrollbar-hide shrink-0">
           <button
             type="button"
             onClick={() => setActiveTab('running')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
               activeTab === 'running'
                 ? 'bg-[#c59b27] text-slate-950 shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -1947,13 +1784,12 @@ export default function OrdersClient({
           <button
             type="button"
             onClick={() => setActiveTab('completed')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
               activeTab === 'completed'
                 ? 'bg-emerald-600 text-white shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground'
             }`}
           >
-            <CheckCircle className="w-3.5 h-3.5" />
             <span>Completed</span>
             <span className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
               activeTab === 'completed' ? 'bg-white/20 text-white font-semibold' : 'bg-muted text-foreground'
@@ -1965,7 +1801,7 @@ export default function OrdersClient({
           <button
             type="button"
             onClick={() => setActiveTab('all')}
-            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
               activeTab === 'all'
                 ? 'bg-primary text-primary-foreground shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground'
@@ -1983,13 +1819,12 @@ export default function OrdersClient({
             <button
               type="button"
               onClick={() => setActiveTab('cancelled')}
-              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
                 activeTab === 'cancelled'
                   ? 'bg-rose-600 text-white shadow-2xs'
                   : 'text-rose-600 dark:text-rose-400 hover:text-rose-700'
               }`}
             >
-              <XCircle className="w-3.5 h-3.5" />
               <span>Void</span>
               <span className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
                 activeTab === 'cancelled' ? 'bg-white/20 text-white font-semibold' : 'bg-rose-500/10 text-rose-600'
@@ -2009,7 +1844,7 @@ export default function OrdersClient({
                 key={range}
                 type="button"
                 onClick={() => handleDateRangeChange(range)}
-                className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer capitalize ${
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer capitalize ${
                   dateRange === range
                     ? 'bg-background text-foreground shadow-2xs'
                     : 'text-muted-foreground hover:text-foreground'
@@ -2027,7 +1862,7 @@ export default function OrdersClient({
                 key={mode}
                 type="button"
                 onClick={() => setPaymentStatusFilter(mode)}
-                className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer capitalize ${
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer capitalize ${
                   paymentStatusFilter === mode
                     ? 'bg-background text-foreground shadow-2xs'
                     : 'text-muted-foreground hover:text-foreground'
@@ -2043,7 +1878,7 @@ export default function OrdersClient({
             <button
               type="button"
               onClick={() => setChannelFilter('all')}
-              className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+              className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                 channelFilter === 'all'
                   ? 'bg-background text-foreground shadow-2xs'
                   : 'text-muted-foreground hover:text-foreground'
@@ -2054,7 +1889,7 @@ export default function OrdersClient({
             <button
               type="button"
               onClick={() => setChannelFilter('dinein')}
-              className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+              className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                 channelFilter === 'dinein'
                   ? 'bg-background text-foreground shadow-2xs'
                   : 'text-muted-foreground hover:text-foreground'
@@ -2065,7 +1900,7 @@ export default function OrdersClient({
             <button
               type="button"
               onClick={() => setChannelFilter('takeaway')}
-              className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
+              className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-all cursor-pointer ${
                 channelFilter === 'takeaway'
                   ? 'bg-background text-foreground shadow-2xs'
                   : 'text-muted-foreground hover:text-foreground'
@@ -2077,21 +1912,20 @@ export default function OrdersClient({
 
           {/* Search Input */}
           <div className="relative flex-1 min-w-[200px] max-w-sm">
-            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search Invoice # (YY/MM/DD/XXXX), Order ID, Token, Phone..."
-              className="w-full pl-8 pr-7 py-1.5 bg-background border border-border rounded-lg text-xs font-semibold text-foreground focus:outline-hidden focus:ring-1 focus:ring-[#c59b27] shadow-2xs placeholder:text-muted-foreground"
+              placeholder="Search invoice, ID, token, phone, table..."
+              className="w-full px-3 py-1.5 bg-background border border-border rounded-lg text-xs font-medium text-foreground focus:outline-hidden focus:ring-1 focus:ring-[#c59b27] shadow-2xs placeholder:text-muted-foreground"
             />
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 rounded cursor-pointer"
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 rounded text-xs cursor-pointer"
                 title="Clear search"
               >
-                <X className="w-3.5 h-3.5" />
+                ✕
               </button>
             )}
           </div>
@@ -2114,9 +1948,6 @@ export default function OrdersClient({
 
           {activeCancelledOrders.length === 0 ? (
             <div className="border border-border/70 rounded-xl py-12 px-4 flex flex-col items-center justify-center text-center bg-card shadow-2xs">
-              <div className="w-10 h-10 rounded-full bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-2.5 border border-emerald-500/20">
-                <CheckCircle className="w-5 h-5" />
-              </div>
               <p className="text-xs font-semibold text-foreground">No Cancelled Orders</p>
               <p className="text-[11px] text-muted-foreground mt-0.5">
                 All customer orders today have been processed cleanly without cancellations.
@@ -2141,10 +1972,9 @@ export default function OrdersClient({
                       type="button"
                       onClick={() => setCancelledPage(p => Math.max(1, p - 1))}
                       disabled={cancelledPage <= 1}
-                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-semibold gap-1"
+                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-semibold"
                     >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                      <span>Prev</span>
+                      Prev
                     </button>
                     <span className="px-2.5 py-1 text-xs font-mono font-bold text-foreground">
                       {cancelledPage} / {cancelledTotalPages}
@@ -2153,10 +1983,9 @@ export default function OrdersClient({
                       type="button"
                       onClick={() => setCancelledPage(p => Math.min(cancelledTotalPages, p + 1))}
                       disabled={cancelledPage >= cancelledTotalPages}
-                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-semibold gap-1"
+                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-semibold"
                     >
-                      <span>Next</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
+                      Next
                     </button>
                   </div>
                 </div>
@@ -2181,9 +2010,6 @@ export default function OrdersClient({
 
           {completedOrders.length === 0 ? (
             <div className="border border-border/70 rounded-xl py-12 px-4 flex flex-col items-center justify-center text-center bg-card shadow-2xs">
-              <div className="w-10 h-10 rounded-full bg-muted flex items-center justify-center text-muted-foreground mb-2.5 border border-border/60">
-                <CheckCircle className="w-5 h-5" />
-              </div>
               <p className="text-xs font-semibold text-foreground">No Completed Orders Yet</p>
               <p className="text-[11px] text-muted-foreground mt-0.5">
                 Orders marked as served or settled today will list here.
@@ -2235,16 +2061,15 @@ export default function OrdersClient({
                       className="inline-flex items-center justify-center h-8 px-2.5 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-medium"
                       title="First Page"
                     >
-                      <ChevronsLeft className="w-3.5 h-3.5" />
+                      «
                     </button>
                     <button
                       type="button"
                       onClick={() => setCompletedPage(p => Math.max(1, p - 1))}
                       disabled={completedPage <= 1}
-                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-semibold gap-1"
+                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-semibold"
                     >
-                      <ChevronLeft className="w-3.5 h-3.5" />
-                      <span>Prev</span>
+                      Prev
                     </button>
 
                     <div className="flex items-center gap-1">
@@ -2276,10 +2101,9 @@ export default function OrdersClient({
                       type="button"
                       onClick={() => setCompletedPage(p => Math.min(completedTotalPages, p + 1))}
                       disabled={completedPage >= completedTotalPages}
-                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-semibold gap-1"
+                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-semibold"
                     >
-                      <span>Next</span>
-                      <ChevronRight className="w-3.5 h-3.5" />
+                      Next
                     </button>
                     <button
                       type="button"
@@ -2288,7 +2112,7 @@ export default function OrdersClient({
                       className="inline-flex items-center justify-center h-8 px-2.5 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-medium"
                       title="Last Page"
                     >
-                      <ChevronsRight className="w-3.5 h-3.5" />
+                      »
                     </button>
                   </div>
                 </div>
@@ -2300,9 +2124,6 @@ export default function OrdersClient({
         /* Focused Running Orders View (New + Kitchen) */
         newOrders.length === 0 && preparingOrders.length === 0 ? (
           <div className="border border-border/70 rounded-xl py-14 px-4 flex flex-col items-center justify-center text-center bg-card shadow-2xs">
-            <div className="w-12 h-12 rounded-full bg-emerald-500/10 text-emerald-600 flex items-center justify-center mb-3 border border-emerald-500/20">
-              <CheckCircle className="w-6 h-6" />
-            </div>
             <h3 className="text-sm font-bold text-foreground">Kitchen Queue Clear</h3>
             <p className="text-xs text-muted-foreground mt-1 max-w-sm">
               All active orders have been prepared and served. Incoming orders will show up here automatically.
@@ -2323,9 +2144,6 @@ export default function OrdersClient({
               </div>
               {newOrders.length === 0 ? (
                 <div className="border border-border/70 rounded-xl py-10 px-4 flex flex-col items-center justify-center text-center bg-card/50 shadow-2xs">
-                  <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-muted-foreground mb-2">
-                    <Bell className="w-4 h-4 text-muted-foreground" />
-                  </div>
                   <p className="text-xs font-semibold text-foreground">No New Orders</p>
                   <p className="text-[11px] text-muted-foreground mt-0.5">All tickets have been dispatched to kitchen.</p>
                 </div>
@@ -2347,9 +2165,6 @@ export default function OrdersClient({
               </div>
               {preparingOrders.length === 0 ? (
                 <div className="border border-border/70 rounded-xl py-10 px-4 flex flex-col items-center justify-center text-center bg-card/50 shadow-2xs">
-                  <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-muted-foreground mb-2">
-                    <ChefHat className="w-4 h-4 text-muted-foreground" />
-                  </div>
                   <p className="text-xs font-semibold text-foreground">Cooking Queue Clear</p>
                   <p className="text-[11px] text-muted-foreground mt-0.5">Chefs are caught up on all cooking tickets.</p>
                 </div>
@@ -2375,9 +2190,6 @@ export default function OrdersClient({
             </div>
             {newOrders.length === 0 ? (
               <div className="border border-border/70 rounded-xl py-10 px-4 flex flex-col items-center justify-center text-center bg-card/50 shadow-2xs">
-                <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-muted-foreground mb-2">
-                  <Bell className="w-4 h-4 text-muted-foreground" />
-                </div>
                 <p className="text-xs font-semibold text-foreground">No new orders</p>
               </div>
             ) : (
@@ -2398,9 +2210,6 @@ export default function OrdersClient({
             </div>
             {preparingOrders.length === 0 ? (
               <div className="border border-border/70 rounded-xl py-10 px-4 flex flex-col items-center justify-center text-center bg-card/50 shadow-2xs">
-                <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-muted-foreground mb-2">
-                  <ChefHat className="w-4 h-4 text-muted-foreground" />
-                </div>
                 <p className="text-xs font-semibold text-foreground">Kitchen queue clear</p>
               </div>
             ) : (
@@ -2421,9 +2230,6 @@ export default function OrdersClient({
             </div>
             {completedOrders.length === 0 ? (
               <div className="border border-border/70 rounded-xl py-10 px-4 flex flex-col items-center justify-center text-center bg-card/50 shadow-2xs">
-                <div className="w-9 h-9 rounded-full bg-muted flex items-center justify-center text-muted-foreground mb-2">
-                  <CheckCircle className="w-4 h-4 text-muted-foreground" />
-                </div>
                 <p className="text-xs font-semibold text-foreground">No completed orders yet</p>
               </div>
             ) : (
@@ -2492,16 +2298,16 @@ export default function OrdersClient({
             }`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              {toast.type === 'success' && <CheckCircle className="w-4 h-4 text-emerald-400 shrink-0" />}
-              {toast.type === 'error' && <X className="w-4 h-4 text-rose-400 shrink-0" />}
-              {toast.type === 'info' && <Printer className="w-4 h-4 text-sky-400 shrink-0 animate-pulse" />}
+              {toast.type === 'success' && <span className="text-emerald-400 font-bold text-xs shrink-0">✓</span>}
+              {toast.type === 'error' && <span className="text-rose-400 font-bold text-xs shrink-0">✕</span>}
+              {toast.type === 'info' && <span className="text-sky-400 font-bold text-xs shrink-0">●</span>}
               <span className="text-xs leading-snug break-words">{toast.message}</span>
             </div>
             <button
               onClick={() => removeToast(toast.id)}
-              className="text-white/60 hover:text-white p-1 rounded-md transition-colors shrink-0 cursor-pointer"
+              className="text-white/60 hover:text-white p-1 rounded-md transition-colors shrink-0 cursor-pointer text-xs leading-none"
             >
-              <X className="w-3.5 h-3.5" />
+              ✕
             </button>
           </div>
         ))}
@@ -2513,15 +2319,15 @@ export default function OrdersClient({
           <div className="bg-card border border-border rounded-2xl w-full max-w-sm p-4 shadow-xl space-y-3">
             <div className="flex items-center justify-between border-b border-border/80 pb-2">
               <div className="flex items-center gap-2 text-rose-600 dark:text-rose-400">
-                <Trash2 className="w-4 h-4" />
+                <span className="w-2 h-2 rounded-full bg-rose-500" />
                 <h3 className="font-semibold text-sm">Void / Cancel Item</h3>
               </div>
               <button
                 type="button"
                 onClick={() => setVoidModalItem(null)}
-                className="p-1 rounded-lg text-muted-foreground hover:bg-muted"
+                className="p-1 rounded-lg text-muted-foreground hover:bg-muted text-xs cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                ✕
               </button>
             </div>
 
@@ -2653,9 +2459,9 @@ export default function OrdersClient({
               </div>
               <button
                 onClick={() => setSelectedOrderForDetail(null)}
-                className="p-1 rounded-lg text-muted-foreground hover:bg-muted transition-colors cursor-pointer"
+                className="p-1 rounded-lg text-muted-foreground hover:bg-muted transition-colors cursor-pointer text-sm"
               >
-                <X className="w-5 h-5" />
+                ✕
               </button>
             </div>
 
@@ -2777,26 +2583,23 @@ export default function OrdersClient({
                 <button
                   type="button"
                   onClick={() => handleDirectPrintKOT(selectedOrderForDetail)}
-                  className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold cursor-pointer shadow-xs"
                 >
-                  <ChefHat className="w-3.5 h-3.5 text-amber-600" />
-                  <span>Reprint KOT</span>
+                  Reprint KOT
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDirectPrintBill(selectedOrderForDetail)}
-                  className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold cursor-pointer shadow-xs"
                 >
-                  <Receipt className="w-3.5 h-3.5 text-primary" />
-                  <span>Reprint Bill</span>
+                  Reprint Bill
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDirectPrintBoth(selectedOrderForDetail)}
-                  className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  className="px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-semibold cursor-pointer shadow-xs"
                 >
-                  <Printer className="w-3.5 h-3.5 text-indigo-600" />
-                  <span>Print Both</span>
+                  Print Both
                 </button>
               </div>
 
@@ -2809,11 +2612,10 @@ export default function OrdersClient({
                       handleReopenToCart(selectedOrderForDetail);
                       setSelectedOrderForDetail(null);
                     }}
-                    className="px-3 py-1.5 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-xs active:scale-95"
+                    className="px-3 py-1.5 rounded-lg border border-primary/40 bg-primary/10 hover:bg-primary/20 text-primary text-xs font-semibold cursor-pointer shadow-xs active:scale-95"
                     title="Reopen order to POS cart to add items, modify bill, or re-settle"
                   >
-                    <RotateCcw className="w-3.5 h-3.5" />
-                    <span>Reopen to Cart</span>
+                    Reopen to Cart
                   </button>
                 )}
                 {selectedOrderForDetail.status !== 'Cancelled' && (
@@ -2823,10 +2625,9 @@ export default function OrdersClient({
                       setCancellingOrder(selectedOrderForDetail);
                       setSelectedOrderForDetail(null);
                     }}
-                    className="px-3 py-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 text-xs font-semibold cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
-                    <span>Cancel Order</span>
+                    Cancel Order
                   </button>
                 )}
                 <button
