@@ -26,12 +26,16 @@ import {
   PanelLeft,
   Keyboard,
   FileSpreadsheet,
+  QrCode,
 } from 'lucide-react';
 import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
 import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 import { useEffect, useState, useCallback } from 'react';
 import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
+import AdminSessionGuard from '@/components/admin/AdminSessionGuard';
+import TableQrModal from '@/components/admin/TableQrModal';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
+import { quickLogout } from '@/lib/authClient';
 
 // Isolated leaf component for the live clock to prevent re-rendering the layout tree every second
 function AdminClock() {
@@ -83,6 +87,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [syncState, setSyncState] = useState<OfflineSyncState>(() => offlineSyncEngine.getState());
   const [isSyncingManual, setIsSyncingManual] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+  const [isTableQrModalOpen, setIsTableQrModalOpen] = useState(false);
 
   // Proactively prefetch all administrative routes on load for instantaneous navigation
   useEffect(() => {
@@ -179,6 +184,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
       // Escape always closes any open modals
       if (e.key === 'Escape') {
+        if (isTableQrModalOpen) {
+          setIsTableQrModalOpen(false);
+          e.preventDefault();
+          return;
+        }
         if (isShortcutsModalOpen) {
           setIsShortcutsModalOpen(false);
           e.preventDefault();
@@ -329,6 +339,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       }`}
     >
       <AdminBackgroundPrinter />
+      <AdminSessionGuard />
 
       {/* Top Mobile Header (Dark Slate/Navy Theme) */}
       <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-[#0b132b] text-white border-b border-slate-800 z-40 flex items-center justify-between px-3 sm:px-4 shadow-sm">
@@ -675,17 +686,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           {/* Sign Out Session Button */}
           <button
-            onClick={async () => {
-              await logoutAdmin();
-              router.push('/admin/login');
-              router.refresh();
-            }}
+            onClick={() => quickLogout('user')}
             className={`w-full flex items-center rounded-lg text-xs font-medium text-slate-400 hover:text-red-400 hover:bg-red-950/30 transition-all duration-150 cursor-pointer active:scale-95 ${
               isSidebarCollapsed && !isMobileMenuOpen
                 ? 'justify-center p-2'
                 : 'gap-2 px-2.5 py-1.5 text-left'
             }`}
-            title="Sign Out Session"
+            title="Sign Out Session (Instant Quick Logout)"
           >
             <LogOut className="w-3.5 h-3.5 shrink-0" />
             {(!isSidebarCollapsed || isMobileMenuOpen) && <span>Sign Out</span>}
@@ -746,6 +753,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
             {/* Right: Controls & CTAs */}
             <div className="flex items-center gap-2.5">
+              {/* Table QRs Quick Trigger in Header */}
+              <button
+                type="button"
+                onClick={() => setIsTableQrModalOpen(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="Generate & Print Table QR Codes"
+              >
+                <QrCode className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                <span className="font-semibold">Table QRs</span>
+              </button>
+
               {/* Keyboard Shortcuts Trigger Button */}
               <button
                 onClick={() => setIsShortcutsModalOpen(true)}
@@ -959,6 +977,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </div>
           </div>
         </div>
+      )}
+
+      {/* Global Table QRs Generator Modal */}
+      {isTableQrModalOpen && (
+        <TableQrModal
+          isOpen={isTableQrModalOpen}
+          onClose={() => setIsTableQrModalOpen(false)}
+          restaurantName={restaurantName}
+        />
       )}
     </div>
   );

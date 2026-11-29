@@ -675,10 +675,12 @@ export default function OrderStatusTracker({
                       ))}
                     </div>
 
-                    {Boolean(order.packingCharge && order.packingCharge > 0) && (
+                    {(isTakeaway || Boolean(order.packingCharge && order.packingCharge > 0)) && (
                       <div className="pt-2 border-t border-border/40 flex items-center justify-between text-xs text-muted-foreground">
-                        <span>Takeaway Packing (5%)</span>
-                        <span className="font-mono font-bold text-foreground">+₹{Number(order.packingCharge).toFixed(2)}</span>
+                        <span>Takeaway Packing {order.packingCharge && order.packingCharge > 0 ? '(5%)' : '(Orders ≤ ₹500)'}</span>
+                        <span className={`font-mono font-bold ${order.packingCharge && order.packingCharge > 0 ? 'text-foreground' : 'text-emerald-600 dark:text-emerald-400'}`}>
+                          {order.packingCharge && order.packingCharge > 0 ? `+₹${Number(order.packingCharge).toFixed(2)}` : '₹0.00 (Free)'}
+                        </span>
                       </div>
                     )}
 

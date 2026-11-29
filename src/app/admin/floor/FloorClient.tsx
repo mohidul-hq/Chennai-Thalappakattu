@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import TableSeatingModal from '@/components/admin/TableSeatingModal';
 import { getOrders } from '@/app/actions';
@@ -15,17 +15,18 @@ export default function FloorClient({
   const router = useRouter();
   const [liveOrders, setLiveOrders] = useState(initialOrders || []);
 
-  const handleRefresh = async () => {
+  const handleRefresh = useCallback(async () => {
     try {
       const fresh = await getOrders();
       setLiveOrders(fresh);
     } catch {}
-  };
+  }, []);
 
   return (
-    <div className="w-full h-full min-h-[calc(100vh-4rem)] p-2 sm:p-4 flex items-center justify-center">
+    <div className="w-full min-h-[calc(100vh-4rem)] p-2 sm:p-4 lg:p-6 bg-slate-50/60 dark:bg-slate-950">
       <TableSeatingModal
         isOpen={true}
+        isPageMode={true}
         onClose={() => router.push('/admin')}
         tableCount={settings?.pos?.tableCount || 12}
         liveOrders={liveOrders}

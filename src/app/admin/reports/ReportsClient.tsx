@@ -3,38 +3,6 @@
 import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import {
-  FileSpreadsheet,
-  Download,
-  Printer,
-  Calendar,
-  Search,
-  ChevronDown,
-  ChevronRight,
-  TrendingUp,
-  Receipt,
-  ShoppingBag,
-  UtensilsCrossed,
-  Clock,
-  Banknote,
-  QrCode,
-  CreditCard,
-  Percent,
-  XCircle,
-  CheckCircle,
-  RefreshCw,
-  BarChart3,
-  Layers,
-  ArrowUpRight,
-  Filter,
-  AlertTriangle,
-  FileText,
-  CheckCircle2,
-  Coins,
-  Lock,
-  Scale,
-  X,
-} from 'lucide-react';
-import {
   getAdminOrders,
   getHistoricalZReports,
   syncAndVerifyAllReportsAction,
@@ -94,8 +62,7 @@ export default function ReportsClient({
   const [isSyncingAll, setIsSyncingAll] = useState<boolean>(false);
   const [isShiftCloseConfirmOpen, setIsShiftCloseConfirmOpen] = useState<boolean>(false);
   const [toastNotification, setToastNotification] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(null);
-  const [lastSyncTime, setLastSyncTime] = useState<number>(Date.now());
-  const lastFetchedTimeRef = useRef<number>(Date.now());
+  const lastFetchedTimeRef = useRef<number>(0);
   const lastTimestampRef = useRef<string>('0');
   const isRefreshingRef = useRef<boolean>(false);
 
@@ -104,7 +71,6 @@ export default function ReportsClient({
   const [cashExpenses, setCashExpenses] = useState<string>('0');
   const [expenseReason, setExpenseReason] = useState<string>('');
   const [countedCash, setCountedCash] = useState<string>('');
-  const [reconciliationNotes, setReconciliationNotes] = useState<string>('');
 
   const restaurantName = settings?.restaurantName || 'FlowPOS';
   const todayKey = getBusinessDateKey();
@@ -128,13 +94,13 @@ export default function ReportsClient({
 
       const ordersPromise = isCustom
         ? (async () => {
-            if (!customStartDate || !customEndDate) return orders;
-            return await getAdminOrders({
-              dateRange: 'custom',
-              startDate: customStartDate,
-              endDate: customEndDate,
-            });
-          })()
+          if (!customStartDate || !customEndDate) return orders;
+          return await getAdminOrders({
+            dateRange: 'custom',
+            startDate: customStartDate,
+            endDate: customEndDate,
+          });
+        })()
         : getAdminOrders({ dateRange: rangeParam as any });
 
       // Decouple Z-Reports: Only fetch historical Z-reports if currently viewing Z-report tab or when explicitly forced
@@ -150,7 +116,6 @@ export default function ReportsClient({
         setZReportsList(freshZReports);
       }
       lastFetchedTimeRef.current = Date.now();
-      setLastSyncTime(Date.now());
       if (force) {
         showToast('success', 'Reports updated with latest sales data');
       }
@@ -234,7 +199,7 @@ export default function ReportsClient({
           }
         };
       }
-    } catch {}
+    } catch { }
 
     const handleStorage = (e: StorageEvent) => {
       if (e.key === 'hotel_pos_order_sync_timestamp' || e.key === 'hotel_pos_auto_printed_bills') {
@@ -300,7 +265,6 @@ export default function ReportsClient({
       });
       setOrders(filtered || []);
       lastFetchedTimeRef.current = Date.now();
-      setLastSyncTime(Date.now());
     } catch (err) {
       console.error('Failed to filter custom date range:', err);
     } finally {
@@ -682,12 +646,6 @@ export default function ReportsClient({
     URL.revokeObjectURL(url);
   };
 
-  const handlePrint = () => {
-    if (typeof window !== 'undefined') {
-      window.print();
-    }
-  };
-
   // Cash Drawer calculations & Reconciliation
   const openingFloatNum = Math.max(0, Number(openingFloat) || 0);
   const cashExpensesNum = Math.max(0, Number(cashExpenses) || 0);
@@ -756,7 +714,7 @@ export default function ReportsClient({
           expectedCash: expectedCashInDrawer,
           actualCash: countedCashNum,
           variance: cashVariance,
-          notes: expenseReason ? `${expenseReason}${reconciliationNotes ? ' - ' + reconciliationNotes : ''}` : reconciliationNotes,
+          notes: expenseReason || undefined,
         },
       };
 
@@ -819,7 +777,7 @@ export default function ReportsClient({
         openingFloat: openingFloatNum,
         cashExpenses: cashExpensesNum,
         actualCash: countedCashNum,
-        notes: expenseReason ? `${expenseReason}${reconciliationNotes ? ' - ' + reconciliationNotes : ''}` : reconciliationNotes,
+        notes: expenseReason || undefined,
       });
 
       if (res.success) {
@@ -917,83 +875,14 @@ export default function ReportsClient({
     URL.revokeObjectURL(url);
   };
 
-  const syncLabel = useMemo(() => {
-    const diffSec = Math.floor((Date.now() - lastSyncTime) / 1000);
-    if (diffSec < 20) return 'Just now';
-    if (diffSec < 60) return `${diffSec}s ago`;
-    const diffMin = Math.floor(diffSec / 60);
-    return `${diffMin}m ago`;
-  }, [lastSyncTime]);
-
   return (
     <div className="space-y-5 max-w-7xl mx-auto p-4 sm:p-6 print:p-0 print:max-w-none">
-      {/* Top Header & Report Action Bar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border pb-4 print:hidden">
-        <div>
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#c59b27]/10 text-[#c59b27] border border-[#c59b27]/20">
-              <FileSpreadsheet className="w-4 h-4" />
-            </div>
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight text-foreground">
-                Reports &amp; Z-Report
-              </h1>
-              <p className="text-xs text-muted-foreground">
-                Sales turnover, cash drawer reconciliation, dish popularity, and hourly distribution
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {/* Live Sync Active Status Pill */}
-          <div
-            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-medium"
-            title="Real-time event sync active across all terminals without burning Vercel function limits"
-          >
-            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-            <span>Live • {syncLabel}</span>
-          </div>
-
-          {/* Instant Manual Refresh Button */}
-          <button
-            type="button"
-            onClick={() => fetchFreshData(true)}
-            disabled={isLoading || isZReportsLoading}
-            className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium text-foreground flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 active:scale-[0.98]"
-            title="Refresh latest sales & report figures"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 text-primary ${isLoading || isZReportsLoading ? 'animate-spin' : ''}`} />
-            <span>{isLoading || isZReportsLoading ? 'Refreshing...' : 'Refresh'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={exportDetailedOrdersToCSV}
-            className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Export detailed orders dataset to CSV"
-          >
-            <Download className="w-3.5 h-3.5 text-muted-foreground" />
-            <span>Export CSV</span>
-          </button>
-          <button
-            type="button"
-            onClick={handlePrint}
-            className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium text-foreground flex items-center gap-1.5 transition-colors cursor-pointer"
-            title="Print report summary"
-          >
-            <Printer className="w-3.5 h-3.5 text-muted-foreground" />
-            <span>Print Report</span>
-          </button>
-        </div>
-      </div>
-
       {/* Date Range Selector & Global Filter Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 p-2.5 rounded-xl bg-card border border-border shadow-2xs print:hidden">
         {/* Preset Range Buttons */}
         <div className="flex items-center gap-1 overflow-x-auto pb-1 md:pb-0">
-          <span className="text-xs font-medium text-muted-foreground mr-1.5 flex items-center gap-1.5">
-            <Calendar className="w-3.5 h-3.5" />
-            <span>Period</span>
+          <span className="text-xs font-medium text-muted-foreground mr-1.5">
+            Period
           </span>
           {[
             { id: 'today', label: 'Today' },
@@ -1086,7 +975,6 @@ export default function ReportsClient({
             : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
             }`}
         >
-          <TrendingUp className="w-3.5 h-3.5 text-muted-foreground" />
           <span>Executive summary</span>
         </button>
         <button
@@ -1097,7 +985,6 @@ export default function ReportsClient({
             : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
             }`}
         >
-          <FileText className="w-3.5 h-3.5 text-[#c59b27]" />
           <span>Z-Report &amp; Shift Close</span>
           {runningOrders.length > 0 && (
             <span className="px-1.5 py-0.2 bg-amber-500/15 text-amber-800 dark:text-amber-200 border border-amber-500/30 rounded font-mono text-[10px] font-medium">
@@ -1113,7 +1000,6 @@ export default function ReportsClient({
             : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
             }`}
         >
-          <Receipt className="w-3.5 h-3.5 text-muted-foreground" />
           <span>Detailed orders</span>
           <span className="text-[10px] font-mono text-muted-foreground">({filteredDetailedOrders.length})</span>
         </button>
@@ -1125,7 +1011,6 @@ export default function ReportsClient({
             : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
             }`}
         >
-          <UtensilsCrossed className="w-3.5 h-3.5 text-muted-foreground" />
           <span>Dish sales</span>
         </button>
         <button
@@ -1136,7 +1021,6 @@ export default function ReportsClient({
             : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
             }`}
         >
-          <Clock className="w-3.5 h-3.5 text-muted-foreground" />
           <span>Peak hours</span>
         </button>
         <button
@@ -1147,7 +1031,6 @@ export default function ReportsClient({
             : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
             }`}
         >
-          <Banknote className="w-3.5 h-3.5 text-muted-foreground" />
           <span>Payment tender</span>
         </button>
         <button
@@ -1158,7 +1041,6 @@ export default function ReportsClient({
             : 'border-transparent text-muted-foreground hover:text-foreground font-medium'
             }`}
         >
-          <XCircle className="w-3.5 h-3.5 text-rose-500" />
           <span>Cancellations</span>
           <span className="text-[10px] font-mono text-muted-foreground">({financialMetrics.cancelledCount})</span>
         </button>
@@ -1241,9 +1123,8 @@ export default function ReportsClient({
           {/* Top 5 Best Selling Dishes Preview */}
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-3">
             <div className="flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-foreground flex items-center gap-2">
-                <UtensilsCrossed className="w-4 h-4 text-muted-foreground" />
-                <span>Top selling dishes</span>
+              <h3 className="text-sm font-semibold text-foreground">
+                Top selling dishes
               </h3>
               <button
                 type="button"
@@ -1292,153 +1173,113 @@ export default function ReportsClient({
                 }`}
             >
               <div className="flex items-center gap-2">
-                {toastNotification.type === 'success' && <CheckCircle2 className="w-4 h-4 text-emerald-600" />}
-                {toastNotification.type === 'error' && <XCircle className="w-4 h-4 text-rose-600" />}
-                {toastNotification.type === 'info' && <RefreshCw className="w-4 h-4 text-primary animate-spin" />}
+                <span className={`w-2 h-2 rounded-full shrink-0 ${toastNotification.type === 'success' ? 'bg-emerald-600' : toastNotification.type === 'error' ? 'bg-rose-600' : 'bg-primary'}`} />
                 <span>{toastNotification.message}</span>
               </div>
               <button
                 type="button"
                 onClick={() => setToastNotification(null)}
-                className="p-1 hover:bg-black/5 rounded cursor-pointer"
+                className="w-5 h-5 flex items-center justify-center hover:bg-black/5 rounded text-xs cursor-pointer"
+                title="Dismiss"
               >
-                <X className="w-3.5 h-3.5" />
+                ✕
               </button>
             </div>
           )}
 
-          {/* AUDIT CHECK 1: ACTIVE / UNSETTLED TABLES WARNING BANNER (REVENUE LEAKAGE PREVENTION) */}
+          {/* AUDIT CHECK 1: ACTIVE / UNSETTLED TABLES WARNING BANNER */}
           {runningOrders.length > 0 ? (
-            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-900 dark:text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
-              <div className="flex items-start sm:items-center gap-2.5">
-                <div className="p-1.5 rounded-lg bg-amber-500/20 text-amber-800 dark:text-amber-200 shrink-0 mt-0.5 sm:mt-0">
-                  <AlertTriangle className="w-4 h-4" />
-                </div>
-                <div>
-                  <span className="font-semibold text-xs block">
-                    {runningOrders.length} dining table(s) or takeaway order(s) currently open (₹{totalRunningValue.toFixed(2)} pending)
-                  </span>
-                  <p className="text-[11px] text-amber-800 dark:text-amber-300 mt-0.5">
-                    Tables are currently dining or awaiting settlement. Please settle or void them in POS before closing shift to prevent lost revenue.
-                  </p>
-                  <div className="flex flex-wrap gap-1.5 mt-2">
-                    {runningOrders.map(o => {
-                      const orderShift = o.originalBusinessDateKey || (o.createdAt ? getBusinessDateKey(o.createdAt) : todayKey);
-                      const isOvernight = orderShift !== todayKey;
-                      return (
-                        <span key={o.id} className="px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 font-mono text-[10px] font-medium flex items-center gap-1.5">
-                          <span>{o.tableNumber ? `Table ${o.tableNumber}` : `#${o.id}`} • ₹{Number(o.totalAmount || 0).toFixed(2)}</span>
-                          {isOvernight && (
-                            <span className="px-1 py-0.2 rounded bg-amber-600/30 text-amber-950 dark:text-amber-100 font-sans text-[9px] font-semibold tracking-wide">
-                              Overnight ({orderShift.slice(5)})
-                            </span>
-                          )}
-                        </span>
-                      );
-                    })}
-                  </div>
-                </div>
+            <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2">
+                <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                <span className="text-xs font-medium text-amber-900 dark:text-amber-200">
+                  {runningOrders.length} active ticket(s) currently open (₹{totalRunningValue.toFixed(2)} pending) — settle before closing shift
+                </span>
               </div>
               <Link
                 href="/admin/pos"
-                className="h-8 px-3 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-medium text-xs shrink-0 flex items-center justify-center transition-colors shadow-2xs"
+                className="text-xs font-semibold text-amber-800 dark:text-amber-300 hover:underline shrink-0"
               >
-                Go to POS to Settle
+                Go to POS to Settle →
               </Link>
             </div>
           ) : (
-            <div className="p-2.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 flex items-center justify-between text-xs">
+            <div className="p-2.5 rounded-xl bg-muted/20 border border-border flex items-center justify-between text-xs text-muted-foreground">
               <div className="flex items-center gap-2">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                <span className="font-medium">All dining tables and takeaway orders are settled. Shift is ready for closure.</span>
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                <span>All dining tables and takeaway orders are settled. Shift is ready for closure.</span>
               </div>
-              <span className="font-mono text-[10px] opacity-80 hidden sm:inline">0 open tickets</span>
+              <span className="font-mono text-[11px]">0 open tickets</span>
             </div>
           )}
 
           {/* ACTION BAR: LIVE SHIFT Z-REPORT & CONTROLS */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-card border border-border shadow-2xs">
-            <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-[#c59b27]/10 text-[#c59b27] border border-[#c59b27]/20">
-                <FileText className="w-4 h-4" />
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-3.5 rounded-xl bg-card border border-border shadow-2xs">
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="font-semibold text-sm text-foreground">Live Shift Z-Report</h3>
+                <span className="px-2 py-0.5 rounded bg-muted text-muted-foreground text-[10px] font-mono">
+                  Shift {todayKey}
+                </span>
               </div>
-              <div>
-                <div className="flex items-center gap-2">
-                  <h3 className="font-semibold text-sm text-foreground">Live Shift Z-Report</h3>
-                  <span className="px-1.5 py-0.2 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[10px] font-medium font-mono">
-                    ● Active Shift ({todayKey})
-                  </span>
-                </div>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Shift automatically archives at 02:00 AM IST or manually below with cash drawer balancing
-                </p>
-              </div>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Daily shift auto-resets at 02:00 AM IST or manually with register balancing
+              </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleSyncAllZReports}
                 disabled={isSyncingAll}
-                className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shadow-2xs"
+                className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-medium cursor-pointer disabled:opacity-50 transition-colors shadow-2xs"
                 title="Verify and synchronize audit logs across database and Redis"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${isSyncingAll ? 'animate-spin' : ''}`} />
-                <span>{isSyncingAll ? 'Reconciling...' : 'Reconcile Data'}</span>
+                {isSyncingAll ? 'Reconciling...' : 'Reconcile Data'}
               </button>
               <button
                 type="button"
                 onClick={handlePrintLiveZReport}
                 disabled={isPrintingZDate === 'live'}
-                className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-medium flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors shadow-2xs"
+                className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-medium cursor-pointer disabled:opacity-50 transition-colors shadow-2xs"
                 title="Print live Z-Report to thermal receipt printer"
               >
-                <Printer className="w-3.5 h-3.5 text-muted-foreground" />
-                <span>{isPrintingZDate === 'live' ? 'Printing...' : 'Thermal Print Z-Report'}</span>
+                {isPrintingZDate === 'live' ? 'Printing...' : 'Thermal Print Z-Report'}
               </button>
               <button
                 type="button"
                 onClick={() => setIsShiftCloseConfirmOpen(true)}
                 disabled={isClosingShift}
-                className="h-8 px-3.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center gap-1.5 cursor-pointer shadow-2xs transition-colors disabled:opacity-50"
+                className="h-8 px-3.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold cursor-pointer shadow-2xs transition-colors disabled:opacity-50"
                 title="Archive today's settled orders and start fresh shift"
               >
-                <Lock className="w-3.5 h-3.5" />
-                <span>{isClosingShift ? 'Closing...' : 'Close Shift & Archive'}</span>
+                {isClosingShift ? 'Closing...' : 'Close Shift & Archive'}
               </button>
             </div>
           </div>
 
-          {/* CASH DRAWER BALANCING & DISCREPANCY CALCULATOR */}
-          <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-3.5">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-2.5">
-              <div className="flex items-center gap-2">
-                <div className="p-1.5 rounded-lg bg-[#c59b27]/10 text-[#c59b27]">
-                  <Coins className="w-4 h-4" />
-                </div>
-                <div>
-                  <h4 className="font-semibold text-xs text-foreground flex items-center gap-1.5">
-                    <span>Cash drawer balancing</span>
-                    <span className="text-[11px] text-muted-foreground font-normal">(Shift register audit)</span>
-                  </h4>
-                  <p className="text-xs text-muted-foreground">
-                    Compare physical currency notes against expected cash in till to verify balanced register
-                  </p>
-                </div>
+          {/* CASH DRAWER RECONCILIATION */}
+          <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/60 pb-3">
+              <div>
+                <h4 className="font-semibold text-sm text-foreground">Cash Drawer Reconciliation</h4>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  Verify currency notes in till against expected system cash before shift close
+                </p>
               </div>
-              <div className="flex items-center gap-2 shrink-0">
-                <span className="text-xs text-muted-foreground">Status:</span>
-                <span className={`px-2 py-0.5 rounded text-xs font-mono font-medium ${cashVariance === 0
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">Drawer status:</span>
+                <span className={`px-2.5 py-0.5 rounded text-xs font-mono font-medium ${cashVariance === 0
                   ? 'bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300'
                   : cashVariance < 0
                     ? 'bg-rose-500/10 border border-rose-500/20 text-rose-700 dark:text-rose-300'
                     : 'bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300'
                   }`}>
-                  {cashVariance === 0 ? 'Balanced' : cashVariance < 0 ? `-₹${Math.abs(cashVariance).toFixed(2)} Short` : `+₹${cashVariance.toFixed(2)} Over`}
+                  {cashVariance === 0 ? 'Balanced (₹0.00)' : cashVariance < 0 ? `-₹${Math.abs(cashVariance).toFixed(2)} Short` : `+₹${cashVariance.toFixed(2)} Over`}
                 </span>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="p-3 rounded-lg bg-muted/20 border border-border space-y-1">
                 <label className="text-xs font-medium text-muted-foreground block">
                   1. Opening float
@@ -1454,7 +1295,7 @@ export default function ReportsClient({
                     className="w-full bg-background border border-border rounded px-2 py-1 text-xs font-semibold font-mono tabular-nums text-foreground focus:outline-hidden"
                   />
                 </div>
-                <span className="text-[10px] text-muted-foreground block">Base till float at morning start</span>
+                <span className="text-[10px] text-muted-foreground block">Morning starting till</span>
               </div>
 
               <div className="p-3 rounded-lg bg-muted/20 border border-border space-y-1">
@@ -1482,7 +1323,7 @@ export default function ReportsClient({
                     className="w-full bg-background border border-border rounded px-2 py-1 text-xs font-semibold font-mono tabular-nums text-rose-600 dark:text-rose-400 focus:outline-hidden"
                   />
                 </div>
-                <span className="text-[10px] text-muted-foreground block">Petty cash paid from register</span>
+                <span className="text-[10px] text-muted-foreground block">Petty payments from till</span>
               </div>
 
               <div className="p-3 rounded-lg bg-[#c59b27]/5 border border-[#c59b27]/20 space-y-1">
@@ -1492,21 +1333,20 @@ export default function ReportsClient({
                 <div className="text-sm font-bold font-mono tabular-nums text-foreground py-1">
                   ₹{expectedCashInDrawer.toFixed(2)}
                 </div>
-                <span className="text-[10px] text-muted-foreground block">Float + Cash Sales - Expenses</span>
+                <span className="text-[10px] text-muted-foreground block">Float + Cash - Expenses</span>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
               <div className="p-3 rounded-lg border border-border bg-background space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
-                    <Banknote className="w-3.5 h-3.5 text-muted-foreground" />
-                    <span>Actual counted cash in till</span>
+                  <label className="text-xs font-medium text-foreground">
+                    Actual counted cash in till
                   </label>
                   <button
                     type="button"
                     onClick={() => setCountedCash(expectedCashInDrawer.toString())}
-                    className="text-xs text-[#c59b27] hover:underline font-medium cursor-pointer"
+                    className="text-xs text-primary hover:underline font-medium cursor-pointer"
                   >
                     Match expected (₹{expectedCashInDrawer.toFixed(2)})
                   </button>
@@ -1524,7 +1364,7 @@ export default function ReportsClient({
                   />
                 </div>
                 <p className="text-[10px] text-muted-foreground">
-                  Physically count notes &amp; coins in the till at shift close
+                  Physically count currency notes and coins at closing
                 </p>
               </div>
 
@@ -1540,44 +1380,36 @@ export default function ReportsClient({
                   className="w-full text-xs bg-muted/10 border border-border rounded-lg px-2.5 py-1.5 text-foreground placeholder:text-muted-foreground focus:outline-hidden"
                 />
                 <p className="text-[10px] text-muted-foreground">
-                  Audit notes will be permanently archived on the Z-Report and printed on thermal slip
+                  Audit notes will be permanently archived on the Z-Report and thermal slip
                 </p>
               </div>
             </div>
 
-            {/* REAL-TIME DISCREPANCY BANNER */}
-            <div className={`p-3 rounded-xl border flex items-center justify-between text-xs font-medium ${cashVariance === 0
-              ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-800 dark:text-emerald-300'
-              : cashVariance < 0
+            {/* REAL-TIME DISCREPANCY NOTIFICATION */}
+            {cashVariance !== 0 && (
+              <div className={`p-3 rounded-xl border flex items-center justify-between text-xs font-medium ${cashVariance < 0
                 ? 'bg-rose-500/10 border-rose-500/20 text-rose-800 dark:text-rose-300'
                 : 'bg-amber-500/10 border-amber-500/20 text-amber-800 dark:text-amber-300'
-              }`}>
-              <div className="flex items-center gap-2">
-                {cashVariance === 0 ? (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                ) : cashVariance < 0 ? (
-                  <XCircle className="w-4 h-4 text-rose-600 shrink-0" />
-                ) : (
-                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                )}
-                <span>
-                  {cashVariance === 0
-                    ? 'Balanced: Counted cash matches expected drawer balance (₹0.00 variance)'
-                    : cashVariance < 0
+                }`}>
+                <div className="flex items-center gap-2">
+                  <span className={`w-2 h-2 rounded-full shrink-0 ${cashVariance < 0 ? 'bg-rose-600' : 'bg-amber-600'}`} />
+                  <span>
+                    {cashVariance < 0
                       ? `Shortage: Physical drawer has ₹${Math.abs(cashVariance).toFixed(2)} less cash than expected`
                       : `Overage: Physical drawer has ₹${cashVariance.toFixed(2)} more cash than expected`}
+                  </span>
+                </div>
+                <span className="font-mono tabular-nums text-xs font-bold">
+                  Variance: {cashVariance > 0 ? `+₹${cashVariance.toFixed(2)}` : `-₹${Math.abs(cashVariance).toFixed(2)}`}
                 </span>
               </div>
-              <span className="font-mono tabular-nums text-xs font-semibold">
-                Variance: {cashVariance === 0 ? '₹0.00' : (cashVariance > 0 ? `+₹${cashVariance.toFixed(2)}` : `-₹${Math.abs(cashVariance).toFixed(2)}`)}
-              </span>
-            </div>
+            )}
           </div>
 
           {/* LIVE SHIFT KEY METRICS CARDS */}
           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
             <div className="p-4 rounded-xl bg-card border border-border shadow-2xs">
-              <span className="text-xs font-medium text-muted-foreground block">Shift net sales</span>
+              <span className="text-xs font-medium text-muted-foreground block">Shift Net Sales</span>
               <div className="text-xl font-bold font-mono tabular-nums text-foreground mt-1">
                 ₹{financialMetrics.netSales.toFixed(2)}
               </div>
@@ -1587,8 +1419,8 @@ export default function ReportsClient({
             </div>
 
             <div className="p-4 rounded-xl bg-card border border-border shadow-2xs">
-              <span className="text-xs font-medium text-muted-foreground block">Cash collections</span>
-              <div className="text-xl font-bold font-mono tabular-nums text-emerald-600 dark:text-emerald-400 mt-1">
+              <span className="text-xs font-medium text-muted-foreground block">Cash Collections</span>
+              <div className="text-xl font-bold font-mono tabular-nums text-foreground mt-1">
                 ₹{paymentMetrics.totalCashCollected.toFixed(2)}
               </div>
               <span className="text-xs text-muted-foreground mt-0.5 block">
@@ -1598,7 +1430,7 @@ export default function ReportsClient({
 
             <div className="p-4 rounded-xl bg-card border border-border shadow-2xs">
               <span className="text-xs font-medium text-muted-foreground block">Digital &amp; UPI</span>
-              <div className="text-xl font-bold font-mono tabular-nums text-blue-600 dark:text-blue-400 mt-1">
+              <div className="text-xl font-bold font-mono tabular-nums text-foreground mt-1">
                 ₹{paymentMetrics.totalUpiCollected.toFixed(2)}
               </div>
               <span className="text-xs text-muted-foreground mt-0.5 block">
@@ -1607,7 +1439,7 @@ export default function ReportsClient({
             </div>
 
             <div className="p-4 rounded-xl bg-card border border-border shadow-2xs">
-              <span className="text-xs font-medium text-muted-foreground block">GST tax collected (5%)</span>
+              <span className="text-xs font-medium text-muted-foreground block">GST Tax Collected (5%)</span>
               <div className="text-xl font-bold font-mono tabular-nums text-foreground mt-1">
                 ₹{financialMetrics.totalTax.toFixed(2)}
               </div>
@@ -1621,9 +1453,8 @@ export default function ReportsClient({
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-3">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/60 pb-3">
               <div>
-                <h4 className="font-semibold text-sm text-foreground flex items-center gap-2">
-                  <Calendar className="w-4 h-4 text-[#c59b27]" />
-                  <span>Historical Z-Reports Audit Archive</span>
+                <h4 className="font-semibold text-sm text-foreground">
+                  Historical Z-Reports Audit Archive
                 </h4>
                 <p className="text-xs text-muted-foreground mt-0.5">
                   Permanent daily closing summaries stored across database and audit logs
@@ -1651,11 +1482,10 @@ export default function ReportsClient({
                 <button
                   type="button"
                   onClick={exportZReportsToCSV}
-                  className="h-8 px-2.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium flex items-center gap-1.5 shadow-xs cursor-pointer"
+                  className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium shadow-xs cursor-pointer"
                   title="Export historical Z-Reports archive to CSV"
                 >
-                  <Download className="w-3.5 h-3.5 text-muted-foreground" />
-                  <span>CSV</span>
+                  Export CSV
                 </button>
               </div>
             </div>
@@ -1663,24 +1493,22 @@ export default function ReportsClient({
             {/* Search Input for Historical Z-Reports */}
             <div className="flex items-center gap-2">
               <div className="relative flex-1">
-                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <input
                   type="text"
                   value={zSearchQuery}
                   onChange={e => setZSearchQuery(e.target.value)}
                   placeholder="Filter past reports by date (e.g. 2026-11-25) or revenue..."
-                  className="w-full bg-background border border-border rounded-lg pl-8.5 pr-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden"
+                  className="w-full bg-background border border-border rounded-lg px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-hidden"
                 />
               </div>
               <button
                 type="button"
                 onClick={() => fetchZReports(zPeriod, true)}
                 disabled={isZReportsLoading}
-                className="h-8 px-2.5 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium cursor-pointer disabled:opacity-50"
                 title="Reload Z-Reports archive"
               >
-                <RefreshCw className={`w-3.5 h-3.5 text-muted-foreground ${isZReportsLoading ? 'animate-spin' : ''}`} />
-                <span>Refresh</span>
+                {isZReportsLoading ? 'Refreshing...' : 'Refresh'}
               </button>
             </div>
 
@@ -1738,7 +1566,7 @@ export default function ReportsClient({
                             <td className="py-2.5 px-3 text-right font-mono text-foreground">
                               ₹{Number(rep.upiRevenue || 0).toFixed(2)}
                             </td>
-                            <td className="py-2.5 px-3 text-right font-mono font-bold text-primary">
+                            <td className="py-2.5 px-3 text-right font-mono font-bold text-foreground">
                               ₹{Number(rep.totalRevenue || 0).toFixed(2)}
                             </td>
                             <td className="py-2.5 px-3 text-center">
@@ -1761,18 +1589,18 @@ export default function ReportsClient({
                                   type="button"
                                   onClick={() => handlePrintHistoricalZReport(rep)}
                                   disabled={isPrintingZDate === rep.dateKey}
-                                  className="p-1.5 rounded-lg border border-border hover:bg-muted text-foreground hover:text-primary transition-colors cursor-pointer"
+                                  className="h-6 px-2 rounded-md border border-border hover:bg-muted text-foreground text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50"
                                   title="Print thermal Z-Report receipt"
                                 >
-                                  <Printer className="w-3.5 h-3.5" />
+                                  {isPrintingZDate === rep.dateKey ? 'Printing...' : 'Print'}
                                 </button>
                                 <button
                                   type="button"
                                   onClick={() => setExpandedZDate(isExpanded ? null : rep.dateKey)}
-                                  className="p-1.5 rounded-lg border border-border hover:bg-muted text-foreground transition-colors cursor-pointer"
+                                  className="h-6 w-6 rounded-md border border-border hover:bg-muted text-foreground font-mono font-bold text-xs flex items-center justify-center transition-colors cursor-pointer"
                                   title="Expand items breakdown"
                                 >
-                                  {isExpanded ? <ChevronDown className="w-3.5 h-3.5" /> : <ChevronRight className="w-3.5 h-3.5" />}
+                                  {isExpanded ? '−' : '+'}
                                 </button>
                               </div>
                             </td>
@@ -1837,20 +1665,29 @@ export default function ReportsClient({
       {activeTab === 'detailed' && (
         <div className="space-y-3">
           {/* Search Bar */}
-          <div className="flex items-center gap-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="relative flex-1 max-w-md">
-              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={e => setSearchQuery(e.target.value)}
                 placeholder="Search Invoice # (YY/MM/DD/XXXX), Order ID, Token #, Customer..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-lg bg-background border border-border text-xs font-medium text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
+                className="w-full px-3 py-1.5 rounded-lg bg-background border border-border text-xs font-medium text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary"
               />
             </div>
-            <span className="text-xs text-muted-foreground font-mono">
-              Showing {filteredDetailedOrders.length} orders
-            </span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-muted-foreground font-mono">
+                Showing {filteredDetailedOrders.length} orders
+              </span>
+              <button
+                type="button"
+                onClick={exportDetailedOrdersToCSV}
+                className="h-8 px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-medium cursor-pointer shadow-2xs"
+                title="Export detailed orders to CSV"
+              >
+                Export CSV
+              </button>
+            </div>
           </div>
 
           {/* Detailed Orders Table */}
@@ -1936,8 +1773,8 @@ export default function ReportsClient({
                                 {o.status}
                               </span>
                             </td>
-                            <td className="py-2 px-2 text-center text-muted-foreground">
-                              {isExpanded ? <ChevronDown className="w-4 h-4 mx-auto" /> : <ChevronRight className="w-4 h-4 mx-auto" />}
+                            <td className="py-2 px-2 text-center text-muted-foreground font-mono font-bold text-xs">
+                              {isExpanded ? '−' : '+'}
                             </td>
                           </tr>
 
@@ -2044,9 +1881,8 @@ export default function ReportsClient({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {/* Top Selling Products Table */}
           <div className="md:col-span-2 p-4 rounded-xl bg-card border border-border shadow-2xs space-y-3">
-            <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-              <UtensilsCrossed className="w-4 h-4 text-muted-foreground" />
-              <span>Dish sales performance ({productMetrics.topProducts.length} items)</span>
+            <h3 className="text-sm font-semibold text-foreground">
+              Dish sales performance ({productMetrics.topProducts.length} items)
             </h3>
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -2076,9 +1912,8 @@ export default function ReportsClient({
 
           {/* Category Sales Share */}
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-3">
-            <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-              <Layers className="w-4 h-4 text-muted-foreground" />
-              <span>Category revenue share</span>
+            <h3 className="text-sm font-semibold text-foreground">
+              Category revenue share
             </h3>
             <div className="space-y-3">
               {productMetrics.categorySales.map((c, idx) => {
@@ -2108,9 +1943,8 @@ export default function ReportsClient({
       {activeTab === 'hourly' && (
         <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-4">
           <div>
-            <h3 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-              <BarChart3 className="w-4 h-4 text-muted-foreground" />
-              <span>Hourly order volume &amp; peak distribution</span>
+            <h3 className="text-sm font-semibold text-foreground">
+              Hourly order volume &amp; peak distribution
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">
               Incoming ticket volume by hour to identify kitchen rush periods
@@ -2165,7 +1999,7 @@ export default function ReportsClient({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-2">
             <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-              <span className="flex items-center gap-1.5"><Banknote className="w-4 h-4 text-emerald-600" /> Cash collections</span>
+              <span>Cash collections</span>
               <span className="font-mono tabular-nums font-semibold text-foreground">{paymentMetrics.cashPercent.toFixed(1)}%</span>
             </div>
             <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
@@ -2178,7 +2012,7 @@ export default function ReportsClient({
 
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-2">
             <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-              <span className="flex items-center gap-1.5"><QrCode className="w-4 h-4 text-blue-600" /> Digital &amp; UPI</span>
+              <span>Digital &amp; UPI</span>
               <span className="font-mono tabular-nums font-semibold text-foreground">{paymentMetrics.upiPercent.toFixed(1)}%</span>
             </div>
             <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
@@ -2191,7 +2025,7 @@ export default function ReportsClient({
 
           <div className="p-4 rounded-xl bg-card border border-border shadow-2xs space-y-2">
             <div className="flex items-center justify-between text-xs font-medium text-muted-foreground">
-              <span className="flex items-center gap-1.5"><CreditCard className="w-4 h-4 text-purple-600" /> Card &amp; POS</span>
+              <span>Card &amp; POS</span>
               <span className="font-mono tabular-nums font-semibold text-foreground">{paymentMetrics.cardPercent.toFixed(1)}%</span>
             </div>
             <div className="text-2xl font-bold font-mono tabular-nums text-foreground">
@@ -2208,12 +2042,9 @@ export default function ReportsClient({
       {activeTab === 'cancellations' && (
         <div className="space-y-3">
           <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <XCircle className="w-4 h-4 text-rose-600" />
-              <span className="font-semibold text-xs text-rose-800 dark:text-rose-200">
-                Cancelled / voided orders log ({cancelledOrders.length})
-              </span>
-            </div>
+            <span className="font-semibold text-xs text-rose-800 dark:text-rose-200">
+              Cancelled / voided orders log ({cancelledOrders.length})
+            </span>
             <span className="font-mono tabular-nums font-semibold text-xs text-rose-700 dark:text-rose-300">
               Total voided: ₹{financialMetrics.totalCancelledValue.toFixed(2)}
             </span>
@@ -2267,16 +2098,16 @@ export default function ReportsClient({
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-card border border-border rounded-xl max-w-md w-full p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-border">
-              <h3 className="font-semibold text-sm text-foreground flex items-center gap-2">
-                <Lock className="w-4 h-4 text-rose-600" />
-                <span>Confirm shift close &amp; Z-Report archive</span>
+              <h3 className="font-semibold text-sm text-foreground">
+                Confirm shift close &amp; Z-Report archive
               </h3>
               <button
                 type="button"
                 onClick={() => setIsShiftCloseConfirmOpen(false)}
-                className="p-1 rounded-md hover:bg-muted text-muted-foreground cursor-pointer"
+                className="w-5 h-5 flex items-center justify-center hover:bg-muted rounded text-xs text-muted-foreground cursor-pointer"
+                title="Close"
               >
-                <X className="w-4 h-4" />
+                ✕
               </button>
             </div>
 

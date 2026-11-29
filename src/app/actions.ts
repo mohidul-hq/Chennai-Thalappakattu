@@ -1186,7 +1186,7 @@ export async function loginAdmin(user: string, pass: string) {
       maxAge: 60 * 60 * 8, // 8-hour shift
       path: '/',
     });
-    return { success: true, token: sessionToken };
+    return { success: true, expiresAt: Date.now() + 8 * 60 * 60 * 1000 };
   }
 
   // Rate limiting for invalid attempts
@@ -1224,7 +1224,38 @@ export async function loginAdmin(user: string, pass: string) {
 }
 
 export async function logoutAdmin() {
-  (await cookies()).delete('admin_session');
+  const cookieStore = await cookies();
+  cookieStore.set('admin_session', '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 0,
+    expires: new Date(0),
+    path: '/',
+  });
+  cookieStore.delete('admin_session');
+  return { success: true };
+}
+
+export async function checkSessionStatus(): Promise<{ valid: boolean; remainingMs?: number }> {
+  try {
+    const cookieStore = await cookies();
+    const sessionToken = cookieStore.get('admin_session')?.value;
+    if (!sessionToken) {
+      return { valid: false };
+    }
+    const isValid = await verifySessionToken(sessionToken);
+    if (!isValid) {
+      return { valid: false };
+    }
+    const timestampStr = sessionToken.split('.')[0];
+    const timestamp = parseInt(timestampStr, 10);
+    const elapsed = Date.now() - timestamp;
+    const remainingMs = Math.max(0, 8 * 60 * 60 * 1000 - elapsed);
+    return { valid: true, remainingMs };
+  } catch {
+    return { valid: false };
+  }
 }
 
 // ==========================================
@@ -1781,12 +1812,23 @@ export async function placeOrderCore(
           ? String(rawItem.id)
           : `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`));
 
+    const isCombo = Boolean(catalogItem?.isCombo || rawItem.isCombo);
+    const comboItems = Array.isArray(catalogItem?.comboItems)
+      ? catalogItem.comboItems
+      : (Array.isArray(rawItem.comboItems) ? rawItem.comboItems : undefined);
+    const originalPrice = Number(catalogItem?.originalPrice || rawItem.originalPrice) || undefined;
+    const savingsAmount = Number(catalogItem?.savingsAmount || rawItem.savingsAmount) || undefined;
+
     sanitizedItems.push({
       id: finalId,
       name,
       price,
       quantity,
       dietary,
+      isCombo: isCombo || undefined,
+      comboItems: comboItems || undefined,
+      originalPrice,
+      savingsAmount,
       notes: rawItem.notes ? String(rawItem.notes).slice(0, 200) : undefined,
     });
   }
@@ -1931,6 +1973,10 @@ export async function placeOrderCore(
 
         // Must match exact same table (normalized, e.g. "4" === "Table 4")
         if (normalizeTable(o.tableNumber) !== incomingNormTable) return false;
+
+        // Senior Dev Architecture: Never merge Takeaway parcel orders with Dine-In table orders
+        const isExistingTakeaway = String(o.orderType || o.tableNumber || '').toLowerCase().includes('takeaway');
+        if (isExistingTakeaway !== isTakeawayOrder) return false;
 
         // Must be placed within the 1-hour active dining window
         const orderStartTime = Number(o.createdAt) || Number(o.updatedAt) || timestamp;
@@ -2176,9 +2222,21 @@ export async function placeOrderCore(
       assignedTokenNumber = await allocateTakeawayToken(orderData.tokenNumber);
     }
 
+    // Senior Dev Architecture: Check if takeaway parcel order is linked to a dining table
+    const rawLinkedTable = String(orderData.linkedTable || orderData.dineInTable || '').trim();
+    let resolvedLinkedTable = rawLinkedTable ? normalizeTable(rawLinkedTable) : undefined;
+    if (!resolvedLinkedTable && isTakeawayOrder && cleanTable && !cleanTable.toLowerCase().includes('takeaway')) {
+      const candidateTable = normalizeTable(cleanTable);
+      if (candidateTable && candidateTable !== 'takeaway') {
+        resolvedLinkedTable = candidateTable;
+      }
+    }
+
     const resolvedOrderType: 'Takeaway' | 'Dine-In' = isTakeawayOrder ? 'Takeaway' : (orderData.orderType || 'Dine-In');
     const resolvedTableNumber = isTakeawayOrder
-      ? (assignedTokenNumber ? `Takeaway ${assignedTokenNumber}` : 'Takeaway')
+      ? (resolvedLinkedTable
+          ? `Table ${resolvedLinkedTable} (Parcel #${assignedTokenNumber || 'Takeaway'})`
+          : (assignedTokenNumber ? `Takeaway ${assignedTokenNumber}` : 'Takeaway'))
       : cleanTable;
 
     const newOrder = {
@@ -2188,6 +2246,7 @@ export async function placeOrderCore(
       isCustomerOrder: !isPosOrder,
       invoiceNo: assignedInvoice,
       tokenNumber: assignedTokenNumber,
+      linkedTable: resolvedLinkedTable,
       isSettled: isCompletedSale,
       settledAt: isCompletedSale ? timestamp : undefined,
       paymentMode: isCompletedSale && orderData.paymentMode ? String(orderData.paymentMode).trim() : 'Pending',

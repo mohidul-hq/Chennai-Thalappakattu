@@ -7,6 +7,15 @@ export interface OfflineOrderItem {
   quantity: number;
   dietary?: string;
   notes?: string;
+  isCombo?: boolean;
+  originalPrice?: number;
+  savingsAmount?: number;
+  comboItems?: Array<{
+    name: string;
+    quantity: number;
+    portion?: string;
+    dietary?: string;
+  }>;
 }
 
 export interface OfflineOrder {

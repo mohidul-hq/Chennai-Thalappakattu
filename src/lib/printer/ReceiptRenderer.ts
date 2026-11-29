@@ -58,6 +58,7 @@ export class ReceiptRenderer {
           const cleanNotes = item.notes && !item.notes.includes('Grand Opening') && !item.notes.includes('Buy 2 Get 1') && !item.notes.includes('FREE PROMO')
             ? item.notes
             : undefined;
+          const isCombo = Boolean(item.isCombo || (item.comboItems && item.comboItems.length > 0));
           return `
         <tr style="border-bottom: 1px dashed #000000;">
           <td style="width: 22%; vertical-align: middle; padding: 3px 0; text-align: center;">
@@ -68,8 +69,14 @@ export class ReceiptRenderer {
           <td style="width: 78%; vertical-align: middle; padding: 3px 0 3px 6px; color: #000000;">
             <div style="font-size: ${is58mm ? '12px' : '13.5px'}; font-weight: 900; line-height: 1.2; word-break: break-word;">
               ${escapeHtml(item.name)}
+              ${isCombo ? `<span style="display: inline-block; font-size: ${is58mm ? '9px' : '10px'}; font-weight: 900; background: #000000; color: #ffffff; padding: 1px 4px; border-radius: 2px; margin-left: 4px; vertical-align: middle;">[COMBO]</span>` : ''}
               ${(item.isPromoFree || String(item.name || '').includes('(FREE PROMO)')) ? `<span style="display: inline-block; font-size: ${is58mm ? '9px' : '10px'}; font-weight: 900; background: #000000; color: #ffffff; padding: 1px 4px; border-radius: 2px; margin-left: 4px; vertical-align: middle;">★ FREE OFFER</span>` : ''}
             </div>
+            ${item.comboItems && item.comboItems.length > 0 ? `
+              <div style="font-size: ${is58mm ? '9px' : '10.5px'}; font-weight: 700; color: #000000; margin-top: 2px; padding: 2px 4px; background: #f8fafc; border-left: 2px solid #000000; border-radius: 2px;">
+                ${item.comboItems.map(ci => `<div>+ ${(Number(ci.quantity) || 1) * item.quantity}× ${escapeHtml(ci.name)}${ci.portion ? ` (${escapeHtml(ci.portion)})` : ''}</div>`).join('')}
+              </div>
+            ` : ''}
             ${cleanNotes
             ? `<div style="font-weight: 800; font-size: ${is58mm ? '9px' : '10px'}; margin-top: 1.5px; padding: 1px 4px; border: 1px solid #000000; border-radius: 2px; display: inline-block; background: #ffffff;">
                     NOTE: ${escapeHtml(cleanNotes)}
@@ -146,6 +153,11 @@ export class ReceiptRenderer {
           <div style="font-size: ${is58mm ? '13px' : '15px'}; font-weight: 800; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
             ${kot.tokenNumber ? `TOKEN ${String(kot.tokenNumber).startsWith('#') ? escapeHtml(String(kot.tokenNumber)) : `#${escapeHtml(String(kot.tokenNumber))}`}` : (kot.tableNumber && kot.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(kot.tableNumber).toUpperCase() : 'TAKEAWAY')}
           </div>
+          ${(kot.tableNumber && kot.tableNumber.toLowerCase().includes('table')) ? `
+          <div style="font-size: ${is58mm ? '9.5px' : '11px'}; font-weight: 900; background: #000000; color: #ffffff; padding: 1px 4px; border-radius: 2px; margin-top: 2px; letter-spacing: 0.5px;">
+            *** PARCEL FOR ${escapeHtml(kot.tableNumber).toUpperCase()} ***
+          </div>
+          ` : ''}
           ` : `
           <div style="font-size: ${is58mm ? '14px' : '16px'}; font-weight: 800; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
             TABLE ${escapeHtml(kot.tableNumber || '1')}
@@ -260,7 +272,18 @@ export class ReceiptRenderer {
     );
 
     // Consolidate bill items so identical dishes appear as a single row with combined quantity
-    const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number; isAddon?: boolean; isPromoFree?: boolean }>();
+    const consolidatedMap = new Map<string, {
+      id?: any;
+      name: string;
+      quantity: number;
+      price: number;
+      isAddon?: boolean;
+      isPromoFree?: boolean;
+      isCombo?: boolean;
+      originalPrice?: number;
+      savingsAmount?: number;
+      comboItems?: Array<{ name: string; quantity: number; portion?: string; dietary?: string }>;
+    }>();
     for (const item of activeBillItems) {
       const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
       const existing = consolidatedMap.get(key);
@@ -268,6 +291,7 @@ export class ReceiptRenderer {
         existing.quantity += (Number(item.quantity) || 1);
         if (item.isAddon || (item.batchNumber && item.batchNumber > 1)) existing.isAddon = true;
         if (item.isPromoFree) existing.isPromoFree = true;
+        if (item.isCombo) existing.isCombo = true;
       } else {
         consolidatedMap.set(key, {
           id: item.id,
@@ -276,11 +300,16 @@ export class ReceiptRenderer {
           price: Number(item.price) || 0,
           isAddon: Boolean(item.isAddon || (item.batchNumber && item.batchNumber > 1)),
           isPromoFree: Boolean(item.isPromoFree),
+          isCombo: Boolean(item.isCombo),
+          originalPrice: item.originalPrice,
+          savingsAmount: item.savingsAmount,
+          comboItems: item.comboItems,
         });
       }
     }
     const consolidatedBillItems = Array.from(consolidatedMap.values());
     const totalBillQuantity = consolidatedBillItems.reduce((acc, i) => acc + i.quantity, 0);
+    const totalComboSavings = consolidatedBillItems.reduce((acc, it) => acc + (it.savingsAmount ? it.savingsAmount * it.quantity : 0), 0);
 
     // GST Inclusive Pricing (5%): calculate base rate & base amount excluding GST
     const computedBaseSubtotal = consolidatedBillItems.reduce((acc, item) => {
@@ -320,6 +349,7 @@ export class ReceiptRenderer {
       .map(item => {
         const menuP = Number(item.price) || 0;
         const isPromo = Boolean(item.isPromoFree || menuP === 0 || String(item.name || '').includes('(FREE PROMO)'));
+        const isCombo = Boolean(item.isCombo || (item.comboItems && item.comboItems.length > 0));
         const baseRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
         const baseAmt = Math.round((baseRate * item.quantity) * 100) / 100;
 
@@ -327,7 +357,12 @@ export class ReceiptRenderer {
           return `
             <tr style="border: none;">
               <td colspan="3" style="font-size: 10px; font-weight: 700; padding: 3px 0 1px 0; word-break: break-word; color: #000000; line-height: 1.25;">
-                ${escapeHtml(item.name)} ${isPromo ? '<span style="font-size: 9px; font-weight: 900; background: #000; color: #fff; padding: 0 3px; border-radius: 2px;">FREE</span>' : ''}
+                ${escapeHtml(item.name)} ${isPromo ? '<span style="font-size: 9px; font-weight: 900; background: #000; color: #fff; padding: 0 3px; border-radius: 2px;">FREE</span>' : ''}${isCombo ? '<span style="font-size: 8.5px; font-weight: 900; background: #000; color: #fff; padding: 0 3px; border-radius: 2px; margin-left: 3px;">COMBO</span>' : ''}
+                ${isCombo && item.comboItems && item.comboItems.length > 0 ? `
+                  <div style="font-size: 8px; font-weight: 600; color: #333333; margin-top: 1px;">
+                    Inc: ${item.comboItems.map(c => `${c.quantity}× ${escapeHtml(c.name)}`).join(', ')}
+                  </div>
+                ` : ''}
               </td>
             </tr>
             <tr style="border: none;">
@@ -340,7 +375,12 @@ export class ReceiptRenderer {
         return `
           <tr style="border: none;">
             <td style="width: 46%; text-align: left; padding: 4px 2px 4px 0; font-size: 10.5px; font-weight: 700; word-break: break-word; line-height: 1.25; color: #000000;">
-              ${escapeHtml(item.name)} ${isPromo ? '<span style="font-size: 9px; font-weight: 900; background: #000; color: #fff; padding: 1px 3px; border-radius: 2px; margin-left: 3px;">FREE</span>' : ''}
+              ${escapeHtml(item.name)} ${isPromo ? '<span style="font-size: 9px; font-weight: 900; background: #000; color: #fff; padding: 1px 3px; border-radius: 2px; margin-left: 3px;">FREE</span>' : ''}${isCombo ? '<span style="font-size: 8.5px; font-weight: 900; background: #000; color: #fff; padding: 1px 3px; border-radius: 2px; margin-left: 3px;">COMBO</span>' : ''}
+              ${isCombo && item.comboItems && item.comboItems.length > 0 ? `
+                <div style="font-size: 8.5px; font-weight: 600; color: #333333; margin-top: 1px;">
+                  Includes: ${item.comboItems.map(c => `${c.quantity}× ${escapeHtml(c.name)}`).join(', ')}
+                </div>
+              ` : ''}
             </td>
             <td style="width: 18%; text-align: right; padding: 4px 2px 4px 0; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #000000;">${isPromo ? '0.00' : baseRate.toFixed(2)}</td>
             <td style="width: 14%; text-align: right; padding: 4px 2px 4px 0; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #000000;">${escapeHtml(item.quantity)}×</td>
@@ -496,10 +536,24 @@ export class ReceiptRenderer {
         ? `
           <div style="margin: 5px 0; padding: 4px; border: 1.5px dashed #000000; border-radius: 4px; text-align: center; color: #000000;">
             <div style="font-size: ${is58mm ? '10px' : '11px'}; font-weight: 900; letter-spacing: 0.5px;">
-              🎉 YOU SAVED ₹${Number((order as any).promotion.promoDiscount).toFixed(2)}!
+              YOU SAVED ₹${Number((order as any).promotion.promoDiscount).toFixed(2)}!
             </div>
             <div style="font-size: ${is58mm ? '8.5px' : '9.5px'}; font-weight: 700;">
               Grand Opening Offer: Buy 2 Get 1 Free Applied
+            </div>
+          </div>
+          `
+        : ''
+      }
+
+        ${totalComboSavings > 0
+        ? `
+          <div style="margin: 5px 0; padding: 4px; border: 1.5px dashed #000000; border-radius: 4px; text-align: center; color: #000000;">
+            <div style="font-size: ${is58mm ? '10px' : '11px'}; font-weight: 900; letter-spacing: 0.5px;">
+              COMBO SAVINGS: ₹${totalComboSavings.toFixed(2)}!
+            </div>
+            <div style="font-size: ${is58mm ? '8.5px' : '9.5px'}; font-weight: 700;">
+              Special Bundled Value Meal Pricing Applied
             </div>
           </div>
           `

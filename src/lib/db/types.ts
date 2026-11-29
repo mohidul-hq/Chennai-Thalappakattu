@@ -29,9 +29,20 @@ export interface MenuItemDocument {
   image?: string;
   description?: string;
   isSpecial?: boolean;
+  isPopular?: boolean;
+  isLimited?: boolean;
   sortOrder?: number;
   code?: string;
   kitchen?: 'Normal' | 'Tandoor' | string;
+  isCombo?: boolean;
+  originalPrice?: number;
+  savingsAmount?: number;
+  comboItems?: Array<{
+    name: string;
+    quantity: number;
+    portion?: string;
+    dietary?: 'Veg' | 'Non-Veg' | string;
+  }>;
 }
 
 export interface OrderItem {
@@ -48,6 +59,15 @@ export interface OrderItem {
   addedAt?: number;
   updatedAt?: number;
   isPromoFree?: boolean;
+  isCombo?: boolean;
+  originalPrice?: number;
+  savingsAmount?: number;
+  comboItems?: Array<{
+    name: string;
+    quantity: number;
+    portion?: string;
+    dietary?: string;
+  }>;
 }
 
 export interface OrderDocument {
