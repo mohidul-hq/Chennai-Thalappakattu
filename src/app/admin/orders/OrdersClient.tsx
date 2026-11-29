@@ -43,6 +43,10 @@ import {
   Tag,
   Filter,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsLeft,
+  ChevronsRight,
   Timer,
   Maximize2,
   Minimize2,
@@ -114,6 +118,21 @@ export default function OrdersClient({
   const [paymentStatusFilter, setPaymentStatusFilter] = useState<'all' | 'paid' | 'pending'>('all');
   const [selectedOrderForDetail, setSelectedOrderForDetail] = useState<any | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  // Client-side pagination states to prevent UI lag / DOM overloading on large lists
+  const [completedPage, setCompletedPage] = useState<number>(1);
+  const [completedPageSize, setCompletedPageSize] = useState<number>(12);
+  const [cancelledPage, setCancelledPage] = useState<number>(1);
+  const [cancelledPageSize, setCancelledPageSize] = useState<number>(12);
+  const [kanbanCompletedPage, setKanbanCompletedPage] = useState<number>(1);
+  const KANBAN_COMPLETED_PAGE_SIZE = 8;
+
+  // Auto-reset pagination whenever search or filter options change
+  useEffect(() => {
+    setCompletedPage(1);
+    setCancelledPage(1);
+    setKanbanCompletedPage(1);
+  }, [searchQuery, channelFilter, paymentStatusFilter, dateRange, activeTab]);
+
   const [tick, setTick] = useState(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
 
@@ -1170,6 +1189,25 @@ export default function OrdersClient({
       .sort((a, b) => Number(b.cancelledAt || b.updatedAt || b.createdAt || 0) - Number(a.cancelledAt || a.updatedAt || a.createdAt || 0));
   }, [filteredOrders]);
 
+  // Derived paginated lists to guarantee zero lag and fast rendering
+  const completedTotalPages = Math.max(1, Math.ceil(completedOrders.length / completedPageSize));
+  const paginatedCompletedOrders = useMemo(() => {
+    const start = (completedPage - 1) * completedPageSize;
+    return completedOrders.slice(start, start + completedPageSize);
+  }, [completedOrders, completedPage, completedPageSize]);
+
+  const cancelledTotalPages = Math.max(1, Math.ceil(activeCancelledOrders.length / cancelledPageSize));
+  const paginatedCancelledOrders = useMemo(() => {
+    const start = (cancelledPage - 1) * cancelledPageSize;
+    return activeCancelledOrders.slice(start, start + cancelledPageSize);
+  }, [activeCancelledOrders, cancelledPage, cancelledPageSize]);
+
+  const kanbanCompletedTotalPages = Math.max(1, Math.ceil(completedOrders.length / KANBAN_COMPLETED_PAGE_SIZE));
+  const paginatedKanbanCompletedOrders = useMemo(() => {
+    const start = (kanbanCompletedPage - 1) * KANBAN_COMPLETED_PAGE_SIZE;
+    return completedOrders.slice(start, start + KANBAN_COMPLETED_PAGE_SIZE);
+  }, [completedOrders, kanbanCompletedPage]);
+
   // Latest 10 card previews for the completed column in Kanban view
   const latestCompletedPreviews = showAllCompleted
     ? completedOrders
@@ -2085,13 +2123,49 @@ export default function OrdersClient({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {activeCancelledOrders.map(renderOrderCard)}
+            <div className="flex flex-col gap-3">
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {paginatedCancelledOrders.map(renderOrderCard)}
+              </div>
+
+              {/* Cancelled Orders Pagination Bar */}
+              {activeCancelledOrders.length > cancelledPageSize && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 bg-card border border-border rounded-xl text-xs shadow-2xs">
+                  <span className="text-muted-foreground tabular-nums">
+                    Showing <strong className="text-foreground">{(cancelledPage - 1) * cancelledPageSize + 1}</strong>–
+                    <strong className="text-foreground">{Math.min(cancelledPage * cancelledPageSize, activeCancelledOrders.length)}</strong> of{' '}
+                    <strong className="text-foreground">{activeCancelledOrders.length}</strong> cancelled orders
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setCancelledPage(p => Math.max(1, p - 1))}
+                      disabled={cancelledPage <= 1}
+                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-semibold gap-1"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Prev</span>
+                    </button>
+                    <span className="px-2.5 py-1 text-xs font-mono font-bold text-foreground">
+                      {cancelledPage} / {cancelledTotalPages}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setCancelledPage(p => Math.min(cancelledTotalPages, p + 1))}
+                      disabled={cancelledPage >= cancelledTotalPages}
+                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-semibold gap-1"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
       ) : activeTab === 'completed' ? (
-        /* Dedicated Completed Orders View */
+        /* Dedicated Completed Orders View with Full Pagination */
         <div className="flex flex-col gap-3">
           <div className="flex items-center justify-between p-3.5 rounded-xl bg-card border border-border shadow-2xs">
             <div className="flex items-center gap-2">
@@ -2116,8 +2190,109 @@ export default function OrdersClient({
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {completedOrders.map(renderOrderCard)}
+            <div className="flex flex-col gap-3">
+              {/* Top Quick Status & Page Size Selector */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 px-3.5 py-2.5 bg-card border border-border/80 rounded-xl text-xs shadow-2xs">
+                <span className="text-muted-foreground tabular-nums font-medium">
+                  Showing <strong className="text-foreground">{(completedPage - 1) * completedPageSize + 1}</strong>–
+                  <strong className="text-foreground">{Math.min(completedPage * completedPageSize, completedOrders.length)}</strong> of{' '}
+                  <strong className="text-foreground">{completedOrders.length}</strong> orders
+                </span>
+                <div className="flex items-center gap-2 self-end sm:self-auto shrink-0">
+                  <span className="text-muted-foreground text-[11px]">Per page:</span>
+                  <select
+                    value={completedPageSize}
+                    onChange={(e) => {
+                      setCompletedPageSize(Number(e.target.value));
+                      setCompletedPage(1);
+                    }}
+                    className="bg-background border border-border rounded-md px-2 py-1 text-xs font-medium text-foreground outline-none cursor-pointer"
+                  >
+                    <option value={12}>12 orders</option>
+                    <option value={24}>24 orders</option>
+                    <option value={48}>48 orders</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Paginated Orders Grid (Fast render, zero DOM bloat) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                {paginatedCompletedOrders.map(renderOrderCard)}
+              </div>
+
+              {/* Bottom Pagination Bar */}
+              {completedOrders.length > completedPageSize && (
+                <div className="flex flex-col sm:flex-row items-center justify-between gap-3 p-3 bg-card border border-border rounded-xl mt-1 text-xs shadow-2xs">
+                  <span className="text-muted-foreground tabular-nums">
+                    Page <strong className="text-foreground">{completedPage}</strong> of{' '}
+                    <strong className="text-foreground">{completedTotalPages}</strong>
+                  </span>
+                  <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                    <button
+                      type="button"
+                      onClick={() => setCompletedPage(1)}
+                      disabled={completedPage <= 1}
+                      className="inline-flex items-center justify-center h-8 px-2.5 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-medium"
+                      title="First Page"
+                    >
+                      <ChevronsLeft className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompletedPage(p => Math.max(1, p - 1))}
+                      disabled={completedPage <= 1}
+                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-semibold gap-1"
+                    >
+                      <ChevronLeft className="w-3.5 h-3.5" />
+                      <span>Prev</span>
+                    </button>
+
+                    <div className="flex items-center gap-1">
+                      {Array.from({ length: completedTotalPages }, (_, i) => i + 1)
+                        .filter(p => p === 1 || p === completedTotalPages || Math.abs(p - completedPage) <= 1)
+                        .map((p, idx, arr) => {
+                          const prev = arr[idx - 1];
+                          const hasGap = prev && p - prev > 1;
+                          return (
+                            <div key={p} className="flex items-center gap-1">
+                              {hasGap && <span className="px-1 text-muted-foreground">…</span>}
+                              <button
+                                type="button"
+                                onClick={() => setCompletedPage(p)}
+                                className={`h-8 min-w-[32px] px-2.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                                  completedPage === p
+                                    ? 'bg-foreground text-background shadow-xs'
+                                    : 'border border-border bg-background text-muted-foreground hover:text-foreground hover:bg-muted'
+                                }`}
+                              >
+                                {p}
+                              </button>
+                            </div>
+                          );
+                        })}
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() => setCompletedPage(p => Math.min(completedTotalPages, p + 1))}
+                      disabled={completedPage >= completedTotalPages}
+                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-semibold gap-1"
+                    >
+                      <span>Next</span>
+                      <ChevronRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setCompletedPage(completedTotalPages)}
+                      disabled={completedPage >= completedTotalPages}
+                      className="inline-flex items-center justify-center h-8 px-2.5 rounded-lg border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer text-xs font-medium"
+                      title="Last Page"
+                    >
+                      <ChevronsRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -2253,18 +2428,49 @@ export default function OrdersClient({
               </div>
             ) : (
               <div className="flex flex-col gap-3">
-                {latestCompletedPreviews.map(renderOrderCard)}
+                {(showAllCompleted ? paginatedKanbanCompletedOrders : latestCompletedPreviews).map(renderOrderCard)}
 
-                {completedOrders.length > 10 && (
+                {completedOrders.length > 10 && !showAllCompleted && (
                   <button
                     type="button"
-                    onClick={() => setShowAllCompleted(prev => !prev)}
+                    onClick={() => setShowAllCompleted(true)}
                     className="w-full py-2.5 px-3 text-xs font-bold rounded-xl border border-dashed border-emerald-500/40 text-emerald-700 dark:text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 transition-all flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs"
                   >
-                    {showAllCompleted
-                      ? 'Show Latest 10 Previews Only'
-                      : `View All ${completedOrders.length} Completed Orders`}
+                    View All {completedOrders.length} Completed Orders (Paginated)
                   </button>
+                )}
+
+                {showAllCompleted && (
+                  <div className="flex items-center justify-between p-2 rounded-xl bg-card border border-border text-xs shadow-2xs">
+                    <button
+                      type="button"
+                      onClick={() => setShowAllCompleted(false)}
+                      className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline cursor-pointer"
+                    >
+                      Top 10 only
+                    </button>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setKanbanCompletedPage(p => Math.max(1, p - 1))}
+                        disabled={kanbanCompletedPage <= 1}
+                        className="h-7 px-2 rounded-md border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none text-xs font-semibold cursor-pointer"
+                      >
+                        Prev
+                      </button>
+                      <span className="text-[11px] font-mono font-bold px-1.5 text-foreground">
+                        {kanbanCompletedPage}/{kanbanCompletedTotalPages}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setKanbanCompletedPage(p => Math.min(kanbanCompletedTotalPages, p + 1))}
+                        disabled={kanbanCompletedPage >= kanbanCompletedTotalPages}
+                        className="h-7 px-2 rounded-md border border-border bg-background text-foreground hover:bg-muted disabled:opacity-40 disabled:pointer-events-none text-xs font-semibold cursor-pointer"
+                      >
+                        Next
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
             )}

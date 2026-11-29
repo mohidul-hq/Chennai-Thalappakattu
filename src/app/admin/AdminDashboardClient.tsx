@@ -579,11 +579,13 @@ export default function AdminDashboardClient({
   const currentSelectedSeatedMinutes = (currentSelectedSeatedTs && currentTime > 0) ? Math.max(1, Math.floor((currentTime - new Date(currentSelectedSeatedTs).getTime()) / 60000)) : selectedSeatedMinutes;
   const currentSelectedItemsCount = (currentSelectedOrder?.items || []).reduce((sum: number, it: any) => sum + (Number(it.quantity) || 1), 0);
 
-  // Recent orders list formatted like reference sample
-  const recentOrders = useMemo(() => {
+  // Recent orders list with client-side pagination to eliminate UI lag & DOM overloading
+  const [recentOrdersPage, setRecentOrdersPage] = useState(1);
+  const RECENT_ORDERS_PER_PAGE = 6;
+
+  const allRecentOrders = useMemo(() => {
     if (validOrders.length > 0) {
       return [...validOrders]
-        .slice(-6)
         .reverse()
         .map((o, idx) => {
           const orderId =
@@ -617,6 +619,19 @@ export default function AdminDashboardClient({
     }
     return [];
   }, [validOrders]);
+
+  const recentOrdersTotalPages = Math.max(1, Math.ceil(allRecentOrders.length / RECENT_ORDERS_PER_PAGE));
+
+  const recentOrders = useMemo(() => {
+    const start = (recentOrdersPage - 1) * RECENT_ORDERS_PER_PAGE;
+    return allRecentOrders.slice(start, start + RECENT_ORDERS_PER_PAGE);
+  }, [allRecentOrders, recentOrdersPage]);
+
+  useEffect(() => {
+    if (recentOrdersPage > recentOrdersTotalPages) {
+      setRecentOrdersPage(recentOrdersTotalPages);
+    }
+  }, [recentOrdersTotalPages, recentOrdersPage]);
 
   // Top dishes list formatted like reference sample
   const topDishes: Array<{ name: string; qty: number; revenue: number }> = useMemo(() => {
@@ -1935,56 +1950,96 @@ export default function AdminDashboardClient({
             </div>
           </div>
 
-          {/* Recent Orders (5 cols) */}
-          <div className="lg:col-span-5 bg-white dark:bg-[#131b2e] rounded-xl p-5 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Recent orders</h3>
-                <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums font-mono">
-                  ({recentOrders.length})
-                </span>
-              </div>
-              <Link
-                href="/admin/orders"
-                className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 font-medium"
-              >
-                <span>View all</span>
-                <ChevronRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
-
-            <div className="divide-y divide-slate-100 dark:divide-slate-800/80 mt-1 flex-1">
-              {recentOrders.length === 0 ? (
-                <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
-                  No orders recorded today yet.
+          {/* Recent Orders (5 cols) with smooth client-side pagination */}
+          <div className="lg:col-span-5 bg-white dark:bg-[#131b2e] rounded-xl p-5 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col justify-between">
+            <div>
+              <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Recent orders</h3>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums font-mono">
+                    ({allRecentOrders.length})
+                  </span>
                 </div>
-              ) : (
-                recentOrders.map((ord) => (
-                  <div key={ord.id} className="py-2.5 flex items-center justify-between gap-3 text-xs tabular-nums">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-2">
-                        <span className="font-semibold text-slate-900 dark:text-white">#{ord.orderId}</span>
-                        <span className="text-slate-500 dark:text-slate-400 truncate">{ord.channel}</span>
+                <div className="flex items-center gap-2">
+                  {allRecentOrders.length > RECENT_ORDERS_PER_PAGE && (
+                    <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums font-mono">
+                      Page {recentOrdersPage}/{recentOrdersTotalPages}
+                    </span>
+                  )}
+                  <Link
+                    href="/admin/orders"
+                    className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 font-medium"
+                  >
+                    <span>View all</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </Link>
+                </div>
+              </div>
+
+              <div className="divide-y divide-slate-100 dark:divide-slate-800/80 mt-1 flex-1">
+                {recentOrders.length === 0 ? (
+                  <div className="py-8 text-center text-xs text-slate-500 dark:text-slate-400">
+                    No orders recorded today yet.
+                  </div>
+                ) : (
+                  recentOrders.map((ord) => (
+                    <div key={ord.id} className="py-2.5 flex items-center justify-between gap-3 text-xs tabular-nums">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-semibold text-slate-900 dark:text-white">#{ord.orderId}</span>
+                          <span className="text-slate-500 dark:text-slate-400 truncate">{ord.channel}</span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span
+                          className={`text-[11px] px-1.5 py-0.5 rounded font-medium ${
+                            ord.status === 'Completed'
+                              ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
+                              : ord.status === 'Ready' || ord.status === 'Served'
+                              ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400'
+                              : 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400'
+                          }`}
+                        >
+                          {ord.status}
+                        </span>
+                        <span className="font-semibold text-slate-900 dark:text-white">{formatInr(ord.amount)}</span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-3 shrink-0">
-                      <span
-                        className={`text-[11px] px-1.5 py-0.5 rounded font-medium ${
-                          ord.status === 'Completed'
-                            ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-400'
-                            : ord.status === 'Ready' || ord.status === 'Served'
-                            ? 'bg-blue-50 text-blue-700 dark:bg-blue-950/40 dark:text-blue-400'
-                            : 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400'
-                        }`}
-                      >
-                        {ord.status}
-                      </span>
-                      <span className="font-semibold text-slate-900 dark:text-white">{formatInr(ord.amount)}</span>
-                    </div>
-                  </div>
-                ))
-              )}
+                  ))
+                )}
+              </div>
             </div>
+
+            {/* Pagination Controls */}
+            {allRecentOrders.length > RECENT_ORDERS_PER_PAGE && (
+              <div className="pt-3 mt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2 text-xs">
+                <span className="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">
+                  Showing {(recentOrdersPage - 1) * RECENT_ORDERS_PER_PAGE + 1}–
+                  {Math.min(recentOrdersPage * RECENT_ORDERS_PER_PAGE, allRecentOrders.length)} of {allRecentOrders.length}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setRecentOrdersPage(p => Math.max(1, p - 1))}
+                    disabled={recentOrdersPage <= 1}
+                    className="inline-flex items-center justify-center h-7 px-2.5 rounded-md text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer shadow-2xs"
+                  >
+                    Prev
+                  </button>
+                  <span className="px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:text-slate-300 tabular-nums font-mono">
+                    {recentOrdersPage}/{recentOrdersTotalPages}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setRecentOrdersPage(p => Math.min(recentOrdersTotalPages, p + 1))}
+                    disabled={recentOrdersPage >= recentOrdersTotalPages}
+                    className="inline-flex items-center justify-center h-7 px-2.5 rounded-md text-xs font-medium border border-slate-200 dark:border-slate-700 bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-40 disabled:pointer-events-none transition-colors cursor-pointer shadow-2xs"
+                  >
+                    Next
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </section>
 
