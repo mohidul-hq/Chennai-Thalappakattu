@@ -152,6 +152,11 @@ export class EscPosGenerator {
     if (kot.tokenNumber) {
       const cleanTk = String(kot.tokenNumber).startsWith('#') ? kot.tokenNumber : `#${kot.tokenNumber}`;
       this.line(`TOKEN: ${cleanTk}`);
+      if (kot.tableNumber && kot.tableNumber.toLowerCase().includes('table')) {
+        this.doubleHeight(false).bold(true);
+        this.line(`*** ${kot.tableNumber.toUpperCase()} ***`);
+        this.doubleHeight(true).bold(true);
+      }
     } else {
       this.line(`TABLE: ${kot.tableNumber}`);
     }

@@ -1932,6 +1932,10 @@ export async function placeOrderCore(
         // Must match exact same table (normalized, e.g. "4" === "Table 4")
         if (normalizeTable(o.tableNumber) !== incomingNormTable) return false;
 
+        // Senior Dev Architecture: Never merge Takeaway parcel orders with Dine-In table orders
+        const isExistingTakeaway = String(o.orderType || o.tableNumber || '').toLowerCase().includes('takeaway');
+        if (isExistingTakeaway !== isTakeawayOrder) return false;
+
         // Must be placed within the 1-hour active dining window
         const orderStartTime = Number(o.createdAt) || Number(o.updatedAt) || timestamp;
         const isWithinOneHour = (timestamp - orderStartTime) <= ONE_HOUR_MS && (timestamp - orderStartTime) >= 0;
@@ -2176,9 +2180,21 @@ export async function placeOrderCore(
       assignedTokenNumber = await allocateTakeawayToken(orderData.tokenNumber);
     }
 
+    // Senior Dev Architecture: Check if takeaway parcel order is linked to a dining table
+    const rawLinkedTable = String(orderData.linkedTable || orderData.dineInTable || '').trim();
+    let resolvedLinkedTable = rawLinkedTable ? normalizeTable(rawLinkedTable) : undefined;
+    if (!resolvedLinkedTable && isTakeawayOrder && cleanTable && !cleanTable.toLowerCase().includes('takeaway')) {
+      const candidateTable = normalizeTable(cleanTable);
+      if (candidateTable && candidateTable !== 'takeaway') {
+        resolvedLinkedTable = candidateTable;
+      }
+    }
+
     const resolvedOrderType: 'Takeaway' | 'Dine-In' = isTakeawayOrder ? 'Takeaway' : (orderData.orderType || 'Dine-In');
     const resolvedTableNumber = isTakeawayOrder
-      ? (assignedTokenNumber ? `Takeaway ${assignedTokenNumber}` : 'Takeaway')
+      ? (resolvedLinkedTable
+          ? `Table ${resolvedLinkedTable} (Parcel #${assignedTokenNumber || 'Takeaway'})`
+          : (assignedTokenNumber ? `Takeaway ${assignedTokenNumber}` : 'Takeaway'))
       : cleanTable;
 
     const newOrder = {
@@ -2188,6 +2204,7 @@ export async function placeOrderCore(
       isCustomerOrder: !isPosOrder,
       invoiceNo: assignedInvoice,
       tokenNumber: assignedTokenNumber,
+      linkedTable: resolvedLinkedTable,
       isSettled: isCompletedSale,
       settledAt: isCompletedSale ? timestamp : undefined,
       paymentMode: isCompletedSale && orderData.paymentMode ? String(orderData.paymentMode).trim() : 'Pending',

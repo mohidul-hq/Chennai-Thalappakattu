@@ -316,7 +316,23 @@ export default function AdminDashboardClient({
         s === 'paid' ||
         String(o?.paymentStatus || '').toLowerCase() === 'paid';
       if (!isCancelledOrder(o) && !isSettled) {
-        if (isTakeawayOrder(o)) return;
+        // Senior Dev Architecture: Check if takeaway parcel is linked to a dining table
+        const linkedT = o?.linkedTable ? normalizeTableNumber(o?.linkedTable) : null;
+        const rawTable = String(o?.tableNumber || '');
+        const matchTableParcel = rawTable.match(/table\s*(\d+|[a-zA-Z0-9]+)\s*\(parcel/i);
+        const extractedTable = matchTableParcel ? normalizeTableNumber(matchTableParcel[1]) : null;
+        const targetTable = linkedT || extractedTable;
+
+        if (isTakeawayOrder(o)) {
+          // If takeaway parcel is linked to a table (e.g. Table 4), group it under Table 4!
+          if (targetTable && !targetTable.includes('takeaway')) {
+            const list = map.get(targetTable) || [];
+            list.push(o);
+            map.set(targetTable, list);
+          }
+          return;
+        }
+
         const t = normalizeTableNumber(o?.tableNumber);
         if (t && !t.includes('takeaway')) {
           const list = map.get(t) || [];
@@ -1572,7 +1588,8 @@ export default function AdminDashboardClient({
               <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-thin">
                 {selectedTableOrders.map((ord, idx) => {
                   const isThisSelected = currentSelectedOrder?.id === ord.id;
-                  const guestName = ord.customerName || `Guest ${idx + 1}`;
+                  const isTakeaway = isTakeawayOrder(ord);
+                  const guestName = ord.customerName || (isTakeaway ? `Parcel #${ord.tokenNumber || idx + 1}` : `Guest ${idx + 1}`);
                   const isQr = isQrCustomerOrder(ord);
                   const orderAmt = Number(ord.totalAmount || ord.finalAmount || 0);
                   const itemCount = (ord.items || []).reduce((s: number, it: any) => s + (Number(it.quantity) || 1), 0);
@@ -1588,14 +1605,20 @@ export default function AdminDashboardClient({
                           : 'bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 font-medium'
                       }`}
                     >
-                      <User className={`w-3.5 h-3.5 shrink-0 ${isThisSelected ? 'text-white dark:text-slate-900' : 'text-slate-400'}`} />
+                      {isTakeaway ? (
+                        <ShoppingBag className={`w-3.5 h-3.5 shrink-0 ${isThisSelected ? 'text-amber-300 dark:text-amber-600' : 'text-amber-500'}`} />
+                      ) : (
+                        <User className={`w-3.5 h-3.5 shrink-0 ${isThisSelected ? 'text-white dark:text-slate-900' : 'text-slate-400'}`} />
+                      )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate max-w-[130px]">{guestName}</span>
                           <span className={`text-[10px] px-1 py-0.2 rounded font-mono ${
-                            isThisSelected ? 'bg-white/20 dark:bg-slate-900/20 text-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400'
+                            isTakeaway
+                              ? (isThisSelected ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-bold')
+                              : (isThisSelected ? 'bg-white/20 dark:bg-slate-900/20 text-white dark:text-slate-900' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400')
                           }`}>
-                            {isQr ? 'QR' : 'Dine-in'}
+                            {isTakeaway ? `Parcel #${ord.tokenNumber || 'Takeaway'}` : (isQr ? 'QR' : 'Dine-in')}
                           </span>
                         </div>
                         <p className={`text-[10px] tabular-nums mt-0.5 ${isThisSelected ? 'text-slate-200 dark:text-slate-700' : 'text-slate-400'}`}>

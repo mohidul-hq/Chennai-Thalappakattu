@@ -146,6 +146,11 @@ export class ReceiptRenderer {
           <div style="font-size: ${is58mm ? '13px' : '15px'}; font-weight: 800; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
             ${kot.tokenNumber ? `TOKEN ${String(kot.tokenNumber).startsWith('#') ? escapeHtml(String(kot.tokenNumber)) : `#${escapeHtml(String(kot.tokenNumber))}`}` : (kot.tableNumber && kot.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(kot.tableNumber).toUpperCase() : 'TAKEAWAY')}
           </div>
+          ${(kot.tableNumber && kot.tableNumber.toLowerCase().includes('table')) ? `
+          <div style="font-size: ${is58mm ? '9.5px' : '11px'}; font-weight: 900; background: #000000; color: #ffffff; padding: 1px 4px; border-radius: 2px; margin-top: 2px; letter-spacing: 0.5px;">
+            *** PARCEL FOR ${escapeHtml(kot.tableNumber).toUpperCase()} ***
+          </div>
+          ` : ''}
           ` : `
           <div style="font-size: ${is58mm ? '14px' : '16px'}; font-weight: 800; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
             TABLE ${escapeHtml(kot.tableNumber || '1')}

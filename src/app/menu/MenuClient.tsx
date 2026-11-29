@@ -334,6 +334,8 @@ export default function MenuClient({
   const [orderType, setOrderType] = useState<'Dine-In' | 'Takeaway'>(_isUrlTakeaway ? 'Takeaway' : 'Dine-In');
   const [tableNumber, setTableNumber] = useState(_urlTable);
   const [customerName, setCustomerName] = useState('');
+  const [packForTable, setPackForTable] = useState(Boolean(_urlTable && !_isUrlTakeaway));
+  const [tableForParcel, setTableForParcel] = useState(_urlTable && !_isUrlTakeaway ? _urlTable : '');
   const [nameError, setNameError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
   const isSubmittingRef = useRef(false);
@@ -658,15 +660,26 @@ export default function MenuClient({
     isSubmittingRef.current = true;
     setIsSubmitting(true);
     const deviceId = getOrCreateCustomerDeviceId();
-    const finalTable = isTakeawayOrder ? 'Takeaway' : (tableNumber.trim() || activeOrderData?.tableNumber || '').trim();
     const isCancelled = activeOrderData?.status === 'Cancelled';
-    const effectiveOrderId = isCancelled ? undefined : (activeOrderId || undefined);
+    // Senior Dev Architecture: Never pass existingOrderId of a Dine-In order to a Takeaway order!
+    // Takeaway parcels are dedicated tickets routed to the packaging line.
+    const effectiveOrderId = isTakeawayOrder ? undefined : (isCancelled ? undefined : (activeOrderId || undefined));
+
+    const linkedDineInTable = (isTakeawayOrder && packForTable && tableForParcel.trim())
+      ? tableForParcel.trim().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '')
+      : undefined;
+
+    const finalTable = isTakeawayOrder
+      ? (linkedDineInTable ? `Table ${linkedDineInTable} (Parcel)` : 'Takeaway')
+      : (tableNumber.trim() || activeOrderData?.tableNumber || '').trim();
+
     const packingCharge = (isTakeawayOrder && getCartTotal() > 500) ? Math.round((getCartTotal() * 0.05) * 100) / 100 : 0;
     const finalTotal = Math.round((getCartTotal() + packingCharge) * 100) / 100;
 
     const orderData = {
       orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
       tableNumber: finalTable,
+      linkedTable: linkedDineInTable,
       customerName: cleanCustomerName,
       existingOrderId: effectiveOrderId,
       activeOrderId: effectiveOrderId,
@@ -674,6 +687,7 @@ export default function MenuClient({
       items: cart,
       packingCharge,
       totalAmount: finalTotal,
+      notes: linkedDineInTable ? `Parcel to pack for Table ${linkedDineInTable}` : undefined,
     };
 
     try {
@@ -2210,15 +2224,50 @@ export default function MenuClient({
                   </button>
                 </div>
 
-                {/* Takeaway Parcel Charge Policy Notice */}
+                {/* Takeaway Parcel Charge Policy & Table-Link Notice */}
                 {orderType === 'Takeaway' && (
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs font-semibold mb-4">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400 shrink-0"></span>
-                    <span>
-                      {getCartTotal() <= 500
-                        ? 'Free parcel packing on orders ≤ ₹500 (5% applies above ₹500)'
-                        : 'Takeaway parcel packing: 5% applied on orders > ₹500'}
-                    </span>
+                  <div className="space-y-2 mb-4">
+                    <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-800 dark:text-emerald-300 text-xs font-semibold">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400 shrink-0"></span>
+                      <span>
+                        {getCartTotal() <= 500
+                          ? 'Free parcel packing on orders ≤ ₹500 (5% applies above ₹500)'
+                          : 'Takeaway parcel packing: 5% applied on orders > ₹500'}
+                      </span>
+                    </div>
+
+                    <div className="p-3 rounded-xl border border-border/80 bg-white dark:bg-[#141416] dish-card-shadow">
+                      <label className="flex items-center gap-2 cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={packForTable}
+                          onChange={(e) => {
+                            setPackForTable(e.target.checked);
+                            if (e.target.checked && !tableForParcel) {
+                              setTableForParcel(_urlTable && !_isUrlTakeaway ? _urlTable : (tableNumber !== 'Takeaway' ? tableNumber : ''));
+                            }
+                          }}
+                          className="w-4 h-4 rounded text-[#FF5722] accent-[#FF5722] cursor-pointer"
+                        />
+                        <span className="text-xs font-bold text-foreground">
+                          Dining in? Deliver parcel to my table
+                        </span>
+                      </label>
+                      {packForTable && (
+                        <div className="mt-2.5 pt-2 border-t border-border/60 flex items-center gap-2 animate-in fade-in">
+                          <label className="text-[11px] font-bold text-muted-foreground whitespace-nowrap">
+                            Table No:
+                          </label>
+                          <input
+                            type="text"
+                            value={tableForParcel}
+                            onChange={(e) => setTableForParcel(e.target.value)}
+                            placeholder="e.g. 4"
+                            className="flex-1 bg-[#f9fafb] dark:bg-[#09090b] border border-border rounded-lg px-2.5 py-1 text-xs font-bold text-foreground outline-none focus:border-[#FF5722]"
+                          />
+                        </div>
+                      )}
+                    </div>
                   </div>
                 )}
 
