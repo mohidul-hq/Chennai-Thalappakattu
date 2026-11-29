@@ -43,6 +43,7 @@ import { WaiterCombobox, WaiterComboboxHandle } from '@/components/pos/WaiterCom
 import PrinterSelectionModal from '@/components/pos/PrinterSelectionModal';
 import TableQrModal from '@/components/admin/TableQrModal';
 import TableSeatingModal from '@/components/admin/TableSeatingModal';
+import { quickLogout } from '@/lib/authClient';
 import MultiClientActionModal, { ActionModalType } from '@/components/admin/MultiClientActionModal';
 import CancelOrderModal from '@/components/admin/CancelOrderModal';
 
@@ -2960,6 +2961,13 @@ export default function POSClient({
         return;
       }
 
+      // Quick Cashier/Admin Logout (Alt+L)
+      if (e.altKey && (e.key === 'l' || e.key === 'L')) {
+        e.preventDefault();
+        quickLogout('user');
+        return;
+      }
+
       // 2. Focus Takeaway Token Number (Alt+N or F10)
       if ((e.altKey && (e.key === 'n' || e.key === 'N')) || e.key === 'F10') {
         e.preventDefault();
@@ -4682,15 +4690,26 @@ export default function POSClient({
             <span className="font-semibold">↵ ↵</span> KOT
           </button>
         </div>
-        <button
-          type="button"
-          onClick={() => setShowShortcutsModal(true)}
-          className="text-xs text-primary hover:underline font-bold shrink-0 flex items-center gap-1 cursor-pointer"
-          title="View all keyboard shortcuts (?)"
-        >
-          <span>All Keys</span>
-          <kbd className="px-1 py-0.2 rounded bg-muted border text-[9px] font-mono">?</kbd>
-        </button>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowShortcutsModal(true)}
+            className="text-xs text-primary hover:underline font-bold shrink-0 flex items-center gap-1 cursor-pointer"
+            title="View all keyboard shortcuts (?)"
+          >
+            <span>All Keys</span>
+            <kbd className="px-1 py-0.2 rounded bg-muted border text-[9px] font-mono">?</kbd>
+          </button>
+          <button
+            type="button"
+            onClick={() => quickLogout('user')}
+            className="px-2 py-0.5 rounded-md bg-red-500/10 hover:bg-red-600 hover:text-white text-red-600 dark:text-red-400 border border-red-500/20 font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer flex items-center gap-1"
+            title="Instant Cashier / Admin Logout (Alt+L)"
+          >
+            <span>Logout</span>
+            <kbd className="px-1 py-0.2 rounded bg-black/10 dark:bg-white/10 text-[9px]">Alt+L</kbd>
+          </button>
+        </div>
       </div>
 
       {/* Mobile Floating Quick-Cart Footer (Visible only on screens < lg when in Catalog mode with items in cart) */}

@@ -1,8 +1,9 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { loginAdmin, getSettings } from '@/app/actions';
+import { recordSessionLogin } from '@/lib/authClient';
 import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 import {
   WifiOff,
@@ -10,7 +11,9 @@ import {
   EyeOff,
   User,
   Lock,
-  ArrowRight
+  ArrowRight,
+  Clock,
+  CheckCircle2
 } from 'lucide-react';
 
 export default function LoginPage() {
@@ -19,9 +22,21 @@ export default function LoginPage() {
   const [passwordVisible, setPasswordVisible] = useState(false);
   const [restaurantName, setRestaurantName] = useState('Chennai Thalappakattu');
   const [error, setError] = useState('');
+  const [infoMessage, setInfoMessage] = useState('');
   const [loading, setLoading] = useState(false);
   const [isOffline, setIsOffline] = useState(false);
   const router = useRouter();
+  const searchParams = useSearchParams();
+
+  useEffect(() => {
+    const reason = searchParams.get('reason');
+    const loggedOut = searchParams.get('logged_out');
+    if (reason === 'expired') {
+      setInfoMessage('Your 8-hour shift session has expired. Please sign in again.');
+    } else if (loggedOut === 'true') {
+      setInfoMessage('You have been signed out successfully.');
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
@@ -61,7 +76,10 @@ export default function LoginPage() {
     try {
       const res = await loginAdmin(cleanUser, password);
       if (res.success) {
-        // Cache offline authorization footprint with password hash
+        // Record 8-hour session expiration
+        recordSessionLogin(res.expiresAt);
+
+        // Cache offline authorization footprint without storing sensitive raw token
         try {
           const enc = new TextEncoder();
           const hashBuffer = await crypto.subtle.digest(
@@ -75,7 +93,6 @@ export default function LoginPage() {
           localStorage.setItem('hotel_pos_offline_auth', JSON.stringify({
             user: cleanUser,
             passHash,
-            token: res.token,
             timestamp: Date.now()
           }));
         } catch {
@@ -112,7 +129,7 @@ export default function LoginPage() {
       }
 
       const parsed = JSON.parse(cached);
-      if (parsed?.user !== cleanUser || !parsed?.token || !parsed?.passHash) {
+      if (parsed?.user !== cleanUser || !parsed?.passHash) {
         setError('Invalid offline credentials for this device.');
         setLoading(false);
         return;
@@ -143,8 +160,7 @@ export default function LoginPage() {
         return;
       }
 
-      // Set offline authentication session cookie using valid cached token
-      document.cookie = `admin_session=${parsed.token}; path=/; max-age=28800; SameSite=Lax`;
+      recordSessionLogin();
       sessionStorage.setItem('hotel_pos_offline_active', 'true');
       window.location.href = '/admin/pos';
       return;
@@ -198,6 +214,14 @@ export default function LoginPage() {
           <div className="p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/40 flex items-center gap-2 text-xs text-amber-800 dark:text-amber-300">
             <WifiOff className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
             <span className="font-medium text-[11px]">Offline mode active</span>
+          </div>
+        )}
+
+        {/* Informative / Expiration / Sign Out Notice */}
+        {infoMessage && !error && (
+          <div className="p-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300 animate-in fade-in duration-150">
+            <Clock className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
+            <span className="font-medium text-[11px]">{infoMessage}</span>
           </div>
         )}
 

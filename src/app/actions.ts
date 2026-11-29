@@ -1186,7 +1186,7 @@ export async function loginAdmin(user: string, pass: string) {
       maxAge: 60 * 60 * 8, // 8-hour shift
       path: '/',
     });
-    return { success: true, token: sessionToken };
+    return { success: true, expiresAt: Date.now() + 8 * 60 * 60 * 1000 };
   }
 
   // Rate limiting for invalid attempts
@@ -1224,7 +1224,38 @@ export async function loginAdmin(user: string, pass: string) {
 }
 
 export async function logoutAdmin() {
-  (await cookies()).delete('admin_session');
+  const cookieStore = await cookies();
+  cookieStore.set('admin_session', '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 0,
+    expires: new Date(0),
+    path: '/',
+  });
+  cookieStore.delete('admin_session');
+  return { success: true };
+}
+
+export async function checkSessionStatus(): Promise<{ valid: boolean; remainingMs?: number }> {
+  try {
+    const cookieStore = await cookies();
+    const sessionToken = cookieStore.get('admin_session')?.value;
+    if (!sessionToken) {
+      return { valid: false };
+    }
+    const isValid = await verifySessionToken(sessionToken);
+    if (!isValid) {
+      return { valid: false };
+    }
+    const timestampStr = sessionToken.split('.')[0];
+    const timestamp = parseInt(timestampStr, 10);
+    const elapsed = Date.now() - timestamp;
+    const remainingMs = Math.max(0, 8 * 60 * 60 * 1000 - elapsed);
+    return { valid: true, remainingMs };
+  } catch {
+    return { valid: false };
+  }
 }
 
 // ==========================================
