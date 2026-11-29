@@ -2,45 +2,6 @@
 
 import { useState, useEffect, useMemo, useRef, useCallback, useDeferredValue } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
-import {
-  Search,
-  Plus,
-  Minus,
-  Trash2,
-  Printer,
-  Receipt,
-  CreditCard,
-  Banknote,
-  QrCode,
-  Percent,
-  UtensilsCrossed,
-  ChefHat,
-  ShoppingBag,
-  CheckCircle,
-  Zap,
-  Keyboard,
-  X,
-  Coins,
-  ChevronLeft,
-  ChevronRight,
-  Maximize2,
-  Copy,
-  Check,
-  Wifi,
-  WifiOff,
-  RefreshCw,
-  Users,
-  ArrowRightLeft,
-  Edit3,
-  Eye,
-  AlertTriangle,
-  Tag,
-  PlusCircle,
-  LayoutGrid,
-  User,
-  UserCheck,
-  Gift,
-} from 'lucide-react';
 import QRCode from 'qrcode';
 import {
   placeOrder,
@@ -3203,7 +3164,7 @@ export default function POSClient({
           {/* Offline / Online Network Indicator Pill */}
           {syncState.status === 'syncing' ? (
             <div className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-500/10 text-blue-700 dark:text-blue-300 border border-blue-500/20 text-xs font-medium">
-              <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin" />
+              <span className="inline-block animate-spin font-bold">↻</span>
               <span>Syncing...</span>
             </div>
           ) : syncState.status === 'offline' ? (
@@ -3212,7 +3173,7 @@ export default function POSClient({
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-200 border border-amber-500/30 text-xs font-semibold transition-all cursor-pointer active:scale-95"
               title="Working Offline. Click to test connection and sync pending orders."
             >
-              <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+              <span className="w-2 h-2 rounded-full bg-amber-500" />
               <span>Offline {syncState.pendingCount > 0 ? `(${syncState.pendingCount})` : ''}</span>
               <span className="text-[10px] underline ml-0.5 opacity-80">Sync</span>
             </button>
@@ -3222,7 +3183,7 @@ export default function POSClient({
               className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-blue-500/10 hover:bg-blue-500/20 text-blue-800 dark:text-blue-200 border border-blue-500/30 text-xs font-semibold transition-all cursor-pointer active:scale-95"
               title="Pending orders queued for sync. Click to sync now."
             >
-              <RefreshCw className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
+              <span className="inline-block animate-spin font-bold">↻</span>
               <span>{syncState.pendingCount} to Sync</span>
             </button>
           ) : (
@@ -3231,7 +3192,6 @@ export default function POSClient({
               title="Connected to server. Offline-first protection active."
             >
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-              <Wifi className="w-3 h-3 text-emerald-600" />
               <span>Online</span>
             </div>
           )}
@@ -3242,19 +3202,19 @@ export default function POSClient({
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground text-xs font-medium transition-all cursor-pointer"
             title="Select & configure thermal printer for this device"
           >
-            <Printer className="w-3.5 h-3.5 text-primary" />
-            <span className="max-w-[110px] truncate text-[11px]">
-              {currentDevicePrinter || 'Printer'}
+            <span className="text-muted-foreground text-[10px] font-semibold uppercase">Printer:</span>
+            <span className="max-w-[120px] truncate text-[11px] font-medium">
+              {currentDevicePrinter || 'Default'}
             </span>
           </button>
 
           {/* Shortcuts Button */}
           <button
             onClick={() => setShowShortcutsModal(true)}
-            className="hidden sm:flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-medium transition-colors cursor-pointer"
+            className="hidden sm:flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-medium transition-colors cursor-pointer"
             title="Keyboard Shortcuts (F1, F2, F6, F9, Alt+Q, Alt+K)"
           >
-            <Keyboard className="w-3.5 h-3.5" />
+            <span className="px-1 py-0.2 rounded bg-muted border border-border text-[10px] font-mono">?</span>
             <span>Shortcuts</span>
           </button>
         </div>
@@ -3273,7 +3233,7 @@ export default function POSClient({
                 : 'text-muted-foreground hover:text-foreground'
                 }`}
             >
-              <UtensilsCrossed className="w-3.5 h-3.5 text-primary" />
+              <span className={`w-1.5 h-1.5 rounded-full ${orderType === 'Dine-In' ? 'bg-primary' : 'bg-transparent'}`} />
               <span>Dine-In</span>
             </button>
             <button
@@ -3284,21 +3244,21 @@ export default function POSClient({
                 : 'text-muted-foreground hover:text-foreground'
                 }`}
             >
-              <ShoppingBag className="w-3.5 h-3.5 text-amber-600" />
+              <span className={`w-1.5 h-1.5 rounded-full ${orderType === 'Takeaway' ? 'bg-amber-500' : 'bg-transparent'}`} />
               <span>Takeaway</span>
             </button>
           </div>
 
-          {/* Horizontal Slim Table Selector Row (Matches Screen 3: T1 Available, T2 Available, T3 Occupied ₹1,270...) */}
+          {/* Horizontal Slim Table Selector Row */}
           {orderType === 'Dine-In' ? (
             <div className="flex items-center gap-1.5 flex-1 min-w-0 overflow-hidden">
               <button
                 type="button"
                 onClick={() => changeTableByDelta(-1)}
-                className="w-7 h-7 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border flex items-center justify-center transition-colors shrink-0"
+                className="w-7 h-7 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border flex items-center justify-center transition-colors shrink-0 font-bold"
                 title="Previous Table (←)"
               >
-                <ChevronLeft className="w-3.5 h-3.5" />
+                ‹
               </button>
 
               <div className="flex items-center gap-1.5 overflow-x-auto py-1 scrollbar-thin flex-1 min-w-0">
@@ -3334,10 +3294,10 @@ export default function POSClient({
               <button
                 type="button"
                 onClick={() => changeTableByDelta(1)}
-                className="w-7 h-7 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border flex items-center justify-center transition-colors shrink-0"
+                className="w-7 h-7 rounded-lg bg-card hover:bg-muted text-muted-foreground hover:text-foreground border border-border flex items-center justify-center transition-colors shrink-0 font-bold"
                 title="Next Table (→)"
               >
-                <ChevronRight className="w-3.5 h-3.5" />
+                ›
               </button>
 
               {/* Custom T# Input */}
@@ -3411,10 +3371,10 @@ export default function POSClient({
                 <button
                   type="button"
                   onClick={handleRegenerateToken}
-                  className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-primary transition-colors cursor-pointer"
+                  className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-primary transition-colors cursor-pointer font-bold"
                   title="Auto-generate / Refresh Next Token"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" />
+                  ↻
                 </button>
               </div>
 
@@ -3454,7 +3414,6 @@ export default function POSClient({
               }`}
             title="Open Floor Plan Manager (Alt+M)"
           >
-            <LayoutGrid className="w-3.5 h-3.5" />
             <span className={`w-2 h-2 rounded-full ${totalOccupiedTablesCount > 0 ? 'bg-red-600 animate-pulse' : 'bg-emerald-500'}`} />
             <span>
               {totalOccupiedTablesCount > 0
@@ -3465,7 +3424,7 @@ export default function POSClient({
         </div>
       </div>
 
-      {/* Table Clients & Separate Bills: Clean single-row management (Simplifies duplicate panels) */}
+      {/* Table Clients & Separate Bills: Clean single-row management */}
       {orderType === 'Dine-In' && (() => {
         const cleanSelectedTable = normalizeTableNumber(tableNumber);
         const ordersOnTable = activeOrdersByTable.get(cleanSelectedTable) || [];
@@ -3476,7 +3435,6 @@ export default function POSClient({
           <div className="flex items-center justify-between gap-2 flex-wrap bg-card border border-border rounded-xl p-2 shrink-0 shadow-2xs">
             <div className="flex items-center gap-2 flex-1 min-w-0">
               <span className="text-xs font-semibold text-muted-foreground flex items-center gap-1.5 shrink-0">
-                <Users className="w-3.5 h-3.5 text-primary" />
                 <span>
                   {ordersOnTable.length > 1 ? (
                     <>Table {tableNumber} Bills ({ordersOnTable.length}) · <strong className="text-foreground font-mono">₹{combinedTotal}</strong>:</>
@@ -3506,7 +3464,7 @@ export default function POSClient({
                         className="flex items-center gap-1.5 cursor-pointer text-left"
                         title={`Load ${clientLabel}'s order into cart`}
                       >
-                        {isLoaded && <Check className="w-3 h-3 text-primary-foreground shrink-0" />}
+                        {isLoaded && <span className="font-bold text-primary-foreground shrink-0">✓</span>}
                         <span>{clientLabel}</span>
                         <span className={`text-[11px] font-mono px-1 py-0.2 rounded ${isLoaded ? 'bg-primary-foreground/20 text-primary-foreground font-bold' : 'text-muted-foreground font-semibold'
                           }`}>
@@ -3524,11 +3482,11 @@ export default function POSClient({
                             title: `Rename Client (${clientLabel})`,
                           });
                         }}
-                        className={`p-0.5 rounded transition-colors cursor-pointer ${isLoaded ? 'text-primary-foreground/80 hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                        className={`p-0.5 rounded transition-colors cursor-pointer text-[11px] font-mono ${isLoaded ? 'text-primary-foreground/80 hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
                           }`}
                         title="Rename client"
                       >
-                        <Edit3 className="w-3 h-3" />
+                        ✎
                       </button>
 
                       <button
@@ -3541,11 +3499,11 @@ export default function POSClient({
                             title: `Transfer ${clientLabel} to Another Table`,
                           });
                         }}
-                        className={`p-0.5 rounded transition-colors cursor-pointer ${isLoaded ? 'text-primary-foreground/80 hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                        className={`p-0.5 rounded transition-colors cursor-pointer text-[11px] font-mono ${isLoaded ? 'text-primary-foreground/80 hover:text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
                           }`}
                         title="Transfer bill"
                       >
-                        <ArrowRightLeft className="w-3 h-3" />
+                        ⇄
                       </button>
 
                       <button
@@ -3554,11 +3512,11 @@ export default function POSClient({
                           e.stopPropagation();
                           setCancellingOrder(clientOrd);
                         }}
-                        className={`p-0.5 rounded transition-colors cursor-pointer ${isLoaded ? 'text-primary-foreground/80 hover:text-rose-200' : 'text-muted-foreground hover:text-rose-500'
+                        className={`p-0.5 rounded transition-colors cursor-pointer text-xs font-bold ${isLoaded ? 'text-primary-foreground/80 hover:text-rose-200' : 'text-rose-500 hover:text-rose-700'
                           }`}
                         title="Cancel order"
                       >
-                        <X className="w-3 h-3 text-rose-500" />
+                        ✕
                       </button>
                     </div>
                   );
@@ -3574,8 +3532,7 @@ export default function POSClient({
                 className="px-2.5 py-1 rounded-lg text-xs font-semibold border border-dashed border-border hover:border-primary text-foreground transition-all flex items-center gap-1.5 cursor-pointer hover:bg-muted"
                 title={`Seat another customer or add another bill to Table ${tableNumber} (Alt+A or F8)`}
               >
-                <Plus className="w-3.5 h-3.5 text-primary" />
-                <span>{ordersOnTable.length > 1 ? `Add Bill #${ordersOnTable.length + 1}` : 'Add Client'}</span>
+                <span>+ {ordersOnTable.length > 1 ? `Add Bill #${ordersOnTable.length + 1}` : 'Add Client'}</span>
                 <kbd className="px-1 py-0.2 rounded bg-muted/80 text-[9px] font-mono font-bold text-muted-foreground border border-border/50">Alt+A</kbd>
               </button>
 
@@ -3588,7 +3545,6 @@ export default function POSClient({
                     className="px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-800 hover:bg-slate-700 text-white transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50 shadow-2xs"
                     title="Merge all separate bills into 1 unified bill"
                   >
-                    <Zap className="w-3.5 h-3.5" />
                     <span>{isMergingTable ? 'Merging...' : '1-Click Merge'}</span>
                   </button>
 
@@ -3605,7 +3561,6 @@ export default function POSClient({
                     className="px-2.5 py-1 rounded-lg text-xs font-bold bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 transition-all flex items-center gap-1 cursor-pointer shadow-2xs"
                     title="Settle all separate bills on this table in one go"
                   >
-                    <Banknote className="w-3.5 h-3.5" />
                     <span>Settle All (₹{combinedTotal})</span>
                   </button>
                 </>
@@ -3653,7 +3608,6 @@ export default function POSClient({
             : 'text-muted-foreground hover:text-foreground'
             }`}
         >
-          <UtensilsCrossed className="w-4 h-4 text-[#c59b27]" />
           <span>Menu Catalog</span>
         </button>
         <button
@@ -3664,7 +3618,6 @@ export default function POSClient({
             : 'text-muted-foreground hover:text-foreground'
             }`}
         >
-          <ShoppingBag className="w-4 h-4 text-emerald-500" />
           <span>Cart & Settle</span>
           {cart.length > 0 && (
             <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-semibold tabular-nums bg-emerald-600 text-white shadow-2xs">
@@ -3682,7 +3635,6 @@ export default function POSClient({
           <div className="p-3 border-b border-border space-y-2.5 bg-muted/20 shrink-0">
             {/* Search Input matching Screen 3 */}
             <div className="relative">
-              <Search className="w-4 h-4 text-muted-foreground absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 ref={searchInputRef}
                 type="text"
@@ -3690,7 +3642,7 @@ export default function POSClient({
                 value={searchQuery}
                 onChange={e => updateSearchQuery(e.target.value)}
                 onKeyDown={handleSearchKeyDown}
-                className="w-full bg-background border border-border rounded-lg pl-10 pr-20 h-10 text-sm text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground shadow-2xs font-medium"
+                className="w-full bg-background border border-border rounded-lg pl-3.5 pr-20 h-10 text-sm text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground shadow-2xs font-medium"
               />
               <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
                 {searchQuery ? (
@@ -3705,10 +3657,10 @@ export default function POSClient({
                         setHighlightedIndex(0);
                         searchInputRef.current?.focus();
                       }}
-                      className="p-1 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                      className="w-5 h-5 flex items-center justify-center rounded-full hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer text-xs font-bold"
                       title="Clear search"
                     >
-                      <X className="w-3.5 h-3.5" />
+                      ✕
                     </button>
                   </>
                 ) : (
@@ -3738,7 +3690,7 @@ export default function POSClient({
             {typoCorrection && (
               <div className="flex items-center justify-between px-3 py-1 bg-amber-500/10 border border-amber-500/25 rounded-lg text-xs text-amber-800 dark:text-amber-300">
                 <span className="flex items-center gap-1.5">
-                  <Zap className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-600 dark:bg-amber-400 shrink-0" />
                   <span>
                     Matched <strong>&ldquo;{typoCorrection.corrected}&rdquo;</strong> for typo &ldquo;{typoCorrection.original}&rdquo;
                   </span>
@@ -3827,7 +3779,6 @@ export default function POSClient({
                 className="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all shrink-0 cursor-pointer bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-300 border border-amber-500/30 flex items-center gap-1.5 shadow-2xs active:scale-95"
                 title="Input custom / off-menu item with name & amount (F7 / Alt+C)"
               >
-                <PlusCircle className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 <span>+ Custom Item</span>
               </button>
             </div>
@@ -3837,9 +3788,6 @@ export default function POSClient({
           <div className="p-3 flex-1 min-h-0 overflow-y-auto">
             {filteredItems.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-12 px-4 text-center max-w-sm mx-auto">
-                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center mb-3 shadow-xs">
-                  <Search className="w-6 h-6" />
-                </div>
                 <p className="text-sm font-bold text-foreground">
                   {searchQuery ? `"${searchQuery}" not found in menu` : 'No menu items match filter'}
                 </p>
@@ -3853,8 +3801,7 @@ export default function POSClient({
                   onClick={() => handleOpenCustomItemModal(searchQuery)}
                   className="px-4 py-2 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs flex items-center gap-2 shadow-sm transition-all cursor-pointer active:scale-95"
                 >
-                  <Plus className="w-4 h-4" />
-                  <span>Input {searchQuery ? `"${searchQuery}"` : 'Item'} as Custom</span>
+                  <span>+ Input {searchQuery ? `"${searchQuery}"` : 'Item'} as Custom</span>
                 </button>
                 {searchQuery && (
                   <button
@@ -3972,10 +3919,10 @@ export default function POSClient({
                           >
                             <button
                               onClick={() => updateQuantity(item.id, -1)}
-                              className="w-5 h-5 rounded bg-card hover:bg-muted-foreground/15 text-foreground flex items-center justify-center transition-all cursor-pointer text-xs"
+                              className="w-5 h-5 rounded bg-card hover:bg-muted-foreground/15 text-foreground flex items-center justify-center font-bold transition-all cursor-pointer text-xs"
                               title="Decrease"
                             >
-                              <Minus className="w-2.5 h-2.5" />
+                              −
                             </button>
                             <span className="w-4 text-center text-[11px] font-mono font-bold text-foreground">
                               {cartItem.quantity}
@@ -3985,7 +3932,7 @@ export default function POSClient({
                               className="w-5 h-5 rounded bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center font-bold transition-all cursor-pointer text-xs"
                               title="Increase"
                             >
-                              <Plus className="w-2.5 h-2.5" />
+                              +
                             </button>
                           </div>
                         ) : (
@@ -3995,10 +3942,10 @@ export default function POSClient({
                               e.stopPropagation();
                               addToCart(item);
                             }}
-                            className="w-6 h-6 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center transition-all shadow-2xs cursor-pointer active:scale-95"
+                            className="w-6 h-6 rounded-md bg-primary hover:bg-primary/90 text-primary-foreground flex items-center justify-center font-bold transition-all shadow-2xs cursor-pointer active:scale-95 text-xs"
                             title={`Add ${item.name}`}
                           >
-                            <Plus className="w-3.5 h-3.5" />
+                            +
                           </button>
                         )}
                       </div>
@@ -4018,15 +3965,9 @@ export default function POSClient({
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-sm font-bold text-foreground flex items-center gap-1.5 shrink-0">
                   {orderType === 'Dine-In' ? (
-                    <>
-                      <UtensilsCrossed className="w-3.5 h-3.5 text-primary shrink-0" />
-                      <span>Table {tableNumber}</span>
-                    </>
+                    <span>Table {tableNumber}</span>
                   ) : (
-                    <>
-                      <ShoppingBag className="w-3.5 h-3.5 text-amber-600 shrink-0" />
-                      <span>Takeaway</span>
-                    </>
+                    <span>Takeaway</span>
                   )}
                 </h2>
 
@@ -4074,7 +4015,6 @@ export default function POSClient({
                   />
                 </div>
                 <div className="flex items-center gap-1.5 flex-1 min-w-0 bg-muted/30 border border-border/80 rounded-lg px-2 py-1 shadow-2xs">
-                  <User className="w-3.5 h-3.5 text-muted-foreground shrink-0" />
                   <input
                     type="text"
                     value={customerName}
@@ -4091,7 +4031,6 @@ export default function POSClient({
                 <div className="flex items-center gap-1.5 flex-wrap min-w-0">
                   {waiterName ? (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-blue-500/15 border border-blue-500/30 text-blue-700 dark:text-blue-300 font-bold">
-                      <UserCheck className="w-3 h-3 text-blue-600 dark:text-blue-400" />
                       <span>Waiter: {waiterName}</span>
                     </span>
                   ) : (
@@ -4151,7 +4090,6 @@ export default function POSClient({
                 className="text-xs text-primary font-bold px-2 py-1 rounded-md bg-primary/10 hover:bg-primary/20 transition-colors flex items-center gap-1 cursor-pointer"
                 title="Input custom off-menu item into bill (F7 / Alt+C)"
               >
-                <Plus className="w-3.5 h-3.5" />
                 <span>+ Custom</span>
               </button>
               {cart.length > 0 && (
@@ -4171,9 +4109,6 @@ export default function POSClient({
           <div className="p-3 flex-1 min-h-0 overflow-y-auto space-y-2">
             {cart.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-muted-foreground py-12">
-                <div className="w-12 h-12 rounded-xl bg-muted/60 flex items-center justify-center mb-2.5 text-muted-foreground/60">
-                  <ShoppingBag className="w-6 h-6" />
-                </div>
                 <p className="text-sm font-medium text-foreground">No items added</p>
                 <p className="text-xs text-muted-foreground mt-1 text-center">
                   Select menu items from the catalog or add a custom item
@@ -4243,7 +4178,7 @@ export default function POSClient({
                           className="w-7 h-7 rounded-md bg-card hover:bg-slate-200 dark:hover:bg-slate-700 hover:text-red-600 text-foreground flex items-center justify-center font-bold transition-colors shadow-xs"
                           title="Decrease"
                         >
-                          <Minus className="w-3.5 h-3.5" />
+                          −
                         </button>
                         <span className="w-7 text-center text-xs font-semibold text-foreground">
                           {item.quantity}
@@ -4253,7 +4188,7 @@ export default function POSClient({
                           className="w-7 h-7 rounded-md bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 flex items-center justify-center font-bold transition-colors shadow-xs"
                           title="Increase"
                         >
-                          <Plus className="w-3.5 h-3.5" />
+                          +
                         </button>
                       </div>
 
@@ -4269,10 +4204,10 @@ export default function POSClient({
                       {/* Delete Item Button */}
                       <button
                         onClick={() => removeFromCart(itemKey)}
-                        className="p-1.5 rounded-lg text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0"
+                        className="w-7 h-7 rounded-lg text-muted-foreground hover:text-red-600 hover:bg-red-50 dark:hover:bg-red-950/40 transition-colors shrink-0 flex items-center justify-center font-bold text-xs cursor-pointer"
                         title="Remove from cart"
                       >
-                        <Trash2 className="w-4 h-4" />
+                        ✕
                       </button>
                     </div>
                   </div>
@@ -4287,7 +4222,7 @@ export default function POSClient({
               return (
                 <div className="mx-2 my-1.5 p-2 bg-amber-500/10 border border-amber-500/30 rounded-lg flex items-center justify-between text-xs">
                   <div className="flex items-center gap-1.5 min-w-0">
-                    <Gift className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                    <span className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
                     <span className="font-semibold text-amber-800 dark:text-amber-300">
                       Opening Offer: {itemSummaries} FREE
                     </span>
@@ -4408,7 +4343,6 @@ export default function POSClient({
                   : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
-                <Banknote className="w-3 h-3" />
                 <span>Cash</span>
                 <span className="text-[9px] opacity-60 font-mono hidden sm:inline">[F1]</span>
               </button>
@@ -4420,7 +4354,6 @@ export default function POSClient({
                   : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
-                <QrCode className="w-3 h-3" />
                 <span>UPI</span>
                 <span className="text-[9px] opacity-60 font-mono hidden sm:inline">[F2]</span>
               </button>
@@ -4432,7 +4365,6 @@ export default function POSClient({
                   : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
-                <CreditCard className="w-3 h-3" />
                 <span>Card</span>
                 <span className="text-[9px] opacity-60 font-mono hidden sm:inline">[F5]</span>
               </button>
@@ -4451,7 +4383,6 @@ export default function POSClient({
                   : 'text-muted-foreground hover:text-foreground'
                   }`}
               >
-                <Percent className="w-3 h-3" />
                 <span>Split</span>
                 <span className="text-[9px] opacity-60 font-mono hidden sm:inline">[Alt+S]</span>
               </button>
@@ -4463,7 +4394,7 @@ export default function POSClient({
             <div className="px-3 py-1.5 border-t border-border bg-amber-500/5 space-y-1.5 shrink-0">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="font-semibold text-foreground flex items-center gap-1">
-                  <Percent className="w-3 h-3 text-amber-600" />
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-600 shrink-0" />
                   <span>Split Tender:</span>
                 </span>
                 <button
@@ -4523,7 +4454,7 @@ export default function POSClient({
             <div className="px-3 py-1 border-t border-border bg-muted/10 space-y-1 shrink-0">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="text-muted-foreground flex items-center gap-1">
-                  <Coins className="w-3 h-3 text-emerald-600" /> Tendered:
+                  Tendered:
                 </span>
                 <div className="flex items-center gap-1">
                   {cashSuggestions.map(note => (
@@ -4569,7 +4500,6 @@ export default function POSClient({
               className="w-full h-8.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs flex items-center justify-center gap-1.5 shadow-2xs cursor-pointer active:scale-[0.99] transition-all disabled:opacity-40 disabled:cursor-not-allowed"
               title={settlingOrderId ? "Settle bill and print customer invoice (Hold ↵ for 0.5s or F9)" : "Place order and print customer invoice (Hold ↵ for 0.5s or F9)"}
             >
-              <Receipt className="w-3.5 h-3.5" />
               <span>{settlingOrderId ? 'Settle bill' : 'Place & Settle'}</span>
               <span className="ml-1 px-1.5 py-0.2 bg-black/20 text-white text-[10px] rounded font-mono font-bold">Hold ↵</span>
             </button>
@@ -4582,7 +4512,6 @@ export default function POSClient({
                 className="h-7 px-2 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-[11px] flex items-center justify-center gap-1 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                 title={settlingOrderId ? "Send newly added items to kitchen KOT (↵ ↵ Double Enter or F6)" : "Save order and print kitchen KOT (↵ ↵ Double Enter or F6)"}
               >
-                <ChefHat className="w-3 h-3 text-amber-600" />
                 <span>{settlingOrderId ? 'Fire Add-on' : 'Fire KOT'}</span>
                 <span className="ml-0.5 px-1 py-0.2 bg-amber-500/15 text-amber-700 dark:text-amber-400 text-[9px] rounded font-mono font-bold">↵ ↵</span>
               </button>
@@ -4593,7 +4522,6 @@ export default function POSClient({
                 className="h-7 px-2 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-semibold text-[11px] flex items-center justify-center gap-1 transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
                 title="Settle in Cash and print KOT + Bill (Alt+Q)"
               >
-                <Zap className="w-3 h-3 text-emerald-600" />
                 <span>Quick Cash (Alt+Q)</span>
               </button>
             </div>
@@ -4604,7 +4532,6 @@ export default function POSClient({
       {/* Keyboard Quick Navigation HUD for Fast Zero-Mouse Operations */}
       <div className="bg-card/95 backdrop-blur-xs border border-border/80 rounded-xl px-3 py-1.5 shadow-xs flex items-center justify-between gap-2 overflow-x-auto scrollbar-none text-[11px] shrink-0">
         <div className="flex items-center gap-1.5 text-muted-foreground font-medium shrink-0">
-          <Keyboard className="w-3.5 h-3.5 text-primary" />
           <span className="font-semibold text-foreground">Hotkeys:</span>
         </div>
         <div className="flex items-center gap-1 overflow-x-auto scrollbar-none">
@@ -4745,8 +4672,8 @@ export default function POSClient({
             className="w-full bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-950 p-3 sm:p-3.5 rounded-2xl shadow-2xl flex items-center justify-between border border-white/15 dark:border-slate-800 active:scale-[0.98] transition-all cursor-pointer"
           >
             <div className="flex items-center gap-2.5">
-              <div className="p-2 rounded-xl bg-emerald-500 text-white shadow-xs">
-                <ShoppingBag className="w-4 h-4" />
+              <div className="p-2 rounded-xl bg-emerald-500 text-white shadow-xs font-bold text-xs">
+                Cart
               </div>
               <div className="text-left">
                 <span className="text-xs font-semibold block leading-tight">
@@ -4763,7 +4690,7 @@ export default function POSClient({
               </span>
               <span className="px-3 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold shadow-xs flex items-center gap-1">
                 <span>View Cart</span>
-                <ChevronRight className="w-3.5 h-3.5" />
+                <span className="font-bold">→</span>
               </span>
             </div>
           </button>
@@ -4773,7 +4700,7 @@ export default function POSClient({
       {/* Success Notification Toast */}
       {successToast && (
         <div className="fixed bottom-6 right-6 z-50 bg-emerald-600 text-white px-5 py-3 rounded-2xl shadow-xl flex items-center gap-2 text-sm font-bold animate-bounce">
-          <CheckCircle className="w-5 h-5" />
+          <span className="w-2.5 h-2.5 rounded-full bg-white shrink-0" />
           <span>{successToast}</span>
         </div>
       )}
@@ -4784,7 +4711,7 @@ export default function POSClient({
           <div className="bg-slate-900/95 text-white dark:bg-zinc-900/95 dark:text-zinc-100 px-5 py-3 rounded-2xl shadow-2xl border border-primary/50 flex items-center gap-3.5 backdrop-blur-md">
             <div className="relative w-8 h-8 flex items-center justify-center shrink-0">
               <div className="absolute inset-0 rounded-full border-3 border-primary/20 border-t-primary animate-spin" />
-              <Receipt className="w-4 h-4 text-primary" />
+              <span className="font-bold text-primary font-mono text-[10px]">BILL</span>
             </div>
             <div>
               <div className="text-xs font-bold flex items-center gap-2">
@@ -4810,13 +4737,7 @@ export default function POSClient({
                 : 'bg-slate-900/90 text-white border-slate-700/60 shadow-slate-900/20'
               }`}
           >
-            {enterActionToast.type === 'kot' ? (
-              <ChefHat className="w-4 h-4 text-amber-200" />
-            ) : enterActionToast.type === 'bill' ? (
-              <Receipt className="w-4 h-4 text-emerald-200" />
-            ) : (
-              <Zap className="w-4 h-4 text-primary" />
-            )}
+            <span className="w-2 h-2 rounded-full bg-current shrink-0" />
             <span>{enterActionToast.message}</span>
           </div>
         </div>
@@ -4827,15 +4748,14 @@ export default function POSClient({
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-card border border-border rounded-2xl max-w-sm w-full p-5 shadow-2xl space-y-4">
             <div className="flex items-center justify-between pb-2 border-b border-border">
-              <h3 className="font-bold text-sm flex items-center gap-2">
-                <Keyboard className="w-4 h-4 text-blue-600" />
+              <h3 className="font-bold text-sm text-foreground">
                 POS Zero-Mouse Speed Shortcuts
               </h3>
               <button
                 onClick={() => setShowShortcutsModal(false)}
-                className="p-1 rounded-md hover:bg-muted text-muted-foreground"
+                className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground font-bold text-xs cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                ✕
               </button>
             </div>
 
@@ -4916,9 +4836,6 @@ export default function POSClient({
             {/* Modal Header */}
             <div className="p-4 border-b border-border flex items-center justify-between bg-muted/40">
               <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0">
-                  <Plus className="w-5 h-5" />
-                </div>
                 <div>
                   <h3 className="font-bold text-base text-foreground leading-tight">
                     Add Custom Item
@@ -4931,9 +4848,9 @@ export default function POSClient({
               <button
                 type="button"
                 onClick={() => setIsCustomItemModalOpen(false)}
-                className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                className="w-7 h-7 flex items-center justify-center rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer font-bold text-xs"
               >
-                <X className="w-5 h-5" />
+                ✕
               </button>
             </div>
 
@@ -4941,7 +4858,7 @@ export default function POSClient({
             <form onSubmit={handleSaveCustomItem} className="p-4 space-y-4">
               {customItemError && (
                 <div className="px-3 py-2 rounded-lg bg-destructive/10 border border-destructive/20 text-xs font-semibold text-destructive flex items-center gap-2">
-                  <AlertTriangle className="w-4 h-4 shrink-0" />
+                  <span className="font-bold text-xs">!</span>
                   <span>{customItemError}</span>
                 </div>
               )}
@@ -5023,9 +4940,9 @@ export default function POSClient({
                     <button
                       type="button"
                       onClick={() => setCustomItemQuantity(Math.max(1, customItemQuantity - 1))}
-                      className="w-8 h-8 rounded-lg bg-card hover:bg-muted-foreground/15 text-foreground flex items-center justify-center font-bold transition-all cursor-pointer shadow-xs"
+                      className="w-8 h-8 rounded-lg bg-card hover:bg-muted-foreground/15 text-foreground flex items-center justify-center font-bold transition-all cursor-pointer shadow-xs text-sm"
                     >
-                      <Minus className="w-3.5 h-3.5" />
+                      −
                     </button>
                     <span className="flex-1 text-center font-semibold text-sm text-foreground">
                       {customItemQuantity}
@@ -5033,9 +4950,9 @@ export default function POSClient({
                     <button
                       type="button"
                       onClick={() => setCustomItemQuantity(customItemQuantity + 1)}
-                      className="w-8 h-8 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 flex items-center justify-center font-bold transition-all cursor-pointer shadow-xs"
+                      className="w-8 h-8 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 flex items-center justify-center font-bold transition-all cursor-pointer shadow-xs text-sm"
                     >
-                      <Plus className="w-3.5 h-3.5" />
+                      +
                     </button>
                   </div>
                 </div>
@@ -5128,7 +5045,6 @@ export default function POSClient({
                   disabled={isSavingCustomItem || !customItemName.trim() || customItemPrice === ''}
                   className="flex-[2] py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <Plus className="w-4 h-4" />
                   <span>{isSavingCustomItem ? 'Saving & Adding...' : 'Add to Order (↵ Enter)'}</span>
                 </button>
               </div>
