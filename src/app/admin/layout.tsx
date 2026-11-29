@@ -26,11 +26,13 @@ import {
   PanelLeft,
   Keyboard,
   FileSpreadsheet,
+  QrCode,
 } from 'lucide-react';
 import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
 import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 import { useEffect, useState, useCallback } from 'react';
 import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
+import TableQrModal from '@/components/admin/TableQrModal';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
 
 // Isolated leaf component for the live clock to prevent re-rendering the layout tree every second
@@ -83,6 +85,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [syncState, setSyncState] = useState<OfflineSyncState>(() => offlineSyncEngine.getState());
   const [isSyncingManual, setIsSyncingManual] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+  const [isTableQrModalOpen, setIsTableQrModalOpen] = useState(false);
 
   // Proactively prefetch all administrative routes on load for instantaneous navigation
   useEffect(() => {
@@ -179,6 +182,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
       // Escape always closes any open modals
       if (e.key === 'Escape') {
+        if (isTableQrModalOpen) {
+          setIsTableQrModalOpen(false);
+          e.preventDefault();
+          return;
+        }
         if (isShortcutsModalOpen) {
           setIsShortcutsModalOpen(false);
           e.preventDefault();
@@ -746,6 +754,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
             {/* Right: Controls & CTAs */}
             <div className="flex items-center gap-2.5">
+              {/* Table QRs Quick Trigger in Header */}
+              <button
+                type="button"
+                onClick={() => setIsTableQrModalOpen(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="Generate & Print Table QR Codes"
+              >
+                <QrCode className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                <span className="font-semibold">Table QRs</span>
+              </button>
+
               {/* Keyboard Shortcuts Trigger Button */}
               <button
                 onClick={() => setIsShortcutsModalOpen(true)}
@@ -959,6 +978,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </div>
           </div>
         </div>
+      )}
+
+      {/* Global Table QRs Generator Modal */}
+      {isTableQrModalOpen && (
+        <TableQrModal
+          isOpen={isTableQrModalOpen}
+          onClose={() => setIsTableQrModalOpen(false)}
+          restaurantName={restaurantName}
+        />
       )}
     </div>
   );

@@ -4,33 +4,10 @@ import { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
-  ClipboardList,
-  Utensils,
-  Zap,
-  Clock,
-  IndianRupee,
-  Flame,
-  Users,
-  Armchair,
   Search,
   X,
-  Printer,
-  RotateCcw,
-  CheckCircle2,
-  Wallet,
-  CreditCard,
-  Banknote,
-  QrCode,
-  ShoppingBag,
-  UtensilsCrossed,
-  Download,
   RefreshCw,
-  ChevronRight,
-  UserPlus,
-  User,
 } from 'lucide-react';
-import TableQrModal from '@/components/admin/TableQrModal';
-import TableSeatingModal from '@/components/admin/TableSeatingModal';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import {
   getOrders,
@@ -118,9 +95,6 @@ export default function AdminDashboardClient({
   });
 
   const [salesSummary, setSalesSummary] = useState<any>(initialSalesSummary || null);
-  const [isRefreshing, setIsRefreshing] = useState(false);
-  const [lastUpdatedTime, setLastUpdatedTime] = useState<string>('');
-  const [formattedDate, setFormattedDate] = useState<string>('');
   const [currentTime, setCurrentTime] = useState<number>(0);
 
   // Table Floor Matrix state
@@ -153,8 +127,6 @@ export default function AdminDashboardClient({
   }, []);
 
   // Modals state
-  const [isTableQrOpen, setIsTableQrOpen] = useState(false);
-  const [isTableSeatingOpen, setIsTableSeatingOpen] = useState(false);
   const [isSyncingReports, setIsSyncingReports] = useState(false);
 
   // Quick POS Order Modal (F2) state
@@ -197,17 +169,6 @@ export default function AdminDashboardClient({
     const updateTime = () => {
       const now = new Date();
       setCurrentTime(now.getTime());
-      setFormattedDate(
-        now.toLocaleDateString('en-GB', {
-          weekday: 'long',
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric',
-        })
-      );
-      setLastUpdatedTime(
-        now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
-      );
     };
     updateTime();
     const interval = setInterval(updateTime, 30000);
@@ -216,7 +177,6 @@ export default function AdminDashboardClient({
 
   // Live polling for real-time dashboard updates
   const fetchFreshData = useCallback(async (isManual = false) => {
-    if (isManual) setIsRefreshing(true);
     try {
       const [freshOrders, freshSummary] = await Promise.all([
         getOrders().catch(() => null),
@@ -228,17 +188,11 @@ export default function AdminDashboardClient({
       if (freshSummary) {
         setSalesSummary(freshSummary);
       }
-      const now = new Date();
-      setLastUpdatedTime(
-        now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true })
-      );
       if (isManual) {
         showDashboardToast('Dashboard data synchronized');
       }
     } catch (e) {
       console.warn('Dashboard live sync note:', e);
-    } finally {
-      if (isManual) setIsRefreshing(false);
     }
   }, [showDashboardToast]);
 
@@ -1029,27 +983,10 @@ export default function AdminDashboardClient({
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] dark:bg-[#0b0f19] text-slate-900 dark:text-slate-100 font-sans selection:bg-slate-900 selection:text-white pb-12">
-      {/* Modals */}
-      <TableQrModal
-        isOpen={isTableQrOpen}
-        onClose={() => setIsTableQrOpen(false)}
-        restaurantName={restaurantName}
-      />
-      <TableSeatingModal
-        isOpen={isTableSeatingOpen}
-        onClose={() => setIsTableSeatingOpen(false)}
-        liveOrders={orders}
-        tableCount={configuredTableCount}
-        settings={settings}
-        onSelectTableAndClient={() => {
-          router.push('/admin/pos');
-        }}
-      />
-
       {/* Toast Notification Container */}
       {dashboardToast && (
         <div className="fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-2.5 rounded-lg bg-slate-900 text-white text-xs font-medium shadow-xl border border-slate-800 animate-in fade-in slide-in-from-bottom-2">
-          <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span className="w-2 h-2 rounded-full bg-emerald-400 shrink-0" />
           <span>{dashboardToast}</span>
         </div>
       )}
@@ -1058,69 +995,6 @@ export default function AdminDashboardClient({
       {/* MAIN WORKSPACE                                                        */}
       {/* ===================================================================== */}
       <main className="max-w-[1600px] w-full mx-auto px-3.5 sm:px-6 lg:px-8 xl:px-10 py-4 sm:py-6 space-y-4 sm:space-y-6">
-        {/* Context Subheader */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-1">
-          <div>
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg sm:text-xl font-semibold tracking-tight text-slate-900 dark:text-white">
-                Operations overview
-              </h2>
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-400 border border-emerald-200/70 dark:border-emerald-800 shrink-0 select-none">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-600"></span>
-                Live sync
-              </span>
-            </div>
-            <p className="text-xs font-medium text-slate-500 dark:text-slate-400 mt-0.5">
-              {formattedDate ? formattedDate.split(',')[0] + ' service' : 'Today service'} · Main dining floor · Updated {lastUpdatedTime || 'just now'}
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 sm:gap-2.5">
-            <div className="hidden md:inline-flex items-center gap-1.5 text-xs font-medium text-slate-500 dark:text-slate-400 tabular-nums mr-1">
-              <Clock className="w-3.5 h-3.5 text-slate-400" />
-              <span>Shift active · Auto-reset at 2:00 AM</span>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => fetchFreshData(true)}
-              disabled={isRefreshing}
-              title="Refresh Data"
-              className="flex items-center justify-center h-8.5 w-8.5 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2e] text-slate-600 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer disabled:opacity-50 shadow-2xs"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-slate-900 dark:text-white' : ''}`} />
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsTableQrOpen(true)}
-              className="inline-flex items-center gap-1.5 h-8.5 px-3 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer shadow-2xs"
-            >
-              <QrCode className="w-3.5 h-3.5 text-slate-500" />
-              <span>Table QRs</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsTableSeatingOpen(true)}
-              className="inline-flex items-center gap-1.5 h-8.5 px-3 rounded-lg text-xs font-medium border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 hover:bg-slate-50 dark:hover:bg-slate-800 transition-colors cursor-pointer shadow-2xs"
-            >
-              <Users className="w-3.5 h-3.5 text-slate-500" />
-              <span>Floor Plan</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setIsPosModalOpen(true)}
-              className="inline-flex items-center gap-1.5 h-8.5 px-3.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 transition-all cursor-pointer shadow-xs ml-0.5"
-            >
-              <Zap className="w-3.5 h-3.5 fill-current" />
-              <span>Open POS</span>
-              <kbd className="px-1 text-[10px] bg-slate-800 dark:bg-slate-200 text-slate-200 dark:text-slate-800 rounded font-mono">F2</kbd>
-            </button>
-          </div>
-        </div>
-
         {/* =================================================================== */}
         {/* FOUR COMPACT KPI CARDS                                              */}
         {/* =================================================================== */}
@@ -1129,7 +1003,6 @@ export default function AdminDashboardClient({
           <div className="bg-white dark:bg-[#131b2e] rounded-xl p-3.5 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">Net sales today</span>
-              <IndianRupee className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
             </div>
             <div className="mt-2 sm:mt-2.5 flex items-baseline gap-1.5 sm:gap-2 flex-wrap">
               <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white tabular-nums">
@@ -1148,7 +1021,6 @@ export default function AdminDashboardClient({
           <div className="bg-white dark:bg-[#131b2e] rounded-xl p-3.5 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">Total orders</span>
-              <ClipboardList className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
             </div>
             <div className="mt-2 sm:mt-2.5 flex items-baseline gap-2">
               <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white tabular-nums">
@@ -1164,7 +1036,6 @@ export default function AdminDashboardClient({
           <div className="bg-white dark:bg-[#131b2e] rounded-xl p-3.5 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">Floor occupancy</span>
-              <Utensils className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
             </div>
             <div className="mt-2 sm:mt-2.5 flex items-baseline gap-1.5 sm:gap-2 flex-wrap">
               <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white tabular-nums">
@@ -1183,7 +1054,6 @@ export default function AdminDashboardClient({
           <div className="bg-white dark:bg-[#131b2e] rounded-xl p-3.5 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col justify-between">
             <div className="flex items-center justify-between">
               <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">Kitchen queue</span>
-              <Flame className="w-4 h-4 text-slate-400 dark:text-slate-500 shrink-0" />
             </div>
             <div className="mt-2 sm:mt-2.5 flex items-baseline gap-1.5 flex-wrap">
               <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white tabular-nums">
@@ -1383,19 +1253,10 @@ export default function AdminDashboardClient({
                             </span>
                           )}
                         </div>
-                        {isOcc ? (
-                          <div className="flex items-center gap-0.5 shrink-0">
-                            <Users className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400" />
-                            {isMultiGuest && (
-                              <span className="text-[10px] font-bold text-rose-700 dark:text-rose-300 tabular-nums">
-                                {ordersOnT.length}
-                              </span>
-                            )}
-                          </div>
-                        ) : isCln ? (
-                          <RotateCcw className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
-                        ) : (
-                          <Armchair className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                        {isOcc && isMultiGuest && (
+                          <span className="text-[10px] font-bold text-rose-700 dark:text-rose-300 tabular-nums">
+                            {ordersOnT.length}
+                          </span>
                         )}
                       </div>
                       <span className={`text-[10px] sm:text-[11px] font-medium ${subColor} tabular-nums mt-1.5 truncate`}>
@@ -1468,31 +1329,28 @@ export default function AdminDashboardClient({
                       type="button"
                       onClick={() => handlePrintBill(currentSelectedOrder, selectedCleanT, false)}
                       disabled={tableActionLoading === `print-${currentSelectedOrder?.id}`}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-8.5 px-3.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 transition-all cursor-pointer shadow-xs disabled:opacity-50"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center h-8.5 px-3.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 transition-all cursor-pointer shadow-xs disabled:opacity-50"
                       title={`Print bill for ${currentSelectedGuestName} and mark settled`}
                     >
-                      <Printer className={`w-3.5 h-3.5 ${tableActionLoading === `print-${currentSelectedOrder?.id}` ? 'animate-spin' : ''}`} />
-                      <span>Print Bill ({currentSelectedGuestName})</span>
+                      <span>{tableActionLoading === `print-${currentSelectedOrder?.id}` ? 'Printing...' : `Print Bill (${currentSelectedGuestName})`}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handlePrintBill(currentSelectedOrder, selectedCleanT, true)}
                       disabled={tableActionLoading?.startsWith('print-')}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-lg text-xs font-semibold bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 transition-all cursor-pointer shadow-xs disabled:opacity-50"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center h-8.5 px-3 rounded-lg text-xs font-semibold bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 transition-all cursor-pointer shadow-xs disabled:opacity-50"
                       title="Print combined bill, settle all guests together, and clear table"
                     >
-                      <CheckCircle2 className="w-3.5 h-3.5" />
                       <span>Settle All ({formatInr(selectedTableTotal)})</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => router.push(`/admin/pos?table=${selectedCleanT}&orderId=${currentSelectedOrder?.id}`)}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center h-8.5 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
                       title={`Open ${currentSelectedGuestName} order in POS`}
                     >
-                      <Zap className="w-3.5 h-3.5 fill-current" />
                       <span>Open in POS</span>
                     </button>
                   </>
@@ -1502,28 +1360,25 @@ export default function AdminDashboardClient({
                       type="button"
                       onClick={() => handlePrintBill(selectedPrimaryOrder, selectedCleanT, true)}
                       disabled={tableActionLoading === `print-${selectedPrimaryOrder?.id}`}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-8.5 px-3.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 transition-all cursor-pointer shadow-xs disabled:opacity-50"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center h-8.5 px-3.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 transition-all cursor-pointer shadow-xs disabled:opacity-50"
                     >
-                      <Printer className={`w-3.5 h-3.5 ${tableActionLoading === `print-${selectedPrimaryOrder?.id}` ? 'animate-spin' : ''}`} />
-                      <span>Print Bill</span>
+                      <span>{tableActionLoading === `print-${selectedPrimaryOrder?.id}` ? 'Printing...' : 'Print Bill'}</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => router.push(`/admin/pos?table=${selectedCleanT}&orderId=${selectedPrimaryOrder?.id}`)}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center h-8.5 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
                     >
-                      <Zap className="w-3.5 h-3.5 fill-current" />
                       <span>Open in POS</span>
                     </button>
 
                     <button
                       type="button"
                       onClick={() => handleAddGuestToTable(selectedCleanT)}
-                      className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
+                      className="flex-1 sm:flex-none inline-flex items-center justify-center h-8.5 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
                       title={`Seat another guest at Table T${selectedCleanT}`}
                     >
-                      <UserPlus className="w-3.5 h-3.5" />
                       <span>Add Guest</span>
                     </button>
                   </>
@@ -1532,9 +1387,8 @@ export default function AdminDashboardClient({
                 <button
                   type="button"
                   onClick={() => handleToggleCleaning(selectedCleanT)}
-                  className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 h-8.5 px-3.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-all cursor-pointer shadow-xs"
+                  className="w-full sm:w-auto inline-flex items-center justify-center h-8.5 px-3.5 rounded-lg text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white transition-all cursor-pointer shadow-xs"
                 >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
                   <span>Mark Clean &amp; Ready</span>
                 </button>
               ) : (
@@ -1542,18 +1396,16 @@ export default function AdminDashboardClient({
                   <button
                     type="button"
                     onClick={() => handleToggleCleaning(selectedCleanT)}
-                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-8.5 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131b2e] text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center h-8.5 px-3 rounded-lg text-xs font-medium bg-white dark:bg-[#131b2e] text-slate-600 dark:text-slate-300 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 transition-all cursor-pointer"
                   >
-                    <RotateCcw className="w-3.5 h-3.5 text-amber-500" />
                     <span>Mark Cleaning</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleSeatGuests(selectedCleanT)}
-                    className="flex-1 sm:flex-none inline-flex items-center justify-center gap-1.5 h-8.5 px-3.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 transition-all cursor-pointer shadow-xs"
+                    className="flex-1 sm:flex-none inline-flex items-center justify-center h-8.5 px-3.5 rounded-lg text-xs font-semibold bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 transition-all cursor-pointer shadow-xs"
                   >
-                    <UserPlus className="w-3.5 h-3.5" />
                     <span>Seat guests</span>
                   </button>
                 </>
@@ -1566,7 +1418,6 @@ export default function AdminDashboardClient({
             <div className="px-5 py-3 bg-slate-100/80 dark:bg-slate-900/80 border-t border-slate-200/80 dark:border-slate-800 space-y-2.5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <Users className="w-4 h-4 text-rose-600 dark:text-rose-400" />
                   <span className="text-xs font-bold text-slate-900 dark:text-white">
                     Guests Seated at Table T{selectedCleanT} ({selectedTableOrders.length} Bills)
                   </span>
@@ -1580,20 +1431,18 @@ export default function AdminDashboardClient({
                     type="button"
                     disabled={tableActionLoading === `merge-${selectedCleanT}`}
                     onClick={() => handleMergeTable(selectedCleanT)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-white transition-all cursor-pointer shadow-2xs disabled:opacity-50"
+                    className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold bg-slate-800 hover:bg-slate-700 text-white transition-all cursor-pointer shadow-2xs disabled:opacity-50"
                     title="Merge all separate guest bills on this table into 1 unified bill (same as POS 1-Click Merge)"
                   >
-                    <Zap className="w-3 h-3 text-amber-400 fill-current" />
                     <span>{tableActionLoading === `merge-${selectedCleanT}` ? 'Merging...' : '1-Click Merge'}</span>
                   </button>
 
                   <button
                     type="button"
                     onClick={() => handleAddGuestToTable(selectedCleanT)}
-                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 transition-all cursor-pointer shadow-2xs"
+                    className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-medium border border-dashed border-slate-300 dark:border-slate-700 bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 hover:border-slate-400 dark:hover:border-slate-600 transition-all cursor-pointer shadow-2xs"
                     title={`Seat another guest at Table T${selectedCleanT}`}
                   >
-                    <UserPlus className="w-3 h-3 text-slate-500" />
                     <span>Add Guest</span>
                   </button>
                 </div>
@@ -1620,11 +1469,6 @@ export default function AdminDashboardClient({
                           : 'bg-white dark:bg-[#131b2e] text-slate-700 dark:text-slate-300 border-slate-200 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 font-medium'
                       }`}
                     >
-                      {isTakeaway ? (
-                        <ShoppingBag className={`w-3.5 h-3.5 shrink-0 ${isThisSelected ? 'text-amber-300 dark:text-amber-600' : 'text-amber-500'}`} />
-                      ) : (
-                        <User className={`w-3.5 h-3.5 shrink-0 ${isThisSelected ? 'text-white dark:text-slate-900' : 'text-slate-400'}`} />
-                      )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
                           <span className="truncate max-w-[130px]">{guestName}</span>
@@ -1667,7 +1511,6 @@ export default function AdminDashboardClient({
             <div>
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Financial summary</h3>
-                <IndianRupee className="w-4 h-4 text-slate-400" />
               </div>
 
               <dl className="mt-3 space-y-2.5 text-xs tabular-nums">
@@ -1707,7 +1550,6 @@ export default function AdminDashboardClient({
             <div>
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Payment channels</h3>
-                <Wallet className="w-4 h-4 text-slate-400" />
               </div>
 
               {/* Proportional horizontal bar */}
@@ -1732,7 +1574,7 @@ export default function AdminDashboardClient({
               <div className="mt-4 space-y-2.5 text-xs tabular-nums">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <QrCode className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                    <span className="w-2 h-2 rounded-full bg-slate-900 dark:bg-emerald-400 shrink-0" />
                     <span className="font-medium text-slate-800 dark:text-slate-200">UPI / QR</span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -1743,7 +1585,7 @@ export default function AdminDashboardClient({
 
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <Banknote className="w-3.5 h-3.5 text-emerald-700 dark:text-emerald-400" />
+                    <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-blue-500 shrink-0" />
                     <span className="font-medium text-slate-800 dark:text-slate-200">Cash</span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -1754,7 +1596,7 @@ export default function AdminDashboardClient({
 
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <CreditCard className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
+                    <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
                     <span className="font-medium text-slate-800 dark:text-slate-200">Card</span>
                   </div>
                   <div className="flex items-center gap-1.5">
@@ -1775,16 +1617,12 @@ export default function AdminDashboardClient({
             <div>
               <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800/80">
                 <h3 className="text-sm font-semibold text-slate-900 dark:text-white">Service channels</h3>
-                <UtensilsCrossed className="w-4 h-4 text-slate-400" />
               </div>
 
               <div className="mt-3.5 space-y-2.5 text-xs tabular-nums">
                 {/* Dine-in (Admin / Cashier placed orders) */}
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <UtensilsCrossed className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                    <span className="font-medium text-slate-800 dark:text-slate-200">Dine-in</span>
-                  </div>
+                  <span className="font-medium text-slate-800 dark:text-slate-200">Dine-in</span>
                   <span className="font-semibold text-slate-900 dark:text-white">
                     {staffDineInCount} orders / {formatInr(staffDineInRevenue)}
                   </span>
@@ -1792,10 +1630,7 @@ export default function AdminDashboardClient({
 
                 {/* Takeaway */}
                 <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
-                    <ShoppingBag className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                    <span className="font-medium text-slate-800 dark:text-slate-200">Takeaway</span>
-                  </div>
+                  <span className="font-medium text-slate-800 dark:text-slate-200">Takeaway</span>
                   <span className="font-semibold text-slate-900 dark:text-white">
                     {takeawayCount} orders / {formatInr(takeawayRevenue)}
                   </span>
@@ -1803,10 +1638,7 @@ export default function AdminDashboardClient({
 
                 {/* QR table ordering (User placed orders from mobile QR scan) */}
                 <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <QrCode className="w-3.5 h-3.5 text-purple-600 dark:text-purple-400" />
-                    <span className="font-medium text-slate-800 dark:text-slate-200">QR table ordering</span>
-                  </div>
+                  <span className="font-medium text-slate-800 dark:text-slate-200">QR table ordering</span>
                   <span className="font-medium text-emerald-700 dark:text-emerald-400">
                     Enabled · {qrOrdersCount} orders today
                   </span>
@@ -1968,10 +1800,9 @@ export default function AdminDashboardClient({
                   )}
                   <Link
                     href="/admin/orders"
-                    className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 font-medium"
+                    className="text-xs text-slate-500 hover:text-slate-900 dark:hover:text-white font-medium"
                   >
                     <span>View all</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
                   </Link>
                 </div>
               </div>
@@ -2096,10 +1927,9 @@ export default function AdminDashboardClient({
                   <button
                     type="button"
                     onClick={() => router.push('/admin/reports?tab=zreport')}
-                    className="text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 cursor-pointer"
+                    className="text-xs font-medium text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white cursor-pointer"
                   >
                     <span>Z-Reports</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
@@ -2127,7 +1957,7 @@ export default function AdminDashboardClient({
                   className="flex items-center justify-between px-3.5 py-2.5 rounded-lg border border-slate-200/90 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50/70 dark:hover:bg-slate-800/50 text-left transition-colors cursor-pointer"
                 >
                   <span className="text-xs font-medium text-slate-800 dark:text-slate-200">6-Month Audit CSV</span>
-                  <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                  <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">CSV</span>
                 </a>
 
                 <a
@@ -2142,7 +1972,7 @@ export default function AdminDashboardClient({
                   className="flex items-center justify-between px-3.5 py-2.5 rounded-lg border border-slate-200/90 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50/70 dark:hover:bg-slate-800/50 text-left transition-colors cursor-pointer"
                 >
                   <span className="text-xs font-medium text-slate-800 dark:text-slate-200">6-Month Orders Log</span>
-                  <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                  <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">CSV</span>
                 </a>
 
                 <a
@@ -2157,7 +1987,7 @@ export default function AdminDashboardClient({
                   className="flex items-center justify-between px-3.5 py-2.5 rounded-lg border border-slate-200/90 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50/70 dark:hover:bg-slate-800/50 text-left transition-colors cursor-pointer"
                 >
                   <span className="text-xs font-medium text-slate-800 dark:text-slate-200">7-Day Shift Audit</span>
-                  <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                  <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">CSV</span>
                 </a>
 
                 <a
@@ -2172,7 +2002,7 @@ export default function AdminDashboardClient({
                   className="flex items-center justify-between px-3.5 py-2.5 rounded-lg border border-slate-200/90 dark:border-slate-700 hover:border-slate-300 dark:hover:border-slate-600 hover:bg-slate-50/70 dark:hover:bg-slate-800/50 text-left transition-colors cursor-pointer"
                 >
                   <span className="text-xs font-medium text-slate-800 dark:text-slate-200">Today's Z-Report</span>
-                  <Download className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                  <span className="text-[10px] font-mono font-semibold px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">CSV</span>
                 </a>
               </div>
             </div>
@@ -2306,10 +2136,9 @@ export default function AdminDashboardClient({
                   setIsPosModalOpen(false);
                   router.push(posTarget === 'takeaway' ? '/admin/pos' : `/admin/pos?table=${posTarget}`);
                 }}
-                className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white flex items-center gap-1 cursor-pointer"
+                className="text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white cursor-pointer"
               >
                 <span>Full POS terminal</span>
-                <ChevronRight className="w-3.5 h-3.5" />
               </button>
 
               <div className="flex items-center gap-2">
