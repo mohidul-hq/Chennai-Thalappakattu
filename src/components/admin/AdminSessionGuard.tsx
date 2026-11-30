@@ -12,10 +12,11 @@ import { quickLogout, isSessionExpired, getSessionRemainingMs, recordSessionLogi
  * 3. Immediately trigger quickLogout('expired') when expiration threshold is reached
  */
 export default function AdminSessionGuard() {
-  const lastServerCheckRef = useRef<number>(Date.now());
+  const lastServerCheckRef = useRef<number>(0);
   const hasWarnedRef = useRef<boolean>(false);
 
   useEffect(() => {
+    lastServerCheckRef.current = Date.now();
     // 1. Initial health-check: ensure session timestamp exists
     if (!localStorage.getItem('flowpos_session_expires_at')) {
       checkSessionStatus().then((status) => {
