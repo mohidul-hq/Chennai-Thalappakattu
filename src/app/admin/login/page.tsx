@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { loginAdmin, getSettings } from '@/app/actions';
 import { recordSessionLogin } from '@/lib/authClient';
@@ -16,7 +16,7 @@ import {
   CheckCircle2
 } from 'lucide-react';
 
-export default function LoginPage() {
+function LoginForm() {
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [passwordVisible, setPasswordVisible] = useState(false);
@@ -46,7 +46,7 @@ export default function LoginPage() {
       if (settings?.restaurantName?.trim()) {
         setRestaurantName(settings.restaurantName.trim());
       }
-    }).catch(() => {});
+    }).catch(() => { });
 
     const updateOnlineStatus = () => {
       setIsOffline(typeof navigator !== 'undefined' ? !navigator.onLine : false);
@@ -296,3 +296,13 @@ export default function LoginPage() {
     </div>
   );
 }
+
+export default function LoginPage() {
+  return (
+    <Suspense fallback={<div className="h-screen w-full bg-slate-950 flex items-center justify-center text-slate-400">Loading...</div>}>
+      <LoginForm />
+    </Suspense>
+  );
+}
+
+// and only for the redeportment
