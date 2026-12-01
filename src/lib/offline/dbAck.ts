@@ -1,4 +1,6 @@
 /**
+ * 
+ * update
  * Pure client-side database acknowledgment and timeout helpers.
  * Safe for both public customer routes and authenticated admin routes (no side effects).
  */
