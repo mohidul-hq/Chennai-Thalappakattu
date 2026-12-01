@@ -1,9 +1,17 @@
 import { NetworkStatus, SyncResult } from './types';
 import { OfflineStorage } from './offlineStorage';
-import { syncOfflineOrders, syncOfflineStatusUpdates } from '@/app/actions';
+import { withDbTimeout, assertDbPersisted } from './dbAck';
+import {
+  syncOfflineOrders,
+  syncOfflineStatusUpdates,
+  syncOfflineMutations,
+} from '@/app/actions';
+
+export { withDbTimeout, assertDbPersisted };
 
 export interface OfflineSyncState {
   status: NetworkStatus;
+  dbConnected: boolean;
   pendingCount: number;
   lastSyncTime: number | null;
   lastError: string | null;
@@ -13,12 +21,14 @@ type SyncListener = (state: OfflineSyncState) => void;
 
 class OfflineSyncEngine {
   private status: NetworkStatus = 'online';
+  private dbConnected = true;
   private pendingCount = 0;
   private lastSyncTime: number | null = null;
   private lastError: string | null = null;
   private listeners: Set<SyncListener> = new Set();
   private isSyncing = false;
   private heartbeatTimer: any = null;
+  private recoveryTimer: any = null;
   private channel: BroadcastChannel | null = null;
   private consecutiveFailures = 0;
   private autoSyncDebounceTimer: any = null;
@@ -36,7 +46,7 @@ class OfflineSyncEngine {
           this.channel.onmessage = (event) => {
             if (event.data?.type === 'QUEUE_CHANGED') {
               this.refreshPendingCount().then((count) => {
-                if (count > 0 && this.status === 'online' && !this.isSyncing) {
+                if (count > 0 && this.status === 'online' && this.dbConnected && !this.isSyncing) {
                   this.scheduleAutoSync();
                 }
               });
@@ -63,40 +73,58 @@ class OfflineSyncEngine {
       this.consecutiveFailures = 0;
       this.status = 'online';
       this.notify();
-      this.scheduleAutoSync();
+      this.checkHeartbeat(true).then((ok) => {
+        if (ok && this.dbConnected) {
+          this.scheduleAutoSync(300);
+        }
+      });
     });
 
     window.addEventListener('offline', () => {
       this.consecutiveFailures = Math.max(this.consecutiveFailures, 2);
       this.status = 'offline';
+      this.dbConnected = false;
       this.notify();
     });
 
-    // Heartbeat check every 25 seconds
+    // Heartbeat check every 25 seconds (or faster 10s recovery timer when DB down / pending queue > 0)
     this.heartbeatTimer = setInterval(() => {
       this.checkHeartbeat();
     }, 25000);
+
+    this.recoveryTimer = setInterval(() => {
+      if ((this.pendingCount > 0 || !this.dbConnected) && navigator.onLine && !this.isSyncing) {
+        this.checkHeartbeat(false);
+      }
+    }, 10000);
   }
 
   /**
-   * Resilient connection probe to verify actual server reachability.
-   * Eliminates false-positive 'offline' drops when internet is connected.
+   * Explicitly marks database state as degraded/disconnected when a server write fails.
+   */
+  reportDbFailure(reason?: string) {
+    this.dbConnected = false;
+    this.lastError = reason || 'Database temporarily unreachable. Transactions queued locally.';
+    this.notify();
+  }
+
+  /**
+   * Resilient connection & database health probe to verify both network and DB reachability.
    */
   async checkHeartbeat(force = false): Promise<boolean> {
     if (typeof window === 'undefined') return false;
 
-    // 1. Hardware/OS level offline: if navigator.onLine is false, definitely offline.
     if (!navigator.onLine) {
       this.consecutiveFailures = Math.max(this.consecutiveFailures, 2);
+      this.dbConnected = false;
       if (this.status !== 'offline') {
         this.status = 'offline';
-        this.notify();
       }
+      this.notify();
       return false;
     }
 
-    // Helper probe using lightweight /api/ping
-    const probe = async (timeoutMs: number): Promise<boolean> => {
+    const probe = async (timeoutMs: number): Promise<{ networkOk: boolean; dbOk: boolean }> => {
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
@@ -108,56 +136,75 @@ class OfflineSyncEngine {
         });
 
         clearTimeout(timeoutId);
-        return res.ok || (res.status >= 200 && res.status < 400);
+        if (!res.ok && res.status >= 400) {
+          return { networkOk: false, dbOk: false };
+        }
+        try {
+          const data = await res.json();
+          return {
+            networkOk: true,
+            dbOk: data?.dbConnected !== false,
+          };
+        } catch {
+          return { networkOk: true, dbOk: true };
+        }
       } catch {
-        return false;
+        return { networkOk: false, dbOk: false };
       }
     };
 
-    // First probe attempt with 5000ms timeout
-    let isReachable = await probe(5000);
+    let result = await probe(5000);
 
-    // If first probe failed, BUT navigator.onLine is true, retry once before jumping to conclusions!
-    // Transient network lag, WiFi packet drops, or dev server compiles shouldn't falsely trip offline!
-    if (!isReachable && navigator.onLine) {
+    if (!result.networkOk && navigator.onLine) {
       await new Promise((r) => setTimeout(r, 1000));
-      isReachable = await probe(6000);
+      result = await probe(6000);
     }
 
     const prevStatus = this.status;
+    const prevDb = this.dbConnected;
 
-    if (isReachable) {
+    if (result.networkOk) {
       this.consecutiveFailures = 0;
       this.status = 'online';
-      if (prevStatus !== 'online') {
+      this.dbConnected = result.dbOk;
+
+      if (result.dbOk) {
+        if (!prevDb || prevStatus !== 'online') {
+          this.lastError = null;
+          this.notify();
+          if (this.pendingCount > 0 && !this.isSyncing) {
+            this.scheduleAutoSync(250);
+          }
+        } else if (this.pendingCount > 0 && !this.isSyncing) {
+          this.scheduleAutoSync();
+        }
+      } else {
+        this.lastError = 'Database temporarily unreachable. Transactions are safely queued locally.';
         this.notify();
-        this.scheduleAutoSync();
-      } else if (this.pendingCount > 0 && !this.isSyncing) {
-        this.scheduleAutoSync();
       }
       return true;
     } else {
       this.consecutiveFailures += 1;
-      // Only switch status to offline after 2 consecutive failed heartbeat cycles (or if forced)
-      // to eliminate flickering during minor internet spikes!
+      this.dbConnected = false;
       if (this.consecutiveFailures >= 2 || force) {
-        if (this.status !== 'offline') {
-          this.status = 'offline';
-          this.notify();
-        }
+        this.status = 'offline';
       }
+      this.notify();
       return false;
     }
   }
 
   /**
-   * Recalculate total unsynced items across orders and status mutations.
+   * Recalculate total unsynced items across orders, status mutations, and state mutations.
    */
   async refreshPendingCount(): Promise<number> {
     try {
-      const orders = await OfflineStorage.getOfflineOrdersQueue();
-      const statusUpdates = await OfflineStorage.getOfflineStatusQueue();
-      this.pendingCount = orders.length + statusUpdates.length;
+      const [orders, statusUpdates, mutations] = await Promise.all([
+        OfflineStorage.getOfflineOrdersQueue(),
+        OfflineStorage.getOfflineStatusQueue(),
+        OfflineStorage.getOfflineMutationsQueue(),
+      ]);
+      this.pendingCount = orders.length + statusUpdates.length + mutations.length;
       this.notify();
       return this.pendingCount;
     } catch {
@@ -166,25 +213,25 @@ class OfflineSyncEngine {
   }
 
   /**
-   * Schedules a debounced auto-sync attempt when back online.
+   * Schedules a debounced auto-sync attempt when back online and DB is connected.
    */
   private scheduleAutoSync(delayMs = 600) {
     if (this.autoSyncDebounceTimer) {
       clearTimeout(this.autoSyncDebounceTimer);
     }
     this.autoSyncDebounceTimer = setTimeout(() => {
-      if (this.status === 'online' && !this.isSyncing) {
+      if (this.status === 'online' && this.dbConnected && !this.isSyncing) {
         this.triggerSync();
       }
     }, delayMs);
   }
 
   /**
-   * Broadcast queue change to other open browser tabs and trigger auto-sync if online.
+   * Broadcast queue change to other open browser tabs and trigger auto-sync if DB is healthy.
    */
   broadcastQueueChange() {
     this.refreshPendingCount().then((count) => {
-      if (count > 0 && this.status === 'online' && !this.isSyncing) {
+      if (count > 0 && this.status === 'online' && this.dbConnected && !this.isSyncing) {
         this.scheduleAutoSync();
       }
     });
@@ -197,18 +244,46 @@ class OfflineSyncEngine {
   }
 
   /**
-   * Trigger the FIFO auto-sync reconciliation workflow.
+   * Trigger FIFO auto-sync reconciliation workflow.
+   * Only removes items from IndexedDB after explicit server dbPersisted confirmation.
    */
   async triggerSync(): Promise<SyncResult> {
     if (this.isSyncing) {
-      return { success: false, syncedOrdersCount: 0, syncedStatusCount: 0, errors: ['Sync already in progress'] };
+      return {
+        success: false,
+        syncedOrdersCount: 0,
+        syncedStatusCount: 0,
+        syncedMutationsCount: 0,
+        dbConnected: this.dbConnected,
+        errors: ['Sync already in progress'],
+      };
     }
 
     const currentCount = await this.refreshPendingCount();
     if (currentCount === 0) {
-      this.status = 'online';
+      this.status = navigator.onLine ? 'online' : 'offline';
       this.notify();
-      return { success: true, syncedOrdersCount: 0, syncedStatusCount: 0, errors: [] };
+      return {
+        success: true,
+        syncedOrdersCount: 0,
+        syncedStatusCount: 0,
+        syncedMutationsCount: 0,
+        dbConnected: this.dbConnected,
+        errors: [],
+      };
+    }
+
+    // Probe DB health before attempting batch replay so outages don't burn syncAttempts
+    const reachable = await this.checkHeartbeat(true);
+    if (!reachable || !this.dbConnected) {
+      return {
+        success: false,
+        syncedOrdersCount: 0,
+        syncedStatusCount: 0,
+        syncedMutationsCount: 0,
+        dbConnected: this.dbConnected,
+        errors: ['Database unavailable — items preserved safely in IndexedDB'],
+      };
     }
 
     this.isSyncing = true;
@@ -217,14 +292,15 @@ class OfflineSyncEngine {
 
     let syncedOrdersCount = 0;
     let syncedStatusCount = 0;
+    let syncedMutationsCount = 0;
     const errors: string[] = [];
 
     try {
-      // 1. Reconcile Queued Offline Orders
+      // 1. Reconcile Queued New/Offline Orders FIRST
       const pendingOrders = await OfflineStorage.getOfflineOrdersQueue();
       if (pendingOrders.length > 0) {
-        const syncResponse = await syncOfflineOrders(pendingOrders);
-        if (syncResponse?.success) {
+        const syncResponse = await withDbTimeout(syncOfflineOrders(pendingOrders), 20000);
+        if (syncResponse?.success && syncResponse?.dbPersisted === true) {
           const successfullyHandled = new Set([
             ...(syncResponse.syncedIds || []),
             ...(syncResponse.alreadyExistsIds || []),
@@ -235,13 +311,10 @@ class OfflineSyncEngine {
               await OfflineStorage.removeOfflineOrder(order.id);
               syncedOrdersCount++;
             } else {
-              // Track failed attempts and preserve order in storage (never delete paid customer orders)
-              const attempts = (order.syncAttempts || 0) + 1;
-              order.syncAttempts = attempts;
-              if (attempts >= 5) {
-                console.warn(`Order ${order.id} failed to sync 5 times. Preserved for manual reconciliation:`, order);
+              order.syncAttempts = (order.syncAttempts || 0) + 1;
+              if (order.syncAttempts >= 5) {
                 order.syncFailed = true;
-                order.lastSyncError = syncResponse.errors?.join(', ') || 'Sync failed on server';
+                order.lastSyncError = syncResponse.errors?.join(', ') || 'Sync validation error';
               }
               await OfflineStorage.saveOfflineOrder(order);
             }
@@ -251,44 +324,76 @@ class OfflineSyncEngine {
             errors.push(...syncResponse.errors);
           }
         } else {
-          const errMsg = (syncResponse as any)?.error || (syncResponse?.errors?.join(', ')) || 'Order sync failed on server';
-          errors.push(errMsg);
+          throw new Error((syncResponse as any)?.error || 'Order batch sync did not receive database confirmation');
         }
       }
 
       // 2. Reconcile Queued Status Updates
       const pendingStatus = await OfflineStorage.getOfflineStatusQueue();
       if (pendingStatus.length > 0) {
-        const statusResponse = await syncOfflineStatusUpdates(pendingStatus);
-        if (statusResponse?.success) {
+        const statusResponse = await withDbTimeout(syncOfflineStatusUpdates(pendingStatus), 20000);
+        if (statusResponse?.success && statusResponse?.dbPersisted === true) {
           const handledStatusIds = new Set(statusResponse.syncedIds || []);
           for (const update of pendingStatus) {
             if (handledStatusIds.has(update.id)) {
               await OfflineStorage.removeOfflineStatusUpdate(update.id);
               syncedStatusCount++;
             } else {
-              const attempts = (update.syncAttempts || 0) + 1;
-              update.syncAttempts = attempts;
-              if (attempts >= 10) {
-                console.warn(`Status update ${update.id} failed 10 times. Storing in failure state:`, update);
+              update.syncAttempts = (update.syncAttempts || 0) + 1;
+              if (update.syncAttempts >= 10) {
                 update.syncFailed = true;
               }
               await OfflineStorage.saveOfflineStatusUpdate(update);
             }
           }
+        } else {
+          throw new Error('Status update batch sync did not receive database confirmation');
+        }
+      }
+
+      // 3. Reconcile Queued State Mutations (settlements, add-ons, cancellations, transfers, renames)
+      const pendingMutations = await OfflineStorage.getOfflineMutationsQueue();
+      if (pendingMutations.length > 0) {
+        const mutResponse = await withDbTimeout(syncOfflineMutations(pendingMutations), 20000);
+        if (mutResponse?.success && mutResponse?.dbPersisted === true) {
+          const handledMutIds = new Set(mutResponse.syncedIds || []);
+          for (const mut of pendingMutations) {
+            if (handledMutIds.has(mut.id)) {
+              await OfflineStorage.removeOfflineMutation(mut.id);
+              syncedMutationsCount++;
+            } else {
+              mut.syncAttempts = (mut.syncAttempts || 0) + 1;
+              if (mut.syncAttempts >= 10) {
+                mut.syncFailed = true;
+                mut.lastSyncError = mutResponse.errors?.join(', ') || 'Mutation replay error';
+              }
+              await OfflineStorage.saveOfflineMutation(mut);
+            }
+          }
+          if (mutResponse.errors && mutResponse.errors.length > 0) {
+            errors.push(...mutResponse.errors);
+          }
+        } else {
+          throw new Error('Mutation batch sync did not receive database confirmation');
         }
       }
 
       this.lastSyncTime = Date.now();
       this.lastError = errors.length > 0 ? errors.join(', ') : null;
+      this.dbConnected = true;
       this.status = 'online';
     } catch (err: any) {
-      console.warn('Network sync attempt failed, will retry later:', err);
-      this.lastError = err?.message || 'Network sync error';
-      // Only flip to offline if OS/browser reports no internet
-      if (typeof navigator !== 'undefined' && !navigator.onLine) {
-        this.status = 'offline';
+      console.warn('Database/Network sync attempt failed, items safely preserved in IndexedDB:', err);
+      const errMsg = err?.message || 'Database sync error';
+      this.lastError = errMsg;
+      if (
+        errMsg.includes('[MongoDB]') ||
+        errMsg.toLowerCase().includes('database') ||
+        errMsg.toLowerCase().includes('timeout')
+      ) {
+        this.dbConnected = false;
       }
+      this.status = typeof navigator !== 'undefined' && !navigator.onLine ? 'offline' : 'online';
     } finally {
       this.isSyncing = false;
       await this.refreshPendingCount();
@@ -301,9 +406,11 @@ class OfflineSyncEngine {
     }
 
     return {
-      success: errors.length === 0,
+      success: errors.length === 0 && this.dbConnected,
       syncedOrdersCount,
       syncedStatusCount,
+      syncedMutationsCount,
+      dbConnected: this.dbConnected,
       errors,
     };
   }
@@ -311,6 +418,7 @@ class OfflineSyncEngine {
   getState(): OfflineSyncState {
     return {
       status: this.status,
+      dbConnected: this.dbConnected,
       pendingCount: this.pendingCount,
       lastSyncTime: this.lastSyncTime,
       lastError: this.lastError,
@@ -338,6 +446,7 @@ class OfflineSyncEngine {
 
   destroy() {
     if (this.heartbeatTimer) clearInterval(this.heartbeatTimer);
+    if (this.recoveryTimer) clearInterval(this.recoveryTimer);
     if (this.autoSyncDebounceTimer) clearTimeout(this.autoSyncDebounceTimer);
     if (this.channel) this.channel.close();
   }
@@ -347,15 +456,132 @@ class OfflineSyncEngine {
 export const offlineSyncEngine = new OfflineSyncEngine();
 
 /**
- * Merges server orders with local pending offline orders so staff see local orders immediately.
+ * Merges server orders with ALL pending offline orders, status updates, and state mutations
+ * so staff see consistent local state across polls until the database confirms sync.
  */
 export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]> {
   try {
-    const offlineQueue = await OfflineStorage.getOfflineOrdersQueue();
-    if (!offlineQueue || offlineQueue.length === 0) return serverOrders || [];
-    const existingIds = new Set((serverOrders || []).map((o: any) => String(o.id || '').toUpperCase()));
-    const unSynced = offlineQueue.filter((off: any) => !existingIds.has(String(off.id || '').toUpperCase()));
-    return [...unSynced, ...(serverOrders || [])];
+    const [offlineQueue, statusQueue, mutationQueue] = await Promise.all([
+      OfflineStorage.getOfflineOrdersQueue(),
+      OfflineStorage.getOfflineStatusQueue(),
+      OfflineStorage.getOfflineMutationsQueue(),
+    ]);
+
+    const mergedMap = new Map<string, any>();
+    const list: any[] = [];
+
+    for (const o of serverOrders || []) {
+      if (!o?.id) continue;
+      const copy = { ...o };
+      mergedMap.set(String(copy.id).toUpperCase(), copy);
+      list.push(copy);
+    }
+
+    // 1. Prepend/overlay unsynced offline orders
+    if (offlineQueue && offlineQueue.length > 0) {
+      for (let i = offlineQueue.length - 1; i >= 0; i--) {
+        const off = offlineQueue[i];
+        const key = String(off.id || '').toUpperCase();
+        if (!key) continue;
+        const existing = mergedMap.get(key);
+        if (existing) {
+          Object.assign(existing, off);
+        } else {
+          const copy = { ...off };
+          mergedMap.set(key, copy);
+          list.unshift(copy);
+        }
+      }
+    }
+
+    const findInList = (targetId: string) => {
+      const cid = String(targetId || '').trim().toUpperCase();
+      return (
+        mergedMap.get(cid) ||
+        mergedMap.get(`ORD-${cid}`) ||
+        list.find((o) => String(o?.id || '').toUpperCase().replace(/^ORD-/, '') === cid.replace(/^ORD-/, ''))
+      );
+    };
+
+    // 2. Apply pending status updates
+    for (const upd of statusQueue || []) {
+      const match = findInList(upd.orderId);
+      if (match) {
+        const curTs = Number(match.updatedAt || match.createdAt || 0);
+        if (!upd.timestamp || upd.timestamp >= curTs) {
+          match.status = upd.status;
+          match.updatedAt = upd.timestamp;
+          if (upd.status === 'Cancelled') {
+            match.isSettled = true;
+            match.cancelledAt = upd.timestamp;
+            match.cancelReason = upd.reason || 'Cancelled by staff';
+          }
+        }
+      }
+    }
+
+    // 3. Apply pending state mutations
+    for (const mut of mutationQueue || []) {
+      const p = mut.payload || {};
+      if (mut.type === 'settle_order') {
+        const match = findInList(p.orderId);
+        if (match) {
+          if (p.updatedData) Object.assign(match, p.updatedData);
+          match.isSettled = true;
+          match.status = 'Completed';
+          match.paymentMode = p.paymentMode || match.paymentMode;
+          if (p.splitPayment) match.splitPayment = p.splitPayment;
+          match.settledAt = mut.timestamp;
+          match.updatedAt = mut.timestamp;
+        }
+      } else if (mut.type === 'settle_multiple') {
+        const targetSet = new Set((p.orderIds || []).map((id: string) => String(id).toUpperCase().replace(/^ORD-/, '')));
+        for (const o of list) {
+          if (targetSet.has(String(o.id || '').toUpperCase().replace(/^ORD-/, ''))) {
+            o.isSettled = true;
+            o.status = 'Completed';
+            o.paymentMode = p.paymentMode || 'Cash';
+            if (p.splitPayment) o.splitPayment = p.splitPayment;
+            o.settledAt = mut.timestamp;
+            o.updatedAt = mut.timestamp;
+          }
+        }
+      } else if (mut.type === 'update_running') {
+        const match = findInList(p.orderId);
+        if (match && !match.isSettled && p.updatedData) {
+          Object.assign(match, p.updatedData);
+          match.updatedAt = mut.timestamp;
+          if (match.status !== 'Ready') match.status = 'Preparing';
+        }
+      } else if (mut.type === 'status_update') {
+        const match = findInList(p.orderId);
+        if (match) {
+          match.status = p.status;
+          match.updatedAt = mut.timestamp;
+          if (String(p.status).toLowerCase() === 'cancelled') {
+            match.isSettled = true;
+            match.cancelledAt = mut.timestamp;
+            match.cancelReason = p.reason || 'Cancelled by staff';
+          }
+        }
+      } else if (mut.type === 'transfer_table') {
+        const match = findInList(p.orderId);
+        if (match && p.targetTable) {
+          match.tableNumber = p.targetTable;
+          match.updatedAt = mut.timestamp;
+        }
+      } else if (mut.type === 'rename_client') {
+        const match = findInList(p.orderId);
+        if (match) {
+          match.customerName = p.customerName || match.customerName;
+          if (p.customerPhone !== undefined) match.customerPhone = p.customerPhone;
+          if (p.waiterName !== undefined) match.waiterName = p.waiterName;
+          match.updatedAt = mut.timestamp;
+        }
+      }
+    }
+
+    return list;
   } catch {
     return serverOrders || [];
   }

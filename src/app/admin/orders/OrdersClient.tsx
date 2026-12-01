@@ -23,7 +23,13 @@ import {
   markBillAsPrinted,
 } from '@/lib/printer/printerStorage';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
-import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
+import {
+  offlineSyncEngine,
+  OfflineSyncState,
+  mergeWithOfflineOrders,
+  assertDbPersisted,
+  withDbTimeout,
+} from '@/lib/offline/offlineSync';
 import CancelOrderModal from '@/components/admin/CancelOrderModal';
 import { getBusinessDateKey } from '@/lib/reports';
 import { KOTBatch, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
@@ -157,19 +163,6 @@ export default function OrdersClient({
     const unsub = offlineSyncEngine.subscribe(setSyncState);
     return () => unsub();
   }, []);
-
-  // Merges server orders with pending offline orders so chefs and cashiers see local orders immediately
-  const mergeWithOfflineOrders = async (serverOrders: any[]) => {
-    try {
-      const offlineQueue = await OfflineStorage.getOfflineOrdersQueue();
-      if (!offlineQueue || offlineQueue.length === 0) return serverOrders;
-      const existingIds = new Set((serverOrders || []).map((o: any) => String(o.id || '').toUpperCase()));
-      const unSynced = offlineQueue.filter((off: any) => !existingIds.has(String(off.id || '').toUpperCase()));
-      return [...unSynced, ...serverOrders];
-    } catch {
-      return serverOrders;
-    }
-  };
 
   // Tracks orders that have already been printed in this browser session to strictly guarantee 1 copy
   const autoPrintedIdsRef = useRef<Set<string>>(new Set());
@@ -607,22 +600,17 @@ export default function OrdersClient({
       // ignore
     }
 
-    // 3. Update server order or queue offline update if unreachable
-    const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-    if (isOnline) {
-      try {
-        await updateOrderStatus(id, newStatus, cleanReason);
-        addToast('info', `Order status updated to ${newStatus}`);
-      } catch (err) {
-        console.warn('updateOrderStatus failed, queuing offline status update:', err);
-        await OfflineStorage.queueOfflineStatusUpdate(id, newStatus);
-        offlineSyncEngine.broadcastQueueChange();
-        addToast('info', `Status updated offline (Queued for sync)`);
-      }
-    } else {
-      await OfflineStorage.queueOfflineStatusUpdate(id, newStatus);
+    // 3. Persist status update to DB with strict acknowledgment; route to IndexedDB on failure/timeout
+    try {
+      const res = await withDbTimeout(updateOrderStatus(id, newStatus, cleanReason), 12000);
+      assertDbPersisted(res);
+      addToast('info', `Order status updated to ${newStatus}`);
+    } catch (err: any) {
+      console.warn('Database unavailable during status update, queueing in IndexedDB:', err);
+      offlineSyncEngine.reportDbFailure(err?.message);
+      await OfflineStorage.queueOfflineStatusUpdate(id, newStatus, cleanReason);
       offlineSyncEngine.broadcastQueueChange();
-      addToast('info', `Status updated offline (Queued for sync)`);
+      addToast('info', `⚠️ DB unavailable — Status (${newStatus}) saved in IndexedDB & queued for sync`);
     }
   };
 

@@ -27,6 +27,9 @@ import {
   Layers,
 } from 'lucide-react';
 import { trackVisitor, placeOrder } from '@/app/actions';
+import { OfflineStorage } from '@/lib/offline/offlineStorage';
+import { assertDbPersisted, withDbTimeout } from '@/lib/offline/dbAck';
+import type { CustomerPendingOrder } from '@/lib/offline/types';
 import FoodCookingScreen, { CookingOrderData, formatTableDisplay } from '@/components/FoodCookingScreen';
 import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 
@@ -465,6 +468,9 @@ export default function MenuClient({
   // Idempotency key per cart session
   const [idempotencyKey, setIdempotencyKey] = useState('');
   const [tableFromUrl, setTableFromUrl] = useState(!!_urlTable);
+  const [pendingOfflineOrder, setPendingOfflineOrder] = useState<CustomerPendingOrder | null>(null);
+  const [pendingRetryError, setPendingRetryError] = useState<string>('');
+  const [isRetryingPending, setIsRetryingPending] = useState<boolean>(false);
 
   const dietaries = ['Veg', 'Non-Veg'];
 
@@ -542,6 +548,15 @@ export default function MenuClient({
     const savedStamps = parseInt(localStorage.getItem('loyalty_stamps') || '0');
     setStamps(savedStamps);
     setIdempotencyKey(crypto.randomUUID());
+
+    // Restore any locally-queued customer order waiting for database confirmation
+    OfflineStorage.getCustomerPendingOrders()
+      .then((pendingList) => {
+        if (pendingList && pendingList.length > 0) {
+          setPendingOfflineOrder(pendingList[pendingList.length - 1]);
+        }
+      })
+      .catch(() => {});
 
     // Restore persistent cart from localStorage
     try {
@@ -734,6 +749,216 @@ export default function MenuClient({
   const getCartPayableTotal = () => Math.round((getCartTotal() + getPackingCharge()) * 100) / 100;
   const getCartItemQuantity = (id: number) => cart.find(i => i.id === id)?.quantity || 0;
 
+  const submitCustomerOrderToServer = async (orderData: any, key: string) => {
+    let res: any = null;
+    let apiFailedWithClientError = false;
+    let lastServerErrorMsg = '';
+
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 12000);
+      const response = await fetch('/api/orders', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-device-id': String(orderData.deviceId || ''),
+        },
+        body: JSON.stringify({ orderData, idempotencyKey: key }),
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      clearTimeout(timeoutId);
+
+      try {
+        res = await response.json();
+      } catch {
+        // non-JSON response
+      }
+      if (!response.ok) {
+        if (response.status >= 400 && response.status < 500) {
+          apiFailedWithClientError = true;
+          throw new Error(res?.error || 'Invalid order details. Please check your order.');
+        }
+        lastServerErrorMsg = res?.error || `Server error (${response.status})`;
+      }
+    } catch (fetchErr: any) {
+      if (apiFailedWithClientError) throw fetchErr;
+      lastServerErrorMsg = fetchErr?.message || 'Network/API unreachable';
+      console.warn('Direct order API failed/timed out, checking server action fallback:', fetchErr);
+    }
+
+    if (!apiFailedWithClientError && (!res || !res.success || res.dbPersisted !== true)) {
+      try {
+        const actionRes = await withDbTimeout(placeOrder(orderData, key), 12000);
+        res = actionRes;
+      } catch (actionErr: any) {
+        throw new Error(actionErr?.message || lastServerErrorMsg || 'Database unavailable');
+      }
+    }
+
+    assertDbPersisted(res, lastServerErrorMsg || 'Order was not confirmed by the database.');
+    return res;
+  };
+
+  const finalizeConfirmedCustomerOrder = async (res: any, orderPayload: any, keyUsed: string) => {
+    const newOrderId = res.orderId;
+    const newToken = res.trackingToken || activeOrderToken || '';
+    const isTakeawayOrder = orderPayload.orderType === 'Takeaway';
+    const finalTable = orderPayload.tableNumber;
+    const packingCharge = Number(orderPayload.packingCharge) || 0;
+    const finalTotal = Number(orderPayload.totalAmount) || 0;
+    const orderItems = Array.isArray(orderPayload.items) ? orderPayload.items : cart;
+
+    await OfflineStorage.removeCustomerPendingOrder(keyUsed).catch(() => {});
+    setPendingOfflineOrder(null);
+    setPendingRetryError('');
+
+    let existingSession: any = null;
+    try {
+      const raw = typeof window !== 'undefined' ? localStorage.getItem('shifa_active_order_session') : null;
+      if (raw) existingSession = JSON.parse(raw);
+    } catch {}
+
+    const isReorderingSameSession = existingSession && (existingSession.orderId === newOrderId || res.isAddon);
+    const initialPlacedAt = isReorderingSameSession && existingSession.placedAt
+      ? existingSession.placedAt
+      : Date.now();
+
+    const currentRounds = res.batchNumber || res.order?.totalRounds || (isReorderingSameSession && existingSession.rounds ? existingSession.rounds + 1 : 1);
+    const resolvedTable = res.order?.tableNumber || finalTable;
+
+    const newSession = {
+      orderId: newOrderId,
+      trackingToken: newToken,
+      tableNumber: resolvedTable,
+      tokenNumber: res.order?.tokenNumber || (existingSession ? existingSession.tokenNumber : undefined),
+      orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
+      placedAt: initialPlacedAt,
+      rounds: currentRounds,
+    };
+
+    if (typeof window !== 'undefined') {
+      localStorage.setItem('shifa_active_order_session', JSON.stringify(newSession));
+      localStorage.setItem('shifa_last_order_id', newOrderId);
+      if (resolvedTable) {
+        localStorage.setItem('shifa_table_number', resolvedTable);
+      }
+
+      try {
+        if ('BroadcastChannel' in window) {
+          const bc = new BroadcastChannel('hotel_pos_auto_print');
+          bc.postMessage({ type: 'ORDER_CREATED', orderId: newOrderId });
+          bc.close();
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    if (res.order) {
+      setActiveOrderData(res.order);
+    } else if (res.isAddon && activeOrderData) {
+      const existingList = (activeOrderData.items || []).map((it: any) => ({ ...it }));
+      for (const cItem of orderItems) {
+        const exIdx = existingList.findIndex((it: any) =>
+          (it.id !== undefined && cItem.id !== undefined && it.id === cItem.id) ||
+          (it.name && cItem.name && it.name.toLowerCase().trim() === cItem.name.toLowerCase().trim() && Number(it.price) === Number(cItem.price))
+        );
+        if (exIdx >= 0) {
+          existingList[exIdx].quantity = (Number(existingList[exIdx].quantity) || 0) + (Number(cItem.quantity) || 1);
+          existingList[exIdx].isAddon = true;
+        } else {
+          existingList.push({ ...cItem, isAddon: true });
+        }
+      }
+      setActiveOrderData({
+        ...activeOrderData,
+        items: existingList,
+        totalAmount: (Number(activeOrderData.totalAmount) || 0) + finalTotal,
+      });
+    } else {
+      setActiveOrderData({
+        id: newOrderId,
+        tableNumber: resolvedTable,
+        tokenNumber: res.order?.tokenNumber,
+        orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
+        packingCharge,
+        status: 'New',
+        createdAt: Date.now(),
+        items: [...orderItems],
+        totalAmount: finalTotal,
+      });
+    }
+
+    setActiveOrderId(newOrderId);
+    if (newToken) setActiveOrderToken(newToken);
+    setIsTrackerOpen(true);
+    handleClearCart();
+    setIsCheckoutOpen(false);
+    setIdempotencyKey(crypto.randomUUID());
+
+    try {
+      const tokenQuery = newToken ? `?token=${encodeURIComponent(newToken)}` : '';
+      fetch(`/api/orders/${encodeURIComponent(newOrderId)}${tokenQuery}`, {
+        cache: 'no-store',
+      })
+        .then((r) => r.json())
+        .then((data) => {
+          if (data?.success && data?.order) {
+            setActiveOrderData(data.order);
+          }
+        })
+        .catch(() => {});
+    } catch {
+      // ignore
+    }
+  };
+
+  const retryPendingCustomerOrder = async (targetPending?: CustomerPendingOrder | null, isManual = false) => {
+    const pending = targetPending || pendingOfflineOrder;
+    if (!pending || isRetryingPending || isSubmittingRef.current) return;
+
+    if (isManual) setIsRetryingPending(true);
+    try {
+      const res = await submitCustomerOrderToServer(pending.orderData, pending.idempotencyKey);
+      if (res && res.success && res.dbPersisted === true && res.orderId) {
+        await finalizeConfirmedCustomerOrder(res, pending.orderData, pending.idempotencyKey);
+      }
+    } catch (err: any) {
+      const msg = err?.message || 'Still waiting for kitchen database connection...';
+      setPendingRetryError(msg);
+      const updatedPending: CustomerPendingOrder = {
+        ...pending,
+        syncAttempts: (pending.syncAttempts || 0) + 1,
+        lastError: msg,
+      };
+      setPendingOfflineOrder(updatedPending);
+      await OfflineStorage.saveCustomerPendingOrder(updatedPending).catch(() => {});
+    } finally {
+      if (isManual) setIsRetryingPending(false);
+    }
+  };
+
+  // Automatic background retry every 5 seconds while a customer order is pending DB confirmation
+  useEffect(() => {
+    if (!pendingOfflineOrder) return;
+    const retryInterval = setInterval(() => {
+      if (typeof navigator !== 'undefined' && navigator.onLine) {
+        retryPendingCustomerOrder(pendingOfflineOrder, false);
+      }
+    }, 5000);
+
+    const handleOnlineRetry = () => {
+      retryPendingCustomerOrder(pendingOfflineOrder, false);
+    };
+    window.addEventListener('online', handleOnlineRetry);
+
+    return () => {
+      clearInterval(retryInterval);
+      window.removeEventListener('online', handleOnlineRetry);
+    };
+  }, [pendingOfflineOrder]);
+
   const handlePlaceOrder = async () => {
     if (isSubmitting || isSubmittingRef.current) return;
     const isTakeawayOrder = orderType === 'Takeaway';
@@ -794,144 +1019,39 @@ export default function MenuClient({
     };
 
     try {
-      let res: any = null;
-      let apiFailedWithClientError = false;
-      try {
-        const response = await fetch('/api/orders', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-device-id': deviceId,
-          },
-          body: JSON.stringify({ orderData, idempotencyKey }),
-          cache: 'no-store',
-        });
-        try {
-          res = await response.json();
-        } catch {
-          // non-JSON response
-        }
-        if (!response.ok) {
-          if (response.status >= 400 && response.status < 500) {
-            apiFailedWithClientError = true;
-          }
-        }
-      } catch (fetchErr) {
-        console.warn('Direct order API network error, falling back to server action:', fetchErr);
-      }
-
-      if (!apiFailedWithClientError && (!res || !res.success)) {
-        res = await placeOrder(orderData, idempotencyKey);
-      }
-
-      if (res && res.success && res.orderId) {
-        const newOrderId = res.orderId;
-        const newToken = res.trackingToken || activeOrderToken || '';
-
-        let existingSession: any = null;
-        try {
-          const raw = typeof window !== 'undefined' ? localStorage.getItem('shifa_active_order_session') : null;
-          if (raw) existingSession = JSON.parse(raw);
-        } catch {}
-
-        const isReorderingSameSession = existingSession && (existingSession.orderId === newOrderId || res.isAddon);
-        const initialPlacedAt = isReorderingSameSession && existingSession.placedAt
-          ? existingSession.placedAt
-          : Date.now();
-
-        const currentRounds = res.batchNumber || res.order?.totalRounds || (isReorderingSameSession && existingSession.rounds ? existingSession.rounds + 1 : 1);
-        const resolvedTable = res.order?.tableNumber || finalTable;
-
-        const newSession = {
-          orderId: newOrderId,
-          trackingToken: newToken,
-          tableNumber: resolvedTable,
-          tokenNumber: res.order?.tokenNumber || (existingSession ? existingSession.tokenNumber : undefined),
-          orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
-          placedAt: initialPlacedAt,
-          rounds: currentRounds,
-        };
-
-        if (typeof window !== 'undefined') {
-          localStorage.setItem('shifa_active_order_session', JSON.stringify(newSession));
-          localStorage.setItem('shifa_last_order_id', newOrderId);
-          if (resolvedTable) {
-            localStorage.setItem('shifa_table_number', resolvedTable);
-          }
-
-          try {
-            if ('BroadcastChannel' in window) {
-              const bc = new BroadcastChannel('hotel_pos_auto_print');
-              bc.postMessage({ type: 'ORDER_CREATED', orderId: newOrderId });
-              bc.close();
-            }
-          } catch {
-            // ignore
-          }
-        }
-
-        if (res.order) {
-          setActiveOrderData(res.order);
-        } else if (res.isAddon && activeOrderData) {
-          const existingList = (activeOrderData.items || []).map((it: any) => ({ ...it }));
-          for (const cItem of cart) {
-            const exIdx = existingList.findIndex((it: any) =>
-              (it.id !== undefined && cItem.id !== undefined && it.id === cItem.id) ||
-              (it.name && cItem.name && it.name.toLowerCase().trim() === cItem.name.toLowerCase().trim() && Number(it.price) === Number(cItem.price))
-            );
-            if (exIdx >= 0) {
-              existingList[exIdx].quantity = (Number(existingList[exIdx].quantity) || 0) + (Number(cItem.quantity) || 1);
-              existingList[exIdx].isAddon = true;
-            } else {
-              existingList.push({ ...cItem, isAddon: true });
-            }
-          }
-          setActiveOrderData({
-            ...activeOrderData,
-            items: existingList,
-            totalAmount: (Number(activeOrderData.totalAmount) || 0) + finalTotal,
-          });
-        } else {
-          setActiveOrderData({
-            id: newOrderId,
-            tableNumber: resolvedTable,
-            tokenNumber: res.order?.tokenNumber,
-            orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
-            packingCharge,
-            status: 'New',
-            createdAt: Date.now(),
-            items: [...cart],
-            totalAmount: finalTotal,
-          });
-        }
-
-        setActiveOrderId(newOrderId);
-        if (newToken) setActiveOrderToken(newToken);
-        setIsTrackerOpen(true);
-        handleClearCart();
-        setIsCheckoutOpen(false);
-        setIdempotencyKey(crypto.randomUUID());
-
-        try {
-          const tokenQuery = newToken ? `?token=${encodeURIComponent(newToken)}` : '';
-          fetch(`/api/orders/${encodeURIComponent(newOrderId)}${tokenQuery}`, {
-            cache: 'no-store',
-          })
-            .then((r) => r.json())
-            .then((data) => {
-              if (data?.success && data?.order) {
-                setActiveOrderData(data.order);
-              }
-            })
-            .catch(() => {});
-        } catch {
-          // ignore
-        }
+      const res = await submitCustomerOrderToServer(orderData, idempotencyKey);
+      if (res && res.success && res.dbPersisted === true && res.orderId) {
+        await finalizeConfirmedCustomerOrder(res, orderData, idempotencyKey);
       } else {
-        alert(res?.error || 'Failed to place order. Please try again.');
+        throw new Error(res?.error || 'Order could not be confirmed by database.');
       }
     } catch (err: any) {
-      alert(err?.message || 'Failed to place order. Please try again.');
+      const msg = String(err?.message || 'Failed to place order');
+      // Only queue to IndexedDB for server/DB outages or timeouts (do not mask 4xx validation errors)
+      const isValidationError =
+        msg.includes('Minimum') ||
+        msg.includes('minimum') ||
+        msg.includes('not currently available') ||
+        msg.includes('Too many order') ||
+        msg.includes('Invalid') ||
+        msg.includes('Customer name');
+
+      if (isValidationError) {
+        alert(msg);
+      } else {
+        // Persist in IndexedDB so cart/draft is never lost and auto-retries cleanly
+        const pendingRecord: CustomerPendingOrder = {
+          idempotencyKey,
+          orderData,
+          createdAt: Date.now(),
+          syncAttempts: 1,
+          lastError: msg,
+        };
+        await OfflineStorage.saveCustomerPendingOrder(pendingRecord).catch(() => {});
+        setPendingOfflineOrder(pendingRecord);
+        setPendingRetryError(msg);
+        setIsCheckoutOpen(false);
+      }
     } finally {
       isSubmittingRef.current = false;
       setIsSubmitting(false);
@@ -2606,6 +2726,58 @@ export default function MenuClient({
             <p className="text-xs text-muted-foreground max-w-xs leading-relaxed">
               Dispatching to kitchen line &amp; packing station. One moment please...
             </p>
+          </div>
+        )}
+
+        {/* Pending Database Confirmation Banner (Shown when DB/Server outage occurs) */}
+        {pendingOfflineOrder && !isSubmitting && (
+          <div className="fixed bottom-4 left-0 right-0 z-50 px-4 flex justify-center">
+            <div className="w-full max-w-[440px] bg-amber-50 dark:bg-amber-950/95 border-2 border-amber-500/50 shadow-2xl backdrop-blur-md p-4 rounded-2xl space-y-2.5 animate-in slide-in-from-bottom-4 duration-200">
+              <div className="flex items-start gap-2.5">
+                <Clock className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5 animate-pulse" />
+                <div className="min-w-0 flex-1">
+                  <h4 className="text-sm font-black text-amber-950 dark:text-amber-100">
+                    Order Saved Locally — Pending Confirmation
+                  </h4>
+                  <p className="text-xs text-amber-800 dark:text-amber-200/90 mt-0.5 leading-relaxed">
+                    Kitchen server is temporarily busy. Your order (₹{pendingOfflineOrder.orderData?.totalAmount || 0}) is safely stored in your device&apos;s IndexedDB queue and will auto-submit every 5s.
+                  </p>
+                  {pendingRetryError && (
+                    <p className="text-[10px] font-mono text-amber-700 dark:text-amber-300/80 mt-1 truncate">
+                      Status: {pendingRetryError}
+                    </p>
+                  )}
+                </div>
+              </div>
+              <div className="flex items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => retryPendingCustomerOrder(pendingOfflineOrder, true)}
+                  disabled={isRetryingPending}
+                  className="flex-1 py-2.5 px-3 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-sm active:scale-[0.98] transition-all disabled:opacity-60 cursor-pointer flex items-center justify-center gap-1.5"
+                >
+                  {isRetryingPending ? (
+                    <>
+                      <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                      <span>Confirming...</span>
+                    </>
+                  ) : (
+                    <span>Retry Confirmation Now</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await OfflineStorage.removeCustomerPendingOrder(pendingOfflineOrder.idempotencyKey).catch(() => {});
+                    setPendingOfflineOrder(null);
+                    setPendingRetryError('');
+                  }}
+                  className="py-2.5 px-3 rounded-xl border border-amber-500/40 bg-background/80 hover:bg-background text-amber-900 dark:text-amber-200 font-semibold text-xs cursor-pointer"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
           </div>
         )}
 

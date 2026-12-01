@@ -34,7 +34,13 @@ import {
   markBillAsPrinted,
 } from '@/lib/printer/printerStorage';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
-import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
+import {
+  offlineSyncEngine,
+  OfflineSyncState,
+  mergeWithOfflineOrders,
+  assertDbPersisted,
+  withDbTimeout,
+} from '@/lib/offline/offlineSync';
 import { OfflineOrder } from '@/lib/offline/types';
 import { calculateOpeningOffer, isPromoEligibleDish } from '@/lib/promotion';
 import { getBusinessDateKey } from '@/lib/reports';
@@ -907,14 +913,26 @@ export default function POSClient({
     const fetchLive = async (force = false) => {
       try {
         const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-        if (!isOnline) return;
+        if (!isOnline) {
+          const merged = await mergeWithOfflineOrders([]);
+          if (isMounted && merged.length > 0) {
+            setLiveOrders((prev) => {
+              const mergedMap = new Map<string, any>();
+              prev.forEach((o) => o?.id && mergedMap.set(o.id, o));
+              merged.forEach((o) => o?.id && mergedMap.set(o.id, o));
+              return Array.from(mergedMap.values());
+            });
+          }
+          return;
+        }
 
         const currentTimestamp = await getLatestOrderTimestamp();
         const prevTimestamp = lastLiveTimestampRef.current;
         const isFirst = prevTimestamp === '0';
 
         if (force || isFirst || currentTimestamp !== prevTimestamp) {
-          const orders = await getOrders();
+          const serverOrders = await getOrders();
+          const orders = await mergeWithOfflineOrders(serverOrders);
           if (isMounted) {
             setLiveOrders(orders);
             lastLiveTimestampRef.current = currentTimestamp;
@@ -2078,22 +2096,37 @@ export default function POSClient({
       } catch { }
 
       // 4. ASYNCHRONOUS BACKGROUND SERVER SYNC & LOCALDB CLEANUP:
-      // Runs completely in background without blocking the cashier
+      // Requires explicit database acknowledgment; routes to IndexedDB on failure/timeout
       (async () => {
+        let isPersisted = false;
         try {
           if (orderIds.length === 1) {
-            await clearClientOrder(orderIds[0], selectedMode, splitData);
+            const res = await withDbTimeout(clearClientOrder(orderIds[0], selectedMode, splitData), 12000);
+            assertDbPersisted(res);
           } else {
-            await settleMultipleOrders(orderIds, selectedMode, splitData);
+            const res = await withDbTimeout(settleMultipleOrders(orderIds, selectedMode, splitData), 12000);
+            assertDbPersisted(res);
           }
-          // Server confirmed success: free / prune settled records from IndexedDB LocalDB
+          isPersisted = true;
           for (const oid of orderIds) {
             await OfflineStorage.removeOfflineOrder(oid);
           }
-        } catch (serverErr) {
-          console.warn('Background modal settlement sync failed:', serverErr);
+        } catch (serverErr: any) {
+          console.warn('Database unavailable during settlement, routing to IndexedDB queue:', serverErr);
+          offlineSyncEngine.reportDbFailure(serverErr?.message);
+          await OfflineStorage.queueOfflineMutation(
+            orderIds.length === 1 ? 'settle_order' : 'settle_multiple',
+            orderIds.length === 1
+              ? { orderId: orderIds[0], paymentMode: selectedMode, splitPayment: splitData }
+              : { orderIds, paymentMode: selectedMode, splitPayment: splitData }
+          );
+          offlineSyncEngine.broadcastQueueChange();
+          setSuccessToast('⚠️ DB unavailable — Settlement saved locally in IndexedDB & queued for sync');
+          setTimeout(() => setSuccessToast(''), 5000);
         }
-        getOrders().then(setLiveOrders).catch(() => { });
+        if (isPersisted) {
+          getOrders().then(mergeWithOfflineOrders).then(setLiveOrders).catch(() => { });
+        }
       })();
     } finally {
       setIsSubmitting(false);
@@ -2107,7 +2140,35 @@ export default function POSClient({
     const cleanT = normalizeTableNumber(targetTableNum);
 
     try {
-      await updateOrderStatus(targetOrder.id, 'Cancelled', cleanReason);
+      let savedToDb = false;
+      const offlineQueue = await OfflineStorage.getOfflineOrdersQueue();
+      const offlineMatch = offlineQueue.find((o) => isSameOrder(o.id, targetOrder.id));
+
+      if (offlineMatch) {
+        offlineMatch.status = 'Cancelled';
+        offlineMatch.isSettled = true;
+        offlineMatch.cancelledAt = Date.now();
+        offlineMatch.cancelReason = cleanReason;
+        offlineMatch.updatedAt = Date.now();
+        await OfflineStorage.saveOfflineOrder(offlineMatch);
+        offlineSyncEngine.broadcastQueueChange();
+      } else {
+        try {
+          const res = await withDbTimeout(updateOrderStatus(targetOrder.id, 'Cancelled', cleanReason), 12000);
+          assertDbPersisted(res);
+          savedToDb = true;
+        } catch (dbErr: any) {
+          console.warn('Database unavailable during cancellation, queueing in IndexedDB:', dbErr);
+          offlineSyncEngine.reportDbFailure(dbErr?.message);
+          await OfflineStorage.queueOfflineMutation('status_update', {
+            orderId: targetOrder.id,
+            status: 'Cancelled',
+            reason: cleanReason,
+          });
+          offlineSyncEngine.broadcastQueueChange();
+        }
+      }
+
       try {
         await PrinterService.printKOTCancellation({
           id: targetOrder.id,
@@ -2118,8 +2179,27 @@ export default function POSClient({
         console.warn('Failed to print cancellation ticket:', printErr);
       }
 
-      // Fetch fresh orders
-      const fresh = await getOrders();
+      // Update UI immediately and reconcile with offline queue
+      let fresh = liveOrders.map((o: any) =>
+        isSameOrder(o.id, targetOrder.id)
+          ? {
+              ...o,
+              status: 'Cancelled',
+              isSettled: true,
+              cancelledAt: Date.now(),
+              cancelReason: cleanReason,
+              updatedAt: Date.now(),
+            }
+          : o
+      );
+      if (savedToDb) {
+        try {
+          const serverOrders = await getOrders();
+          fresh = await mergeWithOfflineOrders(serverOrders);
+        } catch {
+          // keep optimistic updated list
+        }
+      }
       setLiveOrders(fresh);
 
       // Check if table still has remaining active clients
@@ -2132,20 +2212,21 @@ export default function POSClient({
       const isCurrentLoaded = settlingOrderId === targetOrder.id;
       const isCurrentTable = normalizeTableNumber(tableNumber) === cleanT;
 
+      const syncSuffix = savedToDb ? '' : ' (DB offline — queued in IndexedDB)';
       if (remaining.length > 0) {
         if (isCurrentLoaded) {
           handleLoadClientOrder(remaining[0]);
         }
-        setSuccessToast(`Order ${targetOrder.id} cancelled. Switched to remaining client (${remaining[0].customerName || 'Client'}) on Table ${targetTableNum}.`);
+        setSuccessToast(`Order ${targetOrder.id} cancelled${syncSuffix}. Switched to remaining client (${remaining[0].customerName || 'Client'}) on Table ${targetTableNum}.`);
       } else {
         if (isCurrentLoaded || isCurrentTable) {
           setSettlingOrderId(null);
           clearCart();
           setCustomerName('');
         }
-        setSuccessToast(`Order ${targetOrder.id} cancelled. Table ${targetTableNum} is now completely vacant!`);
+        setSuccessToast(`Order ${targetOrder.id} cancelled${syncSuffix}. Table ${targetTableNum} is now completely vacant!`);
       }
-      setTimeout(() => setSuccessToast(''), 3500);
+      setTimeout(() => setSuccessToast(''), 4500);
     } catch (err: any) {
       alert('Failed to cancel order: ' + (err?.message || 'Error occurred'));
     } finally {
@@ -2154,38 +2235,67 @@ export default function POSClient({
   };
 
   const handleActionModalTransfer = async (orderId: string, targetTable: string) => {
-    const res: any = await transferTableOrder(orderId, targetTable);
-    if (!res.success) throw new Error(res.error || 'Failed to transfer order');
-    playAudioFeedback('add');
-    const fresh = await getOrders();
-    setLiveOrders(fresh);
-    handleSelectTable(targetTable);
-    setSuccessToast(res.message || `Moved to Table ${targetTable}!`);
-    setTimeout(() => setSuccessToast(''), 4000);
+    try {
+      const res: any = await withDbTimeout(transferTableOrder(orderId, targetTable), 12000);
+      assertDbPersisted(res);
+      playAudioFeedback('add');
+      const fresh = await mergeWithOfflineOrders(await getOrders());
+      setLiveOrders(fresh);
+      handleSelectTable(targetTable);
+      setSuccessToast(res.message || `Moved to Table ${targetTable}!`);
+      setTimeout(() => setSuccessToast(''), 4000);
+    } catch (err: any) {
+      offlineSyncEngine.reportDbFailure(err?.message);
+      await OfflineStorage.queueOfflineMutation('transfer_table', { orderId, targetTable });
+      offlineSyncEngine.broadcastQueueChange();
+      playAudioFeedback('add');
+      setLiveOrders((prev) =>
+        prev.map((o) => (isSameOrder(o.id, orderId) ? { ...o, tableNumber: targetTable, updatedAt: Date.now() } : o))
+      );
+      handleSelectTable(targetTable);
+      setSuccessToast(`⚠️ DB unavailable — Table transfer to ${targetTable} queued in IndexedDB`);
+      setTimeout(() => setSuccessToast(''), 4500);
+    }
   };
 
   const handleActionModalRename = async (orderId: string, newName: string) => {
-    const res: any = await updateOrderCustomerInfo(orderId, newName);
-    if (!res.success) throw new Error(res.error || 'Failed to rename client');
-    playAudioFeedback('add');
-    const fresh = await getOrders();
-    setLiveOrders(fresh);
-    if (settlingOrderId === orderId) {
-      setCustomerName(newName);
+    try {
+      const res: any = await withDbTimeout(updateOrderCustomerInfo(orderId, newName), 12000);
+      assertDbPersisted(res);
+      playAudioFeedback('add');
+      const fresh = await mergeWithOfflineOrders(await getOrders());
+      setLiveOrders(fresh);
+      if (settlingOrderId === orderId) {
+        setCustomerName(newName);
+      }
+      setSuccessToast(res.message || `Client renamed to ${newName}!`);
+      setTimeout(() => setSuccessToast(''), 4000);
+    } catch (err: any) {
+      offlineSyncEngine.reportDbFailure(err?.message);
+      await OfflineStorage.queueOfflineMutation('rename_client', { orderId, customerName: newName });
+      offlineSyncEngine.broadcastQueueChange();
+      playAudioFeedback('add');
+      setLiveOrders((prev) =>
+        prev.map((o) => (isSameOrder(o.id, orderId) ? { ...o, customerName: newName, updatedAt: Date.now() } : o))
+      );
+      if (settlingOrderId === orderId) {
+        setCustomerName(newName);
+      }
+      setSuccessToast(`⚠️ DB unavailable — Rename to ${newName} queued in IndexedDB`);
+      setTimeout(() => setSuccessToast(''), 4500);
     }
-    setSuccessToast(res.message || `Client renamed to ${newName}!`);
-    setTimeout(() => setSuccessToast(''), 4000);
   };
 
   const handleMergeCurrentTable = async (cleanT: string) => {
     setIsMergingTable(true);
     try {
-      const res = await mergeTableOrders(cleanT);
+      const res = await withDbTimeout(mergeTableOrders(cleanT), 12000);
+      assertDbPersisted(res);
       if (res && res.success && 'primaryOrder' in res && res.primaryOrder) {
         playAudioFeedback('settle');
         setSuccessToast((res as any).message || 'Table bills merged successfully!');
         setTimeout(() => setSuccessToast(''), 4000);
-        const fresh = await getOrders();
+        const fresh = await mergeWithOfflineOrders(await getOrders());
         setLiveOrders(fresh);
         setCart(consolidateOrderItems(res.primaryOrder.items || []));
         if (res.primaryOrder.customerName) setCustomerName(res.primaryOrder.customerName);
@@ -2195,7 +2305,7 @@ export default function POSClient({
         alert(res?.error || 'Failed to merge table orders');
       }
     } catch (err: any) {
-      alert(err?.message || 'Error merging table bills');
+      alert('Database unavailable — cannot merge table bills right now: ' + (err?.message || 'Error merging table bills'));
     } finally {
       setIsMergingTable(false);
     }
@@ -2703,81 +2813,127 @@ export default function POSClient({
 
       // =========================================================================
       // BACKGROUND PERSISTENCE & REMOTE RECONCILIATION
-      // Runs completely asynchronously without blocking the cashier or printing
+      // Relies strictly on explicit database acknowledgments (dbPersisted === true)
+      // Any DB error or timeout immediately routes to IndexedDB offline queue
       // =========================================================================
       (async () => {
         let isSavedOnline = false;
-        const isNetworkOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
+        let dbErrorMessage = '';
 
-        if (isNetworkOnline) {
-          try {
-            if (settlingOrderId) {
-              if (isMarkedPaid) {
-                const settleRes = await settleOrderPayment(settlingOrderId, selectedPayMode, splitData, placedOrder.invoiceNo, {
-                  items: posItems,
-                  subtotal,
-                  discountAmount,
-                  packingCharge,
-                  taxAmount,
-                  roundOff,
-                  totalAmount: grandTotal,
-                  waiterName: waiterName.trim() || undefined,
-                  customerName: customerName.trim() || undefined,
-                });
-                if (settleRes && settleRes.success) {
-                  isSavedOnline = true;
-                }
-              } else {
-                const updateRes = await updateRunningOrder(settlingOrderId, {
-                  items: posItems,
-                  subtotal,
-                  discountAmount,
-                  packingCharge,
-                  taxAmount,
-                  roundOff,
-                  totalAmount: grandTotal,
-                  waiterName: waiterName.trim() || undefined,
-                  customerName: customerName.trim() || undefined,
-                });
-                if (updateRes && updateRes.success) {
-                  isSavedOnline = true;
-                }
-              }
-            } else {
-              const res = await Promise.race([
-                placeOrder(orderPayload, idempotencyKey),
-                new Promise<any>((_, reject) => setTimeout(() => reject(new Error('Network timeout')), 12000)),
-              ]);
-              if (res && res.success && 'orderId' in res) {
-                isSavedOnline = true;
-              }
+        try {
+          if (settlingOrderId) {
+            // Check if this running order is currently an unsynced offline order in IndexedDB
+            const queuedOrders = await OfflineStorage.getOfflineOrdersQueue();
+            const isLocallyQueuedOrder = queuedOrders.some((o) => isSameOrder(o.id, settlingOrderId));
+
+            if (isLocallyQueuedOrder) {
+              const updatedOffline: OfflineOrder = {
+                ...(orderPayload as any),
+                id: settlingOrderId,
+                invoiceNo: placedOrder.invoiceNo,
+                idempotencyKey,
+                terminalId: OfflineStorage.getTerminalId(),
+                isOffline: true,
+                synced: false,
+                updatedAt: Date.now(),
+              };
+              await OfflineStorage.saveOfflineOrder(updatedOffline);
+              offlineSyncEngine.broadcastQueueChange();
+              setSuccessToast('Order updated locally in IndexedDB & queued for sync');
+              setTimeout(() => setSuccessToast(''), 4500);
+              return;
             }
-          } catch (serverErr) {
-            console.warn('Background server sync error, saving offline fallback:', serverErr);
+
+            if (isMarkedPaid) {
+              const settleRes = await withDbTimeout(
+                settleOrderPayment(settlingOrderId, selectedPayMode, splitData, placedOrder.invoiceNo, {
+                  items: posItems,
+                  subtotal,
+                  discountAmount,
+                  packingCharge,
+                  taxAmount,
+                  roundOff,
+                  totalAmount: grandTotal,
+                  waiterName: waiterName.trim() || undefined,
+                  customerName: customerName.trim() || undefined,
+                }),
+                12000
+              );
+              assertDbPersisted(settleRes);
+              isSavedOnline = true;
+            } else {
+              const updateRes = await withDbTimeout(
+                updateRunningOrder(settlingOrderId, {
+                  items: posItems,
+                  subtotal,
+                  discountAmount,
+                  packingCharge,
+                  taxAmount,
+                  roundOff,
+                  totalAmount: grandTotal,
+                  waiterName: waiterName.trim() || undefined,
+                  customerName: customerName.trim() || undefined,
+                }),
+                12000
+              );
+              assertDbPersisted(updateRes);
+              isSavedOnline = true;
+            }
+          } else {
+            const res = await withDbTimeout(placeOrder(orderPayload, idempotencyKey), 12000);
+            assertDbPersisted(res);
+            isSavedOnline = true;
           }
+        } catch (serverErr: any) {
+          dbErrorMessage = serverErr?.message || 'Database unreachable';
+          console.warn('Database write failed or timed out, routing transaction to IndexedDB:', serverErr);
+          offlineSyncEngine.reportDbFailure(dbErrorMessage);
         }
 
         if (!isSavedOnline) {
-          // Guaranteed offline storage persistence and sync queue
-          const termId = OfflineStorage.getTerminalId();
-          const offlineOrder = {
-            ...orderPayload,
-            id: placedOrder.id,
-            invoiceNo: placedOrder.invoiceNo,
-            idempotencyKey,
-            terminalId: termId,
-            isOffline: true,
-            synced: false,
-          };
-          await OfflineStorage.saveOfflineOrder(offlineOrder as OfflineOrder);
+          if (settlingOrderId) {
+            await OfflineStorage.queueOfflineMutation(
+              isMarkedPaid ? 'settle_order' : 'update_running',
+              {
+                orderId: settlingOrderId,
+                paymentMode: selectedPayMode,
+                splitPayment: splitData,
+                customInvoiceNo: placedOrder.invoiceNo,
+                updatedData: {
+                  items: posItems,
+                  subtotal,
+                  discountAmount,
+                  packingCharge,
+                  taxAmount,
+                  roundOff,
+                  totalAmount: grandTotal,
+                  waiterName: waiterName.trim() || undefined,
+                  customerName: customerName.trim() || undefined,
+                },
+              },
+              idempotencyKey
+            );
+          } else {
+            const termId = OfflineStorage.getTerminalId();
+            const offlineOrder = {
+              ...orderPayload,
+              id: placedOrder.id,
+              invoiceNo: placedOrder.invoiceNo,
+              idempotencyKey,
+              terminalId: termId,
+              isOffline: true,
+              synced: false,
+            };
+            await OfflineStorage.saveOfflineOrder(offlineOrder as OfflineOrder);
+          }
           offlineSyncEngine.broadcastQueueChange();
+          setSuccessToast('⚠️ DB unavailable — Saved locally in IndexedDB & queued for sync');
+          setTimeout(() => setSuccessToast(''), 5000);
         } else {
-          // Server confirmed success: free / prune settled records from IndexedDB LocalDB
           await OfflineStorage.removeOfflineOrder(placedOrder.id);
+          // Refresh live orders merged with any other queued mutations
+          getOrders().then(mergeWithOfflineOrders).then(setLiveOrders).catch(() => { });
         }
-
-        // Refresh live orders silently in background
-        getOrders().then(setLiveOrders).catch(() => { });
       })();
 
     } catch (e: any) {
@@ -4691,6 +4847,28 @@ export default function POSClient({
           </button>
         </div>
         <div className="flex items-center gap-2 shrink-0">
+          {(syncState.status === 'offline' || !syncState.dbConnected || syncState.pendingCount > 0) && (
+            <button
+              type="button"
+              onClick={() => offlineSyncEngine.triggerSync()}
+              className={`px-2 py-0.5 rounded-md border font-mono text-[10px] font-bold shrink-0 transition-colors cursor-pointer flex items-center gap-1 ${
+                syncState.status === 'syncing'
+                  ? 'bg-blue-500/15 text-blue-700 dark:text-blue-300 border-blue-500/30'
+                  : 'bg-amber-500/15 text-amber-800 dark:text-amber-300 border-amber-500/30 hover:bg-amber-500/25'
+              }`}
+              title={syncState.lastError || 'Click to retry syncing queued offline records with database'}
+            >
+              <span>
+                {syncState.status === 'syncing'
+                  ? `Syncing (${syncState.pendingCount})...`
+                  : !syncState.dbConnected
+                    ? `DB Offline · ${syncState.pendingCount} Queued`
+                    : syncState.status === 'offline'
+                      ? `Offline · ${syncState.pendingCount} Queued`
+                      : `Queued (${syncState.pendingCount}) · Sync`}
+              </span>
+            </button>
+          )}
           <button
             type="button"
             onClick={() => setShowShortcutsModal(true)}

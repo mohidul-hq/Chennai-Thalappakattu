@@ -790,11 +790,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 </span>
               </Link>
 
-              {/* Real-time Network & Offline Status Indicator */}
+              {/* Real-time Network, Database & Offline Status Indicator */}
               <button
                 onClick={handleManualSync}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
-                  syncState.status === 'offline'
+                  syncState.status === 'offline' || !syncState.dbConnected
                     ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20'
                     : syncState.pendingCount > 0
                     ? 'bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-400 hover:bg-blue-500/20'
@@ -802,10 +802,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 }`}
                 title={
                   syncState.status === 'offline'
-                    ? 'Operating Offline. Click to sync pending queue.'
+                    ? 'Operating Offline. Click to test connection & sync pending queue.'
+                    : !syncState.dbConnected
+                    ? 'Database temporarily unreachable. Orders are safely queued in IndexedDB.'
                     : syncState.pendingCount > 0
-                    ? 'Syncing offline orders...'
-                    : 'Cloud sync active & connected'
+                    ? 'Syncing queued offline records to database...'
+                    : 'Cloud database sync active & connected'
                 }
               >
                 {isSyncingManual ? (
@@ -813,7 +815,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 ) : (
                   <span
                     className={`w-2 h-2 rounded-full ${
-                      syncState.status === 'offline'
+                      syncState.status === 'offline' || !syncState.dbConnected
                         ? 'bg-amber-500 animate-pulse'
                         : syncState.pendingCount > 0
                         ? 'bg-blue-500 animate-pulse'
@@ -824,6 +826,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 <span className="font-medium text-[11px]">
                   {syncState.status === 'offline'
                     ? `Offline${syncState.pendingCount > 0 ? ` (${syncState.pendingCount})` : ''}`
+                    : !syncState.dbConnected
+                    ? `DB Offline${syncState.pendingCount > 0 ? ` (${syncState.pendingCount})` : ''}`
                     : syncState.pendingCount > 0
                     ? `Syncing (${syncState.pendingCount})`
                     : 'Online'}
@@ -849,20 +853,32 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </header>
         )}
 
-        {/* Offline Alert Strip */}
-        {syncState.status === 'offline' && !isFullscreenTerminal && (
+        {/* Offline / Database Degraded Alert Strip */}
+        {(syncState.status === 'offline' || !syncState.dbConnected || syncState.pendingCount > 0) && !isFullscreenTerminal && (
           <div className="bg-amber-500/10 border-b border-amber-500/20 text-amber-800 dark:text-amber-200 px-4 py-2 text-xs flex items-center justify-between z-20">
             <div className="flex items-center gap-2">
               <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>
-                <strong>Offline Mode Active:</strong> FlowPOS is storing orders safely in local memory. Orders will auto-sync upon reconnection.
+                {!syncState.dbConnected ? (
+                  <>
+                    <strong>Database Outage Protection Active:</strong> Orders, settlements, and status updates are safely stored in local IndexedDB ({syncState.pendingCount} pending) and will auto-sync upon DB recovery.
+                  </>
+                ) : syncState.status === 'offline' ? (
+                  <>
+                    <strong>Offline Mode Active:</strong> FlowPOS is storing orders safely in local IndexedDB ({syncState.pendingCount} pending). Orders will auto-sync upon reconnection.
+                  </>
+                ) : (
+                  <>
+                    <strong>Syncing Queued Transactions:</strong> {syncState.pendingCount} locally stored transaction(s) pending database confirmation.
+                  </>
+                )}
               </span>
             </div>
             <button
               onClick={handleManualSync}
               className="px-2.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 font-semibold cursor-pointer text-[11px] shrink-0 transition-colors"
             >
-              Test Connection
+              Retry Sync
             </button>
           </div>
         )}
