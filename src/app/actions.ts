@@ -1079,7 +1079,7 @@ export async function toggleMaintenanceMode(password: string, status: boolean) {
 
   revalidatePath('/');
   revalidatePath('/menu');
-  return { success: true };
+  return { success: true, dbPersisted: true };
 }
 
 export async function uploadImage(formData: FormData) {
@@ -1509,11 +1509,7 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
   if (!ordersToArchive || ordersToArchive.length === 0) return;
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
-    try {
-      await appendMongoOrdersHistory(outletId, ordersToArchive);
-    } catch (err) {
-      console.error('[MongoDB] Failed to append to orders history:', err);
-    }
+    await appendMongoOrdersHistory(outletId, ordersToArchive);
   }
 
   try {
@@ -1689,7 +1685,10 @@ async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
     try {
       await saveMongoActiveOrders(outletId, boundedOrders, changedOrders);
     } catch (err) {
+      // Invalidate memory cache before throwing so uncommitted in-place mutations never appear as ghost state
+      ordersMemoryCache = null;
       console.error('[MongoDB] saveOrders error:', err);
+      throw err;
     }
   }
 
@@ -1703,11 +1702,15 @@ async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
       multi.set(latestOrderTimeKey(), timestamp.toString());
       await multi.exec();
     } catch (err) {
-      console.error('Redis error in saveOrders, falling back to local file:', err);
+      console.error('Redis error in saveOrders:', err);
+      if (!isMongoConfigured()) {
+        ordersMemoryCache = null;
+        throw new Error(`[Redis] Failed to save orders: ${(err as Error)?.message || 'Redis write failed'}`);
+      }
     }
   }
 
-  // Always keep disk and memory cache synchronized
+  // Always keep disk and memory cache synchronized after primary database confirmation
   const jsonStr = JSON.stringify(boundedOrders);
   let mtimeMs = timestamp;
   try {
@@ -1716,6 +1719,10 @@ async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
   } catch (err: any) {
     if (err.code !== 'EROFS' && err.code !== 'EACCES') {
       console.warn('saveOrders disk write warning:', err?.message || err);
+    }
+    if (!isMongoConfigured() && !redis) {
+      ordersMemoryCache = null;
+      throw new Error(`[Storage] Failed to save orders to disk: ${err?.message || 'Disk write failed'}`);
     }
   }
 
@@ -1930,7 +1937,7 @@ export async function placeOrderCore(
       try {
         const hasOrder = await redis.hget(`${getRedisPrefix()}:idempotency`, safeIdempotencyKey);
         if (hasOrder) {
-          return { success: true, orderId: hasOrder, note: 'duplicate_prevented' };
+          return { success: true, dbPersisted: true, orderId: hasOrder, note: 'duplicate_prevented' };
         }
       } catch (redisErr) {
         console.error('Redis idempotency read error:', redisErr);
@@ -1943,7 +1950,7 @@ export async function placeOrderCore(
       (Array.isArray(o.idempotencyKeys) && o.idempotencyKeys.includes(safeIdempotencyKey))
     );
     if (existing) {
-      return { success: true, orderId: existing.id, trackingToken: existing.trackingToken, note: 'duplicate_prevented' };
+      return { success: true, dbPersisted: true, orderId: existing.id, trackingToken: existing.trackingToken, note: 'duplicate_prevented' };
     }
 
     // STRICT SAME-DEVICE WITHIN 1-HOUR CHECK & MERGE:
@@ -2150,6 +2157,7 @@ export async function placeOrderCore(
 
       return {
         success: true,
+        dbPersisted: true,
         orderId: activeOrderToMerge.id,
         trackingToken: activeOrderToMerge.trackingToken,
         isAddon: true,
@@ -2214,7 +2222,7 @@ export async function placeOrderCore(
     if (hasValidCustom) {
       assignedInvoice = String(orderData.invoiceNo).trim();
     } else {
-      assignedInvoice = await getNextInvoiceNumber();
+      assignedInvoice = await allocateNextInvoiceNumberInternal();
     }
 
     let assignedTokenNumber: string | undefined = undefined;
@@ -2311,6 +2319,7 @@ export async function placeOrderCore(
 
     return {
       success: true,
+      dbPersisted: true,
       orderId: newOrder.id,
       trackingToken,
       order: {
@@ -2411,7 +2420,10 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
             await appendMongoOrdersHistory(getActiveOutletId(), [historyOrders[hIndex]]);
           }
         }
-      } catch (hErr) {
+      } catch (hErr: any) {
+        if (String(hErr?.message || '').includes('[MongoDB]')) {
+          throw hErr;
+        }
         console.warn('Could not update order in history:', hErr);
       }
     }
@@ -2420,11 +2432,11 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
   revalidatePath('/admin/orders');
   revalidatePath('/admin/pos');
   revalidatePath('/order-status');
-  return { success: true };
+  return { success: true, dbPersisted: true };
 }
 
 export type MergeTableResult =
-  | { success: true; primaryOrder: any; mergedOrderIds: string[]; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; primaryOrder: any; mergedOrderIds: string[]; message: string; error?: undefined }
   | { success: false; error: string; primaryOrder?: undefined; mergedOrderIds?: undefined; message?: undefined };
 
 export async function mergeTableOrders(
@@ -2586,6 +2598,7 @@ export async function mergeTableOrders(
 
     return {
       success: true,
+      dbPersisted: true,
       primaryOrder: primary,
       mergedOrderIds,
       message: `Successfully merged ${secondaries.length} bill(s) into Order ${primary.id} (Total: ₹${primary.totalAmount})`,
@@ -2704,6 +2717,7 @@ export async function voidOrderItem(
 
     return {
       success: true,
+      dbPersisted: true,
       order,
       voidedItem: itemToVoid,
       voidKotBatch,
@@ -2846,6 +2860,7 @@ export async function settleOrderPayment(
 
     return {
       success: true,
+      dbPersisted: true,
       order,
       message: `Order ${order.id} settled successfully (Invoice #${order.invoiceNo}, ${paymentMode})`,
     };
@@ -2853,7 +2868,7 @@ export async function settleOrderPayment(
 }
 
 export type UpdateRunningOrderResult =
-  | { success: true; order: any; newKotBatch?: any; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; order: any; newKotBatch?: any; message: string; error?: undefined }
   | { success: false; error: string; order?: undefined; newKotBatch?: undefined; message?: undefined };
 
 /**
@@ -3005,6 +3020,7 @@ export async function updateRunningOrder(
 
     return {
       success: true,
+      dbPersisted: true,
       order,
       newKotBatch: newBatch,
       message: newBatch ? `Running order updated & Round ${nextBatchNumber} KOT queued!` : 'Order updated successfully!',
@@ -3013,7 +3029,7 @@ export async function updateRunningOrder(
 }
 
 export type ReopenOrderResult =
-  | { success: true; order: any; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; order: any; message: string; error?: undefined }
   | { success: false; error: string; order?: undefined; message?: undefined };
 
 /**
@@ -3065,6 +3081,7 @@ export async function reopenOrderForEditing(orderId: string): Promise<ReopenOrde
 
     return {
       success: true,
+      dbPersisted: true,
       order,
       message: `Order #${order.invoiceNo || order.id} reopened into active status.`,
     };
@@ -3072,7 +3089,7 @@ export async function reopenOrderForEditing(orderId: string): Promise<ReopenOrde
 }
 
 export type TransferTableResult =
-  | { success: true; order: any; fromTable: string; toTable: string; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; order: any; fromTable: string; toTable: string; message: string; error?: undefined }
   | { success: false; error: string; order?: undefined; fromTable?: undefined; toTable?: undefined; message?: undefined };
 
 /**
@@ -3122,6 +3139,7 @@ export async function transferTableOrder(
 
     return {
       success: true,
+      dbPersisted: true,
       order,
       fromTable,
       toTable: cleanTarget,
@@ -3131,7 +3149,7 @@ export async function transferTableOrder(
 }
 
 export type UpdateCustomerInfoResult =
-  | { success: true; order: any; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; order: any; message: string; error?: undefined }
   | { success: false; error: string; order?: undefined; message?: undefined };
 
 /**
@@ -3180,6 +3198,7 @@ export async function updateOrderCustomerInfo(
 
     return {
       success: true,
+      dbPersisted: true,
       order,
       message: `Client renamed to "${order.customerName}" successfully!`,
     };
@@ -3187,7 +3206,7 @@ export async function updateOrderCustomerInfo(
 }
 
 export type SettleMultipleResult =
-  | { success: true; settledCount: number; orderIds: string[]; invoiceNos: string[]; totalAmount: number; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; settledCount: number; orderIds: string[]; invoiceNos: string[]; totalAmount: number; message: string; error?: undefined }
   | { success: false; error: string; settledCount?: undefined; orderIds?: undefined; invoiceNos?: undefined; totalAmount?: undefined; message?: undefined };
 
 /**
@@ -3247,6 +3266,7 @@ export async function settleMultipleOrders(
 
     return {
       success: true,
+      dbPersisted: true,
       settledCount: settledIds.length,
       orderIds: settledIds,
       invoiceNos,
@@ -3257,11 +3277,11 @@ export async function settleMultipleOrders(
 }
 
 export type ClearTableResult =
-  | { success: true; clearedCount: number; clearedOrderIds: string[]; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; clearedCount: number; clearedOrderIds: string[]; message: string; error?: undefined }
   | { success: false; error: string; clearedCount?: undefined; clearedOrderIds?: undefined; message?: undefined };
 
 export type ClearClientResult =
-  | { success: true; order: any; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; order: any; message: string; error?: undefined }
   | { success: false; error: string; order?: undefined; message?: undefined };
 
 /**
@@ -3317,6 +3337,7 @@ export async function clearTableOrders(
 
     return {
       success: true,
+      dbPersisted: true,
       clearedCount: clearedOrderIds.length,
       clearedOrderIds,
       message: clearedOrderIds.length > 0
@@ -3377,6 +3398,7 @@ export async function clearClientOrder(
     const invLabel = order.invoiceNo ? ` [Inv: #${order.invoiceNo}]` : '';
     return {
       success: true,
+      dbPersisted: true,
       order,
       message: `Client ${clientLabel} cleared & settled successfully (${order.paymentMode})${invLabel}.`,
     };
@@ -3386,7 +3408,7 @@ export async function clearClientOrder(
 export async function syncOfflineOrders(offlineOrders: any[]) {
   await assertAdminSession();
   if (!Array.isArray(offlineOrders) || offlineOrders.length === 0) {
-    return { success: true, syncedIds: [], alreadyExistsIds: [], errors: [] };
+    return { success: true, dbPersisted: true, syncedIds: [], alreadyExistsIds: [], errors: [] };
   }
 
   await maybeCheckAutoResetShift();
@@ -3394,6 +3416,7 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
   const syncedIds: string[] = [];
   const alreadyExistsIds: string[] = [];
   const errors: string[] = [];
+  const redisSyncedOrders: any[] = [];
 
   return await ordersLock.runExclusive(async () => {
     const orders = await getOrdersInternal(true);
@@ -3405,14 +3428,57 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
       const idempotencyKey = String(rawOrder.idempotencyKey || rawOrder.id || '').trim();
       const orderId = String(rawOrder.id || `ORD-OFF-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`).trim();
 
-      const existing = orders.find(
+      const existingIdx = orders.findIndex(
         (o: any) =>
-          (idempotencyKey && o.idempotencyKey === idempotencyKey) ||
+          (idempotencyKey && (o.idempotencyKey === idempotencyKey || (Array.isArray(o.idempotencyKeys) && o.idempotencyKeys.includes(idempotencyKey)))) ||
           String(o.id).toUpperCase() === orderId.toUpperCase()
       );
 
-      if (existing) {
-        alreadyExistsIds.push(orderId);
+      if (existingIdx !== -1) {
+        const existing = orders[existingIdx];
+        const hasExactKey =
+          idempotencyKey &&
+          (existing.idempotencyKey === idempotencyKey ||
+            (Array.isArray(existing.idempotencyKeys) && existing.idempotencyKeys.includes(idempotencyKey)));
+
+        // If this offline payload has a new state mutation (e.g. settled or updated items) with a different key, merge it!
+        const incomingUpdatedAt = Number(rawOrder.updatedAt || rawOrder.settledAt || rawOrder.createdAt || 0);
+        const existingUpdatedAt = Number(existing.updatedAt || existing.createdAt || 0);
+        const isNewerMutation =
+          !hasExactKey &&
+          ((Boolean(rawOrder.isSettled) && !existing.isSettled) ||
+            rawOrder.status === 'Cancelled' ||
+            incomingUpdatedAt >= existingUpdatedAt);
+
+        if (!isNewerMutation) {
+          alreadyExistsIds.push(orderId);
+          continue;
+        }
+
+        const mergedOrder = {
+          ...existing,
+          ...rawOrder,
+          id: existing.id,
+          invoiceNo:
+            existing.invoiceNo && !String(existing.invoiceNo).startsWith('INV-OFF-')
+              ? existing.invoiceNo
+              : rawOrder.invoiceNo && !String(rawOrder.invoiceNo).startsWith('INV-OFF-')
+                ? rawOrder.invoiceNo
+                : await getNextInvoiceNumber(),
+          idempotencyKeys: Array.from(
+            new Set([
+              ...(Array.isArray(existing.idempotencyKeys) ? existing.idempotencyKeys : existing.idempotencyKey ? [existing.idempotencyKey] : []),
+              ...(idempotencyKey ? [idempotencyKey] : []),
+            ])
+          ),
+          updatedAt: Math.max(Date.now(), incomingUpdatedAt),
+          isOfflineSync: true,
+          syncedAt: Date.now(),
+        };
+        orders[existingIdx] = mergedOrder;
+        ordersModified = true;
+        syncedIds.push(orderId);
+        redisSyncedOrders.push(mergedOrder);
         continue;
       }
 
@@ -3472,6 +3538,7 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
         businessDateKey: rawOrder.businessDateKey || getBusinessDateKey(orderCreatedAt),
         createdAt: orderCreatedAt,
         idempotencyKey,
+        idempotencyKeys: idempotencyKey ? [idempotencyKey] : [],
         isOfflineSync: true,
         syncedAt: Date.now(),
       };
@@ -3479,36 +3546,36 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
       orders.unshift(newOrder);
       ordersModified = true;
       syncedIds.push(orderId);
-
-      if (redis) {
-        try {
-          const multi = redis.multi();
-          multi.lpush(ordersKey(), JSON.stringify(newOrder));
-          if (idempotencyKey) {
-            multi.hset(`${getRedisPrefix()}:idempotency`, idempotencyKey, orderId);
-          }
-          await multi.exec();
-        } catch (rErr) {
-          console.error('Redis error syncing offline order:', rErr);
-        }
-      }
+      redisSyncedOrders.push(newOrder);
     }
 
     if (ordersModified) {
       const newlySynced = orders.filter((o) => syncedIds.includes(o.id));
+      // Save to primary database FIRST; throws explicitly if DB write fails
       await saveOrders(orders, newlySynced.length > 0 ? newlySynced : undefined);
       if (redis) {
         try {
-          await redis.set(latestOrderTimeKey(), Date.now().toString());
-        } catch { }
+          const multi = redis.multi();
+          for (const syncedOrd of redisSyncedOrders) {
+            if (syncedOrd.idempotencyKey) {
+              multi.hset(`${getRedisPrefix()}:idempotency`, syncedOrd.idempotencyKey, syncedOrd.id);
+            }
+          }
+          multi.set(latestOrderTimeKey(), Date.now().toString());
+          await multi.exec();
+        } catch (rErr) {
+          console.error('Redis idempotency update error after offline sync:', rErr);
+        }
       }
     }
 
     revalidatePath('/admin');
     revalidatePath('/admin/orders');
+    revalidatePath('/admin/pos');
 
     return {
       success: true,
+      dbPersisted: true,
       syncedIds,
       alreadyExistsIds,
       errors,
@@ -3519,10 +3586,11 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
 export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
   await assertAdminSession();
   if (!Array.isArray(statusUpdates) || statusUpdates.length === 0) {
-    return { success: true, syncedIds: [] };
+    return { success: true, dbPersisted: true, syncedIds: [] };
   }
 
   const syncedIds: string[] = [];
+  const modifiedOrderIds = new Set<string>();
 
   await ordersLock.runExclusive(async () => {
     const orders = await getOrdersInternal(true);
@@ -3543,17 +3611,19 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
           orders[index].status = update.status;
           orders[index].updatedAt = update.timestamp || Date.now();
           if (update.status === 'Cancelled') {
+            const reason = String(update.reason || 'Cancelled by staff').trim();
             orders[index].isSettled = true;
             orders[index].cancelledAt = update.timestamp || Date.now();
-            orders[index].cancelReason = 'Cancelled while offline';
+            orders[index].cancelReason = reason;
             orders[index].pendingKotBatch = null;
             if (Array.isArray(orders[index].items)) {
               orders[index].items.forEach((it: any) => {
                 it.isVoided = true;
-                if (!it.voidReason) it.voidReason = 'Cancelled while offline';
+                if (!it.voidReason) it.voidReason = reason;
               });
             }
           }
+          modifiedOrderIds.add(orders[index].id);
           modified = true;
         }
         syncedIds.push(update.id);
@@ -3563,7 +3633,7 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
     }
 
     if (modified) {
-      const updatedOrders = orders.filter((o) => syncedIds.includes(o.id));
+      const updatedOrders = orders.filter((o) => modifiedOrderIds.has(o.id));
       await saveOrders(orders, updatedOrders.length > 0 ? updatedOrders : undefined);
     }
   });
@@ -3572,7 +3642,240 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
   revalidatePath('/admin/orders');
   revalidatePath('/admin/pos');
   revalidatePath('/order-status');
-  return { success: true, syncedIds };
+  return { success: true, dbPersisted: true, syncedIds };
+}
+
+/**
+ * Standardized offline mutation replay handler.
+ * Executes queued settlements, running-order updates, cancellations, transfers, and merges in strict FIFO order.
+ */
+export async function syncOfflineMutations(mutations: any[]) {
+  await assertAdminSession();
+  if (!Array.isArray(mutations) || mutations.length === 0) {
+    return { success: true, dbPersisted: true, syncedIds: [], errors: [] };
+  }
+
+  const syncedIds: string[] = [];
+  const errors: string[] = [];
+  const modifiedOrderIds = new Set<string>();
+
+  await ordersLock.runExclusive(async () => {
+    const orders = await getOrdersInternal(true);
+    let modified = false;
+
+    const findOrderById = (targetId: string) => {
+      const cid = String(targetId || '').trim().toUpperCase();
+      return orders.find((o: any) => {
+        if (!o?.id) return false;
+        const oid = String(o.id).trim().toUpperCase();
+        return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
+      });
+    };
+
+    const normalizeTable = (tbl: any): string => {
+      if (!tbl) return '';
+      return String(tbl).trim().toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
+    };
+
+    const sorted = [...mutations].sort((a, b) => (Number(a?.timestamp) || 0) - (Number(b?.timestamp) || 0));
+
+    for (const mut of sorted) {
+      if (!mut?.id || !mut?.type) continue;
+      const mutKey = String(mut.idempotencyKey || mut.id);
+      const payload = mut.payload || {};
+      const ts = Number(mut.timestamp) || Date.now();
+
+      try {
+        if (mut.type === 'settle_order') {
+          const order = findOrderById(payload.orderId);
+          if (!order) {
+            syncedIds.push(mut.id);
+            continue;
+          }
+          if (Array.isArray(order.idempotencyKeys) && order.idempotencyKeys.includes(mutKey)) {
+            syncedIds.push(mut.id);
+            continue;
+          }
+          if (payload.updatedData) {
+            if (Array.isArray(payload.updatedData.items) && payload.updatedData.items.length > 0) {
+              order.items = payload.updatedData.items;
+            }
+            if (typeof payload.updatedData.subtotal === 'number') order.subtotal = Math.max(0, payload.updatedData.subtotal);
+            if (typeof payload.updatedData.discountAmount === 'number') order.discountAmount = Math.max(0, payload.updatedData.discountAmount);
+            if (typeof payload.updatedData.packingCharge === 'number') order.packingCharge = Math.max(0, payload.updatedData.packingCharge);
+            if (typeof payload.updatedData.taxAmount === 'number') order.taxAmount = Math.max(0, payload.updatedData.taxAmount);
+            if (typeof payload.updatedData.roundOff === 'number') order.roundOff = payload.updatedData.roundOff;
+            if (typeof payload.updatedData.totalAmount === 'number') order.totalAmount = Math.max(0, Math.round(payload.updatedData.totalAmount));
+            if (payload.updatedData.waiterName !== undefined) order.waiterName = String(payload.updatedData.waiterName).trim() || undefined;
+            if (payload.updatedData.customerName !== undefined) order.customerName = String(payload.updatedData.customerName).trim() || order.customerName;
+          }
+
+          order.paymentMode = payload.paymentMode || order.paymentMode || 'Cash';
+          if (order.paymentMode === 'Split' && payload.splitPayment) {
+            order.splitPayment = payload.splitPayment;
+          }
+          const shift = getBusinessDateKey(ts);
+          order.businessDateKey = shift;
+          order.settledBusinessDateKey = shift;
+          order.isSettled = true;
+          order.settledAt = ts;
+          order.status = 'Completed';
+          order.updatedAt = Math.max(ts, Number(order.updatedAt) || 0);
+          if (!order.invoiceNo || String(order.invoiceNo).startsWith('INV-OFF-')) {
+            const customInv = payload.customInvoiceNo;
+            const isCustomValid =
+              customInv &&
+              !String(customInv).startsWith('INV-OFF-') &&
+              !orders.some((o: any) => o.id !== order.id && o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(customInv).toUpperCase());
+            order.invoiceNo = isCustomValid ? customInv : await getNextInvoiceNumber();
+          }
+          order.idempotencyKeys = Array.from(new Set([...(Array.isArray(order.idempotencyKeys) ? order.idempotencyKeys : []), mutKey]));
+          modifiedOrderIds.add(order.id);
+          modified = true;
+          syncedIds.push(mut.id);
+        } else if (mut.type === 'settle_multiple') {
+          const orderIds: string[] = Array.isArray(payload.orderIds) ? payload.orderIds : [];
+          const targetSet = new Set(orderIds.map((id) => String(id).toUpperCase().replace(/^ORD-/, '')));
+          for (const order of orders) {
+            if (!order || order.status === 'Cancelled') continue;
+            const cleanOid = String(order.id).toUpperCase().replace(/^ORD-/, '');
+            if (targetSet.has(cleanOid)) {
+              if (!order.isSettled) {
+                order.isSettled = true;
+                order.settledAt = ts;
+                order.status = 'Completed';
+                order.paymentMode = payload.paymentMode || 'Cash';
+                if (order.paymentMode === 'Split' && payload.splitPayment) {
+                  order.splitPayment = payload.splitPayment;
+                }
+                order.updatedAt = Math.max(ts, Number(order.updatedAt) || 0);
+                if (!order.invoiceNo || String(order.invoiceNo).startsWith('INV-OFF-')) {
+                  order.invoiceNo = await getNextInvoiceNumber();
+                }
+                modifiedOrderIds.add(order.id);
+                modified = true;
+              }
+            }
+          }
+          syncedIds.push(mut.id);
+        } else if (mut.type === 'update_running') {
+          const order = findOrderById(payload.orderId);
+          if (!order || order.isSettled) {
+            syncedIds.push(mut.id);
+            continue;
+          }
+          if (Array.isArray(order.idempotencyKeys) && order.idempotencyKeys.includes(mutKey)) {
+            syncedIds.push(mut.id);
+            continue;
+          }
+          const u = payload.updatedData || {};
+          if (Array.isArray(u.items)) order.items = u.items;
+          if (typeof u.subtotal === 'number') order.subtotal = u.subtotal;
+          if (typeof u.discountAmount === 'number') order.discountAmount = u.discountAmount;
+          if (typeof u.packingCharge === 'number') order.packingCharge = u.packingCharge;
+          if (typeof u.taxAmount === 'number') order.taxAmount = u.taxAmount;
+          if (typeof u.roundOff === 'number') order.roundOff = u.roundOff;
+          if (typeof u.totalAmount === 'number') order.totalAmount = u.totalAmount;
+          if (u.waiterName !== undefined) order.waiterName = String(u.waiterName).trim() || undefined;
+          if (u.customerName !== undefined) order.customerName = String(u.customerName).trim() || order.customerName;
+          order.updatedAt = Math.max(ts, Number(order.updatedAt) || 0);
+          if (order.status !== 'Ready') order.status = 'Preparing';
+          order.idempotencyKeys = Array.from(new Set([...(Array.isArray(order.idempotencyKeys) ? order.idempotencyKeys : []), mutKey]));
+          modifiedOrderIds.add(order.id);
+          modified = true;
+          syncedIds.push(mut.id);
+        } else if (mut.type === 'status_update') {
+          const order = findOrderById(payload.orderId);
+          if (!order) {
+            syncedIds.push(mut.id);
+            continue;
+          }
+          const currentUpdated = Number(order.updatedAt || order.createdAt || 0);
+          if (ts >= currentUpdated) {
+            const normStatus = String(payload.status || '').trim();
+            const isCancel = normStatus.toLowerCase() === 'cancelled' || normStatus.toLowerCase() === 'canceled';
+            order.status = isCancel ? 'Cancelled' : normStatus;
+            order.updatedAt = ts;
+            if (isCancel) {
+              const reason = String(payload.reason || 'Cancelled by staff').trim();
+              order.isSettled = true;
+              order.cancelledAt = ts;
+              order.cancelReason = reason;
+              order.pendingKotBatch = null;
+              if (Array.isArray(order.items)) {
+                order.items.forEach((it: any) => {
+                  it.isVoided = true;
+                  if (!it.voidReason) it.voidReason = reason;
+                });
+              }
+            }
+            modifiedOrderIds.add(order.id);
+            modified = true;
+          }
+          syncedIds.push(mut.id);
+        } else if (mut.type === 'transfer_table') {
+          const order = findOrderById(payload.orderId);
+          if (order && payload.targetTable) {
+            order.tableNumber = String(payload.targetTable).trim();
+            order.updatedAt = Math.max(ts, Number(order.updatedAt) || 0);
+            if (Array.isArray(order.kotBatches)) {
+              order.kotBatches = order.kotBatches.map((b: any) => ({ ...b, tableNumber: order.tableNumber }));
+            }
+            modifiedOrderIds.add(order.id);
+            modified = true;
+          }
+          syncedIds.push(mut.id);
+        } else if (mut.type === 'rename_client') {
+          const order = findOrderById(payload.orderId);
+          if (order) {
+            order.customerName = String(payload.customerName || 'Guest').trim();
+            if (payload.customerPhone !== undefined) order.customerPhone = String(payload.customerPhone).trim();
+            if (payload.waiterName !== undefined) order.waiterName = String(payload.waiterName).trim() || undefined;
+            order.updatedAt = Math.max(ts, Number(order.updatedAt) || 0);
+            modifiedOrderIds.add(order.id);
+            modified = true;
+          }
+          syncedIds.push(mut.id);
+        } else if (mut.type === 'clear_table') {
+          const targetNorm = normalizeTable(payload.tableNumber);
+          for (const order of orders) {
+            if (!order || order.status === 'Cancelled' || order.isSettled) continue;
+            if (normalizeTable(order.tableNumber) === targetNorm) {
+              order.isSettled = true;
+              order.settledAt = ts;
+              order.status = 'Completed';
+              order.paymentMode = payload.paymentMode || 'Cash';
+              if (order.paymentMode === 'Split' && payload.splitPayment) {
+                order.splitPayment = payload.splitPayment;
+              }
+              order.updatedAt = ts;
+              if (!order.invoiceNo || String(order.invoiceNo).startsWith('INV-OFF-')) {
+                order.invoiceNo = await getNextInvoiceNumber();
+              }
+              modifiedOrderIds.add(order.id);
+              modified = true;
+            }
+          }
+          syncedIds.push(mut.id);
+        } else {
+          syncedIds.push(mut.id);
+        }
+      } catch (err: any) {
+        errors.push(`Mutation ${mut.id} (${mut.type}): ${err?.message || 'Replay error'}`);
+      }
+    }
+
+    if (modified) {
+      const updatedOrders = orders.filter((o) => modifiedOrderIds.has(o.id));
+      await saveOrders(orders, updatedOrders.length > 0 ? updatedOrders : undefined);
+    }
+  });
+
+  revalidatePath('/admin');
+  revalidatePath('/admin/orders');
+  revalidatePath('/admin/pos');
+  revalidatePath('/order-status');
+  return { success: true, dbPersisted: true, syncedIds, errors };
 }
 
 
@@ -3796,7 +4099,7 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
       await saveOrders(orders, [orders[index]]);
     }
   });
-  return { success: true };
+  return { success: true, dbPersisted: true };
 }
 
 const invoiceMutex = new AsyncMutex('invoice_sequence_lock');
@@ -3849,8 +4152,7 @@ export async function parseInvoiceSequence(inv: any, targetBusinessDate?: string
   return parseInvoiceSequenceCore(inv, targetBusinessDate);
 }
 
-export async function getNextInvoiceNumber(): Promise<string> {
-  await assertAdminSession();
+async function allocateNextInvoiceNumberInternal(): Promise<string> {
   return await invoiceMutex.runExclusive(async () => {
     const businessDateKey = getBusinessDateKey();
     const orders = await getOrdersInternal();
@@ -3911,6 +4213,11 @@ export async function getNextInvoiceNumber(): Promise<string> {
 
     return formatInvoiceNumberCore(businessDateKey, allocatedSeq);
   });
+}
+
+export async function getNextInvoiceNumber(): Promise<string> {
+  await assertAdminSession();
+  return await allocateNextInvoiceNumberInternal();
 }
 
 /**
@@ -4191,18 +4498,19 @@ export async function getDailyReportsStore(skipAdminCheck = false): Promise<Dail
 
 async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
   const outletId = getActiveOutletId();
+  if (isMongoConfigured()) {
+    await saveMongoDailyReportsStore(outletId, store);
+  }
   cachedReportsStore = { outletId, data: store, timestamp: Date.now() };
   dailySummaryMemoryCache = null;
-  if (isMongoConfigured()) {
-    try {
-      await saveMongoDailyReportsStore(outletId, store);
-    } catch (err) {
-      console.error('[MongoDB] saveDailyReportsStore error:', err);
-    }
-  }
 
   if (redis) {
-    await redis.set(dailyReportsKey(), JSON.stringify(store));
+    try {
+      await redis.set(dailyReportsKey(), JSON.stringify(store));
+    } catch (err) {
+      console.error('Redis error in saveDailyReportsStore:', err);
+      if (!isMongoConfigured()) throw err;
+    }
   } else {
     try {
       await writeOutletFiles('daily_reports', JSON.stringify(store, null, 2));

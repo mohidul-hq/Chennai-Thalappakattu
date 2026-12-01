@@ -1,4 +1,4 @@
-import { getMongoDb } from './mongodb';
+import { getMongoDb, getMongoDbStrict } from './mongodb';
 import { ensureMongoIndexes } from './indexes';
 import { runAutoMigration } from './migration';
 import { executeDataRetentionPolicy } from './retentionManager';
@@ -7,10 +7,7 @@ import { getBusinessDateKey } from '@/lib/reports';
 
 let migrationChecked = false;
 
-async function ensureReady(outletId: string) {
-  const db = await getMongoDb();
-  if (!db) return null;
-
+function scheduleSetupOnce(db: Awaited<ReturnType<typeof getMongoDbStrict>>, outletId: string) {
   if (!migrationChecked) {
     migrationChecked = true;
     // Run index initialization and auto-migration non-blockingly in the background
@@ -22,7 +19,18 @@ async function ensureReady(outletId: string) {
       console.warn('[Repository] Setup check warning:', (err as Error)?.message);
     });
   }
+}
 
+async function ensureReady(outletId: string) {
+  const db = await getMongoDb();
+  if (!db) return null;
+  scheduleSetupOnce(db, outletId);
+  return db;
+}
+
+async function ensureReadyStrict(outletId: string) {
+  const db = await getMongoDbStrict();
+  scheduleSetupOnce(db, outletId);
   return db;
 }
 
@@ -334,12 +342,10 @@ export async function saveMongoActiveOrders(
   changedOrders?: any[]
 ): Promise<boolean> {
   if (!Array.isArray(orders)) {
-    console.warn('[Repository] saveMongoActiveOrders rejected: non-array orders supplied');
-    return false;
+    throw new Error('[Repository] saveMongoActiveOrders rejected: non-array orders supplied');
   }
 
-  const db = await ensureReady(outletId);
-  if (!db) return false;
+  const db = await ensureReadyStrict(outletId);
 
   try {
     // High-performance selective write: if specific changed orders are specified,
@@ -376,17 +382,16 @@ export async function saveMongoActiveOrders(
     }
 
     return true;
-  } catch (err) {
+  } catch (err: any) {
     console.error('[Repository] saveMongoActiveOrders error:', err);
-    return false;
+    throw new Error(`[MongoDB] Failed to save active orders: ${err?.message || 'Database write failed'}`);
   }
 }
 
 export async function appendMongoOrdersHistory(outletId: string, ordersToArchive: any[]): Promise<boolean> {
   if (!ordersToArchive || ordersToArchive.length === 0) return true;
 
-  const db = await ensureReady(outletId);
-  if (!db) return false;
+  const db = await ensureReadyStrict(outletId);
 
   try {
     const operations = ordersToArchive.filter(o => o?.id).map(o => ({
@@ -408,9 +413,9 @@ export async function appendMongoOrdersHistory(outletId: string, ordersToArchive
       await db.collection('orders_history').bulkWrite(operations, { ordered: false });
     }
     return true;
-  } catch (err) {
+  } catch (err: any) {
     console.error('[Repository] appendMongoOrdersHistory error:', err);
-    return false;
+    throw new Error(`[MongoDB] Failed to archive orders history: ${err?.message || 'Database write failed'}`);
   }
 }
 
@@ -489,8 +494,7 @@ export async function getMongoDailyReportsStore(outletId: string): Promise<Daily
 }
 
 export async function saveMongoDailyReportsStore(outletId: string, store: DailyReportsStore): Promise<boolean> {
-  const db = await ensureReady(outletId);
-  if (!db) return false;
+  const db = await ensureReadyStrict(outletId);
 
   try {
     // Persist lastResetBusinessDate so server restarts and lambdas retain accurate shift state
@@ -529,9 +533,9 @@ export async function saveMongoDailyReportsStore(outletId: string, store: DailyR
       await db.collection('daily_sales_reports').bulkWrite(ops, { ordered: false });
     }
     return true;
-  } catch (err) {
+  } catch (err: any) {
     console.error('[Repository] saveMongoDailyReportsStore error:', err);
-    return false;
+    throw new Error(`[MongoDB] Failed to save daily reports: ${err?.message || 'Database write failed'}`);
   }
 }
 

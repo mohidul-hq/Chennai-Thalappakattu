@@ -130,18 +130,33 @@ export async function POST(req: NextRequest) {
     const result = await placeOrderCore(orderData, idempotencyKey, isAdmin, deviceId);
 
     if (!result.success) {
-      return NextResponse.json(result, { status: 400 });
+      return NextResponse.json({ ...result, dbPersisted: false }, { status: 400 });
     }
 
-    const res = NextResponse.json(result, {
-      status: 200,
-      headers: {
-        'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
-        'Pragma': 'no-cache',
-        'Expires': '0',
-        'X-Content-Type-Options': 'nosniff',
-      },
-    });
+    if ((result as any).dbPersisted === false) {
+      return NextResponse.json(
+        {
+          success: false,
+          dbPersisted: false,
+          retryable: true,
+          error: 'Order could not be confirmed by database. Please retry.',
+        },
+        { status: 503 }
+      );
+    }
+
+    const res = NextResponse.json(
+      { ...result, dbPersisted: true },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          'Pragma': 'no-cache',
+          'Expires': '0',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }
+    );
 
     // Ensure device token cookie is persisted for seamless same-device verification
     if (deviceId && !cookieDeviceId) {
@@ -155,9 +170,22 @@ export async function POST(req: NextRequest) {
     return res;
   } catch (err: any) {
     console.error('API /api/orders error:', err);
+    const msg = String(err?.message || 'Failed to place order');
+    const isDbUnavailable =
+      msg.includes('[MongoDB]') ||
+      msg.includes('[Database]') ||
+      msg.toLowerCase().includes('database') ||
+      msg.toLowerCase().includes('timeout');
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to place order' },
-      { status: 500 }
+      {
+        success: false,
+        dbPersisted: false,
+        retryable: isDbUnavailable,
+        error: isDbUnavailable
+          ? 'Kitchen database is temporarily unreachable. Your order is safely preserved locally and can be retried.'
+          : msg,
+      },
+      { status: isDbUnavailable ? 503 : 500 }
     );
   }
 }

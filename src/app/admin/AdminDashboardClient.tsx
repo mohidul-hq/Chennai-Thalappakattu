@@ -10,6 +10,13 @@ import {
 } from 'lucide-react';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
 import {
+  offlineSyncEngine,
+  mergeWithOfflineOrders,
+  assertDbPersisted,
+  withDbTimeout,
+} from '@/lib/offline/offlineSync';
+import { OfflineOrder } from '@/lib/offline/types';
+import {
   getOrders,
   getDailySalesSummary,
   syncAndVerifyAllReportsAction,
@@ -183,7 +190,8 @@ export default function AdminDashboardClient({
         getDailySalesSummary().catch(() => null),
       ]);
       if (Array.isArray(freshOrders)) {
-        setOrders(freshOrders);
+        const merged = await mergeWithOfflineOrders(freshOrders);
+        setOrders(merged);
       }
       if (freshSummary) {
         setSalesSummary(freshSummary);
@@ -809,18 +817,27 @@ export default function AdminDashboardClient({
         });
       }
 
-      // 3. Persist settlement to database
+      // 3. Persist settlement to database with strict DB acknowledgment & IndexedDB fallback
       if (targetOrderIds.length > 0) {
         const primaryPayment = (order.paymentMode && order.paymentMode !== 'Pending' ? order.paymentMode : 'Cash') as any;
-        await settleMultipleOrders(targetOrderIds, primaryPayment);
-      }
-
-      await fetchFreshData(false);
-
-      if (remainingOrdersCount === 0) {
-        showDashboardToast(`Table T${cleanT} fully settled and cleared!`);
-      } else {
-        showDashboardToast(`Bill printed & ${order.customerName || 'Guest'} settled. ${remainingOrdersCount} guest(s) still seated on T${cleanT}.`);
+        try {
+          const res = await withDbTimeout(settleMultipleOrders(targetOrderIds, primaryPayment), 12000);
+          assertDbPersisted(res);
+          await fetchFreshData(false);
+          if (remainingOrdersCount === 0) {
+            showDashboardToast(`Table T${cleanT} fully settled and cleared!`);
+          } else {
+            showDashboardToast(`Bill printed & ${order.customerName || 'Guest'} settled. ${remainingOrdersCount} guest(s) still seated on T${cleanT}.`);
+          }
+        } catch (dbErr: any) {
+          offlineSyncEngine.reportDbFailure(dbErr?.message);
+          await OfflineStorage.queueOfflineMutation('settle_multiple', {
+            orderIds: targetOrderIds,
+            paymentMode: primaryPayment,
+          });
+          offlineSyncEngine.broadcastQueueChange();
+          showDashboardToast(`⚠️ DB unavailable — Table T${cleanT} settlement saved in IndexedDB & queued for sync`);
+        }
       }
     } catch (err: any) {
       showDashboardToast(`Table settlement note: ${err?.message || 'Updated'}`);
@@ -885,31 +902,47 @@ export default function AdminDashboardClient({
     setIsPosModalOpen(false);
     showDashboardToast(`Recorded ${newOrderId} (${formatInr(amount)}) - ${isTakeaway ? 'Takeaway' : cleanTable ? `${guestLabel} (T${cleanTable})` : 'Dine-in'}`);
 
-    // Call server action in background
-    try {
-      await placeOrder(
+    // Call server action with strict DB acknowledgment & IndexedDB fallback
+    const idempKey = crypto.randomUUID();
+    const payload = {
+      id: newOrderId,
+      source: 'pos',
+      isPosOrder: true,
+      tableNumber: isTakeaway ? 'Takeaway' : cleanTable,
+      orderType: (isTakeaway ? 'Takeaway' : 'Dine-In') as 'Takeaway' | 'Dine-In',
+      customerName: guestLabel,
+      paymentMode: payMode,
+      status: 'Preparing' as const,
+      totalAmount: amount,
+      subtotal: amount,
+      createdAt: timestamp,
+      items: [
         {
-          source: 'pos',
-          isPosOrder: true,
-          tableNumber: isTakeaway ? 'Takeaway' : cleanTable,
-          orderType: isTakeaway ? 'Takeaway' : 'Dine-In',
-          customerName: guestLabel,
-          paymentMode: payMode,
-          status: 'Preparing',
-          totalAmount: amount,
-          items: [
-            {
-              name: dish,
-              price: amount,
-              quantity: 1,
-            },
-          ],
+          name: dish,
+          price: amount,
+          quantity: 1,
         },
-        crypto.randomUUID()
-      );
+      ],
+    };
+
+    try {
+      const res = await withDbTimeout(placeOrder(payload, idempKey), 12000);
+      assertDbPersisted(res);
       fetchFreshData(false);
-    } catch (e) {
-      console.warn('POS order server sync note:', e);
+    } catch (e: any) {
+      console.warn('POS order DB write failed, queuing to IndexedDB:', e);
+      offlineSyncEngine.reportDbFailure(e?.message);
+      const offlineOrder: OfflineOrder = {
+        ...payload,
+        invoiceNo: OfflineStorage.getNextOfflineInvoiceNo(),
+        idempotencyKey: idempKey,
+        terminalId: OfflineStorage.getTerminalId(),
+        isOffline: true,
+        synced: false,
+      };
+      await OfflineStorage.saveOfflineOrder(offlineOrder);
+      offlineSyncEngine.broadcastQueueChange();
+      showDashboardToast(`⚠️ DB unavailable — Order ${newOrderId} saved locally in IndexedDB & queued for sync`);
     }
   };
 

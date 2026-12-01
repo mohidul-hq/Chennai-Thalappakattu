@@ -32,28 +32,33 @@ export function getMongoClientPromise(): Promise<MongoClient> | null {
     return null;
   }
 
+  const createConnectPromise = () => {
+    const client = new MongoClient(uri, {
+      maxPoolSize: 50,
+      minPoolSize: 5,
+      connectTimeoutMS: 5000,
+      serverSelectionTimeoutMS: 5000,
+      socketTimeoutMS: 15000,
+    });
+    return client.connect().catch((err) => {
+      // Critical: Clear failed cached promise so future requests can reconnect once Atlas recovers
+      if (process.env.NODE_ENV === 'development') {
+        globalWithMongo._mongoClientPromise = undefined;
+      } else {
+        clientPromise = null;
+      }
+      throw err;
+    });
+  };
+
   if (process.env.NODE_ENV === 'development') {
     if (!globalWithMongo._mongoClientPromise) {
-      const client = new MongoClient(uri, {
-        maxPoolSize: 50,
-        minPoolSize: 5,
-        connectTimeoutMS: 5000,
-        serverSelectionTimeoutMS: 5000,
-        socketTimeoutMS: 15000,
-      });
-      globalWithMongo._mongoClientPromise = client.connect();
+      globalWithMongo._mongoClientPromise = createConnectPromise();
     }
     return globalWithMongo._mongoClientPromise;
   } else {
     if (!clientPromise) {
-      const client = new MongoClient(uri, {
-        maxPoolSize: 50,
-        minPoolSize: 5,
-        connectTimeoutMS: 5000,
-        serverSelectionTimeoutMS: 5000,
-        socketTimeoutMS: 15000,
-      });
-      clientPromise = client.connect();
+      clientPromise = createConnectPromise();
     }
     return clientPromise;
   }
@@ -69,6 +74,54 @@ export async function getMongoDb(): Promise<Db | null> {
   } catch (err) {
     console.warn('[MongoDB] Connection attempt failed, falling back to local storage:', (err as Error)?.message);
     return null;
+  }
+}
+
+/**
+ * Strictly obtains a connected MongoDB Db instance or throws an explicit error.
+ * Never suppresses connection failures so write pipelines can trigger resilient fallbacks.
+ */
+export async function getMongoDbStrict(): Promise<Db> {
+  const promise = getMongoClientPromise();
+  if (!promise) {
+    throw new Error('[MongoDB] Database URI is not configured');
+  }
+
+  try {
+    const client = await promise;
+    return client.db(dbName);
+  } catch (err: any) {
+    // Reset cached promise in case an existing client died after initial connect
+    if (process.env.NODE_ENV === 'development') {
+      globalWithMongo._mongoClientPromise = undefined;
+    } else {
+      clientPromise = null;
+    }
+    throw new Error(`[MongoDB] Database unavailable: ${err?.message || 'Connection failed'}`);
+  }
+}
+
+/**
+ * Lightweight database health probe with strict timeout for heartbeat & sync checks.
+ */
+export async function pingMongoHealth(timeoutMs = 2500): Promise<boolean> {
+  if (!isMongoConfigured()) return true;
+  try {
+    const db = await Promise.race([
+      getMongoDbStrict(),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('MongoDB ping connection timeout')), timeoutMs)
+      ),
+    ]);
+    await Promise.race([
+      db.command({ ping: 1 }),
+      new Promise<never>((_, reject) =>
+        setTimeout(() => reject(new Error('MongoDB ping command timeout')), timeoutMs)
+      ),
+    ]);
+    return true;
+  } catch {
+    return false;
   }
 }
 
