@@ -1,4 +1,4 @@
-import { PaperWidth } from './types';
+import { PaperWidth, POSOrder } from './types';
 
 export class TextFormatter {
   readonly width: number;
@@ -157,4 +157,96 @@ export class TextFormatter {
       .replace(/[\u2013\u2014]/g, '-')
       .replace(/[^\x20-\x7E\n]/g, ''); // Keep clean printable ASCII for thermal heads
   }
+}
+
+export interface BillAmountSummary {
+  isTaxExempt: boolean;
+  subtotal: number;
+  discount: number;
+  packingCharge: number;
+  taxableAmount: number;
+  taxAmount: number;
+  finalGrandTotal: number;
+  roundOff: number;
+}
+
+/**
+ * Shared 5% GST-inclusive bill breakdown used consistently across HTML, ESC/POS, and Windows spooler receipts.
+ */
+export function calculateBillAmounts(
+  order: Pick<
+    POSOrder,
+    'taxAmount' | 'taxRatePercent' | 'discountAmount' | 'packingCharge' | 'tableNumber' | 'orderType' | 'totalAmount' | 'subtotal' | 'roundOff'
+  >,
+  consolidatedBillItems: Array<{ price: number; quantity: number }>
+): BillAmountSummary {
+  const isTaxExempt =
+    order.taxAmount === 0 ||
+    (order.taxRatePercent === 0 && (order.taxAmount === undefined || order.taxAmount === null));
+  const discount = Number(order.discountAmount || 0);
+
+  const computedBaseSubtotal = consolidatedBillItems.reduce((acc, item) => {
+    const menuP = Number(item.price) || 0;
+    const bRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
+    return acc + Math.round((bRate * item.quantity) * 100) / 100;
+  }, 0);
+
+  const menuSum = consolidatedBillItems.reduce((acc, item) => acc + ((Number(item.price) || 0) * item.quantity), 0);
+  const netOrderSum = Math.max(0, menuSum - discount);
+  const packingCharge =
+    order.packingCharge !== undefined && order.packingCharge !== null
+      ? Number(order.packingCharge)
+      : String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway'
+        ? (netOrderSum > 500 ? Math.round((netOrderSum * 0.05) * 100) / 100 : 0)
+        : 0;
+
+  const expectedGrandTotal = Math.max(0, Math.round((menuSum - discount + packingCharge) * 100) / 100);
+  const finalGrandTotal =
+    order.totalAmount !== undefined && order.totalAmount !== null && Number(order.totalAmount) > 0
+      ? Number(order.totalAmount)
+      : expectedGrandTotal;
+
+  const subtotal =
+    order.subtotal !== undefined &&
+    order.subtotal !== null &&
+    Number(order.subtotal) > 0 &&
+    Number(order.subtotal) <= finalGrandTotal &&
+    !isTaxExempt
+      ? Number(order.subtotal)
+      : isTaxExempt
+        ? expectedGrandTotal
+        : Math.round(computedBaseSubtotal * 100) / 100;
+
+  const taxableAmount = Math.max(0, subtotal - discount);
+  const taxAmount = isTaxExempt
+    ? 0
+    : Math.max(0, Math.round((finalGrandTotal - taxableAmount - packingCharge) * 100) / 100);
+
+  const roundOff = order.roundOff !== undefined && order.roundOff !== null ? Number(order.roundOff) : 0;
+
+  return {
+    isTaxExempt,
+    subtotal,
+    discount,
+    packingCharge,
+    taxableAmount,
+    taxAmount,
+    finalGrandTotal,
+    roundOff,
+  };
+}
+
+/**
+ * Resolves the customer receipt document heading.
+ * "TAX INVOICE" is used only when GST is applied (taxAmount > 0) AND a GSTIN is entered; otherwise "BILL".
+ */
+export function resolveBillDocumentTitle(params: {
+  gstin?: string | null;
+  taxAmount?: number | null;
+  isDuplicate?: boolean;
+}): string {
+  const hasGstin = Boolean(String(params.gstin || '').trim());
+  const hasGstApplied = Number(params.taxAmount || 0) > 0;
+  const baseTitle = hasGstin && hasGstApplied ? 'TAX INVOICE' : 'BILL';
+  return params.isDuplicate ? `*** DUPLICATE ${baseTitle} ***` : baseTitle;
 }

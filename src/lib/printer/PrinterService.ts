@@ -2,7 +2,7 @@ import { POSOrder, KOTBatch, DailySalesReport, PrinterConfig } from './types';
 import { getStoredPrinterConfig, markKotBatchAsPrinted, markBillAsPrinted } from './printerStorage';
 import { UniversalPrinter } from './UniversalPrint';
 import { EscPosGenerator } from './EscPosGenerator';
-import { TextFormatter } from './TextFormatter';
+import { TextFormatter, calculateBillAmounts, resolveBillDocumentTitle } from './TextFormatter';
 import { ReceiptRenderer } from './ReceiptRenderer';
 import { WebBluetoothDriver } from './WebBluetoothDriver';
 import { WebUsbDriver } from './WebUsbDriver';
@@ -493,13 +493,45 @@ export class PrinterService {
 
         if (useWindows) {
           const formatter = new TextFormatter(config.paperWidth);
+          const activeItems = (order.items || []).filter(item => !item.isVoided);
+          const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
+          for (const item of activeItems) {
+            const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
+            const existing = consolidatedMap.get(key);
+            if (existing) {
+              existing.quantity += (Number(item.quantity) || 1);
+            } else {
+              consolidatedMap.set(key, {
+                id: item.id,
+                name: item.name,
+                quantity: Number(item.quantity) || 1,
+                price: Number(item.price) || 0,
+              });
+            }
+          }
+          const consolidatedBillItems = Array.from(consolidatedMap.values());
+          const totalBillQuantity = consolidatedBillItems.reduce((acc, i) => acc + i.quantity, 0);
+
+          const {
+            isTaxExempt,
+            subtotal,
+            discount,
+            packingCharge,
+            taxAmount,
+            finalGrandTotal,
+            roundOff,
+          } = calculateBillAmounts(order, consolidatedBillItems);
+
+          const gstin = restaurantDetails.gstin !== undefined ? String(restaurantDetails.gstin).trim() : String(config.gstin || '').trim();
+          const fssai = restaurantDetails.fssai !== undefined ? String(restaurantDetails.fssai).trim() : String(config.fssai || '').trim();
+
           const lines: string[] = [];
-          lines.push(formatter.center(isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE'));
+          lines.push(formatter.center(resolveBillDocumentTitle({ gstin, taxAmount, isDuplicate })));
           lines.push(formatter.center(restaurantDetails.name || 'Hotel POS'));
           if (restaurantDetails.address) lines.push(formatter.center(restaurantDetails.address));
           if (restaurantDetails.phone) lines.push(formatter.center(`Tel: ${restaurantDetails.phone}`));
-          if (restaurantDetails.gstin || config.gstin) lines.push(formatter.center(`GSTIN: ${restaurantDetails.gstin || config.gstin}`));
-          if (restaurantDetails.fssai || config.fssai) lines.push(formatter.center(`FSSAI: ${restaurantDetails.fssai || config.fssai}`));
+          if (gstin) lines.push(formatter.center(`GSTIN: ${gstin}`));
+          if (fssai) lines.push(formatter.center(`FSSAI: ${fssai}`));
 
           const isMergedBill = Boolean(
             order.isMerged ||
@@ -535,24 +567,6 @@ export class PrinterService {
           if (order.customerName && order.customerName.toLowerCase() !== 'guest') {
             lines.push(formatter.leftRight(`Customer: ${order.customerName}`, ''));
           }
-          const activeItems = (order.items || []).filter(item => !item.isVoided);
-          const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
-          for (const item of activeItems) {
-            const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
-            const existing = consolidatedMap.get(key);
-            if (existing) {
-              existing.quantity += (Number(item.quantity) || 1);
-            } else {
-              consolidatedMap.set(key, {
-                id: item.id,
-                name: item.name,
-                quantity: Number(item.quantity) || 1,
-                price: Number(item.price) || 0,
-              });
-            }
-          }
-          const consolidatedBillItems = Array.from(consolidatedMap.values());
-          const totalBillQuantity = consolidatedBillItems.reduce((acc, i) => acc + i.quantity, 0);
 
           if (isMergedBill) {
             lines.push(formatter.leftRight(`Rounds: ${totalRounds} (Combined)`, `Items: ${totalBillQuantity}`));
@@ -565,8 +579,6 @@ export class PrinterService {
           }
           lines.push(formatter.divider('-'));
 
-          const isTaxExempt = order.taxAmount === 0 && order.taxRatePercent === 0;
-
           for (const item of consolidatedBillItems) {
             const menuPrice = Number(item.price) || 0;
             const baseRate = isTaxExempt ? menuPrice : Math.round((menuPrice / 1.05) * 100) / 100;
@@ -575,33 +587,12 @@ export class PrinterService {
           }
           lines.push(formatter.divider('-'));
 
-          const computedBaseSubtotal = consolidatedBillItems.reduce((acc, i) => {
-            const menuP = Number(i.price) || 0;
-            const bRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
-            return acc + Math.round((bRate * i.quantity) * 100) / 100;
-          }, 0);
-
-          const menuSum = consolidatedBillItems.reduce((acc, i) => acc + ((Number(i.price) || 0) * i.quantity), 0);
-          const discount = Number(order.discountAmount || 0);
-          const expectedGrandTotal = Math.max(0, Math.round((menuSum - discount) * 100) / 100);
-          const finalGrandTotal = (order.totalAmount !== undefined && order.totalAmount !== null && Number(order.totalAmount) > 0)
-            ? Number(order.totalAmount)
-            : expectedGrandTotal;
-
-          const subtotal = (order.subtotal !== undefined && order.subtotal !== null && Number(order.subtotal) > 0 && Number(order.subtotal) <= finalGrandTotal && !isTaxExempt)
-            ? Number(order.subtotal)
-            : (isTaxExempt ? expectedGrandTotal : Math.round(computedBaseSubtotal * 100) / 100);
-
-          const taxableAmount = Math.max(0, subtotal - discount);
-          const taxAmount = isTaxExempt
-            ? 0
-            : Math.max(0, Math.round((finalGrandTotal - taxableAmount) * 100) / 100);
-
-          const roundOff = (order.roundOff !== undefined && order.roundOff !== null) ? Number(order.roundOff) : 0;
-
           lines.push(formatter.leftRight('Subtotal:', `Rs.${subtotal.toFixed(2)}`));
           if (discount > 0) {
             lines.push(formatter.leftRight('Discount:', `-Rs.${discount.toFixed(2)}`));
+          }
+          if (packingCharge > 0) {
+            lines.push(formatter.leftRight('Takeaway Packing (5%):', `+Rs.${packingCharge.toFixed(2)}`));
           }
           if (taxAmount > 0) {
             lines.push(formatter.leftRight('GST (5%):', `+Rs.${taxAmount.toFixed(2)}`));

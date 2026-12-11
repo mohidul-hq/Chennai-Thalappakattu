@@ -508,7 +508,10 @@ export default function OrdersClient({
     };
 
     checkOrdersAndAutoPrint();
-    const interval = setInterval(checkOrdersAndAutoPrint, 8000);
+    const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
+      checkOrdersAndAutoPrint();
+    }, 8000);
 
     const handleVisibility = () => {
       if (!document.hidden) {

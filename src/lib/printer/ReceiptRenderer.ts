@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import { POSOrder, KOTBatch, DailySalesReport, PaperWidth, PrinterConfig } from './types';
+import { calculateBillAmounts, resolveBillDocumentTitle } from './TextFormatter';
 import { RESTAURANT_LOGO_THERMAL_BASE64, RESTAURANT_LOGO_THERMAL_URL } from '@/lib/restaurantLogo';
 
 function escapeHtml(unsafe: any): string {
@@ -219,9 +220,6 @@ export class ReceiptRenderer {
       ? await this.generateUpiQrDataUrl(config.upiId, restaurantDetails.name, targetUpiAmount, order.id)
       : null;
 
-    const discount = Number(order.discountAmount || 0);
-    const isTaxExempt = order.taxAmount === 0 && order.taxRatePercent === 0;
-
     const activeBillItems = [...(order.items || [])].filter(item => !item.isVoided);
 
     // Ensure promotional free items from confirmed promotion snapshot are always present on the bill
@@ -312,36 +310,15 @@ export class ReceiptRenderer {
     const totalComboSavings = consolidatedBillItems.reduce((acc, it) => acc + (it.savingsAmount ? it.savingsAmount * it.quantity : 0), 0);
 
     // GST Inclusive Pricing (5%): calculate base rate & base amount excluding GST
-    const computedBaseSubtotal = consolidatedBillItems.reduce((acc, item) => {
-      const menuP = Number(item.price) || 0;
-      const bRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
-      return acc + Math.round((bRate * item.quantity) * 100) / 100;
-    }, 0);
-
-    const menuItemsSum = consolidatedBillItems.reduce((acc, item) => acc + ((Number(item.price) || 0) * item.quantity), 0);
-    const netOrderSum = Math.max(0, menuItemsSum - discount);
-    const packingCharge = (order.packingCharge !== undefined && order.packingCharge !== null)
-      ? Number(order.packingCharge)
-      : (String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway'
-        ? (netOrderSum > 500 ? Math.round((netOrderSum * 0.05) * 100) / 100 : 0)
-        : 0);
-
-    const expectedGrandTotal = Math.max(0, Math.round((menuItemsSum - discount + packingCharge) * 100) / 100);
-    const finalGrandTotal = (order.totalAmount !== undefined && order.totalAmount !== null && Number(order.totalAmount) > 0)
-      ? Number(order.totalAmount)
-      : expectedGrandTotal;
-
-    const subtotal = (order.subtotal !== undefined && order.subtotal !== null && Number(order.subtotal) > 0 && Number(order.subtotal) <= finalGrandTotal && !isTaxExempt)
-      ? Number(order.subtotal)
-      : (isTaxExempt ? expectedGrandTotal : Math.round(computedBaseSubtotal * 100) / 100);
-
-    const taxableAmount = Math.max(0, subtotal - discount);
-    const taxAmount = isTaxExempt
-      ? 0
-      : Math.max(0, Math.round((finalGrandTotal - taxableAmount - packingCharge) * 100) / 100);
-
-    // Default Round-Off is ₹0.00
-    const roundOff = (order.roundOff !== undefined && order.roundOff !== null) ? Number(order.roundOff) : 0;
+    const {
+      isTaxExempt,
+      subtotal,
+      discount,
+      packingCharge,
+      taxAmount,
+      finalGrandTotal,
+      roundOff,
+    } = calculateBillAmounts(order, consolidatedBillItems);
 
     // Render item rows: Columns arranged in exact order: 1. Rate, 2. Quantity, 3. Amount
     // Modern uncluttered layout with generous whitespace and strictly right-aligned numerical columns
@@ -393,8 +370,8 @@ export class ReceiptRenderer {
     const timeStr = new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const dateStr = new Date(order.createdAt).toLocaleDateString();
 
-    const gstin = restaurantDetails.gstin || config?.gstin;
-    const fssai = restaurantDetails.fssai || config?.fssai;
+    const gstin = restaurantDetails.gstin !== undefined ? String(restaurantDetails.gstin).trim() : String(config?.gstin || '').trim();
+    const fssai = restaurantDetails.fssai !== undefined ? String(restaurantDetails.fssai).trim() : String(config?.fssai || '').trim();
     const isTakeaway = String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway';
 
     const paymentLabel = order.paymentMode === 'Split'
@@ -433,15 +410,15 @@ export class ReceiptRenderer {
           <!-- GSTIN & FSSAI -->
           ${(gstin || fssai) ? `<div style="font-size: ${is58mm ? '9px' : '10px'}; font-weight: 700; color: #000000; margin: 1px 0; line-height: 1.2;">${gstin ? `GSTIN: ${escapeHtml(gstin)}` : ''}${gstin && fssai ? ' &bull; ' : ''}${fssai ? `FSSAI: ${escapeHtml(fssai)}` : ''}</div>` : ''}
 
-          <!-- Solid line divider above TAX INVOICE -->
+          <!-- Solid line divider above Document Title -->
           <div style="border-top: 1px solid #000000; margin: 4px 0 3px 0;"></div>
 
-          <!-- Tax Invoice Title -->
+          <!-- Tax Invoice / Bill Title -->
           <div style="margin: 2px 0; font-size: ${is58mm ? '11px' : '12px'}; font-weight: 900; letter-spacing: 1.2px; text-transform: uppercase; color: #000000;">
-            ${isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE'}
+            ${resolveBillDocumentTitle({ gstin, taxAmount, isDuplicate })}
           </div>
 
-          <!-- Solid line divider below TAX INVOICE -->
+          <!-- Solid line divider below Document Title -->
           <div style="border-top: 1px solid #000000; margin: 3px 0 4px 0;"></div>
         </div>
 

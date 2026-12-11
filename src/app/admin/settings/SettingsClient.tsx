@@ -174,7 +174,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   // POS Preferences state
   const [tableCount, setTableCount] = useState<number>(settings.pos?.tableCount ?? 10);
   const [defaultPaymentMode, setDefaultPaymentMode] = useState<'Cash' | 'UPI' | 'Card'>(settings.pos?.defaultPaymentMode || 'Cash');
-  const [defaultTaxEnabled, setDefaultTaxEnabled] = useState<boolean>(settings.pos?.defaultTaxEnabled ?? false);
+  const [defaultTaxEnabled, setDefaultTaxEnabled] = useState<boolean>(settings.pos?.defaultTaxEnabled ?? true);
   const [taxRate, setTaxRate] = useState<number>(settings.pos?.taxRate ?? 5);
 
   // Waiters / Staff State
@@ -224,7 +224,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           tableCount: Number(tableCount) || 10,
           defaultPaymentMode,
           defaultTaxEnabled,
-          taxRate: Number(taxRate) || 5,
+          taxRate: Number.isFinite(Number(taxRate)) ? Math.max(0, Number(taxRate)) : 5,
           waiters: nextWaiters,
         },
       });
@@ -253,7 +253,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           tableCount: Number(tableCount) || 10,
           defaultPaymentMode,
           defaultTaxEnabled,
-          taxRate: Number(taxRate) || 5,
+          taxRate: Number.isFinite(Number(taxRate)) ? Math.max(0, Number(taxRate)) : 5,
           waiters: nextWaiters,
         },
       });
@@ -585,8 +585,8 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       address,
       phone,
       mapUrl,
-      gstin,
-      fssai,
+      gstin: gstin.trim(),
+      fssai: fssai.trim(),
       showDietary,
       showTodaySpecial,
       showPopularDishes,
@@ -597,7 +597,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
         tableCount: Number(tableCount) || 10,
         defaultPaymentMode,
         defaultTaxEnabled,
-        taxRate: Number(taxRate) || 5,
+        taxRate: Number.isFinite(Number(taxRate)) ? Math.max(0, Number(taxRate)) : 5,
         waiters: waiters.map(w => w.trim()).filter(Boolean),
       },
       printer: {
@@ -655,9 +655,9 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       tandoorPrinterEnabled,
       frontDeskPrinterEnabled,
       windowsPrinterName: selectedKitchenPrinter || selectedTandoorPrinter || selectedFrontDeskPrinter || '',
-      upiId,
-      gstin,
-      fssai,
+      upiId: upiId.trim(),
+      gstin: gstin.trim(),
+      fssai: fssai.trim(),
       footerMessage,
       engine: settings.printer?.engine || 'universal',
     });
@@ -980,913 +980,919 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
 
         {/* POS & Counter Billing Preferences Section */}
         {(activeSettingsTab === 'all' || activeSettingsTab === 'pos') && (
-          <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden">
-            <div className="border-b border-border bg-muted/20 px-6 py-4 flex items-center gap-2">
-              <Receipt className="w-5 h-5 text-blue-600" />
-              <h2 className="font-semibold text-lg">POS Counter Preferences</h2>
-            </div>
-
-          <div className="p-6 flex flex-col gap-5">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {/* Number of Tables */}
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">Number of Dine-In Tables</label>
-                <input
-                  type="number"
-                  min="1"
-                  max="100"
-                  value={tableCount}
-                  onChange={e => setTableCount(Math.max(1, parseInt(e.target.value) || 1))}
-                  className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary font-bold"
-                />
-                <span className="text-xs text-muted-foreground">
-                  Generates T1 through T{tableCount} table buttons on your POS billing counter.
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setIsTableQrModalOpen(true)}
-                  className="mt-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-md bg-blue-50 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800 text-xs font-bold hover:bg-blue-100 dark:hover:bg-blue-900/40 transition-colors w-fit"
-                >
-                  <QrCode className="w-3.5 h-3.5" />
-                  <span>Generate & Print Table QR Codes</span>
-                </button>
-              </div>
-
-              {/* Default Payment Method */}
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">Default Mode of Payment</label>
-                <div className="flex rounded-md border border-border p-1 bg-muted/20">
-                  {(['Cash', 'UPI', 'Card'] as const).map(mode => (
-                    <button
-                      key={mode}
-                      type="button"
-                      onClick={() => setDefaultPaymentMode(mode)}
-                      className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
-                        defaultPaymentMode === mode
-                          ? 'bg-blue-600 text-white shadow-xs'
-                          : 'text-muted-foreground hover:text-foreground'
-                      }`}
-                    >
-                      {mode === 'UPI' ? 'UPI QR' : mode}
-                    </button>
-                  ))}
+          <section className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+            <div className="border-b border-border bg-muted/30 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="h-9 w-9 rounded-lg border border-border bg-background flex items-center justify-center shrink-0">
+                  <Receipt className="w-4 h-4 text-foreground" strokeWidth={1.75} />
                 </div>
-                <span className="text-xs text-muted-foreground">
-                  Pre-selected payment mode when creating a new bill.
-                </span>
+                <div>
+                  <h2 className="font-semibold text-base text-foreground leading-tight">
+                    POS Counter Preferences
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Floor table count, default tender, tax defaults, and counter service staff
+                  </p>
+                </div>
               </div>
+              <button
+                type="button"
+                onClick={() => setIsTableQrModalOpen(true)}
+                className="inline-flex items-center justify-center gap-1.5 h-8 px-3 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium text-foreground transition-colors cursor-pointer shrink-0 w-fit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <QrCode className="w-3.5 h-3.5 text-muted-foreground" strokeWidth={1.75} />
+                <span>Table QR Codes</span>
+              </button>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-1">
-              {/* Default Tax / GST Status */}
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">Default GST / Tax Setting</label>
-                <div className="flex items-center h-full pt-1">
-                  <label className="flex items-center gap-2 cursor-pointer select-none">
+            <div className="p-6 flex flex-col gap-6">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6">
+                {/* Number of Tables */}
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-medium text-foreground">
+                    Dine-in tables
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="1"
+                      max="100"
+                      value={tableCount}
+                      onChange={e => setTableCount(Math.max(1, parseInt(e.target.value) || 1))}
+                      className="w-28 h-10 border border-border rounded-lg px-3 bg-background text-foreground text-sm font-medium tabular-nums outline-none focus:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    <span className="text-xs font-mono text-muted-foreground tabular-nums">
+                      T1 – T{tableCount}
+                    </span>
+                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    Number of active table buttons rendered on the POS billing floor
+                  </span>
+                </div>
+
+                {/* Default Payment Method */}
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-medium text-foreground">
+                    Default payment mode
+                  </label>
+                  <div className="flex h-10 rounded-lg border border-border p-1 bg-muted/40">
+                    {(['Cash', 'UPI', 'Card'] as const).map(mode => (
+                      <button
+                        key={mode}
+                        type="button"
+                        onClick={() => setDefaultPaymentMode(mode)}
+                        className={`flex-1 rounded-md text-xs font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                          defaultPaymentMode === mode
+                            ? 'bg-foreground text-background shadow-2xs'
+                            : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        {mode === 'UPI' ? 'UPI QR' : mode}
+                      </button>
+                    ))}
+                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    Pre-selected tender when punching a new order
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 pt-2 border-t border-border/60">
+                {/* Default Tax / GST Status */}
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-medium text-foreground">
+                    Default GST behavior
+                  </label>
+                  <label className="flex items-center gap-3 h-10 px-3 rounded-lg border border-border bg-background hover:bg-muted/30 transition-colors cursor-pointer select-none">
                     <input
                       type="checkbox"
                       checked={defaultTaxEnabled}
                       onChange={e => setDefaultTaxEnabled(e.target.checked)}
-                      className="rounded border-border text-blue-600 h-4 w-4"
+                      className="rounded border-border text-foreground h-4 w-4 accent-foreground"
                     />
-                    <span className="text-sm font-medium">
-                      Enable {taxRate}% GST by default on POS orders
+                    <span className="text-sm font-normal text-foreground tabular-nums">
+                      Apply {taxRate}% GST by default on POS orders
                     </span>
                   </label>
                 </div>
-              </div>
 
-              {/* GST Tax Rate */}
-              <div className="grid gap-2">
-                <label className="text-sm font-medium">GST Tax Rate (%)</label>
-                <div className="flex items-center gap-2">
-                  <input
-                    type="number"
-                    min="0"
-                    max="28"
-                    value={taxRate}
-                    onChange={e => setTaxRate(Number(e.target.value) || 0)}
-                    className="w-24 border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary font-bold"
-                  />
-                  <span className="text-sm text-muted-foreground">%</span>
+                {/* GST Tax Rate */}
+                <div className="flex flex-col gap-2">
+                  <label className="text-sm font-medium text-foreground">
+                    GST tax rate
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="number"
+                      min="0"
+                      max="28"
+                      value={taxRate}
+                      onChange={e => setTaxRate(Math.max(0, Math.min(28, Number(e.target.value) || 0)))}
+                      className="w-28 h-10 border border-border rounded-lg px-3 bg-background text-foreground text-sm font-medium tabular-nums outline-none focus:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    <span className="text-xs font-mono text-muted-foreground">%</span>
+                  </div>
                 </div>
               </div>
-            </div>
 
-            {/* Waiters & Service Staff Configuration */}
-            <div className="pt-4 border-t border-border flex flex-col gap-3">
-              <div>
-                <label className="text-sm font-semibold text-foreground flex items-center gap-1.5">
-                  <Users className="w-4 h-4 text-blue-600" />
-                  <span>Waiters &amp; Service Staff</span>
-                </label>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Add waiter names to assign them to tables during POS billing and display their name on printed receipts.
-                </p>
-              </div>
+              {/* Waiters & Service Staff Configuration */}
+              <div className="pt-5 border-t border-border flex flex-col gap-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <div>
+                    <label className="text-sm font-medium text-foreground flex items-center gap-2">
+                      <Users className="w-4 h-4 text-muted-foreground" strokeWidth={1.75} />
+                      <span>Waiters &amp; service staff</span>
+                    </label>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Assign servers to dine-in tables and include their name on printed receipts
+                    </p>
+                  </div>
+                  {waiters.length > 0 && (
+                    <span className="text-xs text-muted-foreground font-mono tabular-nums shrink-0">
+                      {waiters.length} {waiters.length === 1 ? 'member' : 'members'}
+                    </span>
+                  )}
+                </div>
 
-              {/* Add Waiter Input */}
-              <div className="flex items-center gap-2 max-w-lg">
-                <input
-                  type="text"
-                  placeholder="Enter waiter name (e.g. Rahul, Suresh)"
-                  value={newWaiterInput}
-                  onChange={e => setNewWaiterInput(e.target.value)}
-                  onKeyDown={e => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddWaiter();
-                    }
-                  }}
-                  className="flex-1 border border-border rounded-lg px-3 py-2 bg-background text-foreground text-xs outline-none focus:border-primary font-medium"
-                />
-                <button
-                  type="button"
-                  onClick={handleAddWaiter}
-                  disabled={!newWaiterInput.trim()}
-                  className="px-3.5 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white text-xs font-bold transition-all shadow-xs shrink-0 cursor-pointer"
-                >
-                  + Add Waiter
-                </button>
-                {waiterSaveFeedback && (
-                  <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 animate-in fade-in duration-200 shrink-0">
-                    ✓ {waiterSaveFeedback}
-                  </span>
+                {/* Add Waiter Input */}
+                <div className="flex items-center gap-2 max-w-lg">
+                  <input
+                    type="text"
+                    placeholder="Enter waiter name (e.g. Rahul, Suresh)"
+                    value={newWaiterInput}
+                    onChange={e => setNewWaiterInput(e.target.value)}
+                    onKeyDown={e => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleAddWaiter();
+                      }
+                    }}
+                    className="flex-1 h-9 border border-border rounded-lg px-3 bg-background text-foreground text-xs outline-none focus:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring font-normal"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddWaiter}
+                    disabled={!newWaiterInput.trim()}
+                    className="h-9 px-3.5 rounded-lg bg-foreground hover:bg-foreground/90 disabled:opacity-40 text-background text-xs font-medium transition-colors shrink-0 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    Add Waiter
+                  </button>
+                  {waiterSaveFeedback && (
+                    <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400 shrink-0">
+                      {waiterSaveFeedback}
+                    </span>
+                  )}
+                </div>
+
+                {/* Waiters Badges List */}
+                {waiters.length === 0 ? (
+                  <div className="text-xs text-muted-foreground bg-muted/30 border border-dashed border-border rounded-lg px-3.5 py-3 flex items-center gap-2">
+                    <UserCheck className="w-4 h-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
+                    <span>No staff added yet. Add waiter names above to assign them during billing</span>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 pt-1">
+                    {waiters.map(waiter => (
+                      <span
+                        key={waiter}
+                        className="inline-flex items-center gap-2 pl-2.5 pr-1.5 py-1 rounded-lg border border-border bg-muted/40 text-foreground text-xs font-medium"
+                      >
+                        <User className="w-3.5 h-3.5 text-muted-foreground" strokeWidth={1.75} />
+                        <span>{waiter}</span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveWaiter(waiter)}
+                          className="text-muted-foreground hover:text-destructive p-0.5 rounded hover:bg-background transition-colors cursor-pointer"
+                          title={`Remove ${waiter}`}
+                          aria-label={`Remove ${waiter}`}
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
                 )}
               </div>
-
-              {/* Waiters Badges List */}
-              {waiters.length === 0 ? (
-                <div className="text-xs text-muted-foreground bg-muted/30 border border-dashed border-border rounded-xl p-3 flex items-center gap-2">
-                  <UserCheck className="w-4 h-4 text-muted-foreground/60 shrink-0" />
-                  <span>No waiters added yet. Add staff members above to quickly assign them at the POS counter.</span>
-                </div>
-              ) : (
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {waiters.map(waiter => (
-                    <span
-                      key={waiter}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-900 dark:text-blue-200 text-xs font-bold shadow-2xs"
-                    >
-                      <User className="w-3 h-3 text-blue-600 dark:text-blue-400" />
-                      <span>{waiter}</span>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveWaiter(waiter)}
-                        className="text-blue-500 hover:text-red-600 p-0.5 rounded-full hover:bg-blue-100 dark:hover:bg-blue-900 transition-colors cursor-pointer"
-                        title={`Remove ${waiter}`}
-                      >
-                        <X className="w-3 h-3" />
-                      </button>
-                    </span>
-                  ))}
-                  <span className="text-[11px] text-muted-foreground font-mono ml-1">
-                    ({waiters.length} staff member{waiters.length === 1 ? '' : 's'})
-                  </span>
-                </div>
-              )}
             </div>
-          </div>
-        </section>
+          </section>
         )}
 
         {/* Thermal Printer & Multi-Station POS Section */}
         {(activeSettingsTab === 'all' || activeSettingsTab === 'printers') && (
-          <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden">
-            <div className="border-b border-border bg-muted/20 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <div className="p-2 bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 rounded-lg">
-                  <Printer className="w-5 h-5" />
+          <section className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+            <div className="border-b border-border bg-muted/30 px-6 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="h-9 w-9 rounded-lg border border-border bg-background flex items-center justify-center shrink-0">
+                  <Printer className="w-4 h-4 text-foreground" strokeWidth={1.75} />
                 </div>
                 <div>
-                  <h2 className="font-semibold text-lg">Thermal Printers & Multi-Station Routing</h2>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Configure independent printers for Kitchen Cook Station and Front Desk Cashier
-                </p>
+                  <h2 className="font-semibold text-base text-foreground leading-tight">
+                    Thermal Printers &amp; Multi-Station Routing
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Route kitchen tickets and customer receipts independently across local printers
+                  </p>
+                </div>
               </div>
+
+              <button
+                type="button"
+                onClick={refreshPrinters}
+                disabled={isScanningPrinters}
+                className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-border bg-background hover:bg-muted text-xs font-medium text-foreground transition-colors cursor-pointer disabled:opacity-50 shrink-0 w-fit focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                title="Scan thermal and USB printers connected to this device"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 text-muted-foreground ${isScanningPrinters ? 'animate-spin' : ''}`} />
+                <span>{isScanningPrinters ? 'Scanning...' : 'Detect Printers'}</span>
+              </button>
             </div>
 
-            <button
-              type="button"
-              onClick={refreshPrinters}
-              disabled={isScanningPrinters}
-              className="flex items-center gap-1.5 py-1.5 px-3 rounded-lg border border-border bg-background hover:bg-muted text-xs font-bold transition-all shadow-2xs cursor-pointer disabled:opacity-50 shrink-0"
-              title="Scan all thermal and USB printers connected to this device"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${isScanningPrinters ? 'animate-spin text-blue-500' : ''}`} />
-              <span>{isScanningPrinters ? 'Scanning...' : 'Detect Device Printers'}</span>
-            </button>
-          </div>
-
-          <div className="p-6 flex flex-col gap-6">
-            {/* Visual Multi-Station Routing Banner */}
-            <div className="p-4 rounded-xl bg-slate-100/70 dark:bg-slate-900/50 border border-slate-200 dark:border-slate-800 text-xs flex flex-col gap-2">
-              <span className="font-bold text-foreground flex items-center gap-1.5">
-                <Zap className="w-4 h-4 text-amber-500" />
-                Multi-Kitchen Automated Order Routing System
-              </span>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mt-1">
-                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-background/80 border border-border shadow-2xs">
-                  <div className="p-1.5 rounded-md bg-amber-100 dark:bg-amber-950/50 text-amber-700 dark:text-amber-300">
-                    <ChefHat className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="font-bold text-foreground">1. Normal Kitchen</div>
-                    <div className="text-[11px] text-muted-foreground">KOT for Curries, Rice, Starters, Chinese</div>
+            <div className="p-6 flex flex-col gap-6">
+              {/* Compact Station Routing Strip */}
+              <div className="grid grid-cols-1 md:grid-cols-3 rounded-lg border border-border bg-muted/25 divide-y md:divide-y-0 md:divide-x divide-border">
+                <div className="flex items-center gap-3 px-4 py-3">
+                  <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-foreground">Normal Kitchen</div>
+                    <div className="text-[11px] text-muted-foreground truncate">Curries, Rice, Starters, Chinese</div>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-background/80 border border-border shadow-2xs">
-                  <div className="p-1.5 rounded-md bg-orange-100 dark:bg-orange-950/50 text-orange-700 dark:text-orange-300">
-                    <Flame className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="font-bold text-foreground">2. Tandoor Kitchen</div>
-                    <div className="text-[11px] text-muted-foreground">KOT for Tandoori, Kebabs, Rotis, Naans</div>
+                <div className="flex items-center gap-3 px-4 py-3">
+                  <span className="w-2 h-2 rounded-full bg-orange-500 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-foreground">Tandoor Station</div>
+                    <div className="text-[11px] text-muted-foreground truncate">Tandoori, Kebabs, Rotis, Naans</div>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2 p-2.5 rounded-lg bg-background/80 border border-border shadow-2xs">
-                  <div className="p-1.5 rounded-md bg-blue-100 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300">
-                    <Building2 className="w-4 h-4" />
-                  </div>
-                  <div>
-                    <div className="font-bold text-foreground">3. Front Desk Station</div>
-                    <div className="text-[11px] text-muted-foreground">Auto-prints Customer Tax Bill & Receipts</div>
+                <div className="flex items-center gap-3 px-4 py-3">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-foreground">Front Desk</div>
+                    <div className="text-[11px] text-muted-foreground truncate">Customer Bills &amp; Tax Invoices</div>
                   </div>
                 </div>
               </div>
-            </div>
 
-            {/* Station 1, 2, 3 Cards Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4.5 sm:gap-5">
-              {/* Station 1: Normal Kitchen Printer Card */}
-              <div className={`p-4 sm:p-5 rounded-xl border flex flex-col justify-between transition-all duration-200 shadow-2xs ${
-                kitchenPrinterEnabled
-                  ? 'border-amber-200 dark:border-amber-900/40 bg-amber-50/25 dark:bg-amber-950/15'
-                  : 'border-border bg-muted/20 opacity-80'
-              }`}>
-                <div className="flex flex-col gap-4">
-                  {/* Card Header with Status & ON/OFF Toggle */}
-                  <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className={`p-2 rounded-lg shrink-0 ${
-                        kitchenPrinterEnabled
-                          ? 'bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-200'
-                          : 'bg-muted text-muted-foreground'
-                      }`}>
-                        <ChefHat className="w-4 h-4" />
+              {/* Station 1, 2, 3 Cards Grid */}
+              <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+                {/* Station 1: Normal Kitchen Printer Card */}
+                <div
+                  className={`p-5 rounded-xl border flex flex-col justify-between transition-colors duration-150 ${
+                    kitchenPrinterEnabled
+                      ? 'border-border bg-background'
+                      : 'border-border/70 bg-muted/30 opacity-80'
+                  }`}
+                >
+                  <div className="flex flex-col gap-4">
+                    <div className="flex items-start justify-between gap-3 pb-3 border-b border-border/60">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <ChefHat className="w-4 h-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
+                        <div className="min-w-0">
+                          <h3 className="font-medium text-sm text-foreground truncate">Normal Kitchen</h3>
+                          <p className="text-[11px] text-muted-foreground truncate">Main cook station</p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <h3 className="font-bold text-sm text-foreground truncate">Normal Kitchen</h3>
-                        <p className="text-[11px] text-muted-foreground line-clamp-1">Main Cook Station (Curries, Rice, Starters)</p>
-                      </div>
-                    </div>
-                    {/* Toggle and Status Pill */}
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                        kitchenPrinterEnabled
-                          ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
-                          : 'bg-muted text-muted-foreground border-border'
-                      }`}>
-                        {kitchenPrinterEnabled ? 'ON' : 'OFF'}
-                      </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={kitchenPrinterEnabled}
-                        onClick={() => setKitchenPrinterEnabled(!kitchenPrinterEnabled)}
-                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-amber-500 focus:ring-offset-2 ${
-                          kitchenPrinterEnabled ? 'bg-amber-600' : 'bg-muted-foreground/30'
-                        }`}
-                        title={kitchenPrinterEnabled ? 'Click to turn Normal Kitchen printer OFF' : 'Click to turn Normal Kitchen printer ON'}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                            kitchenPrinterEnabled ? 'translate-x-5' : 'translate-x-0'
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-mono text-muted-foreground">
+                          {kitchenPrinterEnabled ? 'ON' : 'OFF'}
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={kitchenPrinterEnabled}
+                          aria-label="Toggle Normal Kitchen printer"
+                          onClick={() => setKitchenPrinterEnabled(!kitchenPrinterEnabled)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            kitchenPrinterEnabled ? 'bg-foreground' : 'bg-muted-foreground/30'
                           }`}
-                        />
-                      </button>
+                          title={kitchenPrinterEnabled ? 'Turn Normal Kitchen printer OFF' : 'Turn Normal Kitchen printer ON'}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-background shadow-xs transition-transform duration-150 ${
+                              kitchenPrinterEnabled ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
                     </div>
-                  </div>
 
-                  {!kitchenPrinterEnabled && (
-                    <div className="p-2.5 rounded-lg bg-amber-500/10 border border-amber-500/20 text-[11px] text-amber-800 dark:text-amber-200 flex items-center gap-2">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
-                      <span>Printer turned OFF. KOTs will not be sent to this station.</span>
+                    {!kitchenPrinterEnabled && (
+                      <p className="text-xs text-muted-foreground bg-muted/50 border border-border rounded-lg px-3 py-2">
+                        Station disabled. KOT tickets will not print here
+                      </p>
+                    )}
+
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-xs font-medium text-foreground">Assigned printer</label>
+                      <select
+                        value={selectedKitchenPrinter}
+                        onChange={e => setSelectedKitchenPrinter(e.target.value)}
+                        disabled={!kitchenPrinterEnabled}
+                        className="h-9 border border-border rounded-lg px-3 bg-background text-xs outline-none focus:border-foreground/50 font-normal disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <option value="">Default Windows Printer</option>
+                        {availablePrinters.map(p => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="text-[11px] text-muted-foreground">
+                        Device for curries, rice, and starters
+                      </span>
                     </div>
-                  )}
 
-                  {/* Printer Selection */}
-                  <div className="grid gap-1.5">
-                    <label className="text-xs font-semibold text-foreground">Select Normal Kitchen Printer</label>
-                    <select
-                      value={selectedKitchenPrinter}
-                      onChange={e => setSelectedKitchenPrinter(e.target.value)}
-                      disabled={!kitchenPrinterEnabled}
-                      className="border border-border rounded-lg px-3 py-2 bg-background text-xs outline-none focus:border-amber-500 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                    <label
+                      className={`p-3 rounded-lg border border-border bg-muted/20 flex items-start gap-2.5 cursor-pointer select-none transition-colors hover:bg-muted/40 ${
+                        !kitchenPrinterEnabled ? 'opacity-50 pointer-events-none' : ''
+                      }`}
                     >
-                      <option value="">Default Windows Printer</option>
-                      {availablePrinters.map(p => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-[11px] text-muted-foreground">
-                      Device for main kitchen dishes
-                    </span>
-                  </div>
-
-                  {/* Kitchen Auto-Print Toggle */}
-                  <div className={`p-3 rounded-lg bg-background border border-border ${!kitchenPrinterEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={kitchenAutoPrint}
                         disabled={!kitchenPrinterEnabled}
                         onChange={e => setKitchenAutoPrint(e.target.checked)}
-                        className="mt-0.5 rounded border-border text-amber-600 h-4 w-4 shrink-0 focus:ring-amber-500"
+                        className="mt-0.5 rounded border-border h-4 w-4 shrink-0 accent-foreground"
                       />
                       <div>
-                        <span className="text-xs font-bold text-foreground block">Auto-Print Normal KOT</span>
+                        <span className="text-xs font-medium text-foreground block">Auto-print normal KOT</span>
                         <span className="text-[11px] text-muted-foreground leading-relaxed block mt-0.5">
-                          Prints 1 copy of normal food items to kitchen
+                          Prints 1 ticket copy when an order arrives
                         </span>
                       </div>
                     </label>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={handleTestPrintKitchen}
+                    disabled={isTestingKitchen || !kitchenPrinterEnabled}
+                    className="mt-5 h-9 flex items-center justify-center gap-1.5 px-3 rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Printer className={`w-3.5 h-3.5 text-muted-foreground ${isTestingKitchen ? 'animate-spin' : ''}`} />
+                    <span>{isTestingKitchen ? 'Printing test...' : kitchenPrinterEnabled ? 'Test Normal Kitchen' : 'Station Disabled'}</span>
+                  </button>
                 </div>
 
-                {/* Test Normal Kitchen Printer Button */}
-                <button
-                  type="button"
-                  onClick={handleTestPrintKitchen}
-                  disabled={isTestingKitchen || !kitchenPrinterEnabled}
-                  className="mt-4 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-amber-300 dark:border-amber-800 bg-amber-100/60 dark:bg-amber-900/30 hover:bg-amber-100 text-amber-900 dark:text-amber-200 text-xs font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+                {/* Station 2: Tandoor Kitchen Printer Card */}
+                <div
+                  className={`p-5 rounded-xl border flex flex-col justify-between transition-colors duration-150 ${
+                    tandoorPrinterEnabled
+                      ? 'border-border bg-background'
+                      : 'border-border/70 bg-muted/30 opacity-80'
+                  }`}
                 >
-                  <Printer className={`w-3.5 h-3.5 ${isTestingKitchen ? 'animate-spin' : ''}`} />
-                  <span>{isTestingKitchen ? 'Printing Test...' : kitchenPrinterEnabled ? 'Test Normal Kitchen' : 'Printer Disabled'}</span>
-                </button>
-              </div>
-
-              {/* Station 2: Tandoor Kitchen Printer Card */}
-              <div className={`p-4 sm:p-5 rounded-xl border flex flex-col justify-between transition-all duration-200 shadow-2xs ${
-                tandoorPrinterEnabled
-                  ? 'border-orange-200 dark:border-orange-900/40 bg-orange-50/25 dark:bg-orange-950/15'
-                  : 'border-border bg-muted/20 opacity-80'
-              }`}>
-                <div className="flex flex-col gap-4">
-                  {/* Card Header with Status & ON/OFF Toggle */}
-                  <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className={`p-2 rounded-lg shrink-0 ${
-                        tandoorPrinterEnabled
-                          ? 'bg-orange-100 dark:bg-orange-900/40 text-orange-800 dark:text-orange-200'
-                          : 'bg-muted text-muted-foreground'
-                      }`}>
-                        <Flame className="w-4 h-4" />
+                  <div className="flex flex-col gap-4">
+                    <div className="flex items-start justify-between gap-3 pb-3 border-b border-border/60">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Flame className="w-4 h-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
+                        <div className="min-w-0">
+                          <h3 className="font-medium text-sm text-foreground truncate">Tandoor Kitchen</h3>
+                          <p className="text-[11px] text-muted-foreground truncate">Grill, rotis &amp; breads</p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <h3 className="font-bold text-sm text-foreground truncate">Tandoor Kitchen</h3>
-                        <p className="text-[11px] text-muted-foreground line-clamp-1">Tandoori, Kebabs, Rotis, Naans</p>
-                      </div>
-                    </div>
-                    {/* Toggle and Status Pill */}
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                        tandoorPrinterEnabled
-                          ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
-                          : 'bg-muted text-muted-foreground border-border'
-                      }`}>
-                        {tandoorPrinterEnabled ? 'ON' : 'OFF'}
-                      </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={tandoorPrinterEnabled}
-                        onClick={() => setTandoorPrinterEnabled(!tandoorPrinterEnabled)}
-                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-orange-500 focus:ring-offset-2 ${
-                          tandoorPrinterEnabled ? 'bg-orange-600' : 'bg-muted-foreground/30'
-                        }`}
-                        title={tandoorPrinterEnabled ? 'Click to turn Tandoor Kitchen printer OFF' : 'Click to turn Tandoor Kitchen printer ON'}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                            tandoorPrinterEnabled ? 'translate-x-5' : 'translate-x-0'
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-mono text-muted-foreground">
+                          {tandoorPrinterEnabled ? 'ON' : 'OFF'}
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={tandoorPrinterEnabled}
+                          aria-label="Toggle Tandoor Kitchen printer"
+                          onClick={() => setTandoorPrinterEnabled(!tandoorPrinterEnabled)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            tandoorPrinterEnabled ? 'bg-foreground' : 'bg-muted-foreground/30'
                           }`}
-                        />
-                      </button>
+                          title={tandoorPrinterEnabled ? 'Turn Tandoor printer OFF' : 'Turn Tandoor printer ON'}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-background shadow-xs transition-transform duration-150 ${
+                              tandoorPrinterEnabled ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
                     </div>
-                  </div>
 
-                  {!tandoorPrinterEnabled && (
-                    <div className="p-2.5 rounded-lg bg-orange-500/10 border border-orange-500/20 text-[11px] text-orange-800 dark:text-orange-200 flex items-center gap-2">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-orange-500" />
-                      <span>Printer turned OFF. Tandoor items automatically route to Normal Kitchen.</span>
+                    {!tandoorPrinterEnabled && (
+                      <p className="text-xs text-muted-foreground bg-muted/50 border border-border rounded-lg px-3 py-2">
+                        Station disabled. Tandoor items automatically route to Normal Kitchen
+                      </p>
+                    )}
+
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-xs font-medium text-foreground">Assigned printer</label>
+                      <select
+                        value={selectedTandoorPrinter}
+                        onChange={e => setSelectedTandoorPrinter(e.target.value)}
+                        disabled={!tandoorPrinterEnabled}
+                        className="h-9 border border-border rounded-lg px-3 bg-background text-xs outline-none focus:border-foreground/50 font-normal disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <option value="">(None / Same as Normal Kitchen)</option>
+                        {availablePrinters.map(p => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="text-[11px] text-muted-foreground">
+                        Device for tandoori dishes and breads
+                      </span>
                     </div>
-                  )}
 
-                  {/* Printer Selection */}
-                  <div className="grid gap-1.5">
-                    <label className="text-xs font-semibold text-foreground">Select Tandoor Printer</label>
-                    <select
-                      value={selectedTandoorPrinter}
-                      onChange={e => setSelectedTandoorPrinter(e.target.value)}
-                      disabled={!tandoorPrinterEnabled}
-                      className="border border-border rounded-lg px-3 py-2 bg-background text-xs outline-none focus:border-orange-500 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                    <label
+                      className={`p-3 rounded-lg border border-border bg-muted/20 flex items-start gap-2.5 cursor-pointer select-none transition-colors hover:bg-muted/40 ${
+                        !tandoorPrinterEnabled ? 'opacity-50 pointer-events-none' : ''
+                      }`}
                     >
-                      <option value="">(None / Same as Normal Kitchen)</option>
-                      {availablePrinters.map(p => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-[11px] text-muted-foreground">
-                      Device for tandoori dishes, rotis and breads
-                    </span>
-                  </div>
-
-                  {/* Tandoor Auto-Print Toggle */}
-                  <div className={`p-3 rounded-lg bg-background border border-border ${!tandoorPrinterEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={tandoorAutoPrint}
                         disabled={!tandoorPrinterEnabled}
                         onChange={e => setTandoorAutoPrint(e.target.checked)}
-                        className="mt-0.5 rounded border-border text-orange-600 h-4 w-4 shrink-0 focus:ring-orange-500"
+                        className="mt-0.5 rounded border-border h-4 w-4 shrink-0 accent-foreground"
                       />
                       <div>
-                        <span className="text-xs font-bold text-foreground block">Auto-Print Tandoor KOT</span>
+                        <span className="text-xs font-medium text-foreground block">Auto-print tandoor KOT</span>
                         <span className="text-[11px] text-muted-foreground leading-relaxed block mt-0.5">
-                          Immediately print tandoor items when order is placed
+                          Prints tandoor items immediately on order placement
                         </span>
                       </div>
                     </label>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={handleTestPrintTandoor}
+                    disabled={isTestingTandoor || !tandoorPrinterEnabled}
+                    className="mt-5 h-9 flex items-center justify-center gap-1.5 px-3 rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Printer className={`w-3.5 h-3.5 text-muted-foreground ${isTestingTandoor ? 'animate-spin' : ''}`} />
+                    <span>{isTestingTandoor ? 'Printing test...' : tandoorPrinterEnabled ? 'Test Tandoor Printer' : 'Station Disabled'}</span>
+                  </button>
                 </div>
 
-                {/* Test Tandoor Printer Button */}
-                <button
-                  type="button"
-                  onClick={handleTestPrintTandoor}
-                  disabled={isTestingTandoor || !tandoorPrinterEnabled}
-                  className="mt-4 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-orange-300 dark:border-orange-800 bg-orange-100/60 dark:bg-orange-900/30 hover:bg-orange-100 text-orange-900 dark:text-orange-200 text-xs font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
+                {/* Station 3: Front Desk / Cashier Printer Card */}
+                <div
+                  className={`p-5 rounded-xl border flex flex-col justify-between transition-colors duration-150 md:col-span-2 xl:col-span-1 ${
+                    frontDeskPrinterEnabled
+                      ? 'border-border bg-background'
+                      : 'border-border/70 bg-muted/30 opacity-80'
+                  }`}
                 >
-                  <Printer className={`w-3.5 h-3.5 ${isTestingTandoor ? 'animate-spin' : ''}`} />
-                  <span>{isTestingTandoor ? 'Printing Test...' : tandoorPrinterEnabled ? 'Test Tandoor Printer' : 'Printer Disabled'}</span>
-                </button>
-              </div>
-
-              {/* Station 3: Front Desk / Cashier Printer Card */}
-              <div className={`p-4 sm:p-5 rounded-xl border flex flex-col justify-between transition-all duration-200 shadow-2xs md:col-span-2 xl:col-span-1 ${
-                frontDeskPrinterEnabled
-                  ? 'border-blue-200 dark:border-blue-900/40 bg-blue-50/25 dark:bg-blue-950/15'
-                  : 'border-border bg-muted/20 opacity-80'
-              }`}>
-                <div className="flex flex-col gap-4">
-                  {/* Card Header with Status & ON/OFF Toggle */}
-                  <div className="flex items-start justify-between gap-3 border-b border-border/60 pb-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <div className={`p-2 rounded-lg shrink-0 ${
-                        frontDeskPrinterEnabled
-                          ? 'bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-200'
-                          : 'bg-muted text-muted-foreground'
-                      }`}>
-                        <Building2 className="w-4 h-4" />
+                  <div className="flex flex-col gap-4">
+                    <div className="flex items-start justify-between gap-3 pb-3 border-b border-border/60">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <Building2 className="w-4 h-4 text-muted-foreground shrink-0" strokeWidth={1.75} />
+                        <div className="min-w-0">
+                          <h3 className="font-medium text-sm text-foreground truncate">Front Desk</h3>
+                          <p className="text-[11px] text-muted-foreground truncate">Cashier &amp; reception</p>
+                        </div>
                       </div>
-                      <div className="min-w-0">
-                        <h3 className="font-bold text-sm text-foreground truncate">Front Desk Printer</h3>
-                        <p className="text-[11px] text-muted-foreground line-clamp-1">Cashier & Reception Counter</p>
-                      </div>
-                    </div>
-                    {/* Toggle and Status Pill */}
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
-                        frontDeskPrinterEnabled
-                          ? 'bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800'
-                          : 'bg-muted text-muted-foreground border-border'
-                      }`}>
-                        {frontDeskPrinterEnabled ? 'ON' : 'OFF'}
-                      </span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={frontDeskPrinterEnabled}
-                        onClick={() => setFrontDeskPrinterEnabled(!frontDeskPrinterEnabled)}
-                        className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${
-                          frontDeskPrinterEnabled ? 'bg-blue-600' : 'bg-muted-foreground/30'
-                        }`}
-                        title={frontDeskPrinterEnabled ? 'Click to turn Front Desk printer OFF' : 'Click to turn Front Desk printer ON'}
-                      >
-                        <span
-                          className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-                            frontDeskPrinterEnabled ? 'translate-x-5' : 'translate-x-0'
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span className="text-[11px] font-mono text-muted-foreground">
+                          {frontDeskPrinterEnabled ? 'ON' : 'OFF'}
+                        </span>
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={frontDeskPrinterEnabled}
+                          aria-label="Toggle Front Desk printer"
+                          onClick={() => setFrontDeskPrinterEnabled(!frontDeskPrinterEnabled)}
+                          className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+                            frontDeskPrinterEnabled ? 'bg-foreground' : 'bg-muted-foreground/30'
                           }`}
-                        />
-                      </button>
+                          title={frontDeskPrinterEnabled ? 'Turn Front Desk printer OFF' : 'Turn Front Desk printer ON'}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-background shadow-xs transition-transform duration-150 ${
+                              frontDeskPrinterEnabled ? 'translate-x-4' : 'translate-x-0'
+                            }`}
+                          />
+                        </button>
+                      </div>
                     </div>
-                  </div>
 
-                  {!frontDeskPrinterEnabled && (
-                    <div className="p-2.5 rounded-lg bg-blue-500/10 border border-blue-500/20 text-[11px] text-blue-800 dark:text-blue-200 flex items-center gap-2">
-                      <AlertCircle className="w-3.5 h-3.5 shrink-0 text-blue-500" />
-                      <span>Printer turned OFF. Customer bills and front desk receipts will not print.</span>
+                    {!frontDeskPrinterEnabled && (
+                      <p className="text-xs text-muted-foreground bg-muted/50 border border-border rounded-lg px-3 py-2">
+                        Station disabled. Customer bills will not auto-print at reception
+                      </p>
+                    )}
+
+                    <div className="flex flex-col gap-1.5">
+                      <label className="text-xs font-medium text-foreground">Assigned printer</label>
+                      <select
+                        value={selectedFrontDeskPrinter}
+                        onChange={e => setSelectedFrontDeskPrinter(e.target.value)}
+                        disabled={!frontDeskPrinterEnabled}
+                        className="h-9 border border-border rounded-lg px-3 bg-background text-xs outline-none focus:border-foreground/50 font-normal disabled:opacity-50 disabled:cursor-not-allowed"
+                      >
+                        <option value="">Default Windows Printer</option>
+                        {availablePrinters.map(p => (
+                          <option key={p} value={p}>
+                            {p}
+                          </option>
+                        ))}
+                      </select>
+                      <span className="text-[11px] text-muted-foreground">
+                        Device for bills and tax invoices
+                      </span>
                     </div>
-                  )}
 
-                  {/* Printer Selection */}
-                  <div className="grid gap-1.5">
-                    <label className="text-xs font-semibold text-foreground">Select Front Desk Printer</label>
-                    <select
-                      value={selectedFrontDeskPrinter}
-                      onChange={e => setSelectedFrontDeskPrinter(e.target.value)}
-                      disabled={!frontDeskPrinterEnabled}
-                      className="border border-border rounded-lg px-3 py-2 bg-background text-xs outline-none focus:border-blue-500 font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+                    <label
+                      className={`p-3 rounded-lg border border-border bg-muted/20 flex items-start gap-2.5 cursor-pointer select-none transition-colors hover:bg-muted/40 ${
+                        !frontDeskPrinterEnabled ? 'opacity-50 pointer-events-none' : ''
+                      }`}
                     >
-                      <option value="">Default Windows Printer</option>
-                      {availablePrinters.map(p => (
-                        <option key={p} value={p}>
-                          {p}
-                        </option>
-                      ))}
-                    </select>
-                    <span className="text-[11px] text-muted-foreground">
-                      Device for customer bills & receipts
-                    </span>
-                  </div>
-
-                  {/* Front Desk Auto-Print Toggle */}
-                  <div className={`p-3 rounded-lg bg-background border border-border ${!frontDeskPrinterEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
-                    <label className="flex items-start gap-2.5 cursor-pointer select-none">
                       <input
                         type="checkbox"
                         checked={frontDeskAutoPrint}
                         disabled={!frontDeskPrinterEnabled}
                         onChange={e => setFrontDeskAutoPrint(e.target.checked)}
-                        className="mt-0.5 rounded border-border text-blue-600 h-4 w-4 shrink-0 focus:ring-blue-500"
+                        className="mt-0.5 rounded border-border h-4 w-4 shrink-0 accent-foreground"
                       />
                       <div>
-                        <span className="text-xs font-bold text-foreground block">Auto-Print to Front Desk</span>
+                        <span className="text-xs font-medium text-foreground block">Auto-print to front desk</span>
                         <span className="text-[11px] text-muted-foreground leading-relaxed block mt-0.5">
-                          Immediately print customer bill when any order is received
+                          Automatically prints customer bill on order arrival
                         </span>
                       </div>
                     </label>
-                  </div>
 
-                  {/* Front Desk Print Behavior: KOT + Bill vs Bill Only */}
-                  <div className={`grid gap-1.5 ${!frontDeskPrinterEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
-                    <label className="text-xs font-semibold text-foreground">Front Desk Print Mode</label>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                      <button
-                        type="button"
-                        disabled={!frontDeskPrinterEnabled}
-                        onClick={() => setFrontDeskPrintMode('kot_and_bill')}
-                        className={`p-2.5 rounded-lg border text-left flex flex-col gap-1 transition-all cursor-pointer ${
-                          frontDeskPrintMode === 'kot_and_bill'
-                            ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 shadow-xs'
-                            : 'border-border bg-background hover:bg-muted/50 text-muted-foreground'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className={`text-xs font-bold ${frontDeskPrintMode === 'kot_and_bill' ? 'text-blue-700 dark:text-blue-300' : 'text-foreground'}`}>
-                            KOT + Bill
-                          </span>
-                          {frontDeskPrintMode === 'kot_and_bill' && (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
-                          )}
-                        </div>
-                        <span className="text-[10px] text-muted-foreground leading-tight">
-                          Prints 1 Kitchen ticket + 1 Customer Bill
-                        </span>
-                      </button>
-
-                      <button
-                        type="button"
-                        disabled={!frontDeskPrinterEnabled}
-                        onClick={() => setFrontDeskPrintMode('bill_only')}
-                        className={`p-2.5 rounded-lg border text-left flex flex-col gap-1 transition-all cursor-pointer ${
-                          frontDeskPrintMode === 'bill_only'
-                            ? 'border-blue-600 bg-blue-50/80 dark:bg-blue-950/50 shadow-xs'
-                            : 'border-border bg-background hover:bg-muted/50 text-muted-foreground'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <span className={`text-xs font-bold ${frontDeskPrintMode === 'bill_only' ? 'text-blue-700 dark:text-blue-300' : 'text-foreground'}`}>
-                            Bill Only (1 Copy)
-                          </span>
-                          {frontDeskPrintMode === 'bill_only' && (
-                            <CheckCircle2 className="w-3.5 h-3.5 text-blue-600" />
-                          )}
-                        </div>
-                        <span className="text-[10px] text-muted-foreground leading-tight">
-                          Prints exactly 1 Customer Bill copy automatically
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Auto Bill Timing Setting (Insta, 1, 3, 5, 7, 10, 15, 20, 25, 30m) */}
-                  <div className={`grid gap-1.5 p-3 rounded-lg bg-background border border-border ${!frontDeskPrinterEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
-                    <div className="flex flex-wrap items-center justify-between gap-1.5">
-                      <div className="flex items-center gap-1.5">
-                        <Clock className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400" />
-                        <label className="text-xs font-bold text-foreground">Auto Bill Delay Timing</label>
-                      </div>
-                      <span className="text-[10px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/60 px-2 py-0.5 rounded-full border border-blue-200 dark:border-blue-800">
-                        {autoBillDelayMinutes === 0 ? 'Insta (0m)' : `${autoBillDelayMinutes} min delay`}
-                      </span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground leading-tight">
-                      Instant prints immediately on order arrival, while timed delays give kitchen prep time.
-                    </p>
-                    <div className="grid grid-cols-5 gap-1.5 mt-1.5">
-                      {(AUTO_BILL_TIMING_OPTIONS || []).map((opt) => (
+                    {/* Front Desk Print Mode */}
+                    <div className={`flex flex-col gap-1.5 ${!frontDeskPrinterEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
+                      <label className="text-xs font-medium text-foreground">Front desk print mode</label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                         <button
-                          key={opt.value}
                           type="button"
                           disabled={!frontDeskPrinterEnabled}
-                          onClick={() => setAutoBillDelayMinutes(opt.value)}
-                          className={`py-1.5 px-1 rounded-md border text-center font-bold text-xs transition-all cursor-pointer ${
-                            autoBillDelayMinutes === opt.value
-                              ? 'border-blue-600 bg-blue-600 text-white shadow-xs ring-2 ring-blue-500/20'
-                              : 'border-border bg-muted/30 hover:bg-muted/70 text-foreground'
+                          onClick={() => setFrontDeskPrintMode('kot_and_bill')}
+                          className={`p-2.5 rounded-lg border text-left flex flex-col gap-0.5 transition-colors cursor-pointer ${
+                            frontDeskPrintMode === 'kot_and_bill'
+                              ? 'border-foreground bg-muted/60 text-foreground'
+                              : 'border-border bg-background hover:bg-muted/30 text-muted-foreground'
                           }`}
-                          title={opt.desc}
                         >
-                          {opt.label}
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-medium text-foreground">KOT + Bill</span>
+                            {frontDeskPrintMode === 'kot_and_bill' && (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-foreground" />
+                            )}
+                          </div>
+                          <span className="text-[11px] text-muted-foreground leading-tight">
+                            1 KOT + 1 Customer Bill
+                          </span>
                         </button>
-                      ))}
+
+                        <button
+                          type="button"
+                          disabled={!frontDeskPrinterEnabled}
+                          onClick={() => setFrontDeskPrintMode('bill_only')}
+                          className={`p-2.5 rounded-lg border text-left flex flex-col gap-0.5 transition-colors cursor-pointer ${
+                            frontDeskPrintMode === 'bill_only'
+                              ? 'border-foreground bg-muted/60 text-foreground'
+                              : 'border-border bg-background hover:bg-muted/30 text-muted-foreground'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-medium text-foreground">Bill Only</span>
+                            {frontDeskPrintMode === 'bill_only' && (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-foreground" />
+                            )}
+                          </div>
+                          <span className="text-[11px] text-muted-foreground leading-tight">
+                            1 Customer Bill copy only
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Auto Bill Timing */}
+                    <div className={`flex flex-col gap-2 p-3 rounded-lg bg-muted/20 border border-border ${!frontDeskPrinterEnabled ? 'opacity-50 pointer-events-none' : ''}`}>
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5 text-muted-foreground" />
+                          <label className="text-xs font-medium text-foreground">Auto-bill delay</label>
+                        </div>
+                        <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
+                          {autoBillDelayMinutes === 0 ? 'Insta (0m)' : `${autoBillDelayMinutes}m`}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {(AUTO_BILL_TIMING_OPTIONS || []).map((opt) => (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            disabled={!frontDeskPrinterEnabled}
+                            onClick={() => setAutoBillDelayMinutes(opt.value)}
+                            className={`h-7 px-1 rounded-md border text-center font-medium text-[11px] tabular-nums transition-colors cursor-pointer ${
+                              autoBillDelayMinutes === opt.value
+                                ? 'border-foreground bg-foreground text-background'
+                                : 'border-border bg-background hover:bg-muted text-foreground'
+                            }`}
+                            title={opt.desc}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
+
+                  <button
+                    type="button"
+                    onClick={handleTestPrintFrontDesk}
+                    disabled={isTestingFrontDesk || !frontDeskPrinterEnabled}
+                    className="mt-5 h-9 flex items-center justify-center gap-1.5 px-3 rounded-lg border border-border bg-muted/40 hover:bg-muted text-foreground text-xs font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  >
+                    <Printer className={`w-3.5 h-3.5 text-muted-foreground ${isTestingFrontDesk ? 'animate-spin' : ''}`} />
+                    <span>{isTestingFrontDesk ? 'Printing test...' : frontDeskPrinterEnabled ? 'Test Front Desk' : 'Station Disabled'}</span>
+                  </button>
                 </div>
-
-                {/* Test Front Desk Printer Button */}
-                <button
-                  type="button"
-                  onClick={handleTestPrintFrontDesk}
-                  disabled={isTestingFrontDesk || !frontDeskPrinterEnabled}
-                  className="mt-4 flex items-center justify-center gap-1.5 py-2 px-3 rounded-lg border border-blue-300 dark:border-blue-800 bg-blue-100/60 dark:bg-blue-900/30 hover:bg-blue-100 text-blue-900 dark:text-blue-200 text-xs font-bold transition-all disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shadow-2xs"
-                >
-                  <Printer className={`w-3.5 h-3.5 ${isTestingFrontDesk ? 'animate-spin' : ''}`} />
-                  <span>{isTestingFrontDesk ? 'Printing Test...' : frontDeskPrinterEnabled ? 'Test Front Desk Printer' : 'Printer Disabled'}</span>
-                </button>
               </div>
-            </div>
 
-            {/* Common Format & Receipt Styling */}
-            <div className="border-t border-border pt-4">
-              <h3 className="font-semibold text-sm mb-3 text-foreground">Common Paper & Receipt Options</h3>
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium">Paper Roll Size</label>
-                  <div className="flex rounded-md border border-border p-1 bg-muted/20">
-                    <button
-                      type="button"
-                      onClick={() => setPrinterPaperWidth('58mm')}
-                      className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
-                        printerPaperWidth === '58mm' ? 'bg-blue-600 text-white shadow-xs' : 'text-muted-foreground'
-                      }`}
-                    >
-                      58mm (2-Inch Roll)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPrinterPaperWidth('80mm')}
-                      className={`flex-1 py-1.5 rounded text-xs font-bold transition-all ${
-                        printerPaperWidth === '80mm' ? 'bg-blue-600 text-white shadow-xs' : 'text-muted-foreground'
-                      }`}
-                    >
-                      80mm (3-Inch Roll)
-                    </button>
+              {/* Common Format & Receipt Styling */}
+              <div className="border-t border-border pt-5 flex flex-col gap-4">
+                <h3 className="font-medium text-sm text-foreground">Receipt format &amp; tax details</h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-2">
+                    <label className="text-xs font-medium text-foreground">Paper roll width</label>
+                    <div className="flex h-10 rounded-lg border border-border p-1 bg-muted/40">
+                      <button
+                        type="button"
+                        onClick={() => setPrinterPaperWidth('58mm')}
+                        className={`flex-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                          printerPaperWidth === '58mm' ? 'bg-foreground text-background shadow-2xs' : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        58mm (2-inch)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setPrinterPaperWidth('80mm')}
+                        className={`flex-1 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                          printerPaperWidth === '80mm' ? 'bg-foreground text-background shadow-2xs' : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        80mm (3-inch)
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-col gap-2">
+                    <label className="text-xs font-medium text-foreground">Receipt footer message</label>
+                    <input
+                      value={footerMessage}
+                      onChange={e => setFooterMessage(e.target.value)}
+                      type="text"
+                      placeholder="Thank you for dining with us. Visit again."
+                      className="h-10 border border-border rounded-lg px-3 bg-background text-foreground text-sm outline-none focus:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+                    />
                   </div>
                 </div>
 
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium">Receipt Footer Message</label>
-                  <input
-                    value={footerMessage}
-                    onChange={e => setFooterMessage(e.target.value)}
-                    type="text"
-                    placeholder="e.g. Thank you for dining with us! Visit again."
-                    className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary"
-                  />
-                </div>
-              </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="flex flex-col gap-2">
+                    <label className="text-xs font-medium text-foreground">
+                      GSTIN (required for Tax Invoice heading)
+                    </label>
+                    <input
+                      value={gstin}
+                      onChange={e => setGstin(e.target.value)}
+                      type="text"
+                      placeholder="e.g. 35AAAAA0000A1Z5"
+                      className="h-10 border border-border rounded-lg px-3 bg-background text-foreground text-sm font-mono outline-none focus:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-4">
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium">GSTIN / Tax Number (Printed on Bill)</label>
-                  <input
-                    value={gstin}
-                    onChange={e => setGstin(e.target.value)}
-                    type="text"
-                    placeholder="e.g. 35AAAAA0000A1Z5"
-                    className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary"
-                  />
+                  <div className="flex flex-col gap-2">
+                    <label className="text-xs font-medium text-foreground">FSSAI license number</label>
+                    <input
+                      value={fssai}
+                      onChange={e => setFssai(e.target.value)}
+                      type="text"
+                      placeholder="e.g. 10020031000123"
+                      className="h-10 border border-border rounded-lg px-3 bg-background text-foreground text-sm font-mono outline-none focus:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                  </div>
                 </div>
 
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium">FSSAI License No. (Printed on Bill)</label>
+                <div className="flex flex-col gap-2">
+                  <label className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                    <QrCode className="w-3.5 h-3.5 text-muted-foreground" strokeWidth={1.75} />
+                    <span>UPI ID for payment QR code</span>
+                  </label>
                   <input
-                    value={fssai}
-                    onChange={e => setFssai(e.target.value)}
+                    value={upiId}
+                    onChange={e => setUpiId(e.target.value)}
                     type="text"
-                    placeholder="e.g. 10020031000123"
-                    className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary"
+                    placeholder="e.g. 9933205840@okaxis"
+                    className="h-10 border border-border rounded-lg px-3 bg-background text-foreground text-sm font-mono outline-none focus:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
                   />
+                  <span className="text-xs text-muted-foreground">
+                    Prints a scannable payment QR code on customer bills when configured
+                  </span>
                 </div>
-              </div>
-
-              <div className="grid gap-2 mt-4">
-                <label className="text-sm font-medium flex items-center gap-1.5">
-                  <QrCode className="w-4 h-4 text-blue-600" />
-                  UPI ID for Dynamic Payment QR Code
-                </label>
-                <input
-                  value={upiId}
-                  onChange={e => setUpiId(e.target.value)}
-                  type="text"
-                  placeholder="e.g. 9933205840@okaxis or hotelpos@okhdfcbank"
-                  className="border border-border rounded-md px-3 py-2 bg-background text-foreground text-sm outline-none focus:border-primary"
-                />
-                <span className="text-xs text-muted-foreground">
-                  When provided, a scannable payment QR code will be generated on every customer bill.
-                </span>
               </div>
             </div>
-          </div>
-        </section>
+          </section>
         )}
 
         {/* Windows Desktop POS Client Application Section */}
         {(activeSettingsTab === 'all' || activeSettingsTab === 'desktop') && (
-          <section className="bg-card border border-border rounded-2xl shadow-xs overflow-hidden mt-6">
-            <div className="border-b border-border bg-blue-50/50 dark:bg-blue-950/20 px-6 py-4 flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Laptop className="w-5 h-5 text-blue-600" />
-                <h2 className="font-semibold text-lg">Windows POS Desktop Application</h2>
+          <section className="bg-card border border-border rounded-xl shadow-2xs overflow-hidden">
+            <div className="border-b border-border bg-muted/30 px-6 py-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="h-9 w-9 rounded-lg border border-border bg-background flex items-center justify-center shrink-0">
+                  <Laptop className="w-4 h-4 text-foreground" strokeWidth={1.75} />
+                </div>
+                <div>
+                  <h2 className="font-semibold text-base text-foreground leading-tight">
+                    Windows POS Desktop Application
+                  </h2>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    Dedicated desktop terminal wrapper for silent local thermal printing
+                  </p>
+                </div>
               </div>
-            <span className="text-xs font-semibold px-2.5 py-1 bg-blue-100 dark:bg-blue-900/40 text-blue-800 dark:text-blue-300 rounded-full">
-              Windows 10 / 11 / POS Terminals
-            </span>
-          </div>
+              <span className="text-[11px] font-mono px-2.5 py-1 bg-background border border-border text-muted-foreground rounded-md shrink-0">
+                Windows 10 / 11
+              </span>
+            </div>
 
-          <div className="p-6 flex flex-col gap-5">
-            {!isAppUnlocked ? (
-              <div className="border border-border/80 rounded-xl p-5 bg-muted/20 flex flex-col gap-3">
-                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <Lock className="w-4 h-4 text-amber-500" />
-                  <span>Maintenance Password Required to Download</span>
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  To protect POS client distribution, please enter your Maintenance Password to unlock download and setup.
-                </p>
-
-                <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
-                  <input
-                    type="password"
-                    value={downloadPassword}
-                    onChange={e => {
-                      setDownloadPassword(e.target.value);
-                      setDownloadError('');
-                    }}
-                    onKeyDown={e => {
-                      if (e.key === 'Enter') handleUnlockDownload();
-                    }}
-                    placeholder="Enter Maintenance Password..."
-                    className="flex-1 border border-border rounded-md px-3.5 py-2 bg-background text-sm outline-none focus:border-primary"
-                  />
-                  <button
-                    onClick={handleUnlockDownload}
-                    className="flex items-center justify-center gap-2 bg-blue-600 hover:bg-blue-700 text-white font-semibold text-sm px-5 py-2 rounded-md transition-all shadow-xs cursor-pointer shrink-0"
-                  >
-                    <Unlock className="w-4 h-4" />
-                    Unlock Download
-                  </button>
-                </div>
-
-                {downloadError && (
-                  <div className="flex items-center gap-2 text-xs text-rose-500 font-medium pt-1">
-                    <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-                    <span>{downloadError}</span>
+            <div className="p-6 flex flex-col gap-5">
+              {!isAppUnlocked ? (
+                <div className="border border-border rounded-xl p-5 bg-muted/20 flex flex-col gap-3">
+                  <div className="flex items-center gap-2 text-sm font-medium text-foreground">
+                    <Lock className="w-4 h-4 text-muted-foreground" strokeWidth={1.75} />
+                    <span>Maintenance password required</span>
                   </div>
-                )}
-              </div>
-            ) : (
-              <div className="border border-blue-200 dark:border-blue-900/60 rounded-xl p-5 bg-blue-50/20 dark:bg-blue-950/10 flex flex-col gap-4">
-                <div className="flex items-center justify-between flex-wrap gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Authenticated with Maintenance Password</span>
-                  </div>
-                  <button
-                    onClick={() => {
-                      setIsAppUnlocked(false);
-                      setDownloadPassword('');
-                    }}
-                    className="text-xs text-muted-foreground hover:text-foreground underline cursor-pointer"
-                  >
-                    Lock section
-                  </button>
-                </div>
+                  <p className="text-xs text-muted-foreground">
+                    Enter your maintenance password to access POS terminal installers and launcher scripts
+                  </p>
 
-                <div className="grid gap-2">
-                  <label className="text-sm font-medium">Target Live Web App URL</label>
-                  <input
-                    type="url"
-                    value={appUrl}
-                    onChange={e => setAppUrl(e.target.value)}
-                    placeholder="e.g. https://your-hotel-domain.vercel.app or http://localhost:3000"
-                    className="border border-border rounded-md px-3.5 py-2 bg-background text-sm font-mono outline-none focus:border-primary"
-                  />
-                  <span className="text-xs text-muted-foreground">
-                    The desktop client connects directly to this URL for POS billing and kitchen orders. Pre-filled with your current address.
-                  </span>
-                </div>
-
-                <div className="pt-2 flex flex-col gap-3">
-                  <div className="flex flex-wrap items-center gap-3">
+                  <div className="flex flex-col sm:flex-row gap-2.5 pt-1">
+                    <input
+                      type="password"
+                      value={downloadPassword}
+                      onChange={e => {
+                        setDownloadPassword(e.target.value);
+                        setDownloadError('');
+                      }}
+                      onKeyDown={e => {
+                        if (e.key === 'Enter') handleUnlockDownload();
+                      }}
+                      placeholder="Maintenance password"
+                      className="flex-1 h-10 border border-border rounded-lg px-3.5 bg-background text-sm outline-none focus:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+                    />
                     <button
-                      onClick={handleDownloadExe}
-                      disabled={isDownloading}
-                      className="flex items-center gap-2.5 bg-blue-600 hover:bg-blue-700 disabled:opacity-50 text-white px-5 py-3 rounded-lg font-bold text-sm transition-all shadow-md cursor-pointer hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0"
+                      type="button"
+                      onClick={handleUnlockDownload}
+                      className="h-10 inline-flex items-center justify-center gap-2 bg-foreground hover:bg-foreground/90 text-background font-medium text-xs px-5 rounded-lg transition-colors cursor-pointer shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                     >
-                      <Download className={`w-4 h-4 ${isDownloading ? 'animate-spin' : ''}`} />
-                      <span>{isDownloading ? 'Downloading...' : 'Download FlowPOS.exe'}</span>
-                    </button>
-
-                    <button
-                      onClick={handleDownloadBat}
-                      disabled={isDownloading}
-                      className="flex items-center gap-2.5 bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white px-4 py-3 rounded-lg font-semibold text-xs transition-all shadow-sm cursor-pointer"
-                    >
-                      <Terminal className="w-4 h-4" />
-                      <span>{isDownloading ? 'Preparing...' : `Download ${(restaurantName || 'Hotel-POS').replace(/[^a-zA-Z0-9_-]/g, '_')}-POS.bat`}</span>
-                    </button>
-
-                    <button
-                      onClick={handleDownloadWindowsApp}
-                      disabled={isDownloading}
-                      className="flex items-center gap-2 bg-secondary hover:bg-secondary/80 text-secondary-foreground px-4 py-3 rounded-lg font-semibold text-xs transition-colors cursor-pointer border border-border"
-                      title="Download as a complete zip archive"
-                    >
-                      <Download className="w-3.5 h-3.5" />
-                      <span>Download as .zip bundle</span>
+                      <Unlock className="w-3.5 h-3.5" />
+                      <span>Unlock Downloads</span>
                     </button>
                   </div>
 
-                  <span className="text-xs text-muted-foreground">
-                    <strong>Single File:</strong> No extraction required. Includes 1-time printer detector, desktop shortcut creator & silent kiosk printing.
-                  </span>
+                  {downloadError && (
+                    <div className="flex items-center gap-2 text-xs text-rose-500 font-medium pt-1">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{downloadError}</span>
+                    </div>
+                  )}
                 </div>
-
-                {downloadSuccess && (
-                  <div className="p-3 bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 rounded-lg text-emerald-800 dark:text-emerald-200 text-xs font-semibold flex items-center gap-2">
-                    <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
-                    <span>{downloadSuccess}</span>
+              ) : (
+                <div className="border border-border rounded-xl p-5 bg-muted/15 flex flex-col gap-5">
+                  <div className="flex items-center justify-between flex-wrap gap-2 pb-3 border-b border-border/60">
+                    <div className="flex items-center gap-2 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>Unlocked for download</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setIsAppUnlocked(false);
+                        setDownloadPassword('');
+                      }}
+                      className="text-xs text-muted-foreground hover:text-foreground underline-offset-4 hover:underline cursor-pointer"
+                    >
+                      Lock section
+                    </button>
                   </div>
-                )}
 
-                {downloadError && (
-                  <div className="p-3 bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 rounded-lg text-rose-800 dark:text-rose-200 text-xs font-semibold flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4 shrink-0 text-rose-500" />
-                    <span>{downloadError}</span>
+                  <div className="flex flex-col gap-2">
+                    <label className="text-xs font-medium text-foreground">Target live web app URL</label>
+                    <input
+                      type="url"
+                      value={appUrl}
+                      onChange={e => setAppUrl(e.target.value)}
+                      placeholder="https://your-restaurant-domain.vercel.app"
+                      className="h-10 border border-border rounded-lg px-3.5 bg-background text-sm font-mono outline-none focus:border-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
+                    />
+                    <span className="text-xs text-muted-foreground">
+                      Terminal client connects directly to this address for live billing and kitchen routing
+                    </span>
                   </div>
-                )}
 
-                {/* Easy setup steps */}
-                <div className="mt-2 pt-4 border-t border-border/60 text-xs text-muted-foreground flex flex-col gap-2">
-                  <span className="font-bold text-foreground flex items-center gap-1.5">
-                    <Keyboard className="w-4 h-4 text-primary" />
-                    How It Works (Easy 1-Time Setup):
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 mt-1">
-                    <div className="p-3 rounded-lg border border-border/80 bg-background/50 flex flex-col gap-1">
-                      <span className="font-semibold text-foreground text-xs">1. Download Single File</span>
-                      <span className="text-[11px] leading-relaxed">Save the single <code>.bat</code> file on any cashier or kitchen Windows computer.</span>
+                  <div className="flex flex-col gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <button
+                        type="button"
+                        onClick={handleDownloadExe}
+                        disabled={isDownloading}
+                        className="h-10 inline-flex items-center gap-2 bg-foreground hover:bg-foreground/90 disabled:opacity-50 text-background px-4 rounded-lg font-medium text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        {isDownloading ? (
+                          <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        <span>{isDownloading ? 'Downloading...' : 'Download FlowPOS.exe'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleDownloadBat}
+                        disabled={isDownloading}
+                        className="h-10 inline-flex items-center gap-2 bg-background hover:bg-muted border border-border disabled:opacity-50 text-foreground px-4 rounded-lg font-medium text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                      >
+                        <Terminal className="w-3.5 h-3.5 text-muted-foreground" />
+                        <span>{isDownloading ? 'Preparing...' : `Download ${(restaurantName || 'Hotel-POS').replace(/[^a-zA-Z0-9_-]/g, '_')}-POS.bat`}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={handleDownloadWindowsApp}
+                        disabled={isDownloading}
+                        className="h-10 inline-flex items-center gap-2 bg-background hover:bg-muted border border-border disabled:opacity-50 text-muted-foreground hover:text-foreground px-3.5 rounded-lg font-medium text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                        title="Download complete zip archive"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Download .zip bundle</span>
+                      </button>
                     </div>
-                    <div className="p-3 rounded-lg border border-border/80 bg-background/50 flex flex-col gap-1">
-                      <span className="font-semibold text-foreground text-xs">2. 1-Time Printer Setup</span>
-                      <span className="text-[11px] leading-relaxed">Runs only once! Automatically detects your thermal printer (type number 1-9 to select) for zero-popup silent printing.</span>
+
+                    <span className="text-xs text-muted-foreground">
+                      Includes one-time printer selection, desktop shortcut registration, and silent spooler printing
+                    </span>
+                  </div>
+
+                  {downloadSuccess && (
+                    <div className="p-3 bg-emerald-500/10 border border-emerald-500/25 rounded-lg text-emerald-700 dark:text-emerald-300 text-xs font-medium flex items-center gap-2">
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>{downloadSuccess}</span>
                     </div>
-                    <div className="p-3 rounded-lg border border-border/80 bg-background/50 flex flex-col gap-1">
-                      <span className="font-semibold text-foreground text-xs">3. Shortcut Key [Ctrl + Alt + P]</span>
-                      <span className="text-[11px] leading-relaxed">Automatically creates a Desktop icon with global hotkey <strong>Ctrl + Alt + P</strong>.</span>
+                  )}
+
+                  {downloadError && (
+                    <div className="p-3 bg-rose-500/10 border border-rose-500/25 rounded-lg text-rose-600 dark:text-rose-400 text-xs font-medium flex items-center gap-2">
+                      <AlertCircle className="w-4 h-4 shrink-0" />
+                      <span>{downloadError}</span>
                     </div>
-                    <div className="p-3 rounded-lg border border-border/80 bg-background/50 flex flex-col gap-1">
-                      <span className="font-semibold text-foreground text-xs">4. Instant Daily Launch</span>
-                      <span className="text-[11px] leading-relaxed">All future runs skip setup and launch the Admin & POS app instantly with direct thermal printing!</span>
+                  )}
+
+                  {/* Setup Steps */}
+                  <div className="pt-4 border-t border-border/60 flex flex-col gap-3">
+                    <span className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                      <Keyboard className="w-3.5 h-3.5 text-muted-foreground" strokeWidth={1.75} />
+                      <span>One-time terminal setup</span>
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-3.5 rounded-lg border border-border bg-background flex flex-col gap-1">
+                        <span className="font-medium text-foreground text-xs">1. Download launcher</span>
+                        <span className="text-[11px] text-muted-foreground leading-relaxed">
+                          Save the <code className="font-mono text-foreground">.bat</code> file on any cashier or kitchen Windows PC
+                        </span>
+                      </div>
+                      <div className="p-3.5 rounded-lg border border-border bg-background flex flex-col gap-1">
+                        <span className="font-medium text-foreground text-xs">2. Bind local printer</span>
+                        <span className="text-[11px] text-muted-foreground leading-relaxed">
+                          Detects installed thermal printers once (press 1–9 to assign) for zero-popup printing
+                        </span>
+                      </div>
+                      <div className="p-3.5 rounded-lg border border-border bg-background flex flex-col gap-1">
+                        <span className="font-medium text-foreground text-xs">3. Register shortcut key</span>
+                        <span className="text-[11px] text-muted-foreground leading-relaxed">
+                          Creates a desktop icon bound to{' '}
+                          <kbd className="px-1.5 py-0.5 text-[10px] font-mono bg-muted border border-border rounded text-foreground">
+                            Ctrl + Alt + P
+                          </kbd>
+                        </span>
+                      </div>
+                      <div className="p-3.5 rounded-lg border border-border bg-background flex flex-col gap-1">
+                        <span className="font-medium text-foreground text-xs">4. Instant daily launch</span>
+                        <span className="text-[11px] text-muted-foreground leading-relaxed">
+                          Future launches skip setup and open Admin &amp; POS with silent thermal printing
+                        </span>
+                      </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
-        </section>
+              )}
+            </div>
+          </section>
         )}
 
         {/* Danger Zone & Database Console */}

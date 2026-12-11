@@ -186,8 +186,9 @@ export default function OrderStatusTracker({
 
   useEffect(() => {
     fetchOrder();
-    // Poll every 2.5 seconds while order is active (New or Preparing)
+    // Poll every 2.5 seconds while tab is active and order is active (New or Preparing)
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.hidden) return;
       const cur = orderRef.current;
       const st = (cur?.status || '').toLowerCase().trim();
       // Keep polling until completed or cancelled

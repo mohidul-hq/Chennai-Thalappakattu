@@ -656,6 +656,7 @@ export default function MenuClient({
     if (!activeOrderId) return;
     let isSubscribed = true;
     let isFetching = false;
+    let isTerminalStatus = false;
 
     const pollStatus = async () => {
       if (isFetching) return;
@@ -671,6 +672,8 @@ export default function MenuClient({
           const data = await res.json();
           if (data.success && data.order && isSubscribed) {
             const ord = data.order;
+            const normStatus = String(ord.status || '').toLowerCase().trim();
+            isTerminalStatus = normStatus === 'completed' || normStatus === 'cancelled';
             const completedTime = ord.updatedAt || new Date(ord.createdAt).getTime();
             const elapsed = Date.now() - completedTime;
             if (ord.status === 'Completed' && elapsed > 3 * 60 * 60 * 1000) {
@@ -693,10 +696,21 @@ export default function MenuClient({
     };
 
     pollStatus();
-    const interval = setInterval(pollStatus, 2500);
+    const interval = setInterval(() => {
+      if (isTerminalStatus) return;
+      if (typeof document !== 'undefined' && document.hidden) return;
+      pollStatus();
+    }, 3000);
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && !document.hidden) {
+        pollStatus();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       isSubscribed = false;
       clearInterval(interval);
+      document.removeEventListener('visibilitychange', handleVisibility);
     };
   }, [activeOrderId, activeOrderToken]);
 
