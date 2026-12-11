@@ -389,14 +389,18 @@ interface MongoDbCacheItem {
 const mongoDbCache = new Map<string, MongoDbCacheItem>();
 const mongoDbInFlight = new Map<string, Promise<any>>();
 const MONGO_CACHE_TTL_MS = 60 * 1000; // 60s in-memory TTL
+const popularItemsCache = new Map<string, { data: any[]; cachedAt: number }>();
+const POPULAR_ITEMS_CACHE_TTL_MS = 60 * 1000; // 60s cache for QR menu popular dishes
 
 async function invalidateCatalogCache(outletId?: string): Promise<void> {
   if (outletId) {
     mongoDbCache.delete(outletId);
     mongoDbInFlight.delete(outletId);
+    popularItemsCache.delete(outletId);
   } else {
     mongoDbCache.clear();
     mongoDbInFlight.clear();
+    popularItemsCache.clear();
   }
 }
 
@@ -642,13 +646,20 @@ export async function getItems() {
 }
 
 export async function getPopularItems(limit = 10): Promise<any[]> {
+  const outletId = getActiveOutletId();
+  const safeLimit = Math.min(10, Math.max(1, limit));
+  const cached = popularItemsCache.get(outletId);
+  if (cached && Date.now() - cached.cachedAt < POPULAR_ITEMS_CACHE_TTL_MS) {
+    return cached.data.slice(0, safeLimit);
+  }
+
   const db = await getDb();
   const items = Array.isArray(db?.items) ? db.items.filter((i: any) => i.status === 'Available') : [];
 
-  // Tally sales from recent orders (if available)
+  // Tally sales from recent orders without forcing shift-check overhead on customer menu renders
   const counts: { [name: string]: number } = {};
   try {
-    const orders = await getOrdersInternal();
+    const orders = await getOrdersInternal(true, true);
     if (Array.isArray(orders)) {
       orders.forEach((o: any) => {
         if (o && o.status !== 'Cancelled' && Array.isArray(o.items)) {
@@ -679,7 +690,9 @@ export async function getPopularItems(limit = 10): Promise<any[]> {
   });
 
   scored.sort((a: any, b: any) => b.score - a.score);
-  return scored.slice(0, Math.min(10, Math.max(1, limit))).map((s: any) => s.item);
+  const topItems = scored.slice(0, 10).map((s: any) => s.item);
+  popularItemsCache.set(outletId, { data: topItems, cachedAt: Date.now() });
+  return topItems.slice(0, safeLimit);
 }
 
 export async function getSettings() {
@@ -1279,6 +1292,7 @@ interface OrdersCache {
   isFiltered?: boolean;
 }
 let ordersMemoryCache: OrdersCache | null = null;
+const ordersInFlightPromises = new Map<string, Promise<any[]>>();
 
 function computeBadgeCounts(orders: any[]): BadgeCounts {
   let pending = 0;
@@ -1345,125 +1359,140 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
     return ordersMemoryCache.orders;
   }
 
-  if (isMongoConfigured()) {
-    try {
-      const mongoOrders = await getMongoActiveOrders(outletId, {
-        filterDate: currentBusinessDate,
-        includeAllDates: !filterCurrentDay,
-      });
-      if (mongoOrders !== null) {
-        const ordersById = new Map<string, any>();
-        mongoOrders.forEach((o) => {
-          if (o?.id) ordersById.set(o.id, o);
-        });
-        ordersMemoryCache = {
-          orders: mongoOrders,
-          ordersById,
-          mtimeMs: Date.now(),
-          badgeCounts: computeBadgeCounts(mongoOrders),
-          businessDateKey: currentBusinessDate,
-          isFiltered: filterCurrentDay,
-        };
-        return mongoOrders;
-      }
-    } catch (err) {
-      console.warn('[MongoDB] getOrders fallback to cache/local:', (err as Error)?.message);
-      if (ordersMemoryCache) {
-        return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
-      }
-    }
+  const inFlightKey = `${outletId}:${currentBusinessDate}:${filterCurrentDay}`;
+  const existingPromise = ordersInFlightPromises.get(inFlightKey);
+  if (existingPromise) {
+    return await existingPromise;
   }
 
-  if (redis) {
-    try {
-      const ordersData = await redis.lrange(ordersKey(), 0, -1);
-      const allOrders = ordersData.map((o) => JSON.parse(o));
-      const filtered = filterCurrentDay ? allOrders.filter(isLiveOrderForToday) : allOrders;
-      const ordersById = new Map<string, any>();
-      filtered.forEach((o) => {
-        if (o?.id) ordersById.set(o.id, o);
-      });
-      ordersMemoryCache = {
-        orders: filtered,
-        ordersById,
-        mtimeMs: Date.now(),
-        badgeCounts: computeBadgeCounts(filtered),
-        businessDateKey: currentBusinessDate,
-        isFiltered: filterCurrentDay,
-      };
-      return filtered;
-    } catch (err) {
-      console.error('Redis error in getOrders, falling back to cache:', err);
-      if (ordersMemoryCache) {
-        return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
-      }
-      return [];
-    }
-  } else {
-    try {
-      const ordersPath = getEffectiveFilePath(getOrdersDbPath());
-      if (!fsSync.existsSync(ordersPath)) {
-        const fallbackPath = getEffectiveFilePath(path.join(process.cwd(), 'orders.json'));
-        if (fsSync.existsSync(fallbackPath)) {
-          const stats = await fs.stat(fallbackPath);
-          if (
-            ordersMemoryCache &&
-            ordersMemoryCache.mtimeMs === stats.mtimeMs &&
-            ordersMemoryCache.businessDateKey === currentBusinessDate &&
-            ordersMemoryCache.isFiltered === filterCurrentDay
-          ) {
-            return ordersMemoryCache.orders;
-          }
-          const data = await fs.readFile(fallbackPath, 'utf-8');
-          const rawOrders: any[] = JSON.parse(data);
-          const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
+  const loadPromise = (async (): Promise<any[]> => {
+    if (isMongoConfigured()) {
+      try {
+        const mongoOrders = await getMongoActiveOrders(outletId, {
+          filterDate: currentBusinessDate,
+          includeAllDates: !filterCurrentDay,
+        });
+        if (mongoOrders !== null) {
           const ordersById = new Map<string, any>();
-          filtered.forEach((o) => {
+          mongoOrders.forEach((o) => {
             if (o?.id) ordersById.set(o.id, o);
           });
           ordersMemoryCache = {
-            orders: filtered,
+            orders: mongoOrders,
             ordersById,
-            mtimeMs: stats.mtimeMs,
-            badgeCounts: computeBadgeCounts(filtered),
+            mtimeMs: Date.now(),
+            badgeCounts: computeBadgeCounts(mongoOrders),
             businessDateKey: currentBusinessDate,
             isFiltered: filterCurrentDay,
           };
-          return filtered;
+          return mongoOrders;
         }
-        return ordersMemoryCache?.orders || [];
+      } catch (err) {
+        console.warn('[MongoDB] getOrders fallback to cache/local:', (err as Error)?.message);
+        if (ordersMemoryCache) {
+          return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
+        }
       }
-      const stats = await fs.stat(/*turbopackIgnore: true*/ ordersPath);
-      if (
-        ordersMemoryCache &&
-        ordersMemoryCache.mtimeMs === stats.mtimeMs &&
-        ordersMemoryCache.businessDateKey === currentBusinessDate &&
-        ordersMemoryCache.isFiltered === filterCurrentDay
-      ) {
-        return ordersMemoryCache.orders;
-      }
-      const data = await fs.readFile(ordersPath, 'utf-8');
-      const rawOrders: any[] = JSON.parse(data);
-      const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
-      const ordersById = new Map<string, any>();
-      filtered.forEach((o) => {
-        if (o?.id) ordersById.set(o.id, o);
-      });
-      ordersMemoryCache = {
-        orders: filtered,
-        ordersById,
-        mtimeMs: stats.mtimeMs,
-        badgeCounts: computeBadgeCounts(filtered),
-        businessDateKey: currentBusinessDate,
-        isFiltered: filterCurrentDay,
-      };
-      return filtered;
-    } catch (e) {
-      if (ordersMemoryCache) {
-        return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
-      }
-      return [];
     }
+
+    if (redis) {
+      try {
+        const ordersData = await redis.lrange(ordersKey(), 0, -1);
+        const allOrders = ordersData.map((o) => JSON.parse(o));
+        const filtered = filterCurrentDay ? allOrders.filter(isLiveOrderForToday) : allOrders;
+        const ordersById = new Map<string, any>();
+        filtered.forEach((o) => {
+          if (o?.id) ordersById.set(o.id, o);
+        });
+        ordersMemoryCache = {
+          orders: filtered,
+          ordersById,
+          mtimeMs: Date.now(),
+          badgeCounts: computeBadgeCounts(filtered),
+          businessDateKey: currentBusinessDate,
+          isFiltered: filterCurrentDay,
+        };
+        return filtered;
+      } catch (err) {
+        console.error('Redis error in getOrders, falling back to cache:', err);
+        if (ordersMemoryCache) {
+          return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
+        }
+        return [];
+      }
+    } else {
+      try {
+        const ordersPath = getEffectiveFilePath(getOrdersDbPath());
+        if (!fsSync.existsSync(ordersPath)) {
+          const fallbackPath = getEffectiveFilePath(path.join(process.cwd(), 'orders.json'));
+          if (fsSync.existsSync(fallbackPath)) {
+            const stats = await fs.stat(fallbackPath);
+            if (
+              ordersMemoryCache &&
+              ordersMemoryCache.mtimeMs === stats.mtimeMs &&
+              ordersMemoryCache.businessDateKey === currentBusinessDate &&
+              ordersMemoryCache.isFiltered === filterCurrentDay
+            ) {
+              return ordersMemoryCache.orders;
+            }
+            const data = await fs.readFile(fallbackPath, 'utf-8');
+            const rawOrders: any[] = JSON.parse(data);
+            const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
+            const ordersById = new Map<string, any>();
+            filtered.forEach((o) => {
+              if (o?.id) ordersById.set(o.id, o);
+            });
+            ordersMemoryCache = {
+              orders: filtered,
+              ordersById,
+              mtimeMs: stats.mtimeMs,
+              badgeCounts: computeBadgeCounts(filtered),
+              businessDateKey: currentBusinessDate,
+              isFiltered: filterCurrentDay,
+            };
+            return filtered;
+          }
+          return ordersMemoryCache?.orders || [];
+        }
+        const stats = await fs.stat(/*turbopackIgnore: true*/ ordersPath);
+        if (
+          ordersMemoryCache &&
+          ordersMemoryCache.mtimeMs === stats.mtimeMs &&
+          ordersMemoryCache.businessDateKey === currentBusinessDate &&
+          ordersMemoryCache.isFiltered === filterCurrentDay
+        ) {
+          return ordersMemoryCache.orders;
+        }
+        const data = await fs.readFile(ordersPath, 'utf-8');
+        const rawOrders: any[] = JSON.parse(data);
+        const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
+        const ordersById = new Map<string, any>();
+        filtered.forEach((o) => {
+          if (o?.id) ordersById.set(o.id, o);
+        });
+        ordersMemoryCache = {
+          orders: filtered,
+          ordersById,
+          mtimeMs: stats.mtimeMs,
+          badgeCounts: computeBadgeCounts(filtered),
+          businessDateKey: currentBusinessDate,
+          isFiltered: filterCurrentDay,
+        };
+        return filtered;
+      } catch (e) {
+        if (ordersMemoryCache) {
+          return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
+        }
+        return [];
+      }
+    }
+  })();
+
+  ordersInFlightPromises.set(inFlightKey, loadPromise);
+  try {
+    return await loadPromise;
+  } finally {
+    ordersInFlightPromises.delete(inFlightKey);
   }
 }
 
@@ -1696,8 +1725,12 @@ async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
     try {
       const multi = redis.multi();
       multi.del(ordersKey());
-      for (let i = boundedOrders.length - 1; i >= 0; i--) {
-        multi.lpush(ordersKey(), JSON.stringify(boundedOrders[i]));
+      if (boundedOrders.length > 0) {
+        const serializedReverse = new Array<string>(boundedOrders.length);
+        for (let i = 0; i < boundedOrders.length; i++) {
+          serializedReverse[i] = JSON.stringify(boundedOrders[boundedOrders.length - 1 - i]);
+        }
+        multi.lpush(ordersKey(), ...serializedReverse);
       }
       multi.set(latestOrderTimeKey(), timestamp.toString());
       await multi.exec();
@@ -1708,35 +1741,68 @@ async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
         throw new Error(`[Redis] Failed to save orders: ${(err as Error)?.message || 'Redis write failed'}`);
       }
     }
+  } else if (isMongoConfigured()) {
+    // Keep cross-instance order timestamp updated in MongoDB before returning so serverless runtimes never drop it
+    try {
+      const db = await getMongoDb();
+      if (db) {
+        await db.collection('counters').updateOne(
+          { outletId, name: 'orders_last_updated' },
+          { $set: { timestamp, updatedAt: new Date(timestamp) } },
+          { upsert: true }
+        );
+      }
+    } catch {
+      // Non-blocking fallback
+    }
   }
 
-  // Always keep disk and memory cache synchronized after primary database confirmation
+  latestOrderTimestampCache = { ts: timestamp.toString(), fetchedAt: Date.now() };
+
+  // Keep disk mirror synchronized; avoid blocking primary DB responses when MongoDB or Redis already confirmed write
   const jsonStr = JSON.stringify(boundedOrders);
   let mtimeMs = timestamp;
-  try {
-    await writeOutletFiles('orders', jsonStr);
-    mtimeMs = Date.now();
-  } catch (err: any) {
-    if (err.code !== 'EROFS' && err.code !== 'EACCES') {
-      console.warn('saveOrders disk write warning:', err?.message || err);
-    }
-    if (!isMongoConfigured() && !redis) {
+  const hasPrimaryDb = isMongoConfigured() || Boolean(redis);
+  if (hasPrimaryDb) {
+    writeOutletFiles('orders', jsonStr).catch((err: any) => {
+      if (err?.code !== 'EROFS' && err?.code !== 'EACCES') {
+        console.warn('saveOrders async disk mirror warning:', err?.message || err);
+      }
+    });
+  } else {
+    try {
+      await writeOutletFiles('orders', jsonStr);
+      mtimeMs = Date.now();
+    } catch (err: any) {
+      if (err.code !== 'EROFS' && err.code !== 'EACCES') {
+        console.warn('saveOrders disk write warning:', err?.message || err);
+      }
       ordersMemoryCache = null;
       throw new Error(`[Storage] Failed to save orders to disk: ${err?.message || 'Disk write failed'}`);
     }
   }
 
+  const currentBusinessDate = getBusinessDateKey();
+  const filteredTodayOrders = boundedOrders.filter((o: any) => {
+    if (!o) return false;
+    const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || timestamp);
+    if (orderDate === currentBusinessDate) return true;
+    const s = String(o.status || '').toLowerCase().trim();
+    return !o.isSettled && s !== 'cancelled' && s !== 'completed';
+  });
   const ordersById = new Map<string, any>();
-  boundedOrders.forEach((o) => {
+  filteredTodayOrders.forEach((o) => {
     if (o?.id) ordersById.set(o.id, o);
   });
   cachedReportsStore = null;
   dailySummaryMemoryCache = null;
   ordersMemoryCache = {
-    orders: boundedOrders,
+    orders: filteredTodayOrders,
     ordersById,
     mtimeMs,
-    badgeCounts: computeBadgeCounts(boundedOrders),
+    badgeCounts: computeBadgeCounts(filteredTodayOrders),
+    businessDateKey: currentBusinessDate,
+    isFiltered: true,
   };
 }
 
@@ -3890,10 +3956,10 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
     }
     const upperId = cleanId.toUpperCase();
 
-    // 1. High-Performance O(1) Instant In-Memory Lookup:
-    // If the order is in active memory cache, resolve in < 1ms with zero database/disk latency!
+    // 1. High-Performance O(1) Instant In-Memory Lookup (within 6s TTL):
+    // Prevents stale status reads across multi-instance serverless deployments.
     let matchedOrder: any = null;
-    if (ordersMemoryCache?.ordersById) {
+    if (ordersMemoryCache?.ordersById && Date.now() - ordersMemoryCache.mtimeMs < 6000) {
       matchedOrder =
         ordersMemoryCache.ordersById.get(cleanId) ||
         ordersMemoryCache.ordersById.get(upperId) ||
@@ -4055,6 +4121,8 @@ export async function searchOrdersAcrossHistory(query: string, limit = 50): Prom
   return results;
 }
 
+let latestOrderTimestampCache: { ts: string; fetchedAt: number } | null = null;
+
 export async function getLatestOrderTimestamp() {
   if (redis) {
     try {
@@ -4062,6 +4130,27 @@ export async function getLatestOrderTimestamp() {
       return time || '0';
     } catch {
       // fallback
+    }
+  }
+  if (isMongoConfigured()) {
+    if (latestOrderTimestampCache && Date.now() - latestOrderTimestampCache.fetchedAt < 1500) {
+      return latestOrderTimestampCache.ts;
+    }
+    try {
+      const db = await getMongoDb();
+      if (db) {
+        const doc = await db.collection('counters').findOne(
+          { outletId: getActiveOutletId(), name: 'orders_last_updated' },
+          { projection: { timestamp: 1 } }
+        );
+        if (doc?.timestamp) {
+          const ts = String(doc.timestamp);
+          latestOrderTimestampCache = { ts, fetchedAt: Date.now() };
+          return ts;
+        }
+      }
+    } catch {
+      // fallback to memory/disk
     }
   }
   if (ordersMemoryCache) {
@@ -4081,6 +4170,65 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
   } catch {
     // Non-admin or POS device recording a completed print action
   }
+  const now = Date.now();
+  const outletId = getActiveOutletId();
+
+  // Fast atomic partial update when MongoDB is primary: avoids loading/rewriting 500 orders
+  // and protects kotBatches from being stripped by replaceOne on cold caches.
+  if (isMongoConfigured()) {
+    try {
+      const db = await getMongoDb();
+      if (db) {
+        const updateDoc =
+          type === 'bill'
+            ? {
+                $inc: { printCount: 1, billPrintCount: 1 },
+                $set: { billPrinted: true, lastBillPrintedAt: now },
+              }
+            : {
+                $inc: { kotPrintCount: 1 },
+                $set: { kotPrinted: true, lastKotPrintedAt: now, pendingKotBatch: null },
+              };
+        await db.collection('orders_active').updateOne({ outletId, id: orderId }, updateDoc);
+
+        if (ordersMemoryCache) {
+          const cachedOrder = ordersMemoryCache.ordersById.get(orderId);
+          if (cachedOrder) {
+            if (type === 'bill') {
+              cachedOrder.printCount = (cachedOrder.printCount || 0) + 1;
+              cachedOrder.billPrintCount = (cachedOrder.billPrintCount || 0) + 1;
+              cachedOrder.billPrinted = true;
+              cachedOrder.lastBillPrintedAt = now;
+            } else {
+              cachedOrder.kotPrintCount = (cachedOrder.kotPrintCount || 0) + 1;
+              cachedOrder.kotPrinted = true;
+              cachedOrder.lastKotPrintedAt = now;
+              cachedOrder.pendingKotBatch = null;
+            }
+          }
+          ordersMemoryCache.mtimeMs = now;
+        }
+        latestOrderTimestampCache = { ts: now.toString(), fetchedAt: now };
+
+        if (redis) {
+          await redis.set(latestOrderTimeKey(), now.toString()).catch(() => {});
+        } else {
+          await db
+            .collection('counters')
+            .updateOne(
+              { outletId, name: 'orders_last_updated' },
+              { $set: { timestamp: now, updatedAt: new Date(now) } },
+              { upsert: true }
+            )
+            .catch(() => {});
+        }
+        return { success: true, dbPersisted: true };
+      }
+    } catch (err) {
+      console.warn('[MongoDB] Atomic recordOrderPrint fallback:', (err as Error)?.message);
+    }
+  }
+
   await ordersLock.runExclusive(async () => {
     const orders = await getOrdersInternal();
     const index = orders.findIndex((o: any) => o.id === orderId);
@@ -4089,11 +4237,11 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
         orders[index].printCount = (orders[index].printCount || 0) + 1;
         orders[index].billPrintCount = (orders[index].billPrintCount || 0) + 1;
         orders[index].billPrinted = true;
-        orders[index].lastBillPrintedAt = Date.now();
+        orders[index].lastBillPrintedAt = now;
       } else {
         orders[index].kotPrintCount = (orders[index].kotPrintCount || 0) + 1;
         orders[index].kotPrinted = true;
-        orders[index].lastKotPrintedAt = Date.now();
+        orders[index].lastKotPrintedAt = now;
         orders[index].pendingKotBatch = null;
       }
       await saveOrders(orders, [orders[index]]);
@@ -4152,26 +4300,33 @@ export async function parseInvoiceSequence(inv: any, targetBusinessDate?: string
   return parseInvoiceSequenceCore(inv, targetBusinessDate);
 }
 
+let verifiedInvoiceSeedDate = '';
+
 async function allocateNextInvoiceNumberInternal(): Promise<string> {
   return await invoiceMutex.runExclusive(async () => {
     const businessDateKey = getBusinessDateKey();
-    const orders = await getOrdersInternal();
+    const outletId = getActiveOutletId();
+    const hasDistributedStore = Boolean(redis) || isMongoConfigured();
+    const needsColdSeed = !hasDistributedStore || verifiedInvoiceSeedDate !== businessDateKey;
+
     let maxSeq = 0;
-
-    for (const o of orders) {
-      const num = parseInvoiceSequenceCore(o?.invoiceNo, businessDateKey);
-      if (num > maxSeq) maxSeq = num;
-    }
-
-    // Check recent archive as well to ensure continuous monotonically increasing invoice sequence
-    try {
-      const archived = await getArchivedOrdersInternal(50);
-      for (const a of archived) {
-        const num = parseInvoiceSequenceCore(a?.invoiceNo, businessDateKey);
+    if (needsColdSeed) {
+      const orders = await getOrdersInternal(true, true);
+      for (const o of orders) {
+        const num = parseInvoiceSequenceCore(o?.invoiceNo, businessDateKey);
         if (num > maxSeq) maxSeq = num;
       }
-    } catch {
-      // ignore
+
+      // Check recent archive once per runtime shift to ensure continuous monotonically increasing invoice sequence
+      try {
+        const archived = await getArchivedOrdersInternal(50);
+        for (const a of archived) {
+          const num = parseInvoiceSequenceCore(a?.invoiceNo, businessDateKey);
+          if (num > maxSeq) maxSeq = num;
+        }
+      } catch {
+        // ignore
+      }
     }
 
     let allocatedSeq = maxSeq + 1;
@@ -4180,9 +4335,12 @@ async function allocateNextInvoiceNumberInternal(): Promise<string> {
     if (redis) {
       try {
         const counterKey = `${getRedisPrefix()}:invoice_sequence:${businessDateKey}`;
-        const current = await redis.get(counterKey);
-        if (!current || parseInt(current, 10) < maxSeq) {
-          await redis.set(counterKey, maxSeq.toString());
+        if (needsColdSeed) {
+          const current = await redis.get(counterKey);
+          if (!current || parseInt(current, 10) < maxSeq) {
+            await redis.set(counterKey, maxSeq.toString());
+          }
+          verifiedInvoiceSeedDate = businessDateKey;
         }
         const nextSeq = await redis.incr(counterKey);
         allocatedSeq = Math.max(Number(nextSeq) || 1, allocatedSeq);
@@ -4197,11 +4355,19 @@ async function allocateNextInvoiceNumberInternal(): Promise<string> {
       try {
         const db = await getMongoDb();
         if (db) {
+          if (needsColdSeed && maxSeq > 0) {
+            await db.collection('counters').updateOne(
+              { outletId, name: `invoice_sequence_${businessDateKey}` },
+              { $max: { seq: maxSeq } },
+              { upsert: true }
+            );
+          }
           const counterDoc = await db.collection('counters').findOneAndUpdate(
-            { outletId: getActiveOutletId(), name: `invoice_sequence_${businessDateKey}` },
+            { outletId, name: `invoice_sequence_${businessDateKey}` },
             { $inc: { seq: 1 } },
             { upsert: true, returnDocument: 'after' }
           );
+          verifiedInvoiceSeedDate = businessDateKey;
           const mongoSeq = counterDoc?.value?.seq || (counterDoc as any)?.seq || 1;
           allocatedSeq = Math.max(Number(mongoSeq) || 1, allocatedSeq);
           return formatInvoiceNumberCore(businessDateKey, allocatedSeq);
@@ -4233,6 +4399,7 @@ export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
   const outletId = getActiveOutletId();
   const cleanSeq = Math.max(0, Math.floor(Number(targetSeq) || 0));
   const businessDateKey = getBusinessDateKey();
+  verifiedInvoiceSeedDate = businessDateKey;
 
   if (redis) {
     try {
@@ -4322,7 +4489,10 @@ export async function peekNextTakeawayTokenNumber(): Promise<string> {
       try {
         const db = await getMongoDb();
         if (db) {
-          const doc = await db.collection('counters').findOne({ name: `takeaway_token_${businessDateKey}` });
+          const doc = await db.collection('counters').findOne({
+            outletId: getActiveOutletId(),
+            name: `takeaway_token_${businessDateKey}`,
+          });
           if (doc && typeof doc.seq === 'number' && doc.seq > maxTodayToken) {
             maxTodayToken = doc.seq;
           }
@@ -4338,6 +4508,8 @@ export async function peekNextTakeawayTokenNumber(): Promise<string> {
   }
 }
 
+let verifiedTakeawaySeedDate = '';
+
 export async function allocateTakeawayToken(customToken?: string): Promise<string> {
   return await takeawayTokenMutex.runExclusive(async () => {
     // If a valid custom token was provided (e.g. from POS cashier explicit input), format and sanitize it
@@ -4346,34 +4518,40 @@ export async function allocateTakeawayToken(customToken?: string): Promise<strin
     }
 
     const businessDateKey = getBusinessDateKey();
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const startOfTodayMs = today.getTime();
+    const outletId = getActiveOutletId();
+    const hasDistributedStore = Boolean(redis) || isMongoConfigured();
+    const needsColdSeed = !hasDistributedStore || verifiedTakeawaySeedDate !== businessDateKey;
 
-    const orders = await getOrdersInternal();
     let maxTodayToken = 0;
+    if (needsColdSeed) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const startOfTodayMs = today.getTime();
 
-    for (const o of orders) {
-      if (!o) continue;
-      const orderTime = Number(o.createdAt) || 0;
-      const orderBusinessDate = o.businessDateKey || getBusinessDateKey(orderTime);
-      const isToday = orderBusinessDate === businessDateKey || orderTime >= startOfTodayMs;
+      const orders = await getOrdersInternal(true, true);
 
-      if (isToday) {
-        const isTk = String(o.orderType || '').toLowerCase().includes('takeaway') ||
-          String(o.tableNumber || '').toLowerCase().includes('takeaway');
-        if (isTk) {
-          if (o.tokenNumber) {
-            const num = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
-            if (!isNaN(num) && num > maxTodayToken) {
-              maxTodayToken = num;
+      for (const o of orders) {
+        if (!o) continue;
+        const orderTime = Number(o.createdAt) || 0;
+        const orderBusinessDate = o.businessDateKey || getBusinessDateKey(orderTime);
+        const isToday = orderBusinessDate === businessDateKey || orderTime >= startOfTodayMs;
+
+        if (isToday) {
+          const isTk = String(o.orderType || '').toLowerCase().includes('takeaway') ||
+            String(o.tableNumber || '').toLowerCase().includes('takeaway');
+          if (isTk) {
+            if (o.tokenNumber) {
+              const num = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
+              if (!isNaN(num) && num > maxTodayToken) {
+                maxTodayToken = num;
+              }
             }
-          }
-          const match = String(o.tableNumber || '').match(/#(\d+)/);
-          if (match) {
-            const num = parseInt(match[1], 10);
-            if (!isNaN(num) && num > maxTodayToken) {
-              maxTodayToken = num;
+            const match = String(o.tableNumber || '').match(/#(\d+)/);
+            if (match) {
+              const num = parseInt(match[1], 10);
+              if (!isNaN(num) && num > maxTodayToken) {
+                maxTodayToken = num;
+              }
             }
           }
         }
@@ -4387,11 +4565,19 @@ export async function allocateTakeawayToken(customToken?: string): Promise<strin
       try {
         const db = await getMongoDb();
         if (db) {
+          if (needsColdSeed && maxTodayToken > 0) {
+            await db.collection('counters').updateOne(
+              { outletId, name: `takeaway_token_${businessDateKey}` },
+              { $max: { seq: maxTodayToken } },
+              { upsert: true }
+            );
+          }
           const counterDoc = await db.collection('counters').findOneAndUpdate(
-            { name: `takeaway_token_${businessDateKey}` },
+            { outletId, name: `takeaway_token_${businessDateKey}` },
             { $inc: { seq: 1 }, $setOnInsert: { createdAt: new Date() } },
             { upsert: true, returnDocument: 'after' }
           );
+          verifiedTakeawaySeedDate = businessDateKey;
           const mongoSeq = counterDoc?.value?.seq || (counterDoc as any)?.seq || 1;
           allocatedSeq = Math.max(mongoSeq, allocatedSeq);
         }
@@ -4404,6 +4590,13 @@ export async function allocateTakeawayToken(customToken?: string): Promise<strin
     if (redis) {
       try {
         const counterKey = `${getRedisPrefix()}:takeaway_token:${businessDateKey}`;
+        if (needsColdSeed && maxTodayToken > 0) {
+          const current = await redis.get(counterKey);
+          if (!current || parseInt(current, 10) < maxTodayToken) {
+            await redis.set(counterKey, maxTodayToken.toString());
+          }
+        }
+        verifiedTakeawaySeedDate = businessDateKey;
         const redisSeq = await redis.incr(counterKey);
         allocatedSeq = Math.max(Number(redisSeq) || 1, allocatedSeq);
       } catch {
@@ -4807,11 +5000,12 @@ export async function getHistoricalZReports(options?: GetZReportsOptions): Promi
   }
 
   const store = await getDailyReportsStore(true);
-  const activeOrders = await getOrdersInternal(true, false);
   const currentBusinessDate = getBusinessDateKey();
+  // Use today-filtered orders cache so Z-report queries never evict live ordersMemoryCache
+  const todayOrders = await getOrdersInternal(true, true);
 
   const archivedToday = store.reports.find(r => r.dateKey === currentBusinessDate);
-  const liveShiftReport = computeZReportFromOrders(activeOrders, currentBusinessDate, false);
+  const liveShiftReport = computeZReportFromOrders(todayOrders, currentBusinessDate, false);
 
   const todayReport: DailyReportSummary = archivedToday
     ? mergeReportSummaries(archivedToday, liveShiftReport)
@@ -4821,16 +5015,19 @@ export async function getHistoricalZReports(options?: GetZReportsOptions): Promi
   store.reports.forEach(r => reportMap.set(r.dateKey, r));
   reportMap.set(currentBusinessDate, todayReport);
 
-  // High-performance query optimization: query raw historical archives from MongoDB if forceRefresh is explicitly requested,
+  // High-performance query optimization: query raw historical archives from MongoDB only when forceRefresh is requested,
   // or if pre-aggregated daily reports store is empty, or if any historical report within the range has 0 orders
   const hasIncompleteReports = store.reports.some(r => r.totalOrders === 0 && r.dateKey !== currentBusinessDate);
   if (options?.forceRefresh || store.reports.length === 0 || hasIncompleteReports) {
     const archiveLimit = range === 'all' || days > 90 ? 2000 : days > 30 ? 600 : 300;
-    const archivedOrders = await getArchivedOrdersInternal(archiveLimit);
+    const [allActiveOrders, archivedOrders] = await Promise.all([
+      getOrdersInternal(true, false),
+      getArchivedOrdersInternal(archiveLimit),
+    ]);
 
     // Build unified map of unique orders
     const allOrdersMap = new Map<string, any>();
-    activeOrders.forEach((o) => { if (o?.id) allOrdersMap.set(o.id, o); });
+    allActiveOrders.forEach((o) => { if (o?.id) allOrdersMap.set(o.id, o); });
     archivedOrders.forEach((o) => { if (o?.id && !allOrdersMap.has(o.id)) allOrdersMap.set(o.id, o); });
     const allOrders = Array.from(allOrdersMap.values());
 
@@ -4921,8 +5118,15 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
   }
 
   await checkAndAutoResetShiftCore();
-  const orders = await getOrdersInternal(true, false);
-  const store = await getDailyReportsStore(true);
+  const currentBusinessDate = getBusinessDateKey();
+  const [orders, store] = await Promise.all([
+    dateKey === currentBusinessDate
+      ? getOrdersInternal(true, true)
+      : isMongoConfigured()
+        ? getMongoOrdersByDateFilter(outletId, { dateRange: 'custom', startDate: dateKey, endDate: dateKey })
+        : getOrdersInternal(true, false),
+    getDailyReportsStore(true),
+  ]);
   const archivedToday = store.reports.find(r => r.dateKey === dateKey);
   const liveShiftReport = computeZReportFromOrders(orders, dateKey);
 

@@ -225,7 +225,7 @@ export async function getMongoActiveOrders(
       };
     }
 
-    const docs = await db.collection('orders_active').find(query, { projection: { pendingKotBatch: 0, kotBatches: 0 } }).sort({ createdAt: -1 }).toArray();
+    const docs = await db.collection('orders_active').find(query).sort({ createdAt: -1 }).toArray();
     const rawOrders = docs.map(d => {
       const { _id, ...rest } = d;
       return rest;
@@ -273,8 +273,6 @@ export async function getMongoOrdersByDateFilter(
     const todayKey = getBusinessDateKey();
     const yesterdayDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
     const yKey = getBusinessDateKey(yesterdayDate.getTime());
-    const projection = { pendingKotBatch: 0, kotBatches: 0, trackingToken: 0 };
-
     if (filter.dateRange === 'today') {
       const docs = await db.collection('orders_active').find({
         outletId,
@@ -286,7 +284,7 @@ export async function getMongoOrdersByDateFilter(
             createdAt: { $gte: Date.now() - 16 * 60 * 60 * 1000 },
           },
         ],
-      }, { projection }).sort({ createdAt: -1 }).toArray();
+      }).sort({ createdAt: -1 }).toArray();
 
       return docs.map(d => {
         const { _id, ...rest } = d;
@@ -314,9 +312,10 @@ export async function getMongoOrdersByDateFilter(
       historyQuery = { outletId, createdAt: { $gte: startMs, $lte: endMs } };
     }
 
+    const archiveProjection = { pendingKotBatch: 0, kotBatches: 0 };
     const [historyDocs, activeDocs] = await Promise.all([
-      db.collection('orders_history').find(historyQuery, { projection }).sort({ createdAt: -1 }).limit(limit).toArray(),
-      db.collection('orders_active').find(historyQuery, { projection }).sort({ createdAt: -1 }).toArray(),
+      db.collection('orders_history').find(historyQuery, { projection: archiveProjection }).sort({ createdAt: -1 }).limit(limit).toArray(),
+      db.collection('orders_active').find(historyQuery, { projection: archiveProjection }).sort({ createdAt: -1 }).toArray(),
     ]);
 
     const map = new Map<string, any>();
@@ -450,18 +449,29 @@ export async function getMongoDailyReportsStore(outletId: string): Promise<Daily
   if (!db) return null;
 
   try {
-    const reports = await db
-      .collection('daily_sales_reports')
-      .find({ outletId: { $regex: new RegExp(`^${outletId}$`, 'i') } })
-      .sort({ dateKey: -1 })
-      .limit(365) // 1 full year of daily Z-reports instantly accessible
-      .toArray();
+    // Fast indexed exact-match lookup first; only fall back to case-insensitive regex if empty
+    let [reports, metaDoc] = await Promise.all([
+      db
+        .collection('daily_sales_reports')
+        .find({ outletId })
+        .sort({ dateKey: -1 })
+        .limit(365) // 1 full year of daily Z-reports instantly accessible
+        .toArray(),
+      db.collection('counters').findOne({ outletId, name: 'daily_reports_meta' }),
+    ]);
 
-    // Check meta document in counters collection for lastResetBusinessDate
-    const metaDoc = await db.collection('counters').findOne({
-      outletId: { $regex: new RegExp(`^${outletId}$`, 'i') },
-      name: 'daily_reports_meta',
-    });
+    if (reports.length === 0 && !metaDoc) {
+      const outletRegex = { $regex: new RegExp(`^${outletId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
+      [reports, metaDoc] = await Promise.all([
+        db
+          .collection('daily_sales_reports')
+          .find({ outletId: outletRegex })
+          .sort({ dateKey: -1 })
+          .limit(365)
+          .toArray(),
+        db.collection('counters').findOne({ outletId: outletRegex, name: 'daily_reports_meta' }),
+      ]);
+    }
     const lastResetBusinessDate = metaDoc?.lastResetBusinessDate || getBusinessDateKey();
 
     const cleanReports: DailyReportSummary[] = reports.map(r => ({

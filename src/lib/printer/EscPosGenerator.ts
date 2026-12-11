@@ -1,5 +1,5 @@
 import { POSOrder, KOTBatch, PrinterConfig, DailySalesReport } from './types';
-import { TextFormatter } from './TextFormatter';
+import { TextFormatter, calculateBillAmounts, resolveBillDocumentTitle } from './TextFormatter';
 
 export class EscPosGenerator {
   private buffer: number[] = [];
@@ -222,30 +222,6 @@ export class EscPosGenerator {
       this.openCashDrawer();
     }
 
-    // Header
-    this.align('center');
-    this.bold(true).doubleHeight(true);
-    this.line(restaurantDetails.name || 'Hotel POS');
-    this.doubleHeight(false).bold(false);
-    this.line('"Delighting Our Guest With The True Taste Of Biryani"');
-    this.line(this.formatter.divider('-'));
-
-    if (restaurantDetails.address) {
-      const addressLines = this.formatter.wrapText(restaurantDetails.address, this.formatter.width);
-      for (const a of addressLines) this.line(a);
-    }
-    if (restaurantDetails.phone) {
-      this.line(`Tel: ${restaurantDetails.phone}`);
-    }
-    if (restaurantDetails.gstin || this.config.gstin) {
-      this.line(`GSTIN: ${restaurantDetails.gstin || this.config.gstin}`);
-    }
-    if (restaurantDetails.fssai || this.config.fssai) {
-      this.line(`FSSAI: ${restaurantDetails.fssai || this.config.fssai}`);
-    }
-    this.line(this.formatter.divider('-'));
-    this.bold(true).line(isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE').bold(false);
-
     const activeBillItems = [...(order.items || [])].filter(item => !item.isVoided);
 
     // Ensure promotional free items from confirmed promotion snapshot are always present on the bill
@@ -279,6 +255,79 @@ export class EscPosGenerator {
         }
       }
     }
+
+    const consolidatedMap = new Map<string, {
+      id?: any;
+      name: string;
+      quantity: number;
+      price: number;
+      isPromoFree?: boolean;
+      isCombo?: boolean;
+      originalPrice?: number;
+      savingsAmount?: number;
+      comboItems?: Array<{ name: string; quantity: number; portion?: string; dietary?: string }>;
+    }>();
+    for (const item of activeBillItems) {
+      const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
+      const existing = consolidatedMap.get(key);
+      if (existing) {
+        existing.quantity += (Number(item.quantity) || 1);
+        if (item.isPromoFree) existing.isPromoFree = true;
+        if (item.isCombo) existing.isCombo = true;
+      } else {
+        consolidatedMap.set(key, {
+          id: item.id,
+          name: item.name,
+          quantity: Number(item.quantity) || 1,
+          price: Number(item.price) || 0,
+          isPromoFree: Boolean(item.isPromoFree),
+          isCombo: Boolean(item.isCombo),
+          originalPrice: item.originalPrice,
+          savingsAmount: item.savingsAmount,
+          comboItems: item.comboItems,
+        });
+      }
+    }
+    const consolidatedBillItems = Array.from(consolidatedMap.values());
+    const totalBillQuantity = consolidatedBillItems.reduce((acc, i) => acc + i.quantity, 0);
+    const totalComboSavings = consolidatedBillItems.reduce((acc, it) => acc + (it.savingsAmount ? it.savingsAmount * it.quantity : 0), 0);
+
+    const {
+      isTaxExempt,
+      subtotal,
+      discount,
+      packingCharge,
+      taxAmount,
+      finalGrandTotal,
+      roundOff,
+    } = calculateBillAmounts(order, consolidatedBillItems);
+
+    const gstin = restaurantDetails.gstin !== undefined ? String(restaurantDetails.gstin).trim() : String(this.config.gstin || '').trim();
+    const fssai = restaurantDetails.fssai !== undefined ? String(restaurantDetails.fssai).trim() : String(this.config.fssai || '').trim();
+
+    // Header
+    this.align('center');
+    this.bold(true).doubleHeight(true);
+    this.line(restaurantDetails.name || 'Hotel POS');
+    this.doubleHeight(false).bold(false);
+    this.line('"Delighting Our Guest With The True Taste Of Biryani"');
+    this.line(this.formatter.divider('-'));
+
+    if (restaurantDetails.address) {
+      const addressLines = this.formatter.wrapText(restaurantDetails.address, this.formatter.width);
+      for (const a of addressLines) this.line(a);
+    }
+    if (restaurantDetails.phone) {
+      this.line(`Tel: ${restaurantDetails.phone}`);
+    }
+    if (gstin) {
+      this.line(`GSTIN: ${gstin}`);
+    }
+    if (fssai) {
+      this.line(`FSSAI: ${fssai}`);
+    }
+    this.line(this.formatter.divider('-'));
+    this.bold(true).line(resolveBillDocumentTitle({ gstin, taxAmount, isDuplicate })).bold(false);
 
     const isMergedBill = Boolean(
       order.isMerged ||
@@ -322,42 +371,6 @@ export class EscPosGenerator {
       this.line(`Cust: ${order.customerName}`);
     }
 
-    const consolidatedMap = new Map<string, {
-      id?: any;
-      name: string;
-      quantity: number;
-      price: number;
-      isPromoFree?: boolean;
-      isCombo?: boolean;
-      originalPrice?: number;
-      savingsAmount?: number;
-      comboItems?: Array<{ name: string; quantity: number; portion?: string; dietary?: string }>;
-    }>();
-    for (const item of activeBillItems) {
-      const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
-      const existing = consolidatedMap.get(key);
-      if (existing) {
-        existing.quantity += (Number(item.quantity) || 1);
-        if (item.isPromoFree) existing.isPromoFree = true;
-        if (item.isCombo) existing.isCombo = true;
-      } else {
-        consolidatedMap.set(key, {
-          id: item.id,
-          name: item.name,
-          quantity: Number(item.quantity) || 1,
-          price: Number(item.price) || 0,
-          isPromoFree: Boolean(item.isPromoFree),
-          isCombo: Boolean(item.isCombo),
-          originalPrice: item.originalPrice,
-          savingsAmount: item.savingsAmount,
-          comboItems: item.comboItems,
-        });
-      }
-    }
-    const consolidatedBillItems = Array.from(consolidatedMap.values());
-    const totalBillQuantity = consolidatedBillItems.reduce((acc, i) => acc + i.quantity, 0);
-    const totalComboSavings = consolidatedBillItems.reduce((acc, it) => acc + (it.savingsAmount ? it.savingsAmount * it.quantity : 0), 0);
-
     if (isMergedBill) {
       this.line(this.formatter.leftRight(`Rounds: ${totalRounds} (Combined)`, `Items: ${totalBillQuantity}`));
     }
@@ -373,8 +386,6 @@ export class EscPosGenerator {
     }
     this.bold(false);
     this.line(this.formatter.divider('-'));
-
-    const isTaxExempt = order.taxAmount === 0 && order.taxRatePercent === 0;
 
     // Consolidated item rows displaying calculated base price (Rate & Amount)
     for (const item of consolidatedBillItems) {
@@ -399,39 +410,6 @@ export class EscPosGenerator {
     }
 
     this.line(this.formatter.divider('-'));
-
-    // Totals - GST Inclusive Pricing (5%) & Default Round-Off = Rs.0.00
-    const computedBaseSubtotal = consolidatedBillItems.reduce((acc, i) => {
-      const menuP = Number(i.price) || 0;
-      const bRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
-      return acc + Math.round((bRate * i.quantity) * 100) / 100;
-    }, 0);
-
-    const menuSum = consolidatedBillItems.reduce((acc, i) => acc + ((Number(i.price) || 0) * i.quantity), 0);
-    const discount = Number(order.discountAmount || 0);
-    const netOrderSum = Math.max(0, menuSum - discount);
-    const packingCharge = (order.packingCharge !== undefined && order.packingCharge !== null)
-      ? Number(order.packingCharge)
-      : (String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway'
-        ? (netOrderSum > 500 ? Math.round((netOrderSum * 0.05) * 100) / 100 : 0)
-        : 0);
-
-    const expectedGrandTotal = Math.max(0, Math.round((menuSum - discount + packingCharge) * 100) / 100);
-    const finalGrandTotal = (order.totalAmount !== undefined && order.totalAmount !== null && Number(order.totalAmount) > 0)
-      ? Number(order.totalAmount)
-      : expectedGrandTotal;
-
-    const subtotal = (order.subtotal !== undefined && order.subtotal !== null && Number(order.subtotal) > 0 && Number(order.subtotal) <= finalGrandTotal && !isTaxExempt)
-      ? Number(order.subtotal)
-      : (isTaxExempt ? expectedGrandTotal : Math.round(computedBaseSubtotal * 100) / 100);
-
-    const taxableAmount = Math.max(0, subtotal - discount);
-    const taxAmount = isTaxExempt
-      ? 0
-      : Math.max(0, Math.round((finalGrandTotal - taxableAmount - packingCharge) * 100) / 100);
-
-    // Default Round-Off is Rs.0.00
-    const roundOff = (order.roundOff !== undefined && order.roundOff !== null) ? Number(order.roundOff) : 0;
 
     this.align('left');
     this.line(this.formatter.leftRight('Subtotal:', `Rs.${subtotal.toFixed(2)}`));

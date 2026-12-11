@@ -174,7 +174,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   // POS Preferences state
   const [tableCount, setTableCount] = useState<number>(settings.pos?.tableCount ?? 10);
   const [defaultPaymentMode, setDefaultPaymentMode] = useState<'Cash' | 'UPI' | 'Card'>(settings.pos?.defaultPaymentMode || 'Cash');
-  const [defaultTaxEnabled, setDefaultTaxEnabled] = useState<boolean>(settings.pos?.defaultTaxEnabled ?? false);
+  const [defaultTaxEnabled, setDefaultTaxEnabled] = useState<boolean>(settings.pos?.defaultTaxEnabled ?? true);
   const [taxRate, setTaxRate] = useState<number>(settings.pos?.taxRate ?? 5);
 
   // Waiters / Staff State
@@ -224,7 +224,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           tableCount: Number(tableCount) || 10,
           defaultPaymentMode,
           defaultTaxEnabled,
-          taxRate: Number(taxRate) || 5,
+          taxRate: Number.isFinite(Number(taxRate)) ? Math.max(0, Number(taxRate)) : 5,
           waiters: nextWaiters,
         },
       });
@@ -253,7 +253,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
           tableCount: Number(tableCount) || 10,
           defaultPaymentMode,
           defaultTaxEnabled,
-          taxRate: Number(taxRate) || 5,
+          taxRate: Number.isFinite(Number(taxRate)) ? Math.max(0, Number(taxRate)) : 5,
           waiters: nextWaiters,
         },
       });
@@ -585,8 +585,8 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       address,
       phone,
       mapUrl,
-      gstin,
-      fssai,
+      gstin: gstin.trim(),
+      fssai: fssai.trim(),
       showDietary,
       showTodaySpecial,
       showPopularDishes,
@@ -597,7 +597,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
         tableCount: Number(tableCount) || 10,
         defaultPaymentMode,
         defaultTaxEnabled,
-        taxRate: Number(taxRate) || 5,
+        taxRate: Number.isFinite(Number(taxRate)) ? Math.max(0, Number(taxRate)) : 5,
         waiters: waiters.map(w => w.trim()).filter(Boolean),
       },
       printer: {
@@ -655,9 +655,9 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       tandoorPrinterEnabled,
       frontDeskPrinterEnabled,
       windowsPrinterName: selectedKitchenPrinter || selectedTandoorPrinter || selectedFrontDeskPrinter || '',
-      upiId,
-      gstin,
-      fssai,
+      upiId: upiId.trim(),
+      gstin: gstin.trim(),
+      fssai: fssai.trim(),
       footerMessage,
       engine: settings.printer?.engine || 'universal',
     });
