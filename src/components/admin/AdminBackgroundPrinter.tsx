@@ -87,6 +87,12 @@ export default function AdminBackgroundPrinter() {
             if (data.roundNumber) {
               autoPrintedBillIdsRef.current.add(`${data.orderId}_r${data.roundNumber}`);
             }
+          } else if (data?.type === 'CONFIG_CHANGED' && data?.config) {
+            restaurantDetailsRef.current = {
+              ...restaurantDetailsRef.current,
+              gstin: String(data.config.gstin || '').trim(),
+              fssai: String(data.config.fssai || '').trim(),
+            };
           }
         };
       }

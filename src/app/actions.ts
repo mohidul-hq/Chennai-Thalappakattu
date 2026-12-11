@@ -119,7 +119,7 @@ function getOutletScopedFilePath(baseName: string): string {
     ];
     for (const cand of candidates) {
       const eff = getEffectiveFilePath(cand, false);
-      if (fsSync.existsSync(eff) || fsSync.existsSync(cand)) {
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ eff) || fsSync.existsSync(/*turbopackIgnore: true*/ cand)) {
         return cand;
       }
     }
@@ -459,25 +459,25 @@ async function getDbCore(outletId: string): Promise<any> {
   if (!redis) {
     try {
       const dbPath = getEffectiveFilePath(getDbPath());
-      if (fsSync.existsSync(dbPath)) {
-        const stats = await fs.stat(dbPath);
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ dbPath)) {
+        const stats = await fs.stat(/*turbopackIgnore: true*/ dbPath);
         if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
           return dbMemoryCache.data;
         }
-        const localData = await fs.readFile(dbPath, 'utf-8');
+        const localData = await fs.readFile(/*turbopackIgnore: true*/ dbPath, 'utf-8');
         const parsed = JSON.parse(localData);
         dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
         return parsed;
       }
 
       // Fallback: base data.json
-      const fallbackPath = getEffectiveFilePath(path.join(process.cwd(), 'data.json'));
-      if (fsSync.existsSync(fallbackPath)) {
-        const stats = await fs.stat(fallbackPath);
+      const fallbackPath = getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'data.json'));
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ fallbackPath)) {
+        const stats = await fs.stat(/*turbopackIgnore: true*/ fallbackPath);
         if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
           return dbMemoryCache.data;
         }
-        const localData = await fs.readFile(fallbackPath, 'utf-8');
+        const localData = await fs.readFile(/*turbopackIgnore: true*/ fallbackPath, 'utf-8');
         const parsed = JSON.parse(localData);
         dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
         return parsed;
@@ -517,9 +517,9 @@ async function getDbCore(outletId: string): Promise<any> {
       if (parsed.settings?.restaurantName === 'Shifa Hotel' || parsed.settings?.restaurantName === 'SHIFA HOTEL') {
         try {
           const dbPath = getEffectiveFilePath(getDbPath());
-          const localData = fsSync.existsSync(dbPath)
-            ? await fs.readFile(dbPath, 'utf-8')
-            : await fs.readFile(getEffectiveFilePath(path.join(process.cwd(), 'data.json')), 'utf-8');
+          const localData = fsSync.existsSync(/*turbopackIgnore: true*/ dbPath)
+            ? await fs.readFile(/*turbopackIgnore: true*/ dbPath, 'utf-8')
+            : await fs.readFile(/*turbopackIgnore: true*/ getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'data.json')), 'utf-8');
           const localParsed = JSON.parse(localData);
           parsed.settings.restaurantName = localParsed.settings?.restaurantName || 'Hotel Name';
           await redis.set(dbKey(), JSON.stringify(parsed));
@@ -531,9 +531,9 @@ async function getDbCore(outletId: string): Promise<any> {
     // If Redis has no data for this restaurant yet (first run), seed from file
     try {
       const dbPath = getEffectiveFilePath(getDbPath());
-      const localData = fsSync.existsSync(dbPath)
-        ? await fs.readFile(dbPath, 'utf-8')
-        : await fs.readFile(getEffectiveFilePath(path.join(process.cwd(), 'data.json')), 'utf-8');
+      const localData = fsSync.existsSync(/*turbopackIgnore: true*/ dbPath)
+        ? await fs.readFile(/*turbopackIgnore: true*/ dbPath, 'utf-8')
+        : await fs.readFile(/*turbopackIgnore: true*/ getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'data.json')), 'utf-8');
       const parsedData = JSON.parse(localData);
       await redis.set(dbKey(), JSON.stringify(parsedData));
       return parsedData;
@@ -553,9 +553,9 @@ async function getDbCore(outletId: string): Promise<any> {
     console.error("Redis Error in getDb, falling back to local file:", error);
     try {
       const dbPath = getEffectiveFilePath(getDbPath());
-      const localData = fsSync.existsSync(dbPath)
-        ? await fs.readFile(dbPath, 'utf-8')
-        : await fs.readFile(getEffectiveFilePath(path.join(process.cwd(), 'data.json')), 'utf-8');
+      const localData = fsSync.existsSync(/*turbopackIgnore: true*/ dbPath)
+        ? await fs.readFile(/*turbopackIgnore: true*/ dbPath, 'utf-8')
+        : await fs.readFile(/*turbopackIgnore: true*/ getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'data.json')), 'utf-8');
       return JSON.parse(localData);
     } catch {
       if (dbMemoryCache) return dbMemoryCache.data;
@@ -1423,10 +1423,10 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
     } else {
       try {
         const ordersPath = getEffectiveFilePath(getOrdersDbPath());
-        if (!fsSync.existsSync(ordersPath)) {
-          const fallbackPath = getEffectiveFilePath(path.join(process.cwd(), 'orders.json'));
-          if (fsSync.existsSync(fallbackPath)) {
-            const stats = await fs.stat(fallbackPath);
+        if (!fsSync.existsSync(/*turbopackIgnore: true*/ ordersPath)) {
+          const fallbackPath = getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'orders.json'));
+          if (fsSync.existsSync(/*turbopackIgnore: true*/ fallbackPath)) {
+            const stats = await fs.stat(/*turbopackIgnore: true*/ fallbackPath);
             if (
               ordersMemoryCache &&
               ordersMemoryCache.mtimeMs === stats.mtimeMs &&
@@ -1435,7 +1435,7 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
             ) {
               return ordersMemoryCache.orders;
             }
-            const data = await fs.readFile(fallbackPath, 'utf-8');
+            const data = await fs.readFile(/*turbopackIgnore: true*/ fallbackPath, 'utf-8');
             const rawOrders: any[] = JSON.parse(data);
             const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
             const ordersById = new Map<string, any>();
@@ -1463,7 +1463,7 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
         ) {
           return ordersMemoryCache.orders;
         }
-        const data = await fs.readFile(ordersPath, 'utf-8');
+        const data = await fs.readFile(/*turbopackIgnore: true*/ ordersPath, 'utf-8');
         const rawOrders: any[] = JSON.parse(data);
         const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
         const ordersById = new Map<string, any>();
@@ -1520,11 +1520,21 @@ export async function getOrderBadgeCount(): Promise<BadgeCounts> {
   if (!isAdmin) {
     return { pendingCount: 0, newCount: 0, totalCount: 0, count: 0 };
   }
-  if (ordersMemoryCache?.badgeCounts) {
+  const currentBusinessDate = getBusinessDateKey();
+  if (
+    ordersMemoryCache?.badgeCounts &&
+    Date.now() - ordersMemoryCache.mtimeMs < 6000 &&
+    ordersMemoryCache.isFiltered === true &&
+    ordersMemoryCache.businessDateKey === currentBusinessDate
+  ) {
     return ordersMemoryCache.badgeCounts;
   }
-  const orders = await getOrdersInternal();
-  if (ordersMemoryCache?.badgeCounts) {
+  const orders = await getOrdersInternal(true, true);
+  if (
+    ordersMemoryCache?.badgeCounts &&
+    ordersMemoryCache.isFiltered === true &&
+    ordersMemoryCache.businessDateKey === currentBusinessDate
+  ) {
     return ordersMemoryCache.badgeCounts;
   }
   return computeBadgeCounts(orders);
@@ -1545,7 +1555,7 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
     let existingHistory: any[] = [];
     try {
       const historyFile = getEffectiveFilePath(getOrdersHistoryPath());
-      const data = await fs.readFile(historyFile, 'utf-8');
+      const data = await fs.readFile(/*turbopackIgnore: true*/ historyFile, 'utf-8');
       existingHistory = JSON.parse(data);
       if (!Array.isArray(existingHistory)) existingHistory = [];
     } catch {
@@ -1586,7 +1596,7 @@ async function getArchivedOrdersInternal(limit = 100): Promise<any[]> {
 
   try {
     const historyFile = getEffectiveFilePath(getOrdersHistoryPath());
-    const data = await fs.readFile(historyFile, 'utf-8');
+    const data = await fs.readFile(/*turbopackIgnore: true*/ historyFile, 'utf-8');
     const parsed = JSON.parse(data);
     return Array.isArray(parsed) ? parsed.slice(0, limit) : [];
   } catch {
@@ -2456,7 +2466,7 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
         let historyOrders: any[] = [];
         const historyFile = getEffectiveFilePath(getOrdersHistoryPath());
         try {
-          const data = await fs.readFile(historyFile, 'utf-8');
+          const data = await fs.readFile(/*turbopackIgnore: true*/ historyFile, 'utf-8');
           historyOrders = JSON.parse(data);
           if (!Array.isArray(historyOrders)) historyOrders = [];
         } catch {
@@ -4664,15 +4674,15 @@ export async function getDailyReportsStore(skipAdminCheck = false): Promise<Dail
   } else {
     try {
       const reportsPath = getEffectiveFilePath(getDailyReportsPath());
-      if (fsSync.existsSync(reportsPath)) {
-        const raw = await fs.readFile(reportsPath, 'utf-8');
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ reportsPath)) {
+        const raw = await fs.readFile(/*turbopackIgnore: true*/ reportsPath, 'utf-8');
         const parsed = JSON.parse(raw);
         cachedReportsStore = { outletId, data: parsed, timestamp: Date.now() };
         return parsed;
       }
-      const fallbackReportsPath = getEffectiveFilePath(path.join(process.cwd(), 'daily_reports.json'));
-      if (fsSync.existsSync(fallbackReportsPath)) {
-        const raw = await fs.readFile(fallbackReportsPath, 'utf-8');
+      const fallbackReportsPath = getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'daily_reports.json'));
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ fallbackReportsPath)) {
+        const raw = await fs.readFile(/*turbopackIgnore: true*/ fallbackReportsPath, 'utf-8');
         const parsed = JSON.parse(raw);
         cachedReportsStore = { outletId, data: parsed, timestamp: Date.now() };
         return parsed;

@@ -89,7 +89,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
   const [isTableQrModalOpen, setIsTableQrModalOpen] = useState(false);
 
-  // Proactively prefetch all administrative routes on load for instantaneous navigation
+  // Proactively prefetch primary operational admin routes (secondary routes prefetch on link viewport/hover)
   useEffect(() => {
     if (isLoginPage) return;
     try {
@@ -97,11 +97,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       router.prefetch('/admin/pos');
       router.prefetch('/admin/orders');
       router.prefetch('/admin/reports');
-      router.prefetch('/admin/floor');
-      router.prefetch('/admin/menu-items');
-      router.prefetch('/admin/categories');
-      router.prefetch('/admin/settings');
-      router.prefetch('/admin/swiggy');
     } catch {}
   }, [router, isLoginPage]);
 

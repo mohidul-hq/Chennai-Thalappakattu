@@ -33,9 +33,10 @@ export function getMongoClientPromise(): Promise<MongoClient> | null {
   }
 
   const createConnectPromise = () => {
+    const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
     const client = new MongoClient(uri, {
-      maxPoolSize: 50,
-      minPoolSize: 5,
+      maxPoolSize: isServerless ? 10 : 50,
+      minPoolSize: isServerless ? 1 : 5,
       connectTimeoutMS: 5000,
       serverSelectionTimeoutMS: 5000,
       socketTimeoutMS: 15000,
