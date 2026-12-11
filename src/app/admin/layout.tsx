@@ -339,11 +339,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* Top Mobile Header (Dark Slate/Navy Theme) */}
       <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-[#0b132b] text-white border-b border-slate-800 z-40 flex items-center justify-between px-3 sm:px-4 shadow-sm">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg overflow-hidden bg-white dark:bg-slate-900 border border-slate-700/60 p-0.5 shadow-xs">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl overflow-hidden bg-white border border-white/20 p-1 shadow-xs">
             <img
               src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
               alt={restaurantName}
-              className="w-full h-full object-contain rounded-md"
+              className="w-full h-full object-contain"
             />
           </div>
           <div className="min-w-0">
@@ -424,25 +424,37 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* Responsive Collapsible Sidebar Menu (Hardware-Accelerated 60fps Transitions) */}
       <aside
         className={`
-          fixed inset-y-0 left-0 flex flex-col bg-[#0b132b] dark:bg-[#070d1e] text-slate-100 border-r border-slate-800/80 shadow-md z-50
+          fixed inset-y-0 left-0 flex flex-col bg-[#0b132b] dark:bg-[#070d1e] text-slate-100 border-r border-slate-800/80 shadow-md z-50 overflow-x-hidden
           transition-[width,transform,padding] duration-200 ease-out will-change-[width,transform] transform-gpu
-          ${isSidebarCollapsed ? 'w-[70px] p-2.5' : 'w-[245px] p-4'}
-          ${isMobileMenuOpen ? 'translate-x-0 w-[245px] p-4' : '-translate-x-full lg:translate-x-0'}
+          ${isSidebarCollapsed && !isMobileMenuOpen ? 'w-[76px] px-3 py-4' : 'w-[252px] p-4'}
+          ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
         `}
       >
-        {/* Brand Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800/80">
+        {/* Brand Header: cleanly stacks centered logo + unclipped maximize trigger when minimized */}
+        <div
+          className={`flex pb-4 border-b border-slate-800/80 ${
+            isSidebarCollapsed && !isMobileMenuOpen
+              ? 'flex-col items-center gap-2.5'
+              : 'items-center justify-between gap-2'
+          }`}
+        >
           <Link
             href="/admin"
             prefetch={true}
-            className="flex items-center gap-3 min-w-0 group"
-            title="Chennai Thalappakattu - FlowPOS 3.0"
+            className={`flex items-center min-w-0 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c59b27]/70 rounded-xl ${
+              isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-3 flex-1'
+            }`}
+            title={`${restaurantName} - FlowPOS 3.0`}
           >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-700/60 p-0.5 shadow-xs group-hover:scale-105 transition-transform duration-150">
+            <div
+              className={`flex shrink-0 items-center justify-center rounded-xl overflow-hidden bg-white border border-white/20 p-1 shadow-xs transition-transform duration-150 group-hover:scale-[1.03] ${
+                isSidebarCollapsed && !isMobileMenuOpen ? 'h-11 w-11' : 'h-10 w-10'
+              }`}
+            >
               <img
                 src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
                 alt={restaurantName}
-                className="w-full h-full object-contain rounded-lg"
+                className="w-full h-full object-contain"
               />
             </div>
             {(!isSidebarCollapsed || isMobileMenuOpen) && (
@@ -461,17 +473,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             )}
           </Link>
 
-          {/* Desktop Sidebar Collapse Toggle Trigger */}
+          {/* Desktop Sidebar Minimize / Maximize Trigger (Always visible & unclipped) */}
           <button
+            type="button"
             onClick={toggleSidebar}
-            className="hidden lg:flex p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors duration-150 cursor-pointer active:scale-95"
-            title={isSidebarCollapsed ? 'Expand sidebar ([ or Ctrl+B)' : 'Collapse sidebar ([ or Ctrl+B)'}
-            aria-label="Toggle sidebar collapse"
+            className={`hidden lg:flex items-center justify-center shrink-0 rounded-lg border border-slate-700/70 bg-slate-900/70 text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-600 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c59b27]/70 ${
+              isSidebarCollapsed ? 'h-8 w-11' : 'h-8 w-8'
+            }`}
+            title={isSidebarCollapsed ? 'Maximize sidebar ([ or Ctrl+B)' : 'Minimize sidebar ([ or Ctrl+B)'}
+            aria-label={isSidebarCollapsed ? 'Maximize sidebar' : 'Minimize sidebar'}
+            aria-expanded={!isSidebarCollapsed}
           >
             {isSidebarCollapsed ? (
-              <PanelLeft className="w-4 h-4 text-slate-300" />
+              <PanelLeft className="w-4 h-4 text-[#c59b27]" />
             ) : (
-              <PanelLeftClose className="w-4 h-4 text-slate-400" />
+              <PanelLeftClose className="w-4 h-4 text-slate-300" />
             )}
           </button>
         </div>
@@ -511,7 +527,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                     : 'justify-between px-3 py-2.5'
                 } ${
                   isActive
-                    ? 'bg-slate-800/90 text-white font-medium border-l-[3px] border-[#c59b27]'
+                    ? isSidebarCollapsed && !isMobileMenuOpen
+                      ? 'bg-slate-800/90 text-white font-medium ring-1 ring-[#c59b27]/60'
+                      : 'bg-slate-800/90 text-white font-medium border-l-[3px] border-[#c59b27]'
                     : 'text-slate-300 hover:text-white hover:bg-slate-800/60 font-normal'
                 }`}
               >
@@ -707,7 +725,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* Main Content Shell with Dynamic Responsive Margin */}
       <div
         className={`flex-1 flex flex-col transition-[margin] duration-200 ease-out will-change-[margin] ${
-          isSidebarCollapsed ? 'lg:ml-[70px]' : 'lg:ml-[245px]'
+          isSidebarCollapsed ? 'lg:ml-[76px]' : 'lg:ml-[252px]'
         } ${
           isFullscreenTerminal
             ? 'h-[100dvh] max-h-[100dvh] overflow-hidden min-h-0'
