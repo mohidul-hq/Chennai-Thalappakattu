@@ -722,6 +722,509 @@ function handleMessage(message) {
     return { ok: true, path: message.destination };
   }
 
+  // ============================================================
+  // NEW OPERATIONS FOR SQLITE-FIRST POS ARCHITECTURE
+  // ============================================================
+
+  if (message.type === 'get-active-orders') {
+    const limit = Math.max(1, Math.min(500, Number(message.limit) || 500));
+    const includeSettled = Boolean(message.includeSettled);
+    const outletId = 'desktop-pos';
+
+    let whereClause = `WHERE outlet_id = $outletId AND (status NOT IN ('Cancelled','Completed') OR is_settled = 0)`;
+    if (includeSettled) {
+      whereClause = `WHERE outlet_id = $outletId`;
+    }
+
+    const orders = database.prepare(
+      `SELECT
+        order_id as id, idempotency_key as idempotencyKey, table_number as tableNumber,
+        seat_number as seatNumber, order_type as orderType, status, source,
+        business_date as businessDateKey, subtotal_paise as subtotal,
+        discount_paise as discountAmount, tax_paise as taxAmount,
+        packing_paise as packingCharge, round_off_paise as roundOff,
+        total_paise as totalAmount, payment_mode as paymentMode,
+        is_settled as isSettled, created_at as createdAt, updated_at as updatedAt,
+        settled_at as settledAt, cancelled_at as cancelledAt,
+        invoice_id as invoiceId
+       FROM orders
+       ${whereClause}
+       ORDER BY created_at DESC
+       LIMIT ?`
+    ).all({ outletId }, limit);
+
+    const items = database.prepare(
+      `SELECT outlet_id, order_id, line_id, item_id, name, unit_price_paise, quantity,
+              kitchen, is_voided, is_promo_free, metadata_json
+       FROM order_items
+       WHERE outlet_id = ?`
+    ).all(outletId);
+
+    const itemsByOrder = new Map();
+    for (const item of items) {
+      const list = itemsByOrder.get(item.order_id) || [];
+      list.push({
+        id: item.item_id,
+        lineId: item.line_id,
+        name: item.name,
+        price: item.unit_price_paise / 100,
+        quantity: item.quantity,
+        kitchen: item.kitchen,
+        isVoided: Boolean(item.is_voided),
+        isPromoFree: Boolean(item.is_promo_free),
+        metadata: item.metadata_json ? JSON.parse(item.metadata_json) : null,
+      });
+      itemsByOrder.set(item.order_id, list);
+    }
+
+    return orders.map(o => ({
+      ...o,
+      subtotal: o.subtotal / 100,
+      discountAmount: o.discountAmount / 100,
+      taxAmount: o.taxAmount / 100,
+      packingCharge: o.packingCharge / 100,
+      roundOff: o.roundOff / 100,
+      totalAmount: o.totalAmount / 100,
+      isSettled: Boolean(o.isSettled),
+      items: itemsByOrder.get(o.id) || [],
+    }));
+  }
+
+  if (message.type === 'settle-order') {
+    const { orderId, paymentMode, splitPayment, customInvoiceNo, updatedData } = message.payload || {};
+    if (!orderId) throw new Error('orderId is required');
+
+    const outletId = 'desktop-pos';
+    const now = Date.now();
+    const rupeesToPaise = (value) => {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0;
+    };
+
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const existingOrder = database.prepare(
+        `SELECT order_id, idempotency_key, invoice_id, business_date, total_paise, is_settled
+         FROM orders WHERE outlet_id = ? AND order_id = ?`
+      ).get(outletId, orderId);
+
+      if (!existingOrder) throw new Error('Order not found');
+
+      // Idempotency guard: never double-settle, never allocate a second invoice
+      if (existingOrder.is_settled) {
+        const existingInvoiceRow = existingOrder.invoice_id
+          ? database.prepare(
+              `SELECT invoice_no FROM invoices WHERE outlet_id = ? AND invoice_id = ?`
+            ).get(outletId, existingOrder.invoice_id)
+          : null;
+        return {
+          ok: true,
+          eventId: `sync-settle-${existingOrder.idempotency_key}-idempotent`,
+          invoiceNo: existingInvoiceRow?.invoice_no || String(existingOrder.invoice_id || '').replace(/^INV-/, ''),
+          settledAt: now,
+          alreadySettled: true,
+        };
+      }
+
+      const idempotencyKey = existingOrder.idempotency_key;
+      const invoiceId = existingOrder.invoice_id;
+      const businessDate = existingOrder.business_date;
+      const currentTotalPaise = existingOrder.total_paise;
+
+      let subtotalPaise = currentTotalPaise;
+      let discountPaise = 0;
+      let taxPaise = 0;
+      let packingPaise = 0;
+      let roundOffPaise = 0;
+      let totalPaise = currentTotalPaise;
+      let items = [];
+
+      if (updatedData) {
+        if (typeof updatedData.subtotal === 'number') subtotalPaise = rupeesToPaise(updatedData.subtotal);
+        if (typeof updatedData.discountAmount === 'number') discountPaise = rupeesToPaise(updatedData.discountAmount);
+        if (typeof updatedData.taxAmount === 'number') taxPaise = rupeesToPaise(updatedData.taxAmount);
+        if (typeof updatedData.packingCharge === 'number') packingPaise = rupeesToPaise(updatedData.packingCharge);
+        if (typeof updatedData.roundOff === 'number') roundOffPaise = rupeesToPaise(updatedData.roundOff);
+        if (typeof updatedData.totalAmount === 'number') totalPaise = rupeesToPaise(updatedData.totalAmount);
+        if (Array.isArray(updatedData.items)) items = updatedData.items.slice(0, 100);
+      }
+
+      let finalInvoiceNo = customInvoiceNo;
+      if (!finalInvoiceNo) {
+        const counterRow = database.prepare(
+          `SELECT last_value FROM invoice_counters
+           WHERE outlet_id = ? AND series = 'POS' AND business_date = ?`
+        ).get(outletId, businessDate);
+        const nextVal = (counterRow?.last_value || 0) + 1;
+        finalInvoiceNo = `POS-${businessDate}-${String(nextVal).padStart(4, '0')}`;
+        database.prepare(
+          `INSERT INTO invoice_counters(outlet_id, series, business_date, last_value, updated_at)
+           VALUES (?, 'POS', ?, ?, ?)
+           ON CONFLICT(outlet_id, series, business_date) DO UPDATE SET last_value = excluded.last_value, updated_at = excluded.updated_at`
+        ).run(outletId, businessDate, nextVal, now);
+      }
+      const finalInvoiceId = `INV-${finalInvoiceNo}`;
+
+      database.prepare(
+        `UPDATE orders SET
+          status = 'Completed',
+          payment_mode = ?,
+          is_settled = 1,
+          subtotal_paise = ?,
+          discount_paise = ?,
+          tax_paise = ?,
+          packing_paise = ?,
+          round_off_paise = ?,
+          total_paise = ?,
+          updated_at = ?,
+          settled_at = ?,
+          invoice_id = ?
+        WHERE outlet_id = ? AND order_id = ?`
+      ).run(
+        paymentMode, subtotalPaise, discountPaise, taxPaise, packingPaise, roundOffPaise, totalPaise,
+        now, now, finalInvoiceId, outletId, orderId
+      );
+
+      // Immutable invoice record in the SAME transaction as settlement
+      // (financial integrity: finalized invoices are never silently overwritten)
+      const invoiceSnapshot = JSON.stringify({
+        orderId, invoiceNo: finalInvoiceNo, paymentMode, splitPayment,
+        subtotal: subtotalPaise / 100, discountAmount: discountPaise / 100,
+        taxAmount: taxPaise / 100, packingCharge: packingPaise / 100,
+        roundOff: roundOffPaise / 100, totalAmount: totalPaise / 100,
+        settledAt: now,
+      });
+      database.prepare(
+        `INSERT INTO invoices(
+          outlet_id, invoice_id, invoice_no, order_id, business_date,
+          subtotal_paise, discount_paise, tax_paise, packing_paise,
+          round_off_paise, total_paise, snapshot_json, issued_at
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(outlet_id, invoice_id) DO NOTHING`
+      ).run(
+        outletId, finalInvoiceId, finalInvoiceNo, orderId, businessDate,
+        subtotalPaise, discountPaise, taxPaise, packingPaise,
+        roundOffPaise, totalPaise, invoiceSnapshot, now
+      );
+
+      // Payment record for every settlement (not only split) so daily
+      // reconciliation counts each payment exactly once
+      const paymentIdempotency = `${idempotencyKey}-settle`;
+      database.prepare(
+        `INSERT INTO payments(
+          outlet_id, payment_id, order_id, method, amount_paise, reference,
+          status, idempotency_key, created_at
+        ) VALUES (?, ?, ?, ?, ?, NULL, 'Recorded', ?, ?)
+        ON CONFLICT(outlet_id, idempotency_key) DO NOTHING`
+      ).run(
+        outletId, `PAY-${orderId}-${now}`, orderId,
+        splitPayment ? 'Split' : String(paymentMode || 'Cash').slice(0, 30),
+        totalPaise, paymentIdempotency, now
+      );
+
+      if (splitPayment) {
+        const cashPaise = rupeesToPaise(splitPayment.cashAmount || 0);
+        const upiPaise = rupeesToPaise(splitPayment.upiAmount || 0);
+        const cardPaise = rupeesToPaise(splitPayment.cardAmount || 0);
+        // Store split payment in payments table
+        const paymentId = `PAY-${orderId}-${now}`;
+        database.prepare(
+          `INSERT INTO payments(outlet_id, payment_id, order_id, method, amount_paise, reference, status, idempotency_key, created_at)
+           VALUES (?, ?, ?, 'Split', ?, ?, 'Recorded', ?, ?)`
+        ).run(outletId, paymentId, orderId, totalPaise, finalInvoiceNo, `${idempotencyKey}-split`, now);
+      }
+
+      // Update items if provided
+      if (items.length > 0) {
+        database.prepare(`DELETE FROM order_items WHERE outlet_id = ? AND order_id = ?`).run(outletId, orderId);
+        for (let index = 0; index < items.length; index += 1) {
+          const item = items[index];
+          database.prepare(
+            `INSERT INTO order_items(outlet_id, order_id, line_id, item_id, name, unit_price_paise, quantity, kitchen, is_voided, is_promo_free, metadata_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            outletId, orderId, `${orderId}:${index + 1}`,
+            Number(item.id) || null, String(item.name || 'Item').slice(0, 100),
+            rupeesToPaise(item.price), Math.max(1, Math.min(99, Number(item.quantity) || 1)),
+            item.kitchen ? String(item.kitchen).slice(0, 30) : null,
+            item.isVoided ? 1 : 0, item.isPromoFree ? 1 : 0,
+            JSON.stringify(item)
+          );
+        }
+      }
+
+      // Add to sync outbox
+      const sequenceRow = database.prepare(
+        `SELECT COALESCE(MAX(sequence_no),0)+1 AS next_sequence FROM sync_outbox WHERE outlet_id = ?`
+      ).get(outletId);
+      const eventId = `sync-settle-${idempotencyKey}-${now}`;
+      const payloadJson = JSON.stringify({
+        orderId, paymentMode, splitPayment, customInvoiceNo, updatedData,
+        settledAt: now, invoiceNo: finalInvoiceNo
+      });
+      database.prepare(
+        `INSERT INTO sync_outbox(outlet_id, event_id, sequence_no, entity_type, entity_id, operation, payload_json, state, retry_count, next_attempt_at, created_at, updated_at)
+         VALUES (?, ?, ?, 'order', ?, 'settle', ?, 'Pending', 0, 0, ?, ?)`
+      ).run(outletId, eventId, Number(sequenceRow.next_sequence), orderId, payloadJson, now, now);
+
+      database.exec('COMMIT');
+      return { ok: true, eventId, invoiceNo: finalInvoiceNo, settledAt: now };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  if (message.type === 'update-order') {
+    const { orderId, updatedData } = message.payload || {};
+    if (!orderId) throw new Error('orderId is required');
+
+    const outletId = 'desktop-pos';
+    const now = Date.now();
+    const rupeesToPaise = (value) => {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0;
+    };
+
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const existingOrder = database.prepare(
+        `SELECT order_id, idempotency_key, invoice_id, business_date, status, is_settled
+         FROM orders WHERE outlet_id = ? AND order_id = ?`
+      ).get(outletId, orderId);
+
+      if (!existingOrder) throw new Error('Order not found');
+      if (existingOrder.is_settled) throw new Error('Cannot update settled order');
+
+      const idempotencyKey = existingOrder.idempotency_key;
+
+      let subtotalPaise = 0;
+      let discountPaise = 0;
+      let taxPaise = 0;
+      let packingPaise = 0;
+      let roundOffPaise = 0;
+      let totalPaise = 0;
+      let items = [];
+      let waiterName = null;
+      let customerName = null;
+
+      if (updatedData) {
+        if (typeof updatedData.subtotal === 'number') subtotalPaise = rupeesToPaise(updatedData.subtotal);
+        if (typeof updatedData.discountAmount === 'number') discountPaise = rupeesToPaise(updatedData.discountAmount);
+        if (typeof updatedData.taxAmount === 'number') taxPaise = rupeesToPaise(updatedData.taxAmount);
+        if (typeof updatedData.packingCharge === 'number') packingPaise = rupeesToPaise(updatedData.packingCharge);
+        if (typeof updatedData.roundOff === 'number') roundOffPaise = rupeesToPaise(updatedData.roundOff);
+        if (typeof updatedData.totalAmount === 'number') totalPaise = rupeesToPaise(updatedData.totalAmount);
+        if (Array.isArray(updatedData.items)) items = updatedData.items.slice(0, 100);
+        if (updatedData.waiterName) waiterName = String(updatedData.waiterName).slice(0, 100);
+        if (updatedData.customerName) customerName = String(updatedData.customerName).slice(0, 100);
+      }
+
+      database.prepare(
+        `UPDATE orders SET
+          status = 'Preparing',
+          subtotal_paise = ?,
+          discount_paise = ?,
+          tax_paise = ?,
+          packing_paise = ?,
+          round_off_paise = ?,
+          total_paise = ?,
+          updated_at = ?
+        WHERE outlet_id = ? AND order_id = ?`
+      ).run(subtotalPaise, discountPaise, taxPaise, packingPaise, roundOffPaise, totalPaise, now, outletId, orderId);
+
+      if (items.length > 0) {
+        database.prepare(`DELETE FROM order_items WHERE outlet_id = ? AND order_id = ?`).run(outletId, orderId);
+        for (let index = 0; index < items.length; index += 1) {
+          const item = items[index];
+          database.prepare(
+            `INSERT INTO order_items(outlet_id, order_id, line_id, item_id, name, unit_price_paise, quantity, kitchen, is_voided, is_promo_free, metadata_json)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            outletId, orderId, `${orderId}:${index + 1}`,
+            Number(item.id) || null, String(item.name || 'Item').slice(0, 100),
+            rupeesToPaise(item.price), Math.max(1, Math.min(99, Number(item.quantity) || 1)),
+            item.kitchen ? String(item.kitchen).slice(0, 30) : null,
+            item.isVoided ? 1 : 0, item.isPromoFree ? 1 : 0,
+            JSON.stringify(item)
+          );
+        }
+      }
+
+      // Add to sync outbox
+      const sequenceRow = database.prepare(
+        `SELECT COALESCE(MAX(sequence_no),0)+1 AS next_sequence FROM sync_outbox WHERE outlet_id = ?`
+      ).get(outletId);
+      const eventId = `sync-update-${idempotencyKey}-${now}`;
+      const payloadJson = JSON.stringify({ orderId, updatedData, updatedAt: now });
+      database.prepare(
+        `INSERT INTO sync_outbox(outlet_id, event_id, sequence_no, entity_type, entity_id, operation, payload_json, state, retry_count, next_attempt_at, created_at, updated_at)
+         VALUES (?, ?, ?, 'order', ?, 'update', ?, 'Pending', 0, 0, ?, ?)`
+      ).run(outletId, eventId, Number(sequenceRow.next_sequence), orderId, payloadJson, now, now);
+
+      database.exec('COMMIT');
+      return { ok: true, eventId };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  if (message.type === 'cancel-order') {
+    const { orderId, reason } = message.payload || {};
+    if (!orderId) throw new Error('orderId is required');
+
+    const outletId = 'desktop-pos';
+    const now = Date.now();
+
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const existingOrder = database.prepare(
+        `SELECT order_id, idempotency_key, is_settled FROM orders WHERE outlet_id = ? AND order_id = ?`
+      ).get(outletId, orderId);
+
+      if (!existingOrder) throw new Error('Order not found');
+      if (existingOrder.is_settled) throw new Error('Cannot cancel settled order');
+
+      const idempotencyKey = existingOrder.idempotency_key;
+
+      database.prepare(
+        `UPDATE orders SET
+          status = 'Cancelled',
+          is_settled = 1,
+          cancelled_at = ?,
+          updated_at = ?
+        WHERE outlet_id = ? AND order_id = ?`
+      ).run(now, now, outletId, orderId);
+
+      // Void all items
+      database.prepare(
+        `UPDATE order_items SET is_voided = 1 WHERE outlet_id = ? AND order_id = ?`
+      ).run(outletId, orderId);
+
+      // Add to sync outbox
+      const sequenceRow = database.prepare(
+        `SELECT COALESCE(MAX(sequence_no),0)+1 AS next_sequence FROM sync_outbox WHERE outlet_id = ?`
+      ).get(outletId);
+      const eventId = `sync-cancel-${idempotencyKey}-${now}`;
+      const payloadJson = JSON.stringify({ orderId, reason, cancelledAt: now });
+      database.prepare(
+        `INSERT INTO sync_outbox(outlet_id, event_id, sequence_no, entity_type, entity_id, operation, payload_json, state, retry_count, next_attempt_at, created_at, updated_at)
+         VALUES (?, ?, ?, 'order', ?, 'cancel', ?, 'Pending', 0, 0, ?, ?)`
+      ).run(outletId, eventId, Number(sequenceRow.next_sequence), orderId, payloadJson, now, now);
+
+      database.exec('COMMIT');
+      return { ok: true, eventId };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  if (message.type === 'get-next-token') {
+    const outletId = 'desktop-pos';
+    const now = Date.now();
+    const businessDate = new Date().toISOString().slice(0, 10);
+
+    // Check if we need to reset at 2 AM IST
+    const currentDate = new Date();
+    const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
+    const istNow = new Date(currentDate.getTime() + istOffset);
+    const businessDayStart = new Date(istNow);
+    businessDayStart.setHours(2, 0, 0, 0);
+    if (istNow < businessDayStart) {
+      businessDayStart.setDate(businessDayStart.getDate() - 1);
+    }
+    const businessDateKey = businessDayStart.toISOString().slice(0, 10);
+
+    const counterRow = database.prepare(
+      `SELECT last_value FROM invoice_counters
+       WHERE outlet_id = ? AND series = 'TOKEN' AND business_date = ?`
+    ).get(outletId, businessDateKey);
+
+    const nextVal = (counterRow?.last_value || 0) + 1;
+    const tokenNumber = String(nextVal).padStart(3, '0');
+
+    database.prepare(
+      `INSERT INTO invoice_counters(outlet_id, series, business_date, last_value, updated_at)
+       VALUES (?, 'TOKEN', ?, ?, ?)
+       ON CONFLICT(outlet_id, series, business_date) DO UPDATE SET last_value = excluded.last_value, updated_at = excluded.updated_at`
+    ).run(outletId, businessDateKey, nextVal, now);
+
+    return { ok: true, token: tokenNumber, businessDate: businessDateKey };
+  }
+
+  if (message.type === 'get-next-invoice') {
+    const outletId = 'desktop-pos';
+    const now = Date.now();
+    const businessDate = new Date().toISOString().slice(0, 10);
+
+    const counterRow = database.prepare(
+      `SELECT last_value FROM invoice_counters
+       WHERE outlet_id = ? AND series = 'POS' AND business_date = ?`
+    ).get(outletId, businessDate);
+
+    const nextVal = (counterRow?.last_value || 0) + 1;
+    const invoiceNo = `POS-${businessDate}-${String(nextVal).padStart(4, '0')}`;
+
+    database.prepare(
+      `INSERT INTO invoice_counters(outlet_id, series, business_date, last_value, updated_at)
+       VALUES (?, 'POS', ?, ?, ?)
+       ON CONFLICT(outlet_id, series, business_date) DO UPDATE SET last_value = excluded.last_value, updated_at = excluded.updated_at`
+    ).run(outletId, businessDate, nextVal, now);
+
+    return { ok: true, invoiceNo, businessDate };
+  }
+
+  if (message.type === 'get-table-seats') {
+    const outletId = 'desktop-pos';
+    const seats = database.prepare(
+      `SELECT table_number, seat_number, order_id, status, updated_at
+       FROM table_seats WHERE outlet_id = ?`
+    ).all(outletId);
+    return seats.map(s => ({
+      tableNumber: s.table_number,
+      seatNumber: s.seat_number,
+      orderId: s.order_id,
+      status: s.status,
+      updatedAt: s.updated_at,
+    }));
+  }
+
+  if (message.type === 'set-table-seat') {
+    const { tableNumber, seatNumber, orderId, status } = message.payload || {};
+    if (!tableNumber || !seatNumber) throw new Error('tableNumber and seatNumber required');
+
+    const outletId = 'desktop-pos';
+    const now = Date.now();
+
+    database.prepare(
+      `INSERT INTO table_seats(outlet_id, table_number, seat_number, order_id, status, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?)
+       ON CONFLICT(outlet_id, table_number, seat_number) DO UPDATE SET
+         order_id = excluded.order_id,
+         status = excluded.status,
+         updated_at = excluded.updated_at`
+    ).run(outletId, tableNumber, seatNumber, orderId || null, status || 'Available', now);
+
+    return { ok: true };
+  }
+
+  if (message.type === 'release-table-seat') {
+    const { tableNumber, seatNumber } = message.payload || {};
+    if (!tableNumber || !seatNumber) throw new Error('tableNumber and seatNumber required');
+
+    const outletId = 'desktop-pos';
+    const now = Date.now();
+
+    database.prepare(
+      `UPDATE table_seats SET order_id = NULL, status = 'Available', updated_at = ?
+       WHERE outlet_id = ? AND table_number = ? AND seat_number = ?`
+    ).run(now, outletId, tableNumber, seatNumber);
+
+    return { ok: true };
+  }
+
   throw new Error(`Unknown SQLite worker operation: ${message.type}`);
 }
 

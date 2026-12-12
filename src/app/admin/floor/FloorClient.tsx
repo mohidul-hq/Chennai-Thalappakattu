@@ -1,9 +1,12 @@
 'use client';
 
-import { useState, useCallback } from 'react';
+import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import TableSeatingModal from '@/components/admin/TableSeatingModal';
-import { getOrders } from '@/app/actions';
+import {
+  operationalStore,
+  useOperationalOrdersBinder,
+} from '@/lib/operational/operationalStore';
 
 export default function FloorClient({
   initialOrders,
@@ -13,12 +16,19 @@ export default function FloorClient({
   settings: any;
 }) {
   const router = useRouter();
-  const [liveOrders, setLiveOrders] = useState(initialOrders || []);
+  // Shared operational store is the single source of truth for occupancy.
+  // The centralized store deduplicates polling, tombstones settled orders,
+  // and reconciles SQLite (desktop) / cloud (browser) state.
+  const [liveOrders, setLiveOrders] = useState<any[]>(initialOrders || []);
+
+  useEffect(() => {
+    const unsubscribe = useOperationalOrdersBinder(setLiveOrders);
+    return unsubscribe;
+  }, []);
 
   const handleRefresh = useCallback(async () => {
     try {
-      const fresh = await getOrders();
-      setLiveOrders(fresh);
+      await operationalStore.reconcile(true);
     } catch {}
   }, []);
 
@@ -44,4 +54,3 @@ export default function FloorClient({
     </div>
   );
 }
-

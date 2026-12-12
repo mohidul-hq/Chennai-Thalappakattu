@@ -1343,6 +1343,66 @@ app.whenReady().then(() => {
     return sqliteManager.backup();
   });
 
+  ipcMain.handle('sqlite:get-active-orders', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-active-orders', limit: payload?.limit, includeSettled: payload?.includeSettled });
+  });
+
+  ipcMain.handle('sqlite:settle-order', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'settle-order', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:update-order', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'update-order', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:cancel-order', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'cancel-order', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:get-next-token', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-next-token' });
+  });
+
+  ipcMain.handle('sqlite:get-next-invoice', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-next-invoice' });
+  });
+
+  ipcMain.handle('sqlite:settle-order', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'settle-order', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:update-order', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'update-order', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:cancel-order', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'cancel-order', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:get-table-seats', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-table-seats' });
+  });
+
+  ipcMain.handle('sqlite:set-table-seat', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'set-table-seat', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:release-table-seat', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'release-table-seat', payload: payload?.payload });
+  });
+
   ipcMain.handle('updates:prepare-safe-update', async (event) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) {
       return { success: false, error: 'Unauthorized update IPC sender' };

@@ -11,6 +11,7 @@ import {
   acknowledgeElectronSqliteSync,
   getElectronSqlitePendingSync,
   retryElectronSqliteSync,
+  isElectronDesktop,
 } from '@/lib/electronSqlite';
 
 export { withDbTimeout, assertDbPersisted };
@@ -518,11 +519,23 @@ class OfflineSyncEngine {
 export const offlineSyncEngine = new OfflineSyncEngine();
 
 /**
- * Merges server orders with ALL pending offline orders, status updates, and state mutations
- * so staff see consistent local state across polls until the database confirms sync.
+ * Merges server orders with pending offline orders and mutations.
+ * CRITICAL: Does NOT restore settled/cancelled orders to active views.
+ * SQLite is the authoritative source for Electron; offline queues are for browser QR ordering only.
+ * The function actively filters out settled/cancelled orders to prevent them from reappearing.
  */
 export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]> {
   try {
+    const isElectron = isElectronDesktop();
+
+    // For Electron, SQLite is the primary source - don't merge offline queues for financial transactions
+    // Offline queues (IndexedDB) are only for browser-based QR ordering
+    if (isElectron) {
+      // Electron POS reads authoritative state from SQLite via getSqliteActiveOrders()
+      // or the centralized operationalStore - never from stale cloud/IndexedDB merges.
+      return serverOrders || [];
+    }
+
     const [offlineQueue, statusQueue, mutationQueue, sqlitePending] = await Promise.all([
       OfflineStorage.getOfflineOrdersQueue(),
       OfflineStorage.getOfflineStatusQueue(),
@@ -556,10 +569,12 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
       }
     }
 
-    // 1. Prepend/overlay unsynced offline orders
+    // 1. Prepend/overlay unsynced offline orders (only active/unsettled)
     if (offlineQueue && offlineQueue.length > 0) {
       for (let i = offlineQueue.length - 1; i >= 0; i--) {
         const off = offlineQueue[i];
+        // Skip settled/cancelled orders from offline queue
+        if (off.isSettled || off.status === 'Cancelled' || off.status === 'Completed') continue;
         const key = String(off.id || '').toUpperCase();
         if (!key) continue;
         const existing = mergedMap.get(key);
@@ -582,10 +597,10 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
       );
     };
 
-    // 2. Apply pending status updates
+    // 2. Apply pending status updates (only if not already settled)
     for (const upd of statusQueue || []) {
       const match = findInList(upd.orderId);
-      if (match) {
+      if (match && !match.isSettled) {
         const curTs = Number(match.updatedAt || match.createdAt || 0);
         if (!upd.timestamp || upd.timestamp >= curTs) {
           match.status = upd.status;
@@ -599,12 +614,12 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
       }
     }
 
-    // 3. Apply pending state mutations
+    // 3. Apply pending state mutations (only if not already settled)
     for (const mut of mutationQueue || []) {
       const p = mut.payload || {};
       if (mut.type === 'settle_order') {
         const match = findInList(p.orderId);
-        if (match) {
+        if (match && !match.isSettled) {
           if (p.updatedData) Object.assign(match, p.updatedData);
           match.isSettled = true;
           match.status = 'Completed';
@@ -616,7 +631,7 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
       } else if (mut.type === 'settle_multiple') {
         const targetSet = new Set((p.orderIds || []).map((id: string) => String(id).toUpperCase().replace(/^ORD-/, '')));
         for (const o of list) {
-          if (targetSet.has(String(o.id || '').toUpperCase().replace(/^ORD-/, ''))) {
+          if (targetSet.has(String(o.id || '').toUpperCase().replace(/^ORD-/, '')) && !o.isSettled) {
             o.isSettled = true;
             o.status = 'Completed';
             o.paymentMode = p.paymentMode || 'Cash';
@@ -634,7 +649,7 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
         }
       } else if (mut.type === 'status_update') {
         const match = findInList(p.orderId);
-        if (match) {
+        if (match && !match.isSettled) {
           match.status = p.status;
           match.updatedAt = mut.timestamp;
           if (String(p.status).toLowerCase() === 'cancelled') {
@@ -660,7 +675,10 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
       }
     }
 
-    return list;
+    // Filter out settled/cancelled orders from active list
+    const activeList = list.filter(o => !o.isSettled && o.status !== 'Cancelled' && o.status !== 'Completed');
+
+    return activeList;
   } catch {
     return serverOrders || [];
   }

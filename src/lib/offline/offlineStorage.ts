@@ -21,6 +21,13 @@ const LS_FALLBACK_MUTATIONS_KEY = 'hotel_pos_offline_mutations_fallback';
 const LS_FALLBACK_CUSTOMER_KEY = 'hotel_pos_customer_pending_fallback';
 const LS_INVOICE_SEQ_KEY = 'hotel_pos_offline_invoice_seq';
 
+// Check if running in Electron (desktop POS) - use SQLite instead of IndexedDB for financial transactions
+function isElectronEnvironment(): boolean {
+  if (typeof window === 'undefined') return false;
+  return Boolean(window.electronAPI?.isElectron);
+}
+
+
 /**
  * Open or upgrade the client-side IndexedDB database.
  */
@@ -78,8 +85,13 @@ export class OfflineStorage {
 
   /**
    * Get all unsynced offline orders in chronological order (FIFO).
+   * For Electron, returns empty - SQLite is the authoritative source.
    */
   static async getOfflineOrdersQueue(): Promise<OfflineOrder[]> {
+    // For Electron desktop POS, SQLite is the primary source - return empty
+    if (typeof window !== 'undefined' && isElectronEnvironment()) {
+      return [];
+    }
     try {
       const db = await openDatabase();
       return new Promise((resolve) => {
@@ -102,9 +114,16 @@ export class OfflineStorage {
 
   /**
    * Save a newly created offline order into the persistent queue.
+   * SKIPS IndexedDB and LocalStorage for Electron desktop POS - SQLite is the primary database.
+   * LocalStorage fallback is only for browser-based QR ordering.
    */
   static async saveOfflineOrder(order: OfflineOrder): Promise<void> {
-    // 1. Always update LocalStorage fallback for immediate redundancy
+    // Skip ALL persistent storage for Electron desktop POS - SQLite is the primary database
+    if (isElectronEnvironment()) {
+      return;
+    }
+
+    // 1. Update LocalStorage fallback for immediate redundancy (browser only)
     try {
       const existing = OfflineStorage.getFallbackOrders();
       const filtered = existing.filter(o => o.id !== order.id);
@@ -114,7 +133,7 @@ export class OfflineStorage {
       // ignore
     }
 
-    // 2. Persist to IndexedDB
+    // 2. Persist to IndexedDB (browser only)
     try {
       const db = await openDatabase();
       await new Promise<void>((resolve, reject) => {
@@ -131,29 +150,34 @@ export class OfflineStorage {
 
   /**
    * Remove an order from the offline queue once acknowledged by server.
+   * SKIPS IndexedDB and LocalStorage for Electron desktop POS - SQLite is authoritative.
    */
   static async removeOfflineOrder(orderId: string): Promise<void> {
-    // Remove from fallback
-    try {
-      const existing = OfflineStorage.getFallbackOrders();
-      const filtered = existing.filter(o => o.id !== orderId);
-      localStorage.setItem(LS_FALLBACK_ORDERS_KEY, JSON.stringify(filtered));
-    } catch {
-      // ignore
+    // Remove from fallback (browser only - Electron uses SQLite)
+    if (!isElectronEnvironment()) {
+      try {
+        const existing = OfflineStorage.getFallbackOrders();
+        const filtered = existing.filter(o => o.id !== orderId);
+        localStorage.setItem(LS_FALLBACK_ORDERS_KEY, JSON.stringify(filtered));
+      } catch {
+        // ignore
+      }
     }
 
-    // Remove from IndexedDB
-    try {
-      const db = await openDatabase();
-      await new Promise<void>((resolve, reject) => {
-        const tx = db.transaction(STORE_ORDERS, 'readwrite');
-        const store = tx.objectStore(STORE_ORDERS);
-        const req = store.delete(orderId);
-        req.onsuccess = () => resolve();
-        req.onerror = () => reject(req.error);
-      });
-    } catch (e) {
-      console.warn('IndexedDB delete failed:', e);
+    // Remove from IndexedDB (browser only - Electron uses SQLite)
+    if (typeof window !== 'undefined' && !isElectronEnvironment()) {
+      try {
+        const db = await openDatabase();
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_ORDERS, 'readwrite');
+          const store = tx.objectStore(STORE_ORDERS);
+          const req = store.delete(orderId);
+          req.onsuccess = () => resolve();
+          req.onerror = () => reject(req.error);
+        });
+      } catch (e) {
+        console.warn('IndexedDB delete failed:', e);
+      }
     }
   }
 

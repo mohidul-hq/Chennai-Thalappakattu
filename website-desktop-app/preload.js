@@ -24,6 +24,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sqliteBackup: () => ipcRenderer.invoke('sqlite:backup'),
   prepareSafeUpdate: () => ipcRenderer.invoke('updates:prepare-safe-update'),
   printTcpRaw: (host, port, dataBase64) => ipcRenderer.invoke('print:tcp-raw', { host, port, dataBase64 }),
+  // New SQLite-first POS operations
+  sqliteGetActiveOrders: (options) => ipcRenderer.invoke('sqlite:get-active-orders', options),
+  sqliteSettleOrder: (payload) => ipcRenderer.invoke('sqlite:settle-order', { payload }),
+  sqliteUpdateOrder: (payload) => ipcRenderer.invoke('sqlite:update-order', { payload }),
+  sqliteCancelOrder: (payload) => ipcRenderer.invoke('sqlite:cancel-order', { payload }),
+  sqliteGetNextToken: () => ipcRenderer.invoke('sqlite:get-next-token'),
+  sqliteGetNextInvoice: () => ipcRenderer.invoke('sqlite:get-next-invoice'),
+  sqliteSettleOrderInBackground: (payload) => ipcRenderer.invoke('sqlite:settle-order', { payload }),
+  sqliteUpdateOrderInBackground: (payload) => ipcRenderer.invoke('sqlite:update-order', { payload }),
+  sqliteCancelOrderInBackground: (payload) => ipcRenderer.invoke('sqlite:cancel-order', { payload }),
+  sqliteGetTableSeats: () => ipcRenderer.invoke('sqlite:get-table-seats'),
+  sqliteSetTableSeat: (payload) => ipcRenderer.invoke('sqlite:set-table-seat', { payload }),
+  sqliteReleaseTableSeat: (payload) => ipcRenderer.invoke('sqlite:release-table-seat', { payload }),
   onServerStatus: (callback) => {
     const handler = (event, data) => callback(data);
     ipcRenderer.on('server-status', handler);
