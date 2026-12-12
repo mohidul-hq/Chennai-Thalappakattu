@@ -1244,6 +1244,18 @@ app.whenReady().then(() => {
     return sqliteManager.backup();
   });
 
+  ipcMain.handle('updates:prepare-safe-update', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) {
+      return { success: false, error: 'Unauthorized update IPC sender' };
+    }
+    try {
+      await sqliteManager.backup();
+      return { success: true };
+    } catch (error) {
+      return { success: false, error: error?.message || 'SQLite backup failed' };
+    }
+  });
+
   // Ensure every WebContents across the app uses Chrome Desktop UA to prevent Google OAuth blocks
   app.on('web-contents-created', (event, contents) => {
     contents.setUserAgent(CHROME_DESKTOP_UA);
