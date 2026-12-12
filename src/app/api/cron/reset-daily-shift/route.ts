@@ -1,2 +1,2 @@
-export { GET, POST } from '../daily-reset/route';
+export { POST } from '../daily-reset/route';
 

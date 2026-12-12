@@ -1,11 +1,6 @@
-type SqliteOperation = {
-  kind: 'run' | 'get' | 'query';
-  sql: string;
-  params?: Record<string, unknown>;
-};
-
 type ElectronPrintApi = {
-  sqliteTransaction: (operations: SqliteOperation[]) => Promise<unknown>;
+  sqliteEnqueuePrint: (job: Record<string, unknown>) => Promise<{ ok: boolean }>;
+  sqliteMarkPrint: (jobId: string, state: DurablePrintState, error?: string) => Promise<{ ok: boolean }>;
   printTcpRaw?: (host: string, port: number, dataBase64: string) => Promise<{ success: boolean; message?: string }>;
 };
 
@@ -47,75 +42,26 @@ export async function enqueueAndDispatchPrint(
   }
 
   const now = Date.now();
-  await api.sqliteTransaction([
-    {
-      kind: 'run',
-      sql: `INSERT INTO print_jobs(
-              outlet_id,job_id,station,idempotency_key,payload_json,state,sequence_no,
-              dispatch_after,attempts,created_at
-            )
-            VALUES(
-              'desktop-pos',$jobId,$station,$idempotencyKey,$payloadJson,'Queued',
-              COALESCE((
-                SELECT MAX(sequence_no)+1
-                FROM print_jobs
-                WHERE outlet_id='desktop-pos' AND station=$station
-              ),1),
-              0,0,$now
-            )
-            ON CONFLICT(outlet_id,idempotency_key) DO NOTHING`,
-      params: {
-        jobId: `PRINT-${now}-${idempotencyKey.slice(-8)}`,
-        station,
-        idempotencyKey,
-        payloadJson: payload,
-        now,
-      },
-    },
-  ]);
-
-  await api.sqliteTransaction([
-    {
-      kind: 'run',
-      sql: `UPDATE print_jobs
-            SET state='Dispatched', attempts=attempts+1, dispatched_at=$now
-            WHERE outlet_id='desktop-pos' AND idempotency_key=$idempotencyKey
-              AND state IN ('Queued','Failed')`,
-      params: { idempotencyKey, now },
-    },
-  ]);
+  await api.sqliteEnqueuePrint({
+    jobId: `PRINT-${now}-${idempotencyKey.slice(-8)}`,
+    station,
+    idempotencyKey,
+    payloadJson: payload,
+  });
+  await api.sqliteMarkPrint(idempotencyKey, 'Dispatched');
 
   try {
     const result = await dispatch();
     const finalState: DurablePrintState = result.success ? 'Confirmed' : 'Failed';
-    await api.sqliteTransaction([
-      {
-        kind: 'run',
-        sql: `UPDATE print_jobs
-              SET state=$state,
-                  confirmed_at=CASE WHEN $state='Confirmed' THEN $now ELSE confirmed_at END,
-                  last_error=$lastError
-              WHERE outlet_id='desktop-pos' AND idempotency_key=$idempotencyKey`,
-        params: {
-          state: finalState,
-          now,
-          lastError: result.success ? null : (result.message || 'Print dispatch failed'),
-          idempotencyKey,
-        },
-      },
-    ]);
+    await api.sqliteMarkPrint(
+      idempotencyKey,
+      finalState,
+      result.success ? undefined : (result.message || 'Print dispatch failed'),
+    );
     return { ...result, queueState: finalState };
   } catch (error) {
     const message = error instanceof Error ? error.message : 'Print dispatch exception';
-    await api.sqliteTransaction([
-      {
-        kind: 'run',
-        sql: `UPDATE print_jobs
-              SET state='DispatchedUncertain', last_error=$lastError
-              WHERE outlet_id='desktop-pos' AND idempotency_key=$idempotencyKey`,
-        params: { idempotencyKey, lastError: message },
-      },
-    ]);
+    await api.sqliteMarkPrint(idempotencyKey, 'DispatchedUncertain', message);
     return { success: false, message, queueState: 'DispatchedUncertain' };
   }
 }

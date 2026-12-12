@@ -2,13 +2,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
-  sqliteHealth: () => ipcRenderer.invoke('sqlite:health'),
-  sqliteQuery: (sql, params) => ipcRenderer.invoke('sqlite:query', { sql, params }),
-  sqliteRun: (sql, params) => ipcRenderer.invoke('sqlite:run', { sql, params }),
-  sqliteTransaction: (operations) => ipcRenderer.invoke('sqlite:transaction', { operations }),
-  sqliteBackup: () => ipcRenderer.invoke('sqlite:backup'),
-  prepareSafeUpdate: () => ipcRenderer.invoke('updates:prepare-safe-update'),
-  printTcpRaw: (host, port, dataBase64) => ipcRenderer.invoke('print:tcp-raw', { host, port, dataBase64 }),
   saveServerUrl: (url) => ipcRenderer.send('save-server-url', url),
   getServerUrl: () => ipcRenderer.invoke('get-server-url'),
   connectToServer: (url) => ipcRenderer.send('connect-to-server', url),
@@ -18,6 +11,19 @@ contextBridge.exposeInMainWorld('electronAPI', {
   launchOfflineMode: () => ipcRenderer.send('launch-offline-mode'),
   switchTab: (tabId) => ipcRenderer.send('shell:switch-tab', tabId),
   popoutSwiggy: () => ipcRenderer.send('shell:popout', 'swiggy'),
+  sqliteHealth: () => ipcRenderer.invoke('sqlite:health'),
+  sqliteSaveOfflineOrder: (order) => ipcRenderer.invoke('sqlite:save-offline-order', { order }),
+  sqliteGetPendingSync: (limit) => ipcRenderer.invoke('sqlite:get-pending-sync', { limit }),
+  sqliteAcknowledgeSync: (eventId, remoteId) => ipcRenderer.invoke('sqlite:ack-sync', { eventId, remoteId }),
+  sqliteMarkSyncRetry: (eventId, error) => ipcRenderer.invoke('sqlite:retry-sync', { eventId, error }),
+  sqliteGetQuarantinedSync: (limit) => ipcRenderer.invoke('sqlite:get-quarantined-sync', { limit }),
+  sqliteRequeueSync: (eventId) => ipcRenderer.invoke('sqlite:requeue-sync', { eventId }),
+  sqliteEnqueuePrint: (job) => ipcRenderer.invoke('sqlite:enqueue-print', { job }),
+  sqliteMarkPrint: (jobId, state, error) => ipcRenderer.invoke('sqlite:mark-print', { jobId, state, error }),
+  sqliteGetRecoverablePrint: (limit) => ipcRenderer.invoke('sqlite:get-recoverable-print', { limit }),
+  sqliteBackup: () => ipcRenderer.invoke('sqlite:backup'),
+  prepareSafeUpdate: () => ipcRenderer.invoke('updates:prepare-safe-update'),
+  printTcpRaw: (host, port, dataBase64) => ipcRenderer.invoke('print:tcp-raw', { host, port, dataBase64 }),
   onServerStatus: (callback) => {
     const handler = (event, data) => callback(data);
     ipcRenderer.on('server-status', handler);

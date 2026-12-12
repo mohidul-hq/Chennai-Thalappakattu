@@ -24,6 +24,8 @@ import { checkRateLimit } from '@/lib/rateLimit';
 import { calculateOpeningOffer } from '@/lib/promotion';
 import { calculateBill, paiseToRupees, rupeesToPaise, validatePaymentSplit } from '@/lib/financial';
 import { detectPaymentConflict } from '@/lib/offline/syncPolicy';
+import { verifyTableQrToken } from '@/lib/qr/tableToken';
+import { isQrReady, type QrReadinessRecord } from '@/lib/qr/readiness';
 
 import { isMongoConfigured, getDatabaseStorageMetrics, getMongoDb } from '@/lib/db/mongodb';
 import { createSessionToken, verifySessionToken } from '@/lib/session';
@@ -1849,9 +1851,11 @@ export async function placeOrderCore(
   isAdmin: boolean = false,
   incomingDeviceId?: string
 ) {
+  isAdmin = isAdmin === true && await isCurrentUserAdmin();
   if (!orderData || typeof orderData !== 'object') {
     return { success: false, error: 'Invalid order data provided' };
   }
+  orderData.source = isAdmin ? 'pos' : 'customer';
 
   // Rate limiting for customer orders: max 10 requests per 60s
   if (!isAdmin) {
@@ -1946,6 +1950,9 @@ export async function placeOrderCore(
   // Grand Opening Promotion: Server-side validation and atomic calculation
   const settings = await getSettings();
   const isOfferActive = Boolean(settings?.openingOfferEnabled);
+  const configuredTaxRate = Number(
+    settings?.taxRatePercent ?? settings?.gstRatePercent ?? settings?.gstRate ?? 5
+  );
 
   // Clean out any client-tampered free promo items
   const cleanLegitimateItems = sanitizedItems.filter(
@@ -1988,13 +1995,18 @@ export async function placeOrderCore(
     && Number.isFinite(orderData.roundOff)
     ? rupeesToPaise(orderData.roundOff)
     : 0;
+  const safeConfiguredTaxRate = Number.isFinite(configuredTaxRate)
+    && configuredTaxRate >= 0
+    && configuredTaxRate <= 100
+    ? configuredTaxRate
+    : 5;
 
   const calculation = calculateBill({
     menuTotalPaise,
     discountPaise,
     packingChargePaise: suppliedPackingPaise,
     roundOffPaise,
-    taxRatePercent: isExplicitTaxExempt ? 0 : 5,
+    taxRatePercent: isExplicitTaxExempt ? 0 : safeConfiguredTaxRate,
     taxExempt: isExplicitTaxExempt,
     isTakeaway: isTakeawayOrder,
     packingFeeEnabled,
@@ -2439,6 +2451,94 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
   const cookieDeviceId = cookieStore.get('shifa_customer_device_id')?.value;
   // Security: For customer orders, prioritize verified server cookie to prevent device ID impersonation
   const deviceId = (!isAdmin && cookieDeviceId) ? cookieDeviceId : (orderData?.deviceId || cookieDeviceId || '');
+  if (!isAdmin) {
+    if (String(orderData?.orderType || '').trim() !== 'Takeaway') {
+      const tableMatch = String(orderData?.tableNumber || '').match(/(\d+)/);
+      if (!tableMatch || typeof orderData?.qrToken !== 'string'
+        || !verifyTableQrToken(tableMatch[1], orderData.qrToken)) {
+        return { success: false, error: 'Invalid or missing table QR token.' };
+      }
+    }
+    if (!isMongoConfigured()) {
+      return { success: false, error: 'Customer QR ordering is unavailable.' };
+    }
+    const db = await getMongoDb();
+    if (!db) {
+      return { success: false, error: 'Customer QR ordering is unavailable.' };
+    }
+    const outletId = getActiveOutletId();
+    const readiness = await db.collection<QrReadinessRecord & { outletId: string }>(
+      '_qr_readiness',
+    ).findOne({ outletId });
+    if (!readiness || !isQrReady({
+      posReady: readiness.posReady,
+      sqliteHealthy: readiness.sqliteHealthy,
+      qrReceiverHealthy: readiness.qrReceiverHealthy,
+      relevantPrinterHealthy: readiness.relevantPrinterHealthy,
+      updatedAt: readiness.updatedAt,
+    })) {
+      return { success: false, error: 'Customer QR ordering is paused. Please contact restaurant staff.' };
+    }
+    const pendingCount = await db.collection('orders_active').countDocuments({
+      outletId,
+      status: { $in: ['New', 'Preparing', 'Ready'] },
+    });
+    await db.collection('_qr_capacity').updateOne(
+      { outletId },
+      {
+        $setOnInsert: {
+          outletId,
+          pendingReservations: 0,
+          reservations: [],
+          updatedAt: Date.now(),
+        },
+      },
+      { upsert: true },
+    );
+    const now = Date.now();
+    await db.collection('_qr_capacity').updateOne(
+      { outletId },
+      [
+        {
+          $set: {
+            reservations: {
+              $filter: {
+                input: { $ifNull: ['$reservations', []] },
+                as: 'reservation',
+                cond: { $gt: ['$$reservation.expiresAt', now] },
+              },
+            },
+          },
+        },
+        { $set: { pendingReservations: { $size: '$reservations' }, updatedAt: now } },
+      ],
+    );
+    const reservationId = crypto.randomUUID();
+    const reservation = await db.collection('_qr_capacity').findOneAndUpdate(
+      { outletId, pendingReservations: { $lt: Math.max(0, 100 - pendingCount) } },
+      ({
+        $push: { reservations: { id: reservationId, expiresAt: now + 30000 } },
+        $inc: { pendingReservations: 1 },
+        $set: { updatedAt: now },
+      } as any),
+      { upsert: false, returnDocument: 'after' },
+    );
+    if (!reservation) {
+      return { success: false, error: 'The restaurant is currently busy. Please contact restaurant staff.' };
+    }
+    try {
+      return await placeOrderCore(orderData, idempotencyKey, false, deviceId);
+    } finally {
+      await db.collection('_qr_capacity').updateOne(
+        { outletId },
+        ({
+          $pull: { reservations: { id: reservationId } },
+          $inc: { pendingReservations: -1 },
+          $set: { updatedAt: Date.now() },
+        } as any),
+      );
+    }
+  }
   return placeOrderCore(orderData, idempotencyKey, isAdmin, deviceId);
 }
 
@@ -3592,10 +3692,31 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
         continue;
       }
 
-      const totalAmount =
-        typeof rawOrder.totalAmount === 'number' && Number.isFinite(rawOrder.totalAmount) && rawOrder.totalAmount >= 0
-          ? Math.round(rawOrder.totalAmount * 100) / 100
-          : sanitizedItems.reduce((acc: number, it: any) => acc + it.price * it.quantity, 0);
+      const replaySettings = await getSettings();
+      const replayTaxRate = Number(
+        rawOrder.taxRatePercent
+        ?? replaySettings?.taxRatePercent
+        ?? replaySettings?.gstRatePercent
+        ?? replaySettings?.gstRate
+        ?? 5
+      );
+      const replayMenuTotalPaise = sanitizedItems.reduce(
+        (acc: number, item: any) => acc + Math.round(item.price * 100) * item.quantity,
+        0,
+      );
+      const replayDiscountPaise = Math.round(
+        Math.min(replayMenuTotalPaise, Math.max(0, Number(rawOrder.discountAmount) || 0) * 100),
+      );
+      const replayCalculation = calculateBill({
+        menuTotalPaise: replayMenuTotalPaise,
+        discountPaise: replayDiscountPaise,
+        taxRatePercent: Number.isFinite(replayTaxRate) ? replayTaxRate : 5,
+        taxExempt: Number(replayTaxRate) <= 0,
+        isTakeaway: String(rawOrder.orderType || '').toLowerCase() === 'takeaway',
+        packingFeeEnabled: String(rawOrder.orderType || '').toLowerCase() === 'takeaway',
+      });
+      const replayPackingPaise = replayCalculation.packingChargePaise;
+      const totalAmount = paiseToRupees(replayCalculation.grandTotalPaise);
 
       const cleanTable = String(rawOrder.tableNumber || 'Takeaway').trim().slice(0, 50);
       const cleanCustomerName = String(rawOrder.customerName || 'Guest').trim().slice(0, 60);
@@ -3623,7 +3744,25 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
         invoiceNo: finalInvoiceNo,
         offlineInvoiceNo: rawOrder.invoiceNo || undefined,
         items: sanitizedItems,
-        totalAmount,
+        subtotal: typeof rawOrder.subtotal === 'number'
+          ? rawOrder.subtotal
+          : paiseToRupees(replayCalculation.taxableBasePaise),
+        discountAmount: typeof rawOrder.discountAmount === 'number'
+          ? rawOrder.discountAmount
+          : paiseToRupees(replayDiscountPaise),
+        taxRatePercent: replayCalculation.taxPaise > 0 ? replayTaxRate : 0,
+        taxAmount: typeof rawOrder.taxAmount === 'number'
+          ? rawOrder.taxAmount
+          : paiseToRupees(replayCalculation.taxPaise),
+        packingCharge: typeof rawOrder.packingCharge === 'number'
+          ? rawOrder.packingCharge
+          : paiseToRupees(replayPackingPaise),
+        roundOff: typeof rawOrder.roundOff === 'number'
+          ? rawOrder.roundOff
+          : paiseToRupees(replayCalculation.roundOffPaise),
+        totalAmount: typeof rawOrder.totalAmount === 'number'
+          ? rawOrder.totalAmount
+          : totalAmount,
         tableNumber: cleanTable,
         customerName: cleanCustomerName,
         status: rawOrder.status || 'Completed',
@@ -4691,10 +4830,7 @@ let dailySummaryMemoryCache: {
 } | null = null;
 const DAILY_SUMMARY_CACHE_TTL_MS = 20000; // 20-second in-memory cache for instant dashboard polling
 
-export async function getDailyReportsStore(skipAdminCheck = false): Promise<DailyReportsStore> {
-  if (!skipAdminCheck) {
-    await assertAdminSession();
-  }
+async function getDailyReportsStoreInternal(): Promise<DailyReportsStore> {
   const outletId = getActiveOutletId();
 
   if (cachedReportsStore && cachedReportsStore.outletId === outletId && (Date.now() - cachedReportsStore.timestamp < REPORTS_CACHE_TTL_MS)) {
@@ -4752,6 +4888,11 @@ export async function getDailyReportsStore(skipAdminCheck = false): Promise<Dail
   return defaultStore;
 }
 
+export async function getDailyReportsStore(): Promise<DailyReportsStore> {
+  await assertAdminSession();
+  return getDailyReportsStoreInternal();
+}
+
 async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
@@ -4793,7 +4934,7 @@ async function checkAndAutoResetShiftCore(): Promise<boolean> {
   }
   lastShiftCheckTimeMs = now;
   const currentBusinessDate = getBusinessDateKey();
-  const store = await getDailyReportsStore(true);
+  const store = await getDailyReportsStoreInternal();
 
   if (store.lastResetBusinessDate !== currentBusinessDate) {
     const previousDateKey = store.lastResetBusinessDate;
@@ -4890,6 +5031,7 @@ async function checkAndAutoResetShiftCore(): Promise<boolean> {
 export async function executeDailyShiftResetCron(options?: {
   targetDateKey?: string;
   force?: boolean;
+  authorizationProof?: string;
 }): Promise<{
   success: boolean;
   message: string;
@@ -4899,9 +5041,17 @@ export async function executeDailyShiftResetCron(options?: {
   ordersArchivedCount: number;
   timestamp: number;
 }> {
+  const proof = String(options?.authorizationProof || '');
+  const isServerSecret =
+    Boolean(process.env.CRON_SECRET && proof === process.env.CRON_SECRET)
+    || Boolean(process.env.ADMIN_PASSWORD && proof === process.env.ADMIN_PASSWORD);
+  const isAdminProof = await verifySessionToken(proof);
+  if (!isServerSecret && !isAdminProof) {
+    throw new Error('Unauthorized: Daily shift reset requires verified authorization');
+  }
   return await ordersLock.runExclusive(async () => {
     const currentBusinessDate = getBusinessDateKey();
-    const store = await getDailyReportsStore(true);
+    const store = await getDailyReportsStoreInternal();
     const targetShift = options?.targetDateKey || store.lastResetBusinessDate || currentBusinessDate;
 
     // Fetch all orders across active and history for the shift
@@ -4939,10 +5089,8 @@ export async function executeDailyShiftResetCron(options?: {
     }
 
     // Keep only genuinely unsettled active dining tables for the new shift and prune active orders storage
-    const remainingActive = allActive.filter((o) => {
-      const s = String(o.status || '').toLowerCase().trim();
-      return !o.isSettled && s !== 'cancelled' && s !== 'canceled' && s !== 'completed';
-    });
+    const archivedIds = new Set(completedOrSettled.map((o) => String(o.id)));
+    const remainingActive = allActive.filter((o) => !archivedIds.has(String(o.id)));
     await saveOrders(remainingActive);
 
     // Invalidate Next.js cache paths
@@ -5062,7 +5210,7 @@ export async function getHistoricalZReports(options?: GetZReportsOptions): Promi
     ordersMemoryCache = null;
   }
 
-  const store = await getDailyReportsStore(true);
+  const store = await getDailyReportsStoreInternal();
   const currentBusinessDate = getBusinessDateKey();
   // Use today-filtered orders cache so Z-report queries never evict live ordersMemoryCache
   const todayOrders = await getOrdersInternal(true, true);
@@ -5148,7 +5296,7 @@ export async function syncAndVerifyAllReportsAction(): Promise<{
   const currentKey = getBusinessDateKey();
   const reports = await getHistoricalZReports({ range: 'all', forceRefresh: true });
   const meaningfulReports = reports.filter(r => r.totalOrders > 0 || r.dateKey === currentKey);
-  const store = await getDailyReportsStore(true);
+  const store = await getDailyReportsStoreInternal();
   store.reports = meaningfulReports;
   store.lastResetBusinessDate = currentKey;
   await saveDailyReportsStore(store);
@@ -5188,7 +5336,7 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
       : isMongoConfigured()
         ? getMongoOrdersByDateFilter(outletId, { dateRange: 'custom', startDate: dateKey, endDate: dateKey })
         : getOrdersInternal(true, false),
-    getDailyReportsStore(true),
+    getDailyReportsStoreInternal(),
   ]);
   const archivedToday = store.reports.find(r => r.dateKey === dateKey);
   const liveShiftReport = computeZReportFromOrders(orders, dateKey);

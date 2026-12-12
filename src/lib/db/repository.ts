@@ -5,32 +5,33 @@ import { executeDataRetentionPolicy } from './retentionManager';
 import type { DailyReportSummary, DailyReportsStore } from '@/lib/reports';
 import { getBusinessDateKey } from '@/lib/reports';
 
-let migrationChecked = false;
+const setupPromises = new Map<string, Promise<void>>();
 
-function scheduleSetupOnce(db: Awaited<ReturnType<typeof getMongoDbStrict>>, outletId: string) {
-  if (!migrationChecked) {
-    migrationChecked = true;
-    // Run index initialization and auto-migration non-blockingly in the background
-    // so the initial cold-start query does not stall waiting for 17 indexes to build on MongoDB Atlas
-    Promise.all([
+async function scheduleSetupOnce(db: Awaited<ReturnType<typeof getMongoDbStrict>>, outletId: string) {
+  let setupPromise = setupPromises.get(outletId);
+  if (!setupPromise) {
+    setupPromise = Promise.all([
       ensureMongoIndexes(db),
       runAutoMigration(outletId),
-    ]).catch((err) => {
-      console.warn('[Repository] Setup check warning:', (err as Error)?.message);
+    ]).then(() => undefined).catch((error) => {
+      setupPromises.delete(outletId);
+      throw error;
     });
+    setupPromises.set(outletId, setupPromise);
   }
+  await setupPromise;
 }
 
 async function ensureReady(outletId: string) {
   const db = await getMongoDb();
   if (!db) return null;
-  scheduleSetupOnce(db, outletId);
+  await scheduleSetupOnce(db, outletId);
   return db;
 }
 
 async function ensureReadyStrict(outletId: string) {
   const db = await getMongoDbStrict();
-  scheduleSetupOnce(db, outletId);
+  await scheduleSetupOnce(db, outletId);
   return db;
 }
 
@@ -228,8 +229,31 @@ export async function getMongoActiveOrders(
     const docs = await db.collection('orders_active')
       .find(query, {
         projection: {
-          pendingKotBatch: 0,
-          kotBatches: 0,
+          items: 1,
+          kotBatches: 1,
+          pendingKotBatch: 1,
+          id: 1,
+          tableNumber: 1,
+          customerName: 1,
+          waiterName: 1,
+          status: 1,
+          isSettled: 1,
+          paymentMode: 1,
+          splitPayment: 1,
+          totalAmount: 1,
+          subtotal: 1,
+          discountAmount: 1,
+          taxAmount: 1,
+          packingCharge: 1,
+          roundOff: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          settledAt: 1,
+          invoiceNo: 1,
+          businessDateKey: 1,
+          outletId: 1,
+          idempotencyKey: 1,
+          idempotencyKeys: 1,
         },
       })
       .sort({ createdAt: -1 })

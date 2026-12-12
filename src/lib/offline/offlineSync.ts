@@ -7,6 +7,11 @@ import {
   syncOfflineMutations,
 } from '@/app/actions';
 import { boundedFifoBatch, canRetrySync, SYNC_MAX_RETRIES } from './syncPolicy';
+import {
+  acknowledgeElectronSqliteSync,
+  getElectronSqlitePendingSync,
+  retryElectronSqliteSync,
+} from '@/lib/electronSqlite';
 
 export { withDbTimeout, assertDbPersisted };
 
@@ -200,12 +205,13 @@ class OfflineSyncEngine {
    */
   async refreshPendingCount(): Promise<number> {
     try {
-      const [orders, statusUpdates, mutations] = await Promise.all([
+      const [orders, statusUpdates, mutations, sqlitePending] = await Promise.all([
         OfflineStorage.getOfflineOrdersQueue(),
         OfflineStorage.getOfflineStatusQueue(),
         OfflineStorage.getOfflineMutationsQueue(),
+        getElectronSqlitePendingSync(20),
       ]);
-      this.pendingCount = orders.length + statusUpdates.length + mutations.length;
+      this.pendingCount = orders.length + statusUpdates.length + mutations.length + sqlitePending.length;
       this.notify();
       return this.pendingCount;
     } catch {
@@ -297,6 +303,55 @@ class OfflineSyncEngine {
     const errors: string[] = [];
 
     try {
+      // 1. Reconcile Electron SQLite's durable local outbox. This outbox is independent
+      // of IndexedDB and is created in the same transaction as the order itself.
+      const sqlitePending = await getElectronSqlitePendingSync(20);
+      if (sqlitePending.length > 0) {
+        for (const event of sqlitePending) {
+          const payload = event.payload as { id?: string; idempotencyKey?: string };
+          if (!payload || event.entity_type !== 'order') continue;
+          try {
+            const syncResponse = await withDbTimeout(syncOfflineOrders([payload]), 20000);
+            if (syncResponse?.success && syncResponse?.dbPersisted === true) {
+              const handled = [
+                ...(syncResponse.syncedIds || []),
+                ...(syncResponse.alreadyExistsIds || []),
+              ];
+              if (
+                handled.includes(String(payload.id || ''))
+                || handled.includes(String(payload.idempotencyKey || ''))
+                || (syncResponse.syncedIds || []).length > 0
+                || (syncResponse.alreadyExistsIds || []).length > 0
+              ) {
+                await acknowledgeElectronSqliteSync(
+                  String(event.event_id),
+                  String(payload.idempotencyKey || payload.id || ''),
+                );
+                syncedOrdersCount++;
+              } else {
+                errors.push(
+                  `SQLite outbox event ${String(event.event_id)} was not acknowledged`,
+                );
+                await retryElectronSqliteSync(
+                  String(event.event_id),
+                  syncResponse.errors?.join(', ') || 'Server did not acknowledge SQLite outbox event',
+                );
+              }
+            } else {
+              throw new Error((syncResponse as any)?.error || 'SQLite outbox sync lacked database confirmation');
+            }
+          } catch (error) {
+            errors.push(
+              `SQLite outbox event ${String(event.event_id)} failed`,
+            );
+            await retryElectronSqliteSync(
+              String(event.event_id),
+              error instanceof Error ? error.message : 'SQLite outbox sync failed',
+            );
+          }
+        }
+      }
+
       // 1. Reconcile Queued New/Offline Orders FIRST
       const pendingOrders = boundedFifoBatch(
         await OfflineStorage.getOfflineOrdersQueue(),
@@ -468,10 +523,11 @@ export const offlineSyncEngine = new OfflineSyncEngine();
  */
 export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]> {
   try {
-    const [offlineQueue, statusQueue, mutationQueue] = await Promise.all([
+    const [offlineQueue, statusQueue, mutationQueue, sqlitePending] = await Promise.all([
       OfflineStorage.getOfflineOrdersQueue(),
       OfflineStorage.getOfflineStatusQueue(),
       OfflineStorage.getOfflineMutationsQueue(),
+      getElectronSqlitePendingSync(100),
     ]);
 
     const mergedMap = new Map<string, any>();
@@ -482,6 +538,22 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
       const copy = { ...o };
       mergedMap.set(String(copy.id).toUpperCase(), copy);
       list.push(copy);
+    }
+
+    // Electron SQLite is the primary local source. Merge its durable pending orders
+    // until the Mongo acknowledgement removes the outbox event.
+    for (const event of sqlitePending || []) {
+      const off = (event as { payload?: any }).payload;
+      if (!off?.id) continue;
+      const key = String(off.id).toUpperCase();
+      const existing = mergedMap.get(key);
+      if (existing) {
+        Object.assign(existing, off, { isOffline: true, synced: false });
+      } else {
+        const copy = { ...off, isOffline: true, synced: false };
+        mergedMap.set(key, copy);
+        list.unshift(copy);
+      }
     }
 
     // 1. Prepend/overlay unsynced offline orders

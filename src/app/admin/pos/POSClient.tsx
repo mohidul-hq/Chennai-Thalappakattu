@@ -30,6 +30,7 @@ import { PrinterService } from '@/lib/printer/PrinterService';
 import { calculateBill, paiseToRupees, rupeesToPaise } from '@/lib/financial';
 import { getCartDraftKey } from '@/lib/cartDraft';
 import { saveOfflineOrderAtomically } from '@/lib/electronSqlite';
+import { migrateLegacyPendingOrders } from '@/lib/offline/legacyMigration';
 import {
   syncStoredPrinterConfig,
   getStoredPrinterConfig,
@@ -1198,6 +1199,12 @@ export default function POSClient({
       }
     } catch { }
   };
+
+  useEffect(() => {
+    migrateLegacyPendingOrders().catch((error) => {
+      console.warn('Legacy IndexedDB migration remains pending:', error);
+    });
+  }, []);
 
   // Restore draft carts from localStorage on mount and set dynamic page title
   useEffect(() => {

@@ -17,7 +17,6 @@ if (process.platform === 'win32') {
 }
 
 // 2. Essential Chromium flags for POS kiosk printing, stability, and instant background audio
-app.commandLine.appendSwitch('no-sandbox');
 app.commandLine.appendSwitch('disable-gpu-sandbox');
 app.commandLine.appendSwitch('kiosk-printing');
 // Allow audio to autoplay without requiring immediate user clicks (Crucial for Swiggy order chimes)
@@ -55,6 +54,7 @@ let popoutWindows = {
 let serverProcess = null;
 let pollTimer = null;
 let qrHeartbeatTimer = null;
+let printRecoveryTimer = null;
 
 let activeTab = 'pos'; // 'pos' | 'swiggy' | 'split'
 let serverStatus = { status: 'waiting', message: 'Initializing POS...' };
@@ -235,12 +235,20 @@ ipcMain.handle('print-html', async (event, { html, paperWidth, deviceName }) => 
 });
 
 ipcMain.handle('print:tcp-raw', async (event, payload) => {
- if (!posView || event.sender !== posView.webContents) {
+ if (!posView || event.sender !== posView.webContents
+   || (event.senderFrame && event.senderFrame !== event.sender.mainFrame)) {
    return { success: false, message: 'Unauthorized printer IPC sender' };
  }
  const host = String(payload?.host || '').trim();
  const port = Number(payload?.port);
  const dataBase64 = String(payload?.dataBase64 || '');
+ const allowedHosts = String(process.env.FLOWPOS_ALLOWED_PRINTER_HOSTS || '')
+   .split(',')
+   .map((value) => value.trim())
+   .filter(Boolean);
+ if (allowedHosts.length === 0 || !allowedHosts.includes(host)) {
+   return { success: false, message: 'Printer host is not allowlisted' };
+ }
  if (!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) && host !== 'localhost') {
    return { success: false, message: 'Invalid printer host' };
  }
@@ -557,10 +565,25 @@ function createViews() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
       backgroundThrottling: false,
     },
+  });
+  posView.webContents.on('will-navigate', (event, navigationUrl) => {
+    try {
+      const destination = new URL(navigationUrl);
+      const allowedOrigin = new URL(appConfig.url).origin;
+      if (
+        destination.origin !== allowedOrigin
+        && destination.origin !== 'http://localhost:3000'
+        && destination.origin !== 'http://127.0.0.1:3000'
+      ) {
+        event.preventDefault();
+      }
+    } catch {
+      event.preventDefault();
+    }
   });
   mainWindow.contentView.addChildView(posView);
 
@@ -1170,13 +1193,25 @@ app.whenReady().then(() => {
 
   const sendQrHeartbeat = async () => {
     if (!sqliteManager || !appConfig.url) return;
+    if (!process.env.FLOWPOS_HEARTBEAT_SECRET) {
+      return;
+    }
     let sqliteHealthy = false;
+    let qrReceiverHealthy = false;
     try {
       const health = await sqliteManager.request({ type: 'health' });
       sqliteHealthy = health?.ok === true;
     } catch {}
     try {
       const origin = new URL(appConfig.url).origin;
+      const pingResponse = await fetch(`${origin}/api/ping?strictDb=1&_t=${Date.now()}`, {
+        method: 'GET',
+        headers: { 'Cache-Control': 'no-store' },
+      });
+      if (pingResponse.ok) {
+        const ping = await pingResponse.json();
+        qrReceiverHealthy = ping?.dbConnected !== false;
+      }
       const headers = { 'Content-Type': 'application/json' };
       if (process.env.FLOWPOS_HEARTBEAT_SECRET) {
         headers['x-flowpos-heartbeat-secret'] = process.env.FLOWPOS_HEARTBEAT_SECRET;
@@ -1188,7 +1223,7 @@ app.whenReady().then(() => {
         body: JSON.stringify({
           posReady: sqliteHealthy,
           sqliteHealthy,
-          qrReceiverHealthy: true,
+          qrReceiverHealthy,
           relevantPrinterHealthy: true,
         }),
       });
@@ -1197,14 +1232,54 @@ app.whenReady().then(() => {
   qrHeartbeatTimer = setInterval(sendQrHeartbeat, 30000);
   setTimeout(sendQrHeartbeat, 1500);
 
-  function isAllowedSqlSender(event) {
-    return Boolean(posView && event.sender === posView.webContents);
-  }
+  const recoverDurablePrintJobs = async () => {
+    if (!sqliteManager || !posView || posView.webContents.isDestroyed()) return;
+    try {
+      const jobs = await sqliteManager.request({ type: 'get-recoverable-print', limit: 20 });
+      for (const job of jobs || []) {
+        await sqliteManager.request({
+          type: 'mark-print',
+          jobId: job.idempotency_key,
+          state: 'Dispatched',
+        });
+        const html = String(job.payload_json || '');
+        try {
+          const result = await posView.webContents.executeJavaScript(
+            `window.electronAPI?.printHtml(${JSON.stringify(html)}, { paperWidth: '80mm', deviceName: '' })`,
+          );
+          await sqliteManager.request({
+            type: 'mark-print',
+            jobId: job.idempotency_key,
+            state: result?.success ? 'Confirmed' : 'Failed',
+            error: result?.message,
+          });
+        } catch (error) {
+          await sqliteManager.request({
+            type: 'mark-print',
+            jobId: job.idempotency_key,
+            state: 'DispatchedUncertain',
+            error: error?.message || 'Print recovery exception',
+          });
+        }
+      }
+    } catch (error) {
+      console.warn('Durable print recovery failed:', error?.message || error);
+    }
+  };
+  printRecoveryTimer = setInterval(recoverDurablePrintJobs, 30000);
+  setTimeout(recoverDurablePrintJobs, 3000);
 
-  function assertSqlKind(sql, allowedPrefixes) {
-    const firstWord = String(sql || '').trim().split(/\s+/)[0].toUpperCase();
-    if (!allowedPrefixes.includes(firstWord)) {
-      throw new Error(`Unsupported SQLite statement: ${firstWord || 'empty'}`);
+  function isAllowedSqlSender(event) {
+    if (!posView || event.sender !== posView.webContents) return false;
+    if (event.senderFrame && event.senderFrame !== event.sender.mainFrame) return false;
+    try {
+      const senderOrigin = new URL(event.sender.getURL()).origin;
+      const configuredOrigin = new URL(appConfig.url).origin;
+      return senderOrigin === configuredOrigin
+        || senderOrigin === 'http://localhost:3000'
+        || senderOrigin === 'http://127.0.0.1:3000';
+    } catch {
+      return false;
     }
   }
 
@@ -1213,30 +1288,54 @@ app.whenReady().then(() => {
     return sqliteManager.request({ type: 'health' });
   });
 
-  ipcMain.handle('sqlite:query', async (event, payload) => {
+  ipcMain.handle('sqlite:save-offline-order', async (event, payload) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
-    assertSqlKind(payload?.sql, ['SELECT', 'WITH', 'PRAGMA']);
-    return sqliteManager.request({ type: 'query', sql: payload.sql, params: payload.params || {} });
+    return sqliteManager.request({ type: 'save-offline-order', order: payload?.order });
   });
 
-  ipcMain.handle('sqlite:run', async (event, payload) => {
+  ipcMain.handle('sqlite:get-pending-sync', async (event, payload) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
-    assertSqlKind(payload?.sql, ['INSERT', 'UPDATE', 'DELETE']);
-    return sqliteManager.request({ type: 'run', sql: payload.sql, params: payload.params || {} });
+    return sqliteManager.request({ type: 'get-pending-sync', limit: payload?.limit });
   });
 
-  ipcMain.handle('sqlite:transaction', async (event, payload) => {
+  ipcMain.handle('sqlite:ack-sync', async (event, payload) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
-    const operations = Array.isArray(payload?.operations) ? payload.operations.slice(0, 100) : [];
-    if (operations.length === 0) throw new Error('SQLite transaction requires operations');
-    for (const operation of operations) {
-      if (operation.kind === 'query' || operation.kind === 'get') {
-        assertSqlKind(operation.sql, ['SELECT', 'WITH', 'PRAGMA']);
-      } else {
-        assertSqlKind(operation.sql, ['INSERT', 'UPDATE', 'DELETE']);
-      }
-    }
-    return sqliteManager.request({ type: 'transaction', operations });
+    return sqliteManager.request({ type: 'ack-sync', eventId: payload?.eventId, remoteId: payload?.remoteId });
+  });
+
+  ipcMain.handle('sqlite:retry-sync', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'retry-sync', eventId: payload?.eventId, error: payload?.error });
+  });
+
+  ipcMain.handle('sqlite:get-quarantined-sync', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-quarantined-sync', limit: payload?.limit });
+  });
+
+  ipcMain.handle('sqlite:requeue-sync', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'requeue-sync', eventId: payload?.eventId });
+  });
+
+  ipcMain.handle('sqlite:enqueue-print', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'enqueue-print', job: payload?.job });
+  });
+
+  ipcMain.handle('sqlite:mark-print', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({
+      type: 'mark-print',
+      jobId: payload?.jobId,
+      state: payload?.state,
+      error: payload?.error,
+    });
+  });
+
+  ipcMain.handle('sqlite:get-recoverable-print', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-recoverable-print', limit: payload?.limit });
   });
 
   ipcMain.handle('sqlite:backup', async (event) => {
@@ -1301,6 +1400,10 @@ app.on('will-quit', () => {
   if (qrHeartbeatTimer) {
     clearInterval(qrHeartbeatTimer);
     qrHeartbeatTimer = null;
+  }
+  if (printRecoveryTimer) {
+    clearInterval(printRecoveryTimer);
+    printRecoveryTimer = null;
   }
   if (sqliteManager) {
     sqliteManager.stop();

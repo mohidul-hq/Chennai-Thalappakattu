@@ -34,15 +34,19 @@ export async function ensureMongoIndexes(db: Db): Promise<void> {
       db.collection('orders_history').createIndex({ outletId: 1, invoiceNo: 1 }, { background: true, sparse: true }),
       db.collection('orders_history').createIndex({ outletId: 1, updatedAt: -1, id: 1 }, { background: true }),
       db.collection('daily_sales_reports').createIndex({ outletId: 1, dateKey: -1 }, { unique: true, background: true }),
-      db.collection('counters').createIndex({ outletId: 1, name: 1 }, { unique: true, background: true }),
+      db.collection('counters').createIndex(
+        { outletId: 1, name: 1 },
+        { name: 'outletId_1_name_1_unique', unique: true, background: true },
+      ),
       db.collection('outlet_settings').createIndex({ outletId: 1 }, { unique: true, background: true }),
       db.collection('_qr_readiness').createIndex({ outletId: 1 }, { unique: true, background: true }),
       db.collection('_qr_readiness').createIndex({ updatedAt: -1 }, { background: true }),
+      db.collection('_qr_capacity').createIndex({ outletId: 1 }, { unique: true, background: true }),
       db.collection('system_maintenance_logs').createIndex({ timestamp: -1 }, { background: true }),
     ]);
 
     indexesInitialized = true;
   } catch (err) {
-    console.warn('[MongoDB] Index creation warning (continuing without blocking):', (err as Error)?.message);
+    throw new Error(`[MongoDB] Required index initialization failed: ${(err as Error)?.message}`);
   }
 }

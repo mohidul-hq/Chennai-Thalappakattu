@@ -18,8 +18,7 @@ export function isQrReady(
   if (now - record.updatedAt > QR_UNAVAILABLE_AFTER_MS) return false;
   return record.posReady
     && record.sqliteHealthy
-    && record.qrReceiverHealthy
-    && record.relevantPrinterHealthy;
+    && record.qrReceiverHealthy;
 }
 
 export function isQrCapacityAvailable(pendingCount: number, capacity = QR_DEFAULT_CAPACITY): boolean {

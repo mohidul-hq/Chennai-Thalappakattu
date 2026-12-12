@@ -316,6 +316,18 @@ function initialize(filePath) {
   database = new DatabaseSync(databasePath);
   configureDatabase(database);
   ensureSchema();
+  database.prepare(
+    `INSERT INTO outlets(outlet_id,name,created_at,updated_at)
+     VALUES('desktop-pos','Desktop POS',?,?)
+     ON CONFLICT(outlet_id) DO NOTHING`,
+  ).run(Date.now(), Date.now());
+  database.prepare(
+    `UPDATE print_jobs
+     SET state='Queued', dispatch_after=0
+     WHERE outlet_id='desktop-pos'
+       AND state='Dispatched'
+       AND (dispatched_at IS NULL OR dispatched_at < ?)`,
+  ).run(Date.now() - 300000);
   return { ok: true, path: databasePath };
 }
 
@@ -337,6 +349,332 @@ function handleMessage(message) {
       synchronous: sync.synchronous,
       foreignKeys: foreignKeys.foreign_keys,
     };
+  }
+
+  if (message.type === 'save-offline-order') {
+    const order = message.order || {};
+    if (!order.id || !order.idempotencyKey) {
+      throw new Error('Offline order requires id and idempotencyKey');
+    }
+    const now = Date.now();
+    const outletId = 'desktop-pos';
+    const orderId = String(order.id).slice(0, 100);
+    const idempotencyKey = String(order.idempotencyKey).slice(0, 200);
+    const invoiceNo = String(order.invoiceNo || '').slice(0, 100);
+    const invoiceId = invoiceNo ? `INV-${invoiceNo}` : `INV-${orderId}`;
+    const rupeesToPaise = (value) => {
+      const parsed = Number(value);
+      return Number.isFinite(parsed) ? Math.round(parsed * 100) : 0;
+    };
+    const businessDate = String(order.businessDateKey || new Date(Number(order.createdAt) || now).toISOString().slice(0, 10));
+    const items = Array.isArray(order.items) ? order.items.slice(0, 100) : [];
+
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database.prepare(
+        `INSERT INTO orders(
+          outlet_id,order_id,idempotency_key,table_number,seat_number,order_type,status,
+          source,business_date,subtotal_paise,discount_paise,tax_paise,packing_paise,
+          round_off_paise,total_paise,payment_mode,is_settled,created_at,updated_at,
+          settled_at,cancelled_at,invoice_id
+        ) VALUES(
+          $outletId,$orderId,$idempotencyKey,$tableNumber,$seatNumber,$orderType,$status,
+          'pos',$businessDate,$subtotalPaise,$discountPaise,$taxPaise,$packingPaise,
+          $roundOffPaise,$totalPaise,$paymentMode,$isSettled,$createdAt,$updatedAt,
+          $settledAt,$cancelledAt,$invoiceId
+        )
+        ON CONFLICT(outlet_id,order_id) DO UPDATE SET
+          status=excluded.status,
+          subtotal_paise=excluded.subtotal_paise,
+          discount_paise=excluded.discount_paise,
+          tax_paise=excluded.tax_paise,
+          packing_paise=excluded.packing_paise,
+          round_off_paise=excluded.round_off_paise,
+          total_paise=excluded.total_paise,
+          payment_mode=excluded.payment_mode,
+          is_settled=excluded.is_settled,
+          updated_at=excluded.updated_at,
+          settled_at=excluded.settled_at,
+          cancelled_at=excluded.cancelled_at,
+          invoice_id=excluded.invoice_id,
+          version=orders.version+1`,
+      ).run({
+        outletId,
+        orderId,
+        idempotencyKey,
+        tableNumber: String(order.tableNumber || '').slice(0, 50),
+        seatNumber: /^TT\d+$/i.test(String(order.customerName || ''))
+          ? String(order.customerName).toUpperCase()
+          : null,
+        orderType: order.orderType === 'Takeaway' ? 'Takeaway' : 'Dine-In',
+        status: String(order.status || 'New').slice(0, 30),
+        businessDate,
+        subtotalPaise: rupeesToPaise(order.subtotal),
+        discountPaise: rupeesToPaise(order.discountAmount),
+        taxPaise: rupeesToPaise(order.taxAmount),
+        packingPaise: rupeesToPaise(order.packingCharge),
+        roundOffPaise: rupeesToPaise(order.roundOff),
+        totalPaise: rupeesToPaise(order.totalAmount),
+        paymentMode: String(order.paymentMode || 'Pending').slice(0, 30),
+        isSettled: order.isSettled ? 1 : 0,
+        createdAt: Number(order.createdAt) || now,
+        updatedAt: Number(order.updatedAt) || Number(order.createdAt) || now,
+        settledAt: Number(order.settledAt) || null,
+        cancelledAt: Number(order.cancelledAt) || null,
+        invoiceId,
+      });
+
+      if (invoiceNo) {
+        database.prepare(
+          `INSERT INTO invoices(
+            outlet_id,invoice_id,invoice_no,order_id,business_date,subtotal_paise,
+            discount_paise,tax_paise,packing_paise,round_off_paise,total_paise,
+            snapshot_json,issued_at
+          ) VALUES(
+            $outletId,$invoiceId,$invoiceNo,$orderId,$businessDate,$subtotalPaise,
+            $discountPaise,$taxPaise,$packingPaise,$roundOffPaise,$totalPaise,
+            $snapshotJson,$issuedAt
+          ) ON CONFLICT(outlet_id,invoice_id) DO NOTHING`,
+        ).run({
+          outletId,
+          invoiceId,
+          invoiceNo,
+          orderId,
+          businessDate,
+          subtotalPaise: rupeesToPaise(order.subtotal),
+          discountPaise: rupeesToPaise(order.discountAmount),
+          taxPaise: rupeesToPaise(order.taxAmount),
+          packingPaise: rupeesToPaise(order.packingCharge),
+          roundOffPaise: rupeesToPaise(order.roundOff),
+          totalPaise: rupeesToPaise(order.totalAmount),
+          snapshotJson: JSON.stringify(order),
+          issuedAt: Number(order.createdAt) || now,
+        });
+      }
+
+      database.prepare(
+        `DELETE FROM order_items WHERE outlet_id=$outletId AND order_id=$orderId`,
+      ).run({ outletId, orderId });
+      for (let index = 0; index < items.length; index += 1) {
+        const item = items[index];
+        database.prepare(
+          `INSERT INTO order_items(
+            outlet_id,order_id,line_id,item_id,name,unit_price_paise,quantity,kitchen,
+            is_voided,is_promo_free,metadata_json
+          ) VALUES(
+            $outletId,$orderId,$lineId,$itemId,$name,$unitPricePaise,$quantity,$kitchen,
+            $isVoided,$isPromoFree,$metadataJson
+          )`,
+        ).run({
+          outletId,
+          orderId,
+          lineId: `${orderId}:${index + 1}`,
+          itemId: Number(item.id) || null,
+          name: String(item.name || 'Item').slice(0, 100),
+          unitPricePaise: rupeesToPaise(item.price),
+          quantity: Math.max(1, Math.min(99, Number(item.quantity) || 1)),
+          kitchen: item.kitchen ? String(item.kitchen).slice(0, 30) : null,
+          isVoided: item.isVoided ? 1 : 0,
+          isPromoFree: item.isPromoFree ? 1 : 0,
+          metadataJson: JSON.stringify(item),
+        });
+      }
+
+      const sequenceRow = database.prepare(
+        `SELECT COALESCE(MAX(sequence_no),0)+1 AS next_sequence
+         FROM sync_outbox WHERE outlet_id=$outletId`,
+      ).get({ outletId });
+      const eventId = `sync-${idempotencyKey}`;
+      database.prepare(
+        `INSERT INTO sync_outbox(
+          outlet_id,event_id,sequence_no,entity_type,entity_id,operation,payload_json,
+          state,retry_count,next_attempt_at,created_at,updated_at
+        ) VALUES(
+          $outletId,$eventId,$sequenceNo,'order',$orderId,'upsert',$payloadJson,
+          'Pending',0,0,$now,$now
+        ) ON CONFLICT(outlet_id,event_id) DO UPDATE SET
+          payload_json=excluded.payload_json,
+          updated_at=excluded.updated_at`,
+      ).run({
+        $outletId: outletId,
+        $eventId: eventId,
+        $sequenceNo: Number(sequenceRow.next_sequence),
+        $orderId: orderId,
+        $payloadJson: JSON.stringify(order),
+        $now: now,
+      });
+      database.prepare(
+        `INSERT INTO idempotency_keys(
+          outlet_id,idempotency_key,operation,entity_type,entity_id,response_json,created_at
+        ) VALUES(
+          $outletId,$idempotencyKey,'upsert-order','order',$orderId,NULL,$now
+        ) ON CONFLICT(outlet_id,idempotency_key) DO NOTHING`,
+      ).run({ outletId, idempotencyKey, orderId, now });
+      database.exec('COMMIT');
+      return { ok: true, eventId };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  if (message.type === 'get-pending-sync') {
+    const limit = Math.max(1, Math.min(20, Number(message.limit) || 20));
+    return database.prepare(
+      `SELECT event_id, sequence_no, entity_type, entity_id, operation, payload_json,
+              retry_count, next_attempt_at, last_error, created_at
+       FROM sync_outbox
+       WHERE outlet_id='desktop-pos'
+         AND state IN ('Pending','Retry')
+         AND next_attempt_at <= ?
+       ORDER BY sequence_no ASC
+       LIMIT ?`,
+    ).all(Date.now(), limit).map((row) => ({
+      ...row,
+      payload: JSON.parse(row.payload_json),
+    }));
+  }
+
+  if (message.type === 'ack-sync') {
+    const eventId = String(message.eventId || '').slice(0, 200);
+    if (!eventId) throw new Error('eventId is required');
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database.prepare(
+        `UPDATE sync_outbox SET state='Acknowledged', acknowledged_at=?, updated_at=?
+         WHERE outlet_id='desktop-pos' AND event_id=?`,
+      ).run(Date.now(), Date.now(), eventId);
+      database.prepare(
+        `INSERT INTO sync_acknowledgments(
+          outlet_id,event_id,remote_id,server_version,acknowledged_at
+        ) VALUES('desktop-pos',?,?,NULL,?)
+        ON CONFLICT(outlet_id,event_id) DO UPDATE SET
+          remote_id=excluded.remote_id,
+          acknowledged_at=excluded.acknowledged_at`,
+      ).run(eventId, message.remoteId ? String(message.remoteId).slice(0, 200) : null, Date.now());
+      database.exec('COMMIT');
+      return { ok: true };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  if (message.type === 'retry-sync') {
+    const eventId = String(message.eventId || '').slice(0, 200);
+    if (!eventId) throw new Error('eventId is required');
+    const retryRow = database.prepare(
+      `SELECT retry_count FROM sync_outbox
+       WHERE outlet_id='desktop-pos' AND event_id=?`,
+    ).get(eventId);
+    if (!retryRow) throw new Error('Sync event not found');
+    const retryCount = Number(retryRow.retry_count) + 1;
+    if (retryCount >= 10) {
+      database.prepare(
+        `UPDATE sync_outbox SET state='Quarantined', retry_count=?, last_error=?, updated_at=?
+         WHERE outlet_id='desktop-pos' AND event_id=?`,
+      ).run(retryCount, String(message.error || '').slice(0, 500), Date.now(), eventId);
+    } else {
+      const baseDelay = Math.min(300000, 1000 * (2 ** Math.min(retryCount - 1, 8)));
+      const nextAttemptAt = Date.now() + baseDelay;
+      database.prepare(
+        `UPDATE sync_outbox SET state='Retry', retry_count=?, next_attempt_at=?,
+                last_error=?, updated_at=?
+         WHERE outlet_id='desktop-pos' AND event_id=?`,
+      ).run(retryCount, nextAttemptAt, String(message.error || '').slice(0, 500), Date.now(), eventId);
+    }
+    return { ok: true, retryCount };
+  }
+
+  if (message.type === 'get-quarantined-sync') {
+    return database.prepare(
+      `SELECT event_id, sequence_no, entity_type, entity_id, payload_json,
+              retry_count, last_error, created_at, updated_at
+       FROM sync_outbox
+       WHERE outlet_id='desktop-pos' AND state='Quarantined'
+       ORDER BY sequence_no ASC
+       LIMIT ?`,
+    ).all(Math.max(1, Math.min(100, Number(message.limit) || 100))).map((row) => ({
+      ...row,
+      payload: JSON.parse(row.payload_json),
+    }));
+  }
+
+  if (message.type === 'requeue-sync') {
+    const eventId = String(message.eventId || '').slice(0, 200);
+    if (!eventId) throw new Error('eventId is required');
+    const result = database.prepare(
+      `UPDATE sync_outbox
+       SET state='Pending', retry_count=0, next_attempt_at=0,
+           last_error=NULL, updated_at=?
+       WHERE outlet_id='desktop-pos' AND event_id=? AND state='Quarantined'`,
+    ).run(Date.now(), eventId);
+    return { ok: result.changes === 1 };
+  }
+
+  if (message.type === 'enqueue-print') {
+    const job = message.job || {};
+    const station = String(job.station || 'FrontDesk').slice(0, 30);
+    const idempotencyKey = String(job.idempotencyKey || '').slice(0, 200);
+    if (!idempotencyKey) throw new Error('Print idempotencyKey is required');
+    const now = Date.now();
+    const sequenceRow = database.prepare(
+      `SELECT COALESCE(MAX(sequence_no),0)+1 AS next_sequence
+       FROM print_jobs WHERE outlet_id='desktop-pos' AND station=?`,
+    ).get(station);
+    database.prepare(
+      `INSERT INTO print_jobs(
+        outlet_id,job_id,station,idempotency_key,payload_json,state,sequence_no,
+        dispatch_after,attempts,created_at
+      ) VALUES(
+        'desktop-pos',?,?,?,?, 'Queued',?,0,0,?
+      ) ON CONFLICT(outlet_id,idempotency_key) DO NOTHING`,
+    ).run(
+      String(job.jobId || `PRINT-${now}-${idempotencyKey.slice(-8)}`).slice(0, 200),
+      station,
+      idempotencyKey,
+      String(job.payloadJson || '').slice(0, 2 * 1024 * 1024),
+      Number(sequenceRow.next_sequence),
+      now,
+    );
+    return { ok: true };
+  }
+
+  if (message.type === 'get-recoverable-print') {
+    return database.prepare(
+      `SELECT job_id, station, idempotency_key, payload_json, sequence_no, attempts
+       FROM print_jobs
+       WHERE outlet_id='desktop-pos'
+         AND state IN ('Queued','DispatchedUncertain','Failed')
+         AND attempts < 10
+       ORDER BY station ASC, sequence_no ASC
+       LIMIT ?`,
+    ).all(Math.max(1, Math.min(20, Number(message.limit) || 20)));
+  }
+
+  if (message.type === 'mark-print') {
+    const jobId = String(message.jobId || '').slice(0, 200);
+    if (!jobId) throw new Error('Print jobId is required');
+    const allowedStates = new Set(['Queued', 'Dispatched', 'DispatchedUncertain', 'Confirmed', 'Failed']);
+    const state = allowedStates.has(message.state) ? message.state : 'Failed';
+    const now = Date.now();
+    const result = database.prepare(
+      `UPDATE print_jobs
+       SET state=?, attempts=attempts+1,
+           dispatched_at=CASE WHEN ?='Dispatched' THEN ? ELSE dispatched_at END,
+           confirmed_at=CASE WHEN ?='Confirmed' THEN ? ELSE confirmed_at END,
+           last_error=?
+       WHERE outlet_id='desktop-pos' AND idempotency_key=?`,
+    ).run(
+      state,
+      state,
+      now,
+      state,
+      now,
+      message.error ? String(message.error).slice(0, 500) : null,
+      jobId,
+    );
+    return { ok: result.changes > 0 };
   }
 
   if (message.type === 'query') {

@@ -5,12 +5,13 @@ import { isQrReady, type QrReadinessRecord } from '@/lib/qr/readiness';
 export const dynamic = 'force-dynamic';
 
 function outletId(req: NextRequest): string {
-  return String(req.headers.get('x-outlet-id') || process.env.RESTAURANT_ID || 'shifa-hotel').trim();
+  void req;
+  return String(process.env.RESTAURANT_ID || 'shifa-hotel').trim();
 }
 
 export async function POST(req: NextRequest) {
   const secret = process.env.FLOWPOS_HEARTBEAT_SECRET;
-  if (secret && req.headers.get('x-flowpos-heartbeat-secret') !== secret) {
+  if (!secret || req.headers.get('x-flowpos-heartbeat-secret') !== secret) {
     return NextResponse.json({ success: false, error: 'Unauthorized heartbeat' }, { status: 401 });
   }
 
