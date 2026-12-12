@@ -28,6 +28,8 @@ import {
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { calculateBill, paiseToRupees, rupeesToPaise } from '@/lib/financial';
+import { getCartDraftKey } from '@/lib/cartDraft';
+import { saveOfflineOrderAtomically } from '@/lib/electronSqlite';
 import {
   syncStoredPrinterConfig,
   getStoredPrinterConfig,
@@ -731,10 +733,8 @@ export default function POSClient({
   }
   const tableDraftsRef = useRef<Map<string, TableDraft>>(new Map());
 
-  const getDraftKey = useCallback((type: 'Dine-In' | 'Takeaway', tbl: string) => {
-    if (type === 'Takeaway') return 'Takeaway';
-    const clean = String(tbl || '').toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
-    return `T${clean || '1'}`;
+  const getDraftKey = useCallback((type: 'Dine-In' | 'Takeaway', tbl: string, seat?: string) => {
+    return getCartDraftKey(type, tbl, seat);
   }, []);
 
   // Cart state
@@ -1222,7 +1222,7 @@ export default function POSClient({
               tableDraftsRef.current.set(k, v);
             }
           });
-          const initialKey = getDraftKey(orderType, tableNumber);
+          const initialKey = getDraftKey(orderType, tableNumber, customerName);
           const initialDraft = tableDraftsRef.current.get(initialKey);
           if (initialDraft && initialDraft.cart.length > 0) {
             setCart(initialDraft.cart);
@@ -1239,7 +1239,7 @@ export default function POSClient({
 
   // Save isolated draft carts per table/takeaway
   useEffect(() => {
-    const currentKey = getDraftKey(orderType, tableNumber);
+    const currentKey = getDraftKey(orderType, tableNumber, customerName);
     if (cart.length > 0 || customerName || customerPhone) {
       tableDraftsRef.current.set(currentKey, {
         cart,
@@ -1269,7 +1269,7 @@ export default function POSClient({
   // Sync Takeaway table number and preserve isolated carts
   const handleOrderTypeChange = async (type: 'Dine-In' | 'Takeaway') => {
     // 1. Preserve active cart draft before switching
-    const currentKey = getDraftKey(orderType, tableNumber);
+    const currentKey = getDraftKey(orderType, tableNumber, customerName);
     if (cart.length > 0 || customerName || customerPhone) {
       tableDraftsRef.current.set(currentKey, {
         cart,
@@ -1615,7 +1615,7 @@ export default function POSClient({
     setCustomerName('');
     setCustomerPhone('');
     setWaiterName('');
-    const currentKey = getDraftKey(orderType, tableNumber);
+    const currentKey = getDraftKey(orderType, tableNumber, customerName);
     tableDraftsRef.current.delete(currentKey);
     try {
       localStorage.removeItem('hotel_pos_draft_cart');
@@ -1781,7 +1781,7 @@ export default function POSClient({
     }
 
     // 1. Preserve active draft for current table before switching
-    const currentKey = getDraftKey(orderType, tableNumber);
+    const currentKey = getDraftKey(orderType, tableNumber, customerName);
     if (cart.length > 0 || customerName || customerPhone) {
       tableDraftsRef.current.set(currentKey, {
         cart,
@@ -2733,7 +2733,7 @@ export default function POSClient({
 
       // Clear table drafts so old cart items never leak or reappear
       const cleanT = normalizeTableNumber(tableNumber);
-      const currentDraftKey = getDraftKey(orderType, tableNumber);
+      const currentDraftKey = getDraftKey(orderType, tableNumber, customerName);
       tableDraftsRef.current.delete(currentDraftKey);
       tableDraftsRef.current.delete(`T${cleanT}`);
       tableDraftsRef.current.delete(cleanT);
@@ -2873,6 +2873,25 @@ export default function POSClient({
         }
 
         if (!isSavedOnline) {
+          let savedInElectronSqlite = false;
+          if (!settlingOrderId) {
+            const termId = OfflineStorage.getTerminalId();
+            const offlineOrder = {
+              ...orderPayload,
+              id: placedOrder.id,
+              invoiceNo: placedOrder.invoiceNo,
+              idempotencyKey,
+              terminalId: termId,
+              isOffline: true,
+              synced: false,
+            } as OfflineOrder;
+            try {
+              savedInElectronSqlite = await saveOfflineOrderAtomically(offlineOrder);
+            } catch (sqliteError) {
+              console.warn('Electron SQLite local save failed:', sqliteError);
+            }
+          }
+
           if (settlingOrderId) {
             await OfflineStorage.queueOfflineMutation(
               isMarkedPaid ? 'settle_order' : 'update_running',
@@ -2895,7 +2914,7 @@ export default function POSClient({
               },
               idempotencyKey
             );
-          } else {
+          } else if (!savedInElectronSqlite) {
             const termId = OfflineStorage.getTerminalId();
             const offlineOrder = {
               ...orderPayload,
@@ -2909,7 +2928,9 @@ export default function POSClient({
             await OfflineStorage.saveOfflineOrder(offlineOrder as OfflineOrder);
           }
           offlineSyncEngine.broadcastQueueChange();
-          setSuccessToast('⚠️ DB unavailable — Saved locally in IndexedDB & queued for sync');
+          setSuccessToast(savedInElectronSqlite
+            ? '⚠️ DB unavailable — Saved durably in Electron SQLite'
+            : '⚠️ DB unavailable — Saved locally in IndexedDB & queued for sync');
           setTimeout(() => setSuccessToast(''), 5000);
         } else {
           await OfflineStorage.removeOfflineOrder(placedOrder.id);

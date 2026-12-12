@@ -31,6 +31,18 @@ const CHROME_DESKTOP_UA =
 
 const TOP_BAR_HEIGHT = 46;
 
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+}
+
 let mainWindow = null;
 let topBarView = null;
 let posView = null;
