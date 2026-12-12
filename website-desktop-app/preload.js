@@ -7,6 +7,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sqliteRun: (sql, params) => ipcRenderer.invoke('sqlite:run', { sql, params }),
   sqliteTransaction: (operations) => ipcRenderer.invoke('sqlite:transaction', { operations }),
   sqliteBackup: () => ipcRenderer.invoke('sqlite:backup'),
+  printTcpRaw: (host, port, dataBase64) => ipcRenderer.invoke('print:tcp-raw', { host, port, dataBase64 }),
   saveServerUrl: (url) => ipcRenderer.send('save-server-url', url),
   getServerUrl: () => ipcRenderer.invoke('get-server-url'),
   connectToServer: (url) => ipcRenderer.send('connect-to-server', url),

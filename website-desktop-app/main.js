@@ -233,6 +233,41 @@ ipcMain.handle('print-html', async (event, { html, paperWidth, deviceName }) => 
   });
 });
 
+ipcMain.handle('print:tcp-raw', async (event, payload) => {
+ if (!posView || event.sender !== posView.webContents) {
+   return { success: false, message: 'Unauthorized printer IPC sender' };
+ }
+ const host = String(payload?.host || '').trim();
+ const port = Number(payload?.port);
+ const dataBase64 = String(payload?.dataBase64 || '');
+ if (!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) && host !== 'localhost') {
+   return { success: false, message: 'Invalid printer host' };
+ }
+ if (!Number.isInteger(port) || port < 1 || port > 65535) {
+   return { success: false, message: 'Invalid printer port' };
+ }
+ if (!dataBase64) {
+   return { success: false, message: 'Empty print payload' };
+ }
+
+ return new Promise((resolve) => {
+   const socket = net.createConnection({ host, port });
+   let settled = false;
+   const finish = (success, message) => {
+     if (settled) return;
+     settled = true;
+     socket.destroy();
+     resolve({ success, message });
+   };
+   socket.setTimeout(5000);
+   socket.once('connect', () => {
+     socket.end(Buffer.from(dataBase64, 'base64'), () => finish(true, 'TCP printer accepted bytes'));
+   });
+   socket.once('timeout', () => finish(false, 'TCP printer timed out'));
+   socket.once('error', (error) => finish(false, error.message));
+ });
+});
+
 ipcMain.on('print-window-silent', (event) => {
   const targetPrinter = appConfig.printerName || '';
   event.sender.print(

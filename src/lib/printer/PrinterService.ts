@@ -203,7 +203,12 @@ export class PrinterService {
         const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI?.isElectron);
         if (isElectron) {
           const html = ReceiptRenderer.renderKOTHtml(resolvedKot, isDuplicate, config.paperWidth);
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(
+            html,
+            config.paperWidth,
+            targetPrinter,
+            resolvedKot.kitchenStation === 'Tandoor' ? 'Tandoor' : 'NormalKitchen',
+          );
           return { success };
         }
 
@@ -294,7 +299,12 @@ export class PrinterService {
 
         // Universal Driverless Print (only for universal engine)
         const html = ReceiptRenderer.renderKOTHtml(resolvedKot, isDuplicate, config.paperWidth);
-        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+        const success = await UniversalPrinter.printHtml(
+          html,
+          config.paperWidth,
+          targetPrinter,
+          resolvedKot.kitchenStation === 'Tandoor' ? 'Tandoor' : 'NormalKitchen',
+        );
         return { success };
       } catch (err: any) {
         console.warn('Print error:', err.message || err);
@@ -303,7 +313,12 @@ export class PrinterService {
         }
         try {
           const html = ReceiptRenderer.renderKOTHtml(resolvedKot, isDuplicate, config.paperWidth);
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(
+            html,
+            config.paperWidth,
+            targetPrinter,
+            resolvedKot.kitchenStation === 'Tandoor' ? 'Tandoor' : 'NormalKitchen',
+          );
           return { success, message: 'Printed via Universal Print' };
         } catch (fallbackErr: any) {
           return { success: false, message: fallbackErr.message || 'Print failed' };
@@ -394,7 +409,7 @@ export class PrinterService {
               <p style="font-weight: bold; margin: 4px 0;">DISREGARD PREVIOUS KOT</p>
             </div>
           `;
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'NormalKitchen');
           return { success };
         }
 
@@ -432,7 +447,7 @@ export class PrinterService {
             <p style="font-weight: bold; margin: 4px 0;">DISREGARD PREVIOUS KOT</p>
           </div>
         `;
-        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'NormalKitchen');
         return { success };
       } catch (err: any) {
         console.warn('KOT Cancellation print error:', err?.message || err);
@@ -481,7 +496,7 @@ export class PrinterService {
             config,
             isDuplicate
           );
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'FrontDesk');
           return { success };
         }
 
@@ -636,7 +651,7 @@ export class PrinterService {
           config,
           isDuplicate
         );
-        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'FrontDesk');
         return { success };
       } catch (err: any) {
         console.warn('Print error:', err.message || err);
@@ -650,7 +665,7 @@ export class PrinterService {
             config,
             isDuplicate
           );
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'FrontDesk');
           return { success, message: 'Printed via Universal Print' };
         } catch (fallbackErr: any) {
           return { success: false, message: fallbackErr.message || 'Print failed' };
@@ -681,7 +696,7 @@ export class PrinterService {
         const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI?.isElectron);
         if (isElectron) {
           const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'FrontDesk');
           return { success };
         }
 
@@ -700,13 +715,13 @@ export class PrinterService {
         }
 
         const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
-        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'FrontDesk');
         return { success };
       } catch (err: any) {
         console.warn('Direct printer failed, fallback to Universal Print:', err);
         try {
           const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'FrontDesk');
           return { success, message: 'Printed via Universal Print (Fallback)' };
         } catch (fallbackErr: any) {
           return { success: false, message: fallbackErr.message || 'Print failed' };
