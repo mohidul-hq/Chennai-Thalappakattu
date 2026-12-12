@@ -1,4 +1,21 @@
-website-desktop-app/dist/
-website-desktop-app/node_modules/
+website-desktop-app/
 scratch/
+scripts/
+.agents/
+.claude/
+.gemini/
+.github/
+
+# Desktop executables and certs
 *.exe
+*.bat
+*.ps1
+*.sh
+*.cer
+*.part*
+
+# Test media and artifacts
+*.mp4
+*.wav
+*.mp3
+test_*

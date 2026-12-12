@@ -15,8 +15,8 @@ function getOutletMigrationFilePath(baseName: string, outletId: string): string 
       `${baseName}.chennai-thala.json`,
     ];
     for (const cand of candidates) {
-      const p = path.join(process.cwd(), cand);
-      if (fsSync.existsSync(p)) return p;
+      const p = path.join(/*turbopackIgnore: true*/ process.cwd(), cand);
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ p)) return p;
     }
   }
   return path.join(process.cwd(), `${baseName}.json`);
@@ -86,7 +86,7 @@ export async function runAutoMigration(outletId: string = 'shifa-hotel'): Promis
   // 2. Migrate data.json (categories, items, settings)
   try {
     const dataJsonPath = getOutletMigrationFilePath('data', outletId);
-    const rawData = await fs.readFile(dataJsonPath, 'utf-8');
+    const rawData = await fs.readFile(/*turbopackIgnore: true*/ dataJsonPath, 'utf-8');
     const parsedData = JSON.parse(rawData);
 
     if (Array.isArray(parsedData.categories) && parsedData.categories.length > 0) {
@@ -139,7 +139,7 @@ export async function runAutoMigration(outletId: string = 'shifa-hotel'): Promis
   // 3. Migrate active orders from orders.json
   try {
     const ordersJsonPath = getOutletMigrationFilePath('orders', outletId);
-    const rawOrders = await fs.readFile(ordersJsonPath, 'utf-8');
+    const rawOrders = await fs.readFile(/*turbopackIgnore: true*/ ordersJsonPath, 'utf-8');
     const parsedOrders = JSON.parse(rawOrders);
 
     if (Array.isArray(parsedOrders) && parsedOrders.length > 0) {
@@ -158,7 +158,7 @@ export async function runAutoMigration(outletId: string = 'shifa-hotel'): Promis
   // 4. Migrate history orders from orders_history.json
   try {
     const historyJsonPath = getOutletMigrationFilePath('orders_history', outletId);
-    const rawHistory = await fs.readFile(historyJsonPath, 'utf-8');
+    const rawHistory = await fs.readFile(/*turbopackIgnore: true*/ historyJsonPath, 'utf-8');
     const parsedHistory = JSON.parse(rawHistory);
 
     if (Array.isArray(parsedHistory) && parsedHistory.length > 0) {
@@ -177,7 +177,7 @@ export async function runAutoMigration(outletId: string = 'shifa-hotel'): Promis
   // 5. Migrate daily reports from daily_reports.json
   try {
     const reportsJsonPath = getOutletMigrationFilePath('daily_reports', outletId);
-    const rawReports = await fs.readFile(reportsJsonPath, 'utf-8');
+    const rawReports = await fs.readFile(/*turbopackIgnore: true*/ reportsJsonPath, 'utf-8');
     const parsedReports = JSON.parse(rawReports);
 
     if (Array.isArray(parsedReports.reports) && parsedReports.reports.length > 0) {

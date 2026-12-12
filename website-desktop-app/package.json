@@ -33,6 +33,8 @@
     },
     "files": [
       "main.js",
+      "sqlite-manager.js",
+      "sqlite-worker.js",
       "preload.js",
       "shell-preload.js",
       "topbar.html",

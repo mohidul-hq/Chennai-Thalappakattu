@@ -6,6 +6,7 @@ import QRCode from 'qrcode';
 import { getSettings } from '@/app/actions';
 import { verifySessionToken } from '@/lib/session';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { createTableQrToken } from '@/lib/qr/tableToken';
 
 // Geometric bold vector glyphs for digits 0-9 and T, -
 const DIGIT_PATHS: Record<string, string> = {
@@ -115,7 +116,8 @@ export async function GET(req: NextRequest) {
     const host = req.headers.get('host') || 'localhost:3000';
     const protocol = req.headers.get('x-forwarded-proto') || (host.includes('localhost') ? 'http' : 'https');
     const origin = `${protocol}://${host}`;
-    const targetUrl = `${origin}/menu?table=${tableNum}`;
+    const qrToken = createTableQrToken(tableNum);
+    const targetUrl = `${origin}/menu?table=${tableNum}&qr=${qrToken}`;
 
     // Check template image path
     const primaryPath = path.join(process.cwd(), 'public', 'downloads', 'table-qr-template.png');

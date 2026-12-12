@@ -1,26 +1,37 @@
-import { getMongoDb } from './mongodb';
+import { getMongoDb, getMongoDbStrict } from './mongodb';
 import { ensureMongoIndexes } from './indexes';
 import { runAutoMigration } from './migration';
 import { executeDataRetentionPolicy } from './retentionManager';
 import type { DailyReportSummary, DailyReportsStore } from '@/lib/reports';
 import { getBusinessDateKey } from '@/lib/reports';
 
-let migrationChecked = false;
+const setupPromises = new Map<string, Promise<void>>();
+
+async function scheduleSetupOnce(db: Awaited<ReturnType<typeof getMongoDbStrict>>, outletId: string) {
+  let setupPromise = setupPromises.get(outletId);
+  if (!setupPromise) {
+    setupPromise = Promise.all([
+      ensureMongoIndexes(db),
+      runAutoMigration(outletId),
+    ]).then(() => undefined).catch((error) => {
+      setupPromises.delete(outletId);
+      throw error;
+    });
+    setupPromises.set(outletId, setupPromise);
+  }
+  await setupPromise;
+}
 
 async function ensureReady(outletId: string) {
   const db = await getMongoDb();
   if (!db) return null;
+  await scheduleSetupOnce(db, outletId);
+  return db;
+}
 
-  if (!migrationChecked) {
-    migrationChecked = true;
-    try {
-      await ensureMongoIndexes(db);
-      await runAutoMigration(outletId);
-    } catch (err) {
-      console.warn('[Repository] Setup check warning:', (err as Error)?.message);
-    }
-  }
-
+async function ensureReadyStrict(outletId: string) {
+  const db = await getMongoDbStrict();
+  await scheduleSetupOnce(db, outletId);
   return db;
 }
 
@@ -206,13 +217,48 @@ export async function getMongoActiveOrders(
         outletId,
         $or: [
           { businessDateKey: targetDate },
-          { createdAt: { $gte: Date.now() - 36 * 60 * 60 * 1000 } },
-          { isSettled: false, status: { $nin: ['Cancelled', 'cancelled', 'Completed', 'completed'] } },
+          {
+            isSettled: false,
+            status: { $nin: ['Cancelled', 'cancelled', 'Completed', 'completed'] },
+            createdAt: { $gte: Date.now() - 16 * 60 * 60 * 1000 },
+          },
         ],
       };
     }
 
-    const docs = await db.collection('orders_active').find(query).sort({ createdAt: -1 }).toArray();
+    const docs = await db.collection('orders_active')
+      .find(query, {
+        projection: {
+          items: 1,
+          kotBatches: 1,
+          pendingKotBatch: 1,
+          id: 1,
+          tableNumber: 1,
+          customerName: 1,
+          waiterName: 1,
+          status: 1,
+          isSettled: 1,
+          paymentMode: 1,
+          splitPayment: 1,
+          totalAmount: 1,
+          subtotal: 1,
+          discountAmount: 1,
+          taxAmount: 1,
+          packingCharge: 1,
+          roundOff: 1,
+          createdAt: 1,
+          updatedAt: 1,
+          settledAt: 1,
+          invoiceNo: 1,
+          businessDateKey: 1,
+          outletId: 1,
+          idempotencyKey: 1,
+          idempotencyKeys: 1,
+        },
+      })
+      .sort({ createdAt: -1 })
+      .limit(500)
+      .toArray();
     const rawOrders = docs.map(d => {
       const { _id, ...rest } = d;
       return rest;
@@ -229,11 +275,96 @@ export async function getMongoActiveOrders(
       const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
       if (orderDate === targetDate) return true;
       const s = String(o.status || '').toLowerCase().trim();
-      return !o.isSettled && s !== 'cancelled' && s !== 'completed';
+      const isUnsettledTable = !o.isSettled && s !== 'cancelled' && s !== 'completed';
+      const isRecent = Number(o.createdAt || 0) >= Date.now() - 16 * 60 * 60 * 1000;
+      return isUnsettledTable && isRecent;
     });
   } catch (err) {
     console.error('[Repository] getMongoActiveOrders error:', err);
     return null;
+  }
+}
+
+/**
+ * High-performance indexed orders query by date range directly in MongoDB.
+ * Avoids loading the full database into memory and uses compound B-tree indexes.
+ */
+export async function getMongoOrdersByDateFilter(
+  outletId: string,
+  filter: {
+    dateRange: 'today' | 'yesterday' | '7days' | '30days' | 'all' | 'custom';
+    startDate?: string;
+    endDate?: string;
+    limit?: number;
+  }
+): Promise<any[]> {
+  const db = await ensureReady(outletId);
+  if (!db) return [];
+
+  try {
+    const limit = filter.limit || 1000;
+    const todayKey = getBusinessDateKey();
+    const yesterdayDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const yKey = getBusinessDateKey(yesterdayDate.getTime());
+    if (filter.dateRange === 'today') {
+      const docs = await db.collection('orders_active').find({
+        outletId,
+        $or: [
+          { businessDateKey: todayKey },
+          {
+            isSettled: false,
+            status: { $nin: ['Cancelled', 'cancelled', 'Completed', 'completed'] },
+            createdAt: { $gte: Date.now() - 16 * 60 * 60 * 1000 },
+          },
+        ],
+      }).sort({ createdAt: -1 }).toArray();
+
+      return docs.map(d => {
+        const { _id, ...rest } = d;
+        return rest;
+      }).filter((o: any) => {
+        const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+        if (orderDate === todayKey) return true;
+        const s = String(o.status || '').toLowerCase().trim();
+        const isUnsettledTable = !o.isSettled && s !== 'cancelled' && s !== 'completed';
+        const isRecent = Number(o.createdAt || 0) >= Date.now() - 16 * 60 * 60 * 1000;
+        return isUnsettledTable && isRecent;
+      });
+    }
+
+    let historyQuery: any = { outletId };
+    if (filter.dateRange === 'yesterday') {
+      historyQuery = { outletId, businessDateKey: yKey };
+    } else if (filter.dateRange === '7days') {
+      historyQuery = { outletId, createdAt: { $gte: Date.now() - 7 * 24 * 60 * 60 * 1000 } };
+    } else if (filter.dateRange === '30days') {
+      historyQuery = { outletId, createdAt: { $gte: Date.now() - 30 * 24 * 60 * 60 * 1000 } };
+    } else if (filter.dateRange === 'custom' && filter.startDate && filter.endDate) {
+      const startMs = new Date(`${filter.startDate}T00:00:00`).getTime();
+      const endMs = new Date(`${filter.endDate}T23:59:59.999`).getTime();
+      historyQuery = { outletId, createdAt: { $gte: startMs, $lte: endMs } };
+    }
+
+    const archiveProjection = { pendingKotBatch: 0, kotBatches: 0 };
+    const [historyDocs, activeDocs] = await Promise.all([
+      db.collection('orders_history').find(historyQuery, { projection: archiveProjection }).sort({ createdAt: -1 }).limit(limit).toArray(),
+      db.collection('orders_active').find(historyQuery, { projection: archiveProjection }).sort({ createdAt: -1 }).toArray(),
+    ]);
+
+    const map = new Map<string, any>();
+    activeDocs.forEach(d => {
+      const { _id, ...rest } = d;
+      if (rest.id) map.set(rest.id, rest);
+    });
+    historyDocs.forEach(d => {
+      const { _id, ...rest } = d;
+      if (rest.id && !map.has(rest.id)) map.set(rest.id, rest);
+    });
+
+    return Array.from(map.values()).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  } catch (err) {
+    console.error('[Repository] getMongoOrdersByDateFilter error:', err);
+    return [];
   }
 }
 
@@ -243,19 +374,16 @@ export async function saveMongoActiveOrders(
   changedOrders?: any[]
 ): Promise<boolean> {
   if (!Array.isArray(orders)) {
-    console.warn('[Repository] saveMongoActiveOrders rejected: non-array orders supplied');
-    return false;
+    throw new Error('[Repository] saveMongoActiveOrders rejected: non-array orders supplied');
   }
 
-  const db = await ensureReady(outletId);
-  if (!db) return false;
+  const db = await ensureReadyStrict(outletId);
 
   try {
     // High-performance selective write: if specific changed orders are specified,
     // only upsert those documents to minimize network bandwidth and database write latency.
-    const targetOrders = (Array.isArray(changedOrders) && changedOrders.length > 0)
-      ? changedOrders
-      : orders;
+    const isSelective = Array.isArray(changedOrders) && changedOrders.length > 0;
+    const targetOrders = isSelective ? changedOrders : orders;
 
     if (targetOrders.length > 0) {
       const ops = targetOrders
@@ -275,18 +403,27 @@ export async function saveMongoActiveOrders(
         await db.collection('orders_active').bulkWrite(ops, { ordered: false });
       }
     }
+
+    // Full active list sync: delete any active orders not present in current active list
+    if (!isSelective) {
+      const activeIds = orders.map((o) => o?.id).filter(Boolean);
+      await db.collection('orders_active').deleteMany({
+        outletId,
+        id: { $nin: activeIds },
+      });
+    }
+
     return true;
-  } catch (err) {
+  } catch (err: any) {
     console.error('[Repository] saveMongoActiveOrders error:', err);
-    return false;
+    throw new Error(`[MongoDB] Failed to save active orders: ${err?.message || 'Database write failed'}`);
   }
 }
 
 export async function appendMongoOrdersHistory(outletId: string, ordersToArchive: any[]): Promise<boolean> {
   if (!ordersToArchive || ordersToArchive.length === 0) return true;
 
-  const db = await ensureReady(outletId);
-  if (!db) return false;
+  const db = await ensureReadyStrict(outletId);
 
   try {
     const operations = ordersToArchive.filter(o => o?.id).map(o => ({
@@ -308,9 +445,9 @@ export async function appendMongoOrdersHistory(outletId: string, ordersToArchive
       await db.collection('orders_history').bulkWrite(operations, { ordered: false });
     }
     return true;
-  } catch (err) {
+  } catch (err: any) {
     console.error('[Repository] appendMongoOrdersHistory error:', err);
-    return false;
+    throw new Error(`[MongoDB] Failed to archive orders history: ${err?.message || 'Database write failed'}`);
   }
 }
 
@@ -345,15 +482,30 @@ export async function getMongoDailyReportsStore(outletId: string): Promise<Daily
   if (!db) return null;
 
   try {
-    const reports = await db
-      .collection('daily_sales_reports')
-      .find({ outletId })
-      .sort({ dateKey: -1 })
-      .limit(365) // 1 full year of daily Z-reports instantly accessible
-      .toArray();
+    // Fast indexed exact-match lookup first; only fall back to case-insensitive regex if empty
+    let [reports, metaDoc] = await Promise.all([
+      db
+        .collection('daily_sales_reports')
+        .find({ outletId })
+        .sort({ dateKey: -1 })
+        .limit(365) // 1 full year of daily Z-reports instantly accessible
+        .toArray(),
+      db.collection('counters').findOne({ outletId, name: 'daily_reports_meta' }),
+    ]);
 
-    const lastReport = reports[0];
-    const lastResetBusinessDate = lastReport?.dateKey || getBusinessDateKey();
+    if (reports.length === 0 && !metaDoc) {
+      const outletRegex = { $regex: new RegExp(`^${outletId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'i') };
+      [reports, metaDoc] = await Promise.all([
+        db
+          .collection('daily_sales_reports')
+          .find({ outletId: outletRegex })
+          .sort({ dateKey: -1 })
+          .limit(365)
+          .toArray(),
+        db.collection('counters').findOne({ outletId: outletRegex, name: 'daily_reports_meta' }),
+      ]);
+    }
+    const lastResetBusinessDate = metaDoc?.lastResetBusinessDate || getBusinessDateKey();
 
     const cleanReports: DailyReportSummary[] = reports.map(r => ({
       dateKey: r.dateKey,
@@ -385,30 +537,48 @@ export async function getMongoDailyReportsStore(outletId: string): Promise<Daily
 }
 
 export async function saveMongoDailyReportsStore(outletId: string, store: DailyReportsStore): Promise<boolean> {
-  const db = await ensureReady(outletId);
-  if (!db) return false;
+  const db = await ensureReadyStrict(outletId);
 
   try {
+    // Persist lastResetBusinessDate so server restarts and lambdas retain accurate shift state
+    if (store.lastResetBusinessDate) {
+      await db.collection('counters').updateOne(
+        { outletId, name: 'daily_reports_meta' },
+        { $set: { lastResetBusinessDate: store.lastResetBusinessDate, updatedAt: new Date() } },
+        { upsert: true }
+      );
+    }
+
     if (Array.isArray(store.reports) && store.reports.length > 0) {
-      const ops = store.reports.map(r => ({
-        updateOne: {
-          filter: { outletId, dateKey: r.dateKey },
-          update: {
-            $set: {
-              ...r,
-              outletId,
-              updatedAt: Date.now(),
+      // Safeguard: Never allow an empty 0-order report to overwrite an existing day with valid sales in MongoDB
+      const ops = store.reports.map(r => {
+        const isEmptyReport = (Number(r.totalOrders) || 0) === 0 && (Number(r.totalRevenue) || 0) === 0;
+        return {
+          updateOne: {
+            filter: isEmptyReport
+              ? {
+                  outletId,
+                  dateKey: r.dateKey,
+                  $or: [{ totalOrders: 0 }, { totalOrders: { $exists: false } }],
+                }
+              : { outletId, dateKey: r.dateKey },
+            update: {
+              $set: {
+                ...r,
+                outletId,
+                updatedAt: Date.now(),
+              },
             },
+            upsert: !isEmptyReport,
           },
-          upsert: true,
-        },
-      }));
+        };
+      });
       await db.collection('daily_sales_reports').bulkWrite(ops, { ordered: false });
     }
     return true;
-  } catch (err) {
+  } catch (err: any) {
     console.error('[Repository] saveMongoDailyReportsStore error:', err);
-    return false;
+    throw new Error(`[MongoDB] Failed to save daily reports: ${err?.message || 'Database write failed'}`);
   }
 }
 

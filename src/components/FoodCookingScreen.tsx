@@ -245,9 +245,8 @@ export default function FoodCookingScreen({
 
             {/* Heading */}
             <div className="mt-4 space-y-1">
-              <h2 className="text-xl font-black tracking-tight text-foreground flex items-center justify-center gap-1.5">
-                <span>Your Food is Being Prepared!</span>
-                <span className="inline-block animate-bounce">👨‍🍳</span>
+              <h2 className="text-lg font-bold tracking-tight text-foreground flex items-center justify-center gap-1.5">
+                <span>Your Food is Being Prepared</span>
               </h2>
               <p className="text-xs text-muted-foreground max-w-xs mx-auto leading-relaxed">
                 Our chefs are freshly cooking and packing your meal right now. Hot &amp; delicious food will be served {displayTable.startsWith('Table') ? `at ${displayTable}` : 'to your table'} shortly!
@@ -444,7 +443,7 @@ export default function FoodCookingScreen({
               if (onOpenCart) onOpenCart();
               else if (onExploreMore) onExploreMore();
             }}
-            className="px-4 py-2 bg-gradient-to-r from-[#FF5722] to-[#E63946] hover:from-[#f4511e] hover:to-[#d63031] text-white rounded-xl text-xs font-bold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 shrink-0 tap-target-44"
+            className="px-3.5 py-2 bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 text-white dark:text-slate-900 rounded-lg text-xs font-semibold shadow-xs transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 shrink-0 tap-target-44"
           >
             <span>Review &amp; Order</span>
             <ArrowRight className="w-3.5 h-3.5" />
@@ -460,10 +459,10 @@ export default function FoodCookingScreen({
 
         <button
           onClick={onExploreMore || onClose}
-          className={`px-4 py-2.5 rounded-xl text-white font-bold text-xs flex items-center gap-1.5 transition-all shadow-md cursor-pointer active:scale-95 shrink-0 tap-target-44 ${
+          className={`px-3.5 py-2 rounded-lg text-white font-semibold text-xs flex items-center gap-1.5 transition-all shadow-xs cursor-pointer active:scale-95 shrink-0 tap-target-44 ${
             isCancelled
-              ? 'bg-rose-600 hover:bg-rose-700 shadow-rose-600/20'
-              : 'bg-gradient-to-r from-[#FF5722] to-[#E63946] hover:from-[#f4511e] hover:to-[#d63031] shadow-orange-500/25'
+              ? 'bg-rose-600 hover:bg-rose-700'
+              : 'bg-slate-900 hover:bg-slate-800 dark:bg-white dark:hover:bg-slate-100 dark:text-slate-900'
           }`}
         >
           <span>{isCancelled ? 'Start a New Order' : 'Explore More Dishes'}</span>

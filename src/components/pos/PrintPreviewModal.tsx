@@ -6,6 +6,7 @@ import { POSOrder, KOTBatch, PrinterConfig, PaperWidth, PrintEngine } from '@/li
 import { getStoredPrinterConfig, saveStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { ReceiptRenderer } from '@/lib/printer/ReceiptRenderer';
+import { calculateBillAmounts, resolveBillDocumentTitle } from '@/lib/printer/TextFormatter';
 import { WebBluetoothDriver } from '@/lib/printer/WebBluetoothDriver';
 
 interface PrintPreviewModalProps {
@@ -417,7 +418,14 @@ export default function PrintPreviewModal({
             }`}
           >
             <Receipt className="w-3.5 h-3.5" />
-            Customer Bill / Tax Invoice
+            {order
+              ? (resolveBillDocumentTitle({
+                  gstin: restaurantDetails?.gstin !== undefined ? String(restaurantDetails.gstin).trim() : String(config?.gstin || '').trim(),
+                  taxAmount: calculateBillAmounts(order, (order.items || []).filter((i: any) => !i?.isVoided)).taxAmount,
+                }) === 'TAX INVOICE'
+                  ? 'Tax Invoice'
+                  : 'Customer Bill')
+              : 'Customer Bill'}
           </button>
           <button
             onClick={() => setActiveTab('kot')}

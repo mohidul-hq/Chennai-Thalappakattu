@@ -42,6 +42,14 @@ export interface PrinterConfig {
   fssai?: string;
   headerMessage?: string;
   footerMessage?: string;
+  openingOfferEnabled?: boolean;
+}
+
+export interface ComboSubItem {
+  name: string;
+  quantity: number;
+  portion?: string;
+  dietary?: 'Veg' | 'Non-Veg' | string;
 }
 
 export interface KOTItem {
@@ -54,6 +62,8 @@ export interface KOTItem {
   isVoided?: boolean;
   voidReason?: string;
   isPromoFree?: boolean;
+  isCombo?: boolean;
+  comboItems?: ComboSubItem[];
 }
 
 export interface KOTBatch {
@@ -61,9 +71,12 @@ export interface KOTBatch {
   batchNumber: number;
   timestamp: number;
   orderId: string;
+  invoiceNo?: string;
   tableNumber: string;
   tokenNumber?: string | number;
   customerName?: string;
+  customerPhone?: string;
+  notes?: string;
   waiterName?: string;
   type: 'NEW' | 'RUNNING' | 'CANCEL';
   items: KOTItem[];
@@ -75,6 +88,7 @@ export interface KOTBatch {
 }
 
 export interface POSOrderItem {
+  cartItemId?: string;
   id: number | string;
   name: string;
   price: number;
@@ -90,6 +104,10 @@ export interface POSOrderItem {
   voidReason?: string;
   voidedAt?: number;
   isPromoFree?: boolean;
+  isCombo?: boolean;
+  originalPrice?: number;
+  savingsAmount?: number;
+  comboItems?: ComboSubItem[];
 }
 
 export interface POSOrder {
@@ -161,6 +179,7 @@ export interface POSOrder {
 
 export interface DailySalesReport {
   date: string;
+  dateKey?: string;
   totalOrders: number;
   dineInOrders: number;
   takeawayOrders: number;
@@ -171,4 +190,13 @@ export interface DailySalesReport {
   totalDiscount: number;
   totalTax: number;
   topSellingItems: { name: string; quantity: number; amount: number }[];
+  cashDrawer?: {
+    openingFloat: number;
+    cashSales: number;
+    cashExpenses: number;
+    expectedCash: number;
+    actualCash: number;
+    variance: number;
+    notes?: string;
+  };
 }

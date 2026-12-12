@@ -26,8 +26,8 @@ export default async function POSPage() {
         categories={categories || []}
         initialItems={items || []}
         settings={settings || {}}
-        nextInvoiceNo={nextInvoiceNo || 'INV-001'}
-        initialTakeawayToken={nextTakeawayToken || '1'}
+        nextInvoiceNo={nextInvoiceNo || ''}
+        initialTakeawayToken={nextTakeawayToken || '001'}
       />
     </Suspense>
   );

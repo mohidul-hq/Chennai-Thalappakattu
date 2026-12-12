@@ -22,6 +22,10 @@ import {
 import type { PaymentMethod, KOTBatch } from '@/lib/printer/types';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { calculateOpeningOffer } from '@/lib/promotion';
+import { calculateBill, paiseToRupees, rupeesToPaise, validatePaymentSplit } from '@/lib/financial';
+import { detectPaymentConflict } from '@/lib/offline/syncPolicy';
+import { verifyTableQrToken } from '@/lib/qr/tableToken';
+import { isQrReady, type QrReadinessRecord } from '@/lib/qr/readiness';
 
 import { isMongoConfigured, getDatabaseStorageMetrics, getMongoDb } from '@/lib/db/mongodb';
 import { createSessionToken, verifySessionToken } from '@/lib/session';
@@ -39,6 +43,7 @@ import {
   getMongoDailyReportsStore,
   saveMongoDailyReportsStore,
   runMongoRetentionCheck,
+  getMongoOrdersByDateFilter,
 } from '@/lib/db/repository';
 
 export type { DailyReportSummary, DailyReportsStore };
@@ -118,7 +123,7 @@ function getOutletScopedFilePath(baseName: string): string {
     ];
     for (const cand of candidates) {
       const eff = getEffectiveFilePath(cand, false);
-      if (fsSync.existsSync(eff) || fsSync.existsSync(cand)) {
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ eff) || fsSync.existsSync(/*turbopackIgnore: true*/ cand)) {
         return cand;
       }
     }
@@ -148,12 +153,12 @@ const getDailyReportsPath = () => getOutletScopedFilePath('daily_reports');
 // We create the instance outside the function so it can be reused across invocations
 const redis = process.env.REDIS_URL
   ? new Redis(process.env.REDIS_URL, {
-      connectTimeout: 3000,
-      commandTimeout: 3000,
-      maxRetriesPerRequest: 2,
-      enableReadyCheck: false,
-      lazyConnect: false,
-    })
+    connectTimeout: 3000,
+    commandTimeout: 3000,
+    maxRetriesPerRequest: 2,
+    enableReadyCheck: false,
+    lazyConnect: false,
+  })
   : null;
 
 const lockStorage = new AsyncLocalStorage<Set<string>>();
@@ -184,7 +189,7 @@ class AsyncMutex {
 
     try {
       await wait;
-      
+
       let timer: NodeJS.Timeout | null = null;
       const timeoutPromise = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
@@ -195,14 +200,14 @@ class AsyncMutex {
       const executeWithDistributedLock = async (): Promise<T> => {
         let redisLockId: string | null = null;
         const redisLockKey = `mutex_lock:${this.name}`;
-        
+
         // If Redis is active, acquire distributed lock to coordinate across multi-node server instances
         if (redis) {
           const lockVal = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}`;
           const acquireStart = Date.now();
           const lockTtlMs = Math.max(5000, timeoutMs);
           let acquiredLock = false;
-          
+
           while (Date.now() - acquireStart < timeoutMs) {
             try {
               // SET resource lock_val NX PX ttl
@@ -273,7 +278,7 @@ async function atomicWriteFile(filePath: string, data: string | Buffer): Promise
   if (!fsSync.existsSync(dir)) {
     try {
       await fs.mkdir(dir, { recursive: true });
-    } catch {}
+    } catch { }
   }
 
   const tempFile = path.join(dir, `.${path.basename(target)}.tmp-${Date.now()}-${crypto.randomBytes(4).toString('hex')}`);
@@ -321,15 +326,21 @@ async function writeOutletFiles(baseName: string, dataStr: string): Promise<void
   const primaryPath = getOutletScopedFilePath(baseName);
   await atomicWriteFile(primaryPath, dataStr);
 
-  // If Chennai Thalappakattu outlet, sync both naming variants
+  // If Chennai Thalappakattu outlet, sync both naming variants in background without blocking mutex sequentially
   if (isChennaiThalaOutlet()) {
     const p1 = path.join(process.cwd(), `${baseName}.Chennai-Thalappakattu.json`);
     const p2 = path.join(process.cwd(), `${baseName}.chennai-thala.json`);
+    const extraSyncs: Promise<void>[] = [];
     if (primaryPath !== p1) {
-      await atomicWriteFile(p1, dataStr);
+      extraSyncs.push(atomicWriteFile(p1, dataStr));
     }
     if (primaryPath !== p2) {
-      await atomicWriteFile(p2, dataStr);
+      extraSyncs.push(atomicWriteFile(p2, dataStr));
+    }
+    if (extraSyncs.length > 0) {
+      Promise.all(extraSyncs).catch((err) => {
+        console.warn('[writeOutletFiles] Alias sync warning:', err?.message || err);
+      });
     }
   }
 }
@@ -382,14 +393,18 @@ interface MongoDbCacheItem {
 const mongoDbCache = new Map<string, MongoDbCacheItem>();
 const mongoDbInFlight = new Map<string, Promise<any>>();
 const MONGO_CACHE_TTL_MS = 60 * 1000; // 60s in-memory TTL
+const popularItemsCache = new Map<string, { data: any[]; cachedAt: number }>();
+const POPULAR_ITEMS_CACHE_TTL_MS = 60 * 1000; // 60s cache for QR menu popular dishes
 
 async function invalidateCatalogCache(outletId?: string): Promise<void> {
   if (outletId) {
     mongoDbCache.delete(outletId);
     mongoDbInFlight.delete(outletId);
+    popularItemsCache.delete(outletId);
   } else {
     mongoDbCache.clear();
     mongoDbInFlight.clear();
+    popularItemsCache.clear();
   }
 }
 
@@ -448,25 +463,25 @@ async function getDbCore(outletId: string): Promise<any> {
   if (!redis) {
     try {
       const dbPath = getEffectiveFilePath(getDbPath());
-      if (fsSync.existsSync(dbPath)) {
-        const stats = await fs.stat(dbPath);
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ dbPath)) {
+        const stats = await fs.stat(/*turbopackIgnore: true*/ dbPath);
         if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
           return dbMemoryCache.data;
         }
-        const localData = await fs.readFile(dbPath, 'utf-8');
+        const localData = await fs.readFile(/*turbopackIgnore: true*/ dbPath, 'utf-8');
         const parsed = JSON.parse(localData);
         dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
         return parsed;
       }
 
       // Fallback: base data.json
-      const fallbackPath = getEffectiveFilePath(path.join(process.cwd(), 'data.json'));
-      if (fsSync.existsSync(fallbackPath)) {
-        const stats = await fs.stat(fallbackPath);
+      const fallbackPath = getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'data.json'));
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ fallbackPath)) {
+        const stats = await fs.stat(/*turbopackIgnore: true*/ fallbackPath);
         if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
           return dbMemoryCache.data;
         }
-        const localData = await fs.readFile(fallbackPath, 'utf-8');
+        const localData = await fs.readFile(/*turbopackIgnore: true*/ fallbackPath, 'utf-8');
         const parsed = JSON.parse(localData);
         dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
         return parsed;
@@ -506,23 +521,23 @@ async function getDbCore(outletId: string): Promise<any> {
       if (parsed.settings?.restaurantName === 'Shifa Hotel' || parsed.settings?.restaurantName === 'SHIFA HOTEL') {
         try {
           const dbPath = getEffectiveFilePath(getDbPath());
-          const localData = fsSync.existsSync(dbPath)
-            ? await fs.readFile(dbPath, 'utf-8')
-            : await fs.readFile(getEffectiveFilePath(path.join(process.cwd(), 'data.json')), 'utf-8');
+          const localData = fsSync.existsSync(/*turbopackIgnore: true*/ dbPath)
+            ? await fs.readFile(/*turbopackIgnore: true*/ dbPath, 'utf-8')
+            : await fs.readFile(/*turbopackIgnore: true*/ getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'data.json')), 'utf-8');
           const localParsed = JSON.parse(localData);
           parsed.settings.restaurantName = localParsed.settings?.restaurantName || 'Hotel Name';
           await redis.set(dbKey(), JSON.stringify(parsed));
-        } catch {}
+        } catch { }
       }
       return parsed;
     }
-    
+
     // If Redis has no data for this restaurant yet (first run), seed from file
     try {
       const dbPath = getEffectiveFilePath(getDbPath());
-      const localData = fsSync.existsSync(dbPath)
-        ? await fs.readFile(dbPath, 'utf-8')
-        : await fs.readFile(getEffectiveFilePath(path.join(process.cwd(), 'data.json')), 'utf-8');
+      const localData = fsSync.existsSync(/*turbopackIgnore: true*/ dbPath)
+        ? await fs.readFile(/*turbopackIgnore: true*/ dbPath, 'utf-8')
+        : await fs.readFile(/*turbopackIgnore: true*/ getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'data.json')), 'utf-8');
       const parsedData = JSON.parse(localData);
       await redis.set(dbKey(), JSON.stringify(parsedData));
       return parsedData;
@@ -542,9 +557,9 @@ async function getDbCore(outletId: string): Promise<any> {
     console.error("Redis Error in getDb, falling back to local file:", error);
     try {
       const dbPath = getEffectiveFilePath(getDbPath());
-      const localData = fsSync.existsSync(dbPath)
-        ? await fs.readFile(dbPath, 'utf-8')
-        : await fs.readFile(getEffectiveFilePath(path.join(process.cwd(), 'data.json')), 'utf-8');
+      const localData = fsSync.existsSync(/*turbopackIgnore: true*/ dbPath)
+        ? await fs.readFile(/*turbopackIgnore: true*/ dbPath, 'utf-8')
+        : await fs.readFile(/*turbopackIgnore: true*/ getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'data.json')), 'utf-8');
       return JSON.parse(localData);
     } catch {
       if (dbMemoryCache) return dbMemoryCache.data;
@@ -562,15 +577,23 @@ async function getDbCore(outletId: string): Promise<any> {
   }
 }
 
-async function saveDb(data: any): Promise<void> {
+async function saveDb(data: any, changedSlice?: 'categories' | 'items' | 'settings'): Promise<void> {
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
     try {
-      await Promise.all([
-        data.categories ? saveMongoCategories(outletId, data.categories) : Promise.resolve(true),
-        data.items ? saveMongoItems(outletId, data.items) : Promise.resolve(true),
-        data.settings ? saveMongoSettings(outletId, data.settings) : Promise.resolve(true),
-      ]);
+      if (changedSlice === 'settings') {
+        if (data.settings) await saveMongoSettings(outletId, data.settings);
+      } else if (changedSlice === 'items') {
+        if (data.items) await saveMongoItems(outletId, data.items);
+      } else if (changedSlice === 'categories') {
+        if (data.categories) await saveMongoCategories(outletId, data.categories);
+      } else {
+        await Promise.all([
+          data.categories ? saveMongoCategories(outletId, data.categories) : Promise.resolve(true),
+          data.items ? saveMongoItems(outletId, data.items) : Promise.resolve(true),
+          data.settings ? saveMongoSettings(outletId, data.settings) : Promise.resolve(true),
+        ]);
+      }
     } catch (mongoErr) {
       console.warn('[MongoDB] saveDb error:', (mongoErr as Error)?.message);
     }
@@ -627,13 +650,20 @@ export async function getItems() {
 }
 
 export async function getPopularItems(limit = 10): Promise<any[]> {
+  const outletId = getActiveOutletId();
+  const safeLimit = Math.min(10, Math.max(1, limit));
+  const cached = popularItemsCache.get(outletId);
+  if (cached && Date.now() - cached.cachedAt < POPULAR_ITEMS_CACHE_TTL_MS) {
+    return cached.data.slice(0, safeLimit);
+  }
+
   const db = await getDb();
   const items = Array.isArray(db?.items) ? db.items.filter((i: any) => i.status === 'Available') : [];
 
-  // Tally sales from recent orders (if available)
+  // Tally sales from recent orders without forcing shift-check overhead on customer menu renders
   const counts: { [name: string]: number } = {};
   try {
-    const orders = await getOrdersInternal();
+    const orders = await getOrdersInternal(true, true);
     if (Array.isArray(orders)) {
       orders.forEach((o: any) => {
         if (o && o.status !== 'Cancelled' && Array.isArray(o.items)) {
@@ -664,7 +694,9 @@ export async function getPopularItems(limit = 10): Promise<any[]> {
   });
 
   scored.sort((a: any, b: any) => b.score - a.score);
-  return scored.slice(0, Math.min(10, Math.max(1, limit))).map((s: any) => s.item);
+  const topItems = scored.slice(0, 10).map((s: any) => s.item);
+  popularItemsCache.set(outletId, { data: topItems, cachedAt: Date.now() });
+  return topItems.slice(0, safeLimit);
 }
 
 export async function getSettings() {
@@ -760,7 +792,7 @@ async function flushVisitorCount(): Promise<void> {
       const db = await getDb();
       if (!db.settings) db.settings = {};
       db.settings.visitors = (db.settings.visitors || 0) + countToAdd;
-      await saveDb(db);
+      await saveDb(db, 'settings');
     });
   } catch (err) {
     console.error('Error flushing visitor count:', err);
@@ -790,12 +822,12 @@ export async function trackVisitor() {
     if (!visitorFlushTimer) {
       visitorFlushTimer = setTimeout(() => {
         visitorFlushTimer = null;
-        flushVisitorCount().catch(() => {});
+        flushVisitorCount().catch(() => { });
       }, 10000);
     } else if (pendingVisitorCount >= 20) {
       clearTimeout(visitorFlushTimer);
       visitorFlushTimer = null;
-      flushVisitorCount().catch(() => {});
+      flushVisitorCount().catch(() => { });
     }
   } catch (err) {
     // Non-critical telemetry never throws to caller
@@ -814,7 +846,7 @@ export async function addCategory(name: string) {
     const newId = numericIds.length > 0 ? Math.max(...numericIds) + 1 : 1;
     const newCat = { id: newId, name: String(name || '').trim(), status: 'Active' };
     db.categories.push(newCat);
-    await saveDb(db);
+    await saveDb(db, 'categories');
   });
   revalidatePath('/');
   revalidatePath('/menu');
@@ -834,7 +866,7 @@ export async function deleteCategory(id: number | string) {
         const isMatch = (hasValidNum && Number(c.id) === numId) || String(c.id) === String(id);
         return !isMatch;
       });
-      await saveDb(db);
+      await saveDb(db, 'categories');
     }
   });
   revalidatePath('/');
@@ -855,7 +887,7 @@ export async function updateCategory(id: number | string, data: any) {
         const isMatch = (hasValidNum && Number(c.id) === numId) || String(c.id) === String(id);
         return isMatch ? { ...c, ...data, id: c.id } : c;
       });
-      await saveDb(db);
+      await saveDb(db, 'categories');
     }
   });
   revalidatePath('/');
@@ -871,20 +903,20 @@ export async function reorderCategories(orderedIds: number[]) {
     const db = await getDb();
     if (!db.categories) return;
     const sortedCategories = [];
-    
+
     // Sort according to orderedIds
     for (const id of orderedIds) {
       const cat = db.categories.find((c: any) => Number(c.id) === Number(id));
       if (cat) sortedCategories.push(cat);
     }
-    
+
     // Append any categories that weren't in the orderedIds list just in case
     for (const cat of db.categories) {
       if (!orderedIds.includes(Number(cat.id))) sortedCategories.push(cat);
     }
-    
+
     db.categories = sortedCategories;
-    await saveDb(db);
+    await saveDb(db, 'categories');
   });
   revalidatePath('/');
   revalidatePath('/menu');
@@ -932,7 +964,7 @@ export async function addItem(itemData: any) {
     const nextCode = itemData.code?.trim() || generateDishInitialsCode(itemData.name) || String(newId);
     const newItem = { id: newId, ...itemData, code: nextCode };
     db.items.push(newItem);
-    await saveDb(db);
+    await saveDb(db, 'items');
   });
   revalidatePath('/');
   revalidatePath('/menu');
@@ -971,7 +1003,7 @@ export async function updateMenuItem(id: number | string, itemData: any) {
           });
         }
 
-        await saveDb(db);
+        await saveDb(db, 'items');
       }
     });
     revalidatePath('/');
@@ -996,7 +1028,7 @@ export async function deleteItem(id: number | string) {
         const isMatch = (hasValidNum && Number(i.id) === numId) || String(i.id) === String(id);
         return !isMatch;
       });
-      await saveDb(db);
+      await saveDb(db, 'items');
     }
   });
   revalidatePath('/');
@@ -1011,7 +1043,7 @@ export async function updateSettings(settingsData: any) {
   await dbLock.runExclusive(async () => {
     const db = await getDb();
     db.settings = { ...db.settings, ...settingsData };
-    await saveDb(db);
+    await saveDb(db, 'settings');
   });
   revalidatePath('/');
   revalidatePath('/menu');
@@ -1060,11 +1092,11 @@ export async function toggleMaintenanceMode(password: string, status: boolean) {
   const db = await getDb();
   if (!db.settings) db.settings = {};
   db.settings.isMaintenanceMode = status;
-  await saveDb(db);
-  
+  await saveDb(db, 'settings');
+
   revalidatePath('/');
   revalidatePath('/menu');
-  return { success: true };
+  return { success: true, dbPersisted: true };
 }
 
 export async function uploadImage(formData: FormData) {
@@ -1137,7 +1169,7 @@ export async function loginAdmin(user: string, pass: string) {
   const ip = rawIp.trim();
   const cleanUser = String(user || '').trim().toLowerCase();
   const rateLimitKey = `${cleanUser}_${ip}`;
-  
+
   const cleanInputUser = String(user || '').trim().toLowerCase();
   const cleanInputPass = String(pass || '').trim();
 
@@ -1145,8 +1177,12 @@ export async function loginAdmin(user: string, pass: string) {
     return { success: false, error: 'Username and password are required' };
   }
 
-  const envUser = (process.env.ADMIN_USER || 'admin').trim();
-  const envPass = (process.env.ADMIN_PASS || 'password123').trim();
+  const envUser = String(process.env.ADMIN_USER || '').trim();
+  const envPass = String(process.env.ADMIN_PASS || '').trim();
+
+  if (!envUser || !envPass) {
+    return { success: false, error: 'Server authentication is not configured' };
+  }
 
   const userBufA = Buffer.from(cleanInputUser);
   const userBufB = Buffer.from(envUser.toLowerCase());
@@ -1158,11 +1194,15 @@ export async function loginAdmin(user: string, pass: string) {
 
   if (isUserMatch && isPassMatch) {
     if (redis) {
-      await redis.del(loginKey(rateLimitKey));
+      try {
+        await redis.del(loginKey(rateLimitKey));
+      } catch {
+        failedAttempts.delete(rateLimitKey);
+      }
     } else {
       failedAttempts.delete(rateLimitKey);
     }
-    
+
     const sessionToken = await createSessionToken();
     (await cookies()).set('admin_session', sessionToken, {
       httpOnly: true,
@@ -1171,14 +1211,24 @@ export async function loginAdmin(user: string, pass: string) {
       maxAge: 60 * 60 * 8, // 8-hour shift
       path: '/',
     });
-    return { success: true, token: sessionToken };
+    return { success: true, expiresAt: Date.now() + 8 * 60 * 60 * 1000 };
   }
 
   // Rate limiting for invalid attempts
   if (redis) {
-    const attempts = await redis.get(loginKey(rateLimitKey));
-    if (attempts && parseInt(attempts) >= MAX_ATTEMPTS) {
-      return { success: false, error: 'Too many login attempts. Please try again later.' };
+    try {
+      const attempts = await redis.get(loginKey(rateLimitKey));
+      if (attempts && parseInt(attempts) >= MAX_ATTEMPTS) {
+        return { success: false, error: 'Too many login attempts. Please try again later.' };
+      }
+    } catch {
+      const record = failedAttempts.get(rateLimitKey);
+      if (record) {
+        if (Date.now() - record.timestamp < LOCKOUT_MS && record.count >= MAX_ATTEMPTS) {
+          return { success: false, error: 'Too many login attempts. Please try again later.' };
+        }
+        if (Date.now() - record.timestamp >= LOCKOUT_MS) failedAttempts.delete(rateLimitKey);
+      }
     }
   } else {
     const record = failedAttempts.get(rateLimitKey);
@@ -1192,11 +1242,18 @@ export async function loginAdmin(user: string, pass: string) {
       }
     }
   }
-  
+
   if (redis) {
-    const current = await redis.incr(loginKey(rateLimitKey));
-    if (current === 1) {
-      await redis.expire(loginKey(rateLimitKey), 15 * 60);
+    try {
+      const current = await redis.incr(loginKey(rateLimitKey));
+      if (current === 1) {
+        await redis.expire(loginKey(rateLimitKey), 15 * 60);
+      }
+    } catch {
+      const record = failedAttempts.get(rateLimitKey) || { count: 0, timestamp: Date.now() };
+      record.count += 1;
+      record.timestamp = Date.now();
+      failedAttempts.set(rateLimitKey, record);
     }
   } else {
     const record = failedAttempts.get(rateLimitKey) || { count: 0, timestamp: Date.now() };
@@ -1209,7 +1266,38 @@ export async function loginAdmin(user: string, pass: string) {
 }
 
 export async function logoutAdmin() {
-  (await cookies()).delete('admin_session');
+  const cookieStore = await cookies();
+  cookieStore.set('admin_session', '', {
+    httpOnly: true,
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    maxAge: 0,
+    expires: new Date(0),
+    path: '/',
+  });
+  cookieStore.delete('admin_session');
+  return { success: true };
+}
+
+export async function checkSessionStatus(): Promise<{ valid: boolean; remainingMs?: number }> {
+  try {
+    const cookieStore = await cookies();
+    const sessionToken = cookieStore.get('admin_session')?.value;
+    if (!sessionToken) {
+      return { valid: false };
+    }
+    const isValid = await verifySessionToken(sessionToken);
+    if (!isValid) {
+      return { valid: false };
+    }
+    const timestampStr = sessionToken.split('.')[0];
+    const timestamp = parseInt(timestampStr, 10);
+    const elapsed = Date.now() - timestamp;
+    const remainingMs = Math.max(0, 8 * 60 * 60 * 1000 - elapsed);
+    return { valid: true, remainingMs };
+  } catch {
+    return { valid: false };
+  }
 }
 
 // ==========================================
@@ -1233,6 +1321,7 @@ interface OrdersCache {
   isFiltered?: boolean;
 }
 let ordersMemoryCache: OrdersCache | null = null;
+const ordersInFlightPromises = new Map<string, Promise<any[]>>();
 
 function computeBadgeCounts(orders: any[]): BadgeCounts {
   let pending = 0;
@@ -1285,139 +1374,154 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
   };
 
   const now = Date.now();
-  // High-traffic in-memory acceleration (TTL 1500ms):
+  // High-traffic in-memory acceleration (TTL 6000ms):
   // When multiple clients or polling loops fetch orders concurrently under heavy load,
-  // serve directly from memory cache if refreshed within 1.5 seconds.
+  // serve directly from memory cache if refreshed within 6 seconds.
   // Note: All state-changing actions (saveOrders, updateOrderStatus, placeOrder)
   // immediately update ordersMemoryCache, so writes are ALWAYS 100% real-time!
   if (
     ordersMemoryCache &&
-    now - ordersMemoryCache.mtimeMs < 1500 &&
+    now - ordersMemoryCache.mtimeMs < 6000 &&
     ordersMemoryCache.businessDateKey === currentBusinessDate &&
     ordersMemoryCache.isFiltered === filterCurrentDay
   ) {
     return ordersMemoryCache.orders;
   }
 
-  if (isMongoConfigured()) {
-    try {
-      const mongoOrders = await getMongoActiveOrders(outletId, {
-        filterDate: currentBusinessDate,
-        includeAllDates: !filterCurrentDay,
-      });
-      if (mongoOrders !== null) {
-        const ordersById = new Map<string, any>();
-        mongoOrders.forEach((o) => {
-          if (o?.id) ordersById.set(o.id, o);
-        });
-        ordersMemoryCache = {
-          orders: mongoOrders,
-          ordersById,
-          mtimeMs: Date.now(),
-          badgeCounts: computeBadgeCounts(mongoOrders),
-          businessDateKey: currentBusinessDate,
-          isFiltered: filterCurrentDay,
-        };
-        return mongoOrders;
-      }
-    } catch (err) {
-      console.warn('[MongoDB] getOrders fallback to cache/local:', (err as Error)?.message);
-      if (ordersMemoryCache) {
-        return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
-      }
-    }
+  const inFlightKey = `${outletId}:${currentBusinessDate}:${filterCurrentDay}`;
+  const existingPromise = ordersInFlightPromises.get(inFlightKey);
+  if (existingPromise) {
+    return await existingPromise;
   }
 
-  if (redis) {
-    try {
-      const ordersData = await redis.lrange(ordersKey(), 0, -1);
-      const allOrders = ordersData.map((o) => JSON.parse(o));
-      const filtered = filterCurrentDay ? allOrders.filter(isLiveOrderForToday) : allOrders;
-      const ordersById = new Map<string, any>();
-      filtered.forEach((o) => {
-        if (o?.id) ordersById.set(o.id, o);
-      });
-      ordersMemoryCache = {
-        orders: filtered,
-        ordersById,
-        mtimeMs: Date.now(),
-        badgeCounts: computeBadgeCounts(filtered),
-        businessDateKey: currentBusinessDate,
-        isFiltered: filterCurrentDay,
-      };
-      return filtered;
-    } catch (err) {
-      console.error('Redis error in getOrders, falling back to cache:', err);
-      if (ordersMemoryCache) {
-        return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
-      }
-      return [];
-    }
-  } else {
-    try {
-      const ordersPath = getEffectiveFilePath(getOrdersDbPath());
-      if (!fsSync.existsSync(ordersPath)) {
-        const fallbackPath = getEffectiveFilePath(path.join(process.cwd(), 'orders.json'));
-        if (fsSync.existsSync(fallbackPath)) {
-          const stats = await fs.stat(fallbackPath);
-          if (
-            ordersMemoryCache &&
-            ordersMemoryCache.mtimeMs === stats.mtimeMs &&
-            ordersMemoryCache.businessDateKey === currentBusinessDate &&
-            ordersMemoryCache.isFiltered === filterCurrentDay
-          ) {
-            return ordersMemoryCache.orders;
-          }
-          const data = await fs.readFile(fallbackPath, 'utf-8');
-          const rawOrders: any[] = JSON.parse(data);
-          const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
+  const loadPromise = (async (): Promise<any[]> => {
+    if (isMongoConfigured()) {
+      try {
+        const mongoOrders = await getMongoActiveOrders(outletId, {
+          filterDate: currentBusinessDate,
+          includeAllDates: !filterCurrentDay,
+        });
+        if (mongoOrders !== null) {
           const ordersById = new Map<string, any>();
-          filtered.forEach((o) => {
+          mongoOrders.forEach((o) => {
             if (o?.id) ordersById.set(o.id, o);
           });
           ordersMemoryCache = {
-            orders: filtered,
+            orders: mongoOrders,
             ordersById,
-            mtimeMs: stats.mtimeMs,
-            badgeCounts: computeBadgeCounts(filtered),
+            mtimeMs: Date.now(),
+            badgeCounts: computeBadgeCounts(mongoOrders),
             businessDateKey: currentBusinessDate,
             isFiltered: filterCurrentDay,
           };
-          return filtered;
+          return mongoOrders;
         }
-        return ordersMemoryCache?.orders || [];
+      } catch (err) {
+        console.warn('[MongoDB] getOrders fallback to cache/local:', (err as Error)?.message);
+        if (ordersMemoryCache) {
+          return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
+        }
       }
-      const stats = await fs.stat(/*turbopackIgnore: true*/ ordersPath);
-      if (
-        ordersMemoryCache &&
-        ordersMemoryCache.mtimeMs === stats.mtimeMs &&
-        ordersMemoryCache.businessDateKey === currentBusinessDate &&
-        ordersMemoryCache.isFiltered === filterCurrentDay
-      ) {
-        return ordersMemoryCache.orders;
-      }
-      const data = await fs.readFile(ordersPath, 'utf-8');
-      const rawOrders: any[] = JSON.parse(data);
-      const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
-      const ordersById = new Map<string, any>();
-      filtered.forEach((o) => {
-        if (o?.id) ordersById.set(o.id, o);
-      });
-      ordersMemoryCache = {
-        orders: filtered,
-        ordersById,
-        mtimeMs: stats.mtimeMs,
-        badgeCounts: computeBadgeCounts(filtered),
-        businessDateKey: currentBusinessDate,
-        isFiltered: filterCurrentDay,
-      };
-      return filtered;
-    } catch (e) {
-      if (ordersMemoryCache) {
-        return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
-      }
-      return [];
     }
+
+    if (redis) {
+      try {
+        const ordersData = await redis.lrange(ordersKey(), 0, -1);
+        const allOrders = ordersData.map((o) => JSON.parse(o));
+        const filtered = filterCurrentDay ? allOrders.filter(isLiveOrderForToday) : allOrders;
+        const ordersById = new Map<string, any>();
+        filtered.forEach((o) => {
+          if (o?.id) ordersById.set(o.id, o);
+        });
+        ordersMemoryCache = {
+          orders: filtered,
+          ordersById,
+          mtimeMs: Date.now(),
+          badgeCounts: computeBadgeCounts(filtered),
+          businessDateKey: currentBusinessDate,
+          isFiltered: filterCurrentDay,
+        };
+        return filtered;
+      } catch (err) {
+        console.error('Redis error in getOrders, falling back to cache:', err);
+        if (ordersMemoryCache) {
+          return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
+        }
+        return [];
+      }
+    } else {
+      try {
+        const ordersPath = getEffectiveFilePath(getOrdersDbPath());
+        if (!fsSync.existsSync(/*turbopackIgnore: true*/ ordersPath)) {
+          const fallbackPath = getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'orders.json'));
+          if (fsSync.existsSync(/*turbopackIgnore: true*/ fallbackPath)) {
+            const stats = await fs.stat(/*turbopackIgnore: true*/ fallbackPath);
+            if (
+              ordersMemoryCache &&
+              ordersMemoryCache.mtimeMs === stats.mtimeMs &&
+              ordersMemoryCache.businessDateKey === currentBusinessDate &&
+              ordersMemoryCache.isFiltered === filterCurrentDay
+            ) {
+              return ordersMemoryCache.orders;
+            }
+            const data = await fs.readFile(/*turbopackIgnore: true*/ fallbackPath, 'utf-8');
+            const rawOrders: any[] = JSON.parse(data);
+            const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
+            const ordersById = new Map<string, any>();
+            filtered.forEach((o) => {
+              if (o?.id) ordersById.set(o.id, o);
+            });
+            ordersMemoryCache = {
+              orders: filtered,
+              ordersById,
+              mtimeMs: stats.mtimeMs,
+              badgeCounts: computeBadgeCounts(filtered),
+              businessDateKey: currentBusinessDate,
+              isFiltered: filterCurrentDay,
+            };
+            return filtered;
+          }
+          return ordersMemoryCache?.orders || [];
+        }
+        const stats = await fs.stat(/*turbopackIgnore: true*/ ordersPath);
+        if (
+          ordersMemoryCache &&
+          ordersMemoryCache.mtimeMs === stats.mtimeMs &&
+          ordersMemoryCache.businessDateKey === currentBusinessDate &&
+          ordersMemoryCache.isFiltered === filterCurrentDay
+        ) {
+          return ordersMemoryCache.orders;
+        }
+        const data = await fs.readFile(/*turbopackIgnore: true*/ ordersPath, 'utf-8');
+        const rawOrders: any[] = JSON.parse(data);
+        const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
+        const ordersById = new Map<string, any>();
+        filtered.forEach((o) => {
+          if (o?.id) ordersById.set(o.id, o);
+        });
+        ordersMemoryCache = {
+          orders: filtered,
+          ordersById,
+          mtimeMs: stats.mtimeMs,
+          badgeCounts: computeBadgeCounts(filtered),
+          businessDateKey: currentBusinessDate,
+          isFiltered: filterCurrentDay,
+        };
+        return filtered;
+      } catch (e) {
+        if (ordersMemoryCache) {
+          return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
+        }
+        return [];
+      }
+    }
+  })();
+
+  ordersInFlightPromises.set(inFlightKey, loadPromise);
+  try {
+    return await loadPromise;
+  } finally {
+    ordersInFlightPromises.delete(inFlightKey);
   }
 }
 
@@ -1445,11 +1549,21 @@ export async function getOrderBadgeCount(): Promise<BadgeCounts> {
   if (!isAdmin) {
     return { pendingCount: 0, newCount: 0, totalCount: 0, count: 0 };
   }
-  if (ordersMemoryCache?.badgeCounts) {
+  const currentBusinessDate = getBusinessDateKey();
+  if (
+    ordersMemoryCache?.badgeCounts &&
+    Date.now() - ordersMemoryCache.mtimeMs < 6000 &&
+    ordersMemoryCache.isFiltered === true &&
+    ordersMemoryCache.businessDateKey === currentBusinessDate
+  ) {
     return ordersMemoryCache.badgeCounts;
   }
-  const orders = await getOrdersInternal();
-  if (ordersMemoryCache?.badgeCounts) {
+  const orders = await getOrdersInternal(true, true);
+  if (
+    ordersMemoryCache?.badgeCounts &&
+    ordersMemoryCache.isFiltered === true &&
+    ordersMemoryCache.businessDateKey === currentBusinessDate
+  ) {
     return ordersMemoryCache.badgeCounts;
   }
   return computeBadgeCounts(orders);
@@ -1463,18 +1577,14 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
   if (!ordersToArchive || ordersToArchive.length === 0) return;
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
-    try {
-      await appendMongoOrdersHistory(outletId, ordersToArchive);
-    } catch (err) {
-      console.error('[MongoDB] Failed to append to orders history:', err);
-    }
+    await appendMongoOrdersHistory(outletId, ordersToArchive);
   }
 
   try {
     let existingHistory: any[] = [];
     try {
       const historyFile = getEffectiveFilePath(getOrdersHistoryPath());
-      const data = await fs.readFile(historyFile, 'utf-8');
+      const data = await fs.readFile(/*turbopackIgnore: true*/ historyFile, 'utf-8');
       existingHistory = JSON.parse(data);
       if (!Array.isArray(existingHistory)) existingHistory = [];
     } catch {
@@ -1515,7 +1625,7 @@ async function getArchivedOrdersInternal(limit = 100): Promise<any[]> {
 
   try {
     const historyFile = getEffectiveFilePath(getOrdersHistoryPath());
-    const data = await fs.readFile(historyFile, 'utf-8');
+    const data = await fs.readFile(/*turbopackIgnore: true*/ historyFile, 'utf-8');
     const parsed = JSON.parse(data);
     return Array.isArray(parsed) ? parsed.slice(0, limit) : [];
   } catch {
@@ -1530,6 +1640,96 @@ async function getArchivedOrdersInternal(limit = 100): Promise<any[]> {
 export async function getArchivedOrders(limit = 100): Promise<any[]> {
   await assertAdminSession();
   return await getArchivedOrdersInternal(limit);
+}
+
+/**
+ * Public Server Action for fetching admin orders with date range filtering and historical lookup.
+ * Strictly requires verified admin session.
+ */
+export async function getAdminOrders(options?: {
+  dateRange?: 'today' | 'yesterday' | '7days' | '30days' | 'all' | 'custom';
+  startDate?: string;
+  endDate?: string;
+  limit?: number;
+}): Promise<any[]> {
+  await assertAdminSession();
+  const range = options?.dateRange || 'today';
+  const outletId = getActiveOutletId();
+
+  // 1. High-performance indexed path directly through MongoDB
+  if (isMongoConfigured()) {
+    try {
+      const mongoOrders = await getMongoOrdersByDateFilter(outletId, {
+        dateRange: range,
+        startDate: options?.startDate,
+        endDate: options?.endDate,
+        limit: options?.limit,
+      });
+      if (Array.isArray(mongoOrders)) {
+        return mongoOrders;
+      }
+    } catch (err) {
+      console.warn('[MongoDB] getAdminOrders indexed query fallback:', err);
+    }
+  }
+
+  // 2. Fallback for file-based / local storage
+  const todayKey = getBusinessDateKey();
+  if (range === 'today') {
+    const active = await getAllActiveOrders(true);
+    return (active || []).filter((o) => {
+      const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+      if (orderDate === todayKey) return true;
+      const s = String(o.status || '').toLowerCase().trim();
+      const isUnsettledTable = !o.isSettled && s !== 'cancelled' && s !== 'completed';
+      const isRecent = Number(o.createdAt || 0) >= Date.now() - 16 * 60 * 60 * 1000;
+      return isUnsettledTable && isRecent;
+    }).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+  }
+
+  const archiveLimit = range === 'yesterday' ? 300 : range === '7days' ? 600 : range === '30days' ? 1000 : options?.limit || 1500;
+  const [active, archived] = await Promise.all([
+    getAllActiveOrders(true),
+    getArchivedOrdersInternal(archiveLimit),
+  ]);
+  const map = new Map<string, any>();
+  if (Array.isArray(active)) {
+    active.forEach((o) => {
+      if (o?.id) map.set(o.id, o);
+    });
+  }
+  if (Array.isArray(archived)) {
+    archived.forEach((o) => {
+      if (o?.id && !map.has(o.id)) map.set(o.id, o);
+    });
+  }
+  const all = Array.from(map.values()).sort((a, b) => Number(b.createdAt || 0) - Number(a.createdAt || 0));
+
+  if (range === 'yesterday') {
+    const yesterdayDate = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const yKey = getBusinessDateKey(yesterdayDate.getTime());
+    return all.filter((o) => {
+      const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+      return orderDate === yKey;
+    });
+  }
+  if (range === '7days') {
+    const cutoff = Date.now() - 7 * 24 * 60 * 60 * 1000;
+    return all.filter((o) => Number(o.createdAt || 0) >= cutoff);
+  }
+  if (range === '30days') {
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    return all.filter((o) => Number(o.createdAt || 0) >= cutoff);
+  }
+  if (range === 'custom' && options?.startDate && options?.endDate) {
+    const startMs = new Date(`${options.startDate}T00:00:00`).getTime();
+    const endMs = new Date(`${options.endDate}T23:59:59.999`).getTime();
+    return all.filter((o) => {
+      const t = Number(o.createdAt || 0);
+      return t >= startMs && t <= endMs;
+    });
+  }
+  return all;
 }
 
 async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
@@ -1553,7 +1753,10 @@ async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
     try {
       await saveMongoActiveOrders(outletId, boundedOrders, changedOrders);
     } catch (err) {
+      // Invalidate memory cache before throwing so uncommitted in-place mutations never appear as ghost state
+      ordersMemoryCache = null;
       console.error('[MongoDB] saveOrders error:', err);
+      throw err;
     }
   }
 
@@ -1561,37 +1764,84 @@ async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
     try {
       const multi = redis.multi();
       multi.del(ordersKey());
-      for (let i = boundedOrders.length - 1; i >= 0; i--) {
-        multi.lpush(ordersKey(), JSON.stringify(boundedOrders[i]));
+      if (boundedOrders.length > 0) {
+        const serializedReverse = new Array<string>(boundedOrders.length);
+        for (let i = 0; i < boundedOrders.length; i++) {
+          serializedReverse[i] = JSON.stringify(boundedOrders[boundedOrders.length - 1 - i]);
+        }
+        multi.lpush(ordersKey(), ...serializedReverse);
       }
       multi.set(latestOrderTimeKey(), timestamp.toString());
       await multi.exec();
     } catch (err) {
-      console.error('Redis error in saveOrders, falling back to local file:', err);
+      console.error('Redis error in saveOrders:', err);
+      if (!isMongoConfigured()) {
+        ordersMemoryCache = null;
+        throw new Error(`[Redis] Failed to save orders: ${(err as Error)?.message || 'Redis write failed'}`);
+      }
+    }
+  } else if (isMongoConfigured()) {
+    // Keep cross-instance order timestamp updated in MongoDB before returning so serverless runtimes never drop it
+    try {
+      const db = await getMongoDb();
+      if (db) {
+        await db.collection('counters').updateOne(
+          { outletId, name: 'orders_last_updated' },
+          { $set: { timestamp, updatedAt: new Date(timestamp) } },
+          { upsert: true }
+        );
+      }
+    } catch {
+      // Non-blocking fallback
     }
   }
 
-  // Always keep disk and memory cache synchronized
+  latestOrderTimestampCache = { ts: timestamp.toString(), fetchedAt: Date.now() };
+
+  // Keep disk mirror synchronized; avoid blocking primary DB responses when MongoDB or Redis already confirmed write
   const jsonStr = JSON.stringify(boundedOrders);
   let mtimeMs = timestamp;
-  try {
-    await writeOutletFiles('orders', jsonStr);
-    mtimeMs = Date.now();
-  } catch (err: any) {
-    if (err.code !== 'EROFS' && err.code !== 'EACCES') {
-      console.warn('saveOrders disk write warning:', err?.message || err);
+  const hasPrimaryDb = isMongoConfigured() || Boolean(redis);
+  if (hasPrimaryDb) {
+    writeOutletFiles('orders', jsonStr).catch((err: any) => {
+      if (err?.code !== 'EROFS' && err?.code !== 'EACCES') {
+        console.warn('saveOrders async disk mirror warning:', err?.message || err);
+      }
+    });
+  } else {
+    try {
+      await writeOutletFiles('orders', jsonStr);
+      mtimeMs = Date.now();
+    } catch (err: any) {
+      if (err.code !== 'EROFS' && err.code !== 'EACCES') {
+        console.warn('saveOrders disk write warning:', err?.message || err);
+      }
+      ordersMemoryCache = null;
+      throw new Error(`[Storage] Failed to save orders to disk: ${err?.message || 'Disk write failed'}`);
     }
   }
 
+  const currentBusinessDate = getBusinessDateKey();
+  const filteredTodayOrders = boundedOrders.filter((o: any) => {
+    if (!o) return false;
+    const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || timestamp);
+    if (orderDate === currentBusinessDate) return true;
+    const s = String(o.status || '').toLowerCase().trim();
+    return !o.isSettled && s !== 'cancelled' && s !== 'completed';
+  });
   const ordersById = new Map<string, any>();
-  boundedOrders.forEach((o) => {
+  filteredTodayOrders.forEach((o) => {
     if (o?.id) ordersById.set(o.id, o);
   });
+  cachedReportsStore = null;
+  dailySummaryMemoryCache = null;
   ordersMemoryCache = {
-    orders: boundedOrders,
+    orders: filteredTodayOrders,
     ordersById,
     mtimeMs,
-    badgeCounts: computeBadgeCounts(boundedOrders),
+    badgeCounts: computeBadgeCounts(filteredTodayOrders),
+    businessDateKey: currentBusinessDate,
+    isFiltered: true,
   };
 }
 
@@ -1601,9 +1851,11 @@ export async function placeOrderCore(
   isAdmin: boolean = false,
   incomingDeviceId?: string
 ) {
+  isAdmin = isAdmin === true && await isCurrentUserAdmin();
   if (!orderData || typeof orderData !== 'object') {
     return { success: false, error: 'Invalid order data provided' };
   }
+  orderData.source = isAdmin ? 'pos' : 'customer';
 
   // Rate limiting for customer orders: max 10 requests per 60s
   if (!isAdmin) {
@@ -1674,19 +1926,33 @@ export async function placeOrderCore(
           ? String(rawItem.id)
           : `custom-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`));
 
+    const isCombo = Boolean(catalogItem?.isCombo || rawItem.isCombo);
+    const comboItems = Array.isArray(catalogItem?.comboItems)
+      ? catalogItem.comboItems
+      : (Array.isArray(rawItem.comboItems) ? rawItem.comboItems : undefined);
+    const originalPrice = Number(catalogItem?.originalPrice || rawItem.originalPrice) || undefined;
+    const savingsAmount = Number(catalogItem?.savingsAmount || rawItem.savingsAmount) || undefined;
+
     sanitizedItems.push({
       id: finalId,
       name,
       price,
       quantity,
       dietary,
+      isCombo: isCombo || undefined,
+      comboItems: comboItems || undefined,
+      originalPrice,
+      savingsAmount,
       notes: rawItem.notes ? String(rawItem.notes).slice(0, 200) : undefined,
     });
   }
 
   // Grand Opening Promotion: Server-side validation and atomic calculation
   const settings = await getSettings();
-  const isOfferActive = Boolean(settings?.openingOfferEnabled ?? true);
+  const isOfferActive = Boolean(settings?.openingOfferEnabled);
+  const configuredTaxRate = Number(
+    settings?.taxRatePercent ?? settings?.gstRatePercent ?? settings?.gstRate ?? 5
+  );
 
   // Clean out any client-tampered free promo items
   const cleanLegitimateItems = sanitizedItems.filter(
@@ -1704,63 +1970,54 @@ export async function placeOrderCore(
     }
   }
 
-  // 1. Menu total is the sum of menu prices (which already include 5% GST)
-  const menuTotal = sanitizedItems.reduce((acc: number, it: any) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
-
-  // Security: Only authenticated POS users can grant discounts. Public customers can never inject discounts.
-  const discountAmount =
-    isAdmin && typeof orderData.discountAmount === 'number' && Number.isFinite(orderData.discountAmount) && orderData.discountAmount >= 0
-      ? Math.min(menuTotal, Math.round(orderData.discountAmount * 100) / 100)
-      : 0;
-
-  const menuTotalAfterDiscount = Math.max(0, Math.round((menuTotal - discountAmount) * 100) / 100);
-
-  // 2. Base price calculation: Menu price already includes 5% GST.
-  // Calculate base price by removing included 5% GST from menu price.
-  const isExplicitTaxExempt = isAdmin && orderData.taxAmount === 0 && (orderData.taxRatePercent === 0 || !orderData.taxRatePercent);
-
-  const baseSubtotal = sanitizedItems.reduce((acc: number, it: any) => {
-    const p = Number(it.price) || 0;
-    const baseRate = isExplicitTaxExempt ? p : Math.round((p / 1.05) * 100) / 100;
-    return acc + Math.round((baseRate * (Number(it.quantity) || 1)) * 100) / 100;
-  }, 0);
-
-  const subtotal = isExplicitTaxExempt
-    ? menuTotal
-    : Math.round(baseSubtotal * 100) / 100;
-
-  const taxableAmount = Math.max(0, subtotal - discountAmount);
-
-  // 3. Tax calculation: 5% GST added separately in bill summary, matching menu total after discount.
-  const taxAmount = isExplicitTaxExempt
-    ? 0
-    : (isAdmin && typeof orderData.taxAmount === 'number' && Number.isFinite(orderData.taxAmount) && orderData.taxAmount >= 0
-        ? Math.round(orderData.taxAmount * 100) / 100
-        : Math.max(0, Math.round((menuTotalAfterDiscount - taxableAmount) * 100) / 100));
-
-  // 4. Takeaway Packing / Parcel Charge (5%):
-  // Total order value (menu items total after discount) attracts 5% packing charge on Takeaway orders
-  // (e.g. ₹100 order value -> +₹5, ₹200 order value -> +₹10)
+  const menuTotal = sanitizedItems.reduce(
+    (acc: number, it: any) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
+    0,
+  );
+  const menuTotalPaise = rupeesToPaise(menuTotal);
+  const isAdminDiscount = isAdmin
+    && typeof orderData.discountAmount === 'number'
+    && Number.isFinite(orderData.discountAmount)
+    && orderData.discountAmount >= 0;
+  const discountPaise = isAdminDiscount ? rupeesToPaise(orderData.discountAmount) : 0;
+  const isExplicitTaxExempt = isAdmin
+    && orderData.taxAmount === 0
+    && (orderData.taxRatePercent === 0 || !orderData.taxRatePercent);
   const isTakeawayOrder = String(orderData.orderType || orderData.tableNumber || '').toLowerCase().includes('takeaway');
-  let packingCharge = 0;
-  if (typeof orderData.packingCharge === 'number' && Number.isFinite(orderData.packingCharge) && orderData.packingCharge >= 0) {
-    packingCharge = Math.round(orderData.packingCharge * 100) / 100;
-  } else if (isTakeawayOrder) {
-    packingCharge = Math.round((menuTotalAfterDiscount * 0.05) * 100) / 100;
-  }
+  const packingFeeEnabled = isTakeawayOrder;
+  const suppliedPackingPaise = typeof orderData.packingCharge === 'number'
+    && Number.isFinite(orderData.packingCharge)
+    && orderData.packingCharge >= 0
+    ? rupeesToPaise(orderData.packingCharge)
+    : undefined;
+  const roundOffPaise = isAdmin
+    && typeof orderData.roundOff === 'number'
+    && Number.isFinite(orderData.roundOff)
+    ? rupeesToPaise(orderData.roundOff)
+    : 0;
+  const safeConfiguredTaxRate = Number.isFinite(configuredTaxRate)
+    && configuredTaxRate >= 0
+    && configuredTaxRate <= 100
+    ? configuredTaxRate
+    : 5;
 
-  // 5. Default Round Off: set to ₹0.00 by default!
-  const roundOff =
-    isAdmin && typeof orderData.roundOff === 'number' && Number.isFinite(orderData.roundOff)
-      ? orderData.roundOff
-      : 0;
+  const calculation = calculateBill({
+    menuTotalPaise,
+    discountPaise,
+    packingChargePaise: suppliedPackingPaise,
+    roundOffPaise,
+    taxRatePercent: isExplicitTaxExempt ? 0 : safeConfiguredTaxRate,
+    taxExempt: isExplicitTaxExempt,
+    isTakeaway: isTakeawayOrder,
+    packingFeeEnabled,
+  });
 
-  // 6. Total amount: matches menu price multiplied by respective quantities (less discount) + packing charge
-  const expectedTotalWithPacking = Math.max(0, Math.round((menuTotalAfterDiscount + packingCharge) * 100) / 100);
-  const totalAmount =
-    isAdmin && typeof orderData.totalAmount === 'number' && Number.isFinite(orderData.totalAmount) && orderData.totalAmount > 0
-      ? Math.round(orderData.totalAmount * 100) / 100
-      : expectedTotalWithPacking;
+  const subtotal = paiseToRupees(calculation.taxableBasePaise);
+  const discountAmount = paiseToRupees(calculation.discountPaise);
+  const taxAmount = paiseToRupees(calculation.taxPaise);
+  const packingCharge = paiseToRupees(calculation.packingChargePaise);
+  const roundOff = paiseToRupees(calculation.roundOffPaise);
+  const totalAmount = paiseToRupees(calculation.grandTotalPaise);
 
   // Security: only authenticated POS users can set status to 'Completed'. Public orders always start as 'New'.
   const initialStatus = isAdmin && orderData.status === 'Completed' ? 'Completed' : 'New';
@@ -1781,7 +2038,7 @@ export async function placeOrderCore(
       try {
         const hasOrder = await redis.hget(`${getRedisPrefix()}:idempotency`, safeIdempotencyKey);
         if (hasOrder) {
-          return { success: true, orderId: hasOrder, note: 'duplicate_prevented' };
+          return { success: true, dbPersisted: true, orderId: hasOrder, note: 'duplicate_prevented' };
         }
       } catch (redisErr) {
         console.error('Redis idempotency read error:', redisErr);
@@ -1794,7 +2051,7 @@ export async function placeOrderCore(
       (Array.isArray(o.idempotencyKeys) && o.idempotencyKeys.includes(safeIdempotencyKey))
     );
     if (existing) {
-      return { success: true, orderId: existing.id, trackingToken: existing.trackingToken, note: 'duplicate_prevented' };
+      return { success: true, dbPersisted: true, orderId: existing.id, trackingToken: existing.trackingToken, note: 'duplicate_prevented' };
     }
 
     // STRICT SAME-DEVICE WITHIN 1-HOUR CHECK & MERGE:
@@ -1824,6 +2081,10 @@ export async function placeOrderCore(
 
         // Must match exact same table (normalized, e.g. "4" === "Table 4")
         if (normalizeTable(o.tableNumber) !== incomingNormTable) return false;
+
+        // Senior Dev Architecture: Never merge Takeaway parcel orders with Dine-In table orders
+        const isExistingTakeaway = String(o.orderType || o.tableNumber || '').toLowerCase().includes('takeaway');
+        if (isExistingTakeaway !== isTakeawayOrder) return false;
 
         // Must be placed within the 1-hour active dining window
         const orderStartTime = Number(o.createdAt) || Number(o.updatedAt) || timestamp;
@@ -1868,19 +2129,19 @@ export async function placeOrderCore(
       const currentBatches = Array.isArray(activeOrderToMerge.kotBatches) && activeOrderToMerge.kotBatches.length > 0
         ? activeOrderToMerge.kotBatches
         : [
-            {
-              id: `${activeOrderToMerge.id}-b1`,
-              orderId: activeOrderToMerge.id,
-              tableNumber: activeOrderToMerge.tableNumber || cleanTable,
-        customerName: activeOrderToMerge.customerName || cleanCustomerName,
-        waiterName: cleanWaiterName || activeOrderToMerge.waiterName || undefined,
-              batchNumber: 1,
-              timestamp: activeOrderToMerge.createdAt || timestamp,
-              items: existingItemsWithBatch,
-              type: 'NEW' as const,
-              isAddon: false,
-            }
-          ];
+          {
+            id: `${activeOrderToMerge.id}-b1`,
+            orderId: activeOrderToMerge.id,
+            tableNumber: activeOrderToMerge.tableNumber || cleanTable,
+            customerName: activeOrderToMerge.customerName || cleanCustomerName,
+            waiterName: cleanWaiterName || activeOrderToMerge.waiterName || undefined,
+            batchNumber: 1,
+            timestamp: activeOrderToMerge.createdAt || timestamp,
+            items: existingItemsWithBatch,
+            type: 'NEW' as const,
+            isAddon: false,
+          }
+        ];
       const nextBatchNumber = currentBatches.length + 1;
 
       // KOT batch contains ONLY the new items ordered in this specific round for kitchen cooking
@@ -1905,7 +2166,7 @@ export async function placeOrderCore(
         const existingIdx = updatedItems.findIndex((it: any) =>
           !it.isVoided &&
           ((it.id !== undefined && newItem.id !== undefined && it.id === newItem.id) ||
-           (it.name && newItem.name && it.name.toLowerCase().trim() === newItem.name.toLowerCase().trim() && Number(it.price) === Number(newItem.price)))
+            (it.name && newItem.name && it.name.toLowerCase().trim() === newItem.name.toLowerCase().trim() && Number(it.price) === Number(newItem.price)))
         );
         if (existingIdx >= 0) {
           updatedItems[existingIdx].quantity = (Number(updatedItems[existingIdx].quantity) || 0) + (Number(newItem.quantity) || 1);
@@ -1940,7 +2201,7 @@ export async function placeOrderCore(
       activeOrderToMerge.taxAmount = isTaxExempt ? 0 : Math.max(0, Math.round((mergedMenuTotalAfterDiscount - taxable) * 100) / 100);
       const isTakeawayMerged = String(activeOrderToMerge.orderType || activeOrderToMerge.tableNumber || '').toLowerCase().includes('takeaway');
       const mergedPacking = isTakeawayMerged
-        ? Math.round((mergedMenuTotalAfterDiscount * 0.05) * 100) / 100
+        ? (mergedMenuTotalAfterDiscount > 500 ? Math.round((mergedMenuTotalAfterDiscount * 0.05) * 100) / 100 : 0)
         : (Number(activeOrderToMerge.packingCharge) || 0);
       activeOrderToMerge.packingCharge = mergedPacking;
       activeOrderToMerge.roundOff = 0;
@@ -1997,6 +2258,7 @@ export async function placeOrderCore(
 
       return {
         success: true,
+        dbPersisted: true,
         orderId: activeOrderToMerge.id,
         trackingToken: activeOrderToMerge.trackingToken,
         isAddon: true,
@@ -2026,7 +2288,13 @@ export async function placeOrderCore(
 
     // NEW CUSTOMER ORDER:
     // Placed from a new device, or >1 hour has elapsed, or admin POS order
-    const orderId = `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
+    const requestedId = (isAdmin && orderData?.id && String(orderData.id).startsWith('ORD-'))
+      ? String(orderData.id).trim()
+      : '';
+    const isIdTaken = Boolean(requestedId && orders.some((o: any) => o?.id === requestedId));
+    const orderId = (requestedId && !isIdTaken)
+      ? requestedId
+      : `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
     const initialItemsWithBatch = sanitizedItems.map((it: any) => ({ ...it, batchNumber: 1, isAddon: false }));
     // Auto-disambiguate client names if multiple guests are seated at the same table
     let resolvedCustomerName = cleanCustomerName;
@@ -2044,13 +2312,18 @@ export async function placeOrderCore(
 
     // Security: Only verified POS cashiers/admins can complete or settle an order upon creation
     const isCompletedSale = isAdmin && (initialStatus === 'Completed' || Boolean(orderData.isSettled));
-    let assignedInvoice: string | undefined = undefined;
-    if (isCompletedSale) {
-      if (orderData.invoiceNo && !orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(orderData.invoiceNo).toUpperCase())) {
-        assignedInvoice = String(orderData.invoiceNo).trim();
-      } else {
-        assignedInvoice = await getNextInvoiceNumber();
-      }
+
+    // Assign official persistent Invoice ID immediately to every order!
+    // Format: YY/MM/DD/XXXX (e.g. 26/11/25/0001)
+    let assignedInvoice = '';
+    const hasValidCustom = orderData.invoiceNo &&
+      !String(orderData.invoiceNo).startsWith('INV-OFF-') &&
+      !orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(orderData.invoiceNo).toUpperCase());
+
+    if (hasValidCustom) {
+      assignedInvoice = String(orderData.invoiceNo).trim();
+    } else {
+      assignedInvoice = await allocateNextInvoiceNumberInternal();
     }
 
     let assignedTokenNumber: string | undefined = undefined;
@@ -2058,9 +2331,21 @@ export async function placeOrderCore(
       assignedTokenNumber = await allocateTakeawayToken(orderData.tokenNumber);
     }
 
+    // Senior Dev Architecture: Check if takeaway parcel order is linked to a dining table
+    const rawLinkedTable = String(orderData.linkedTable || orderData.dineInTable || '').trim();
+    let resolvedLinkedTable = rawLinkedTable ? normalizeTable(rawLinkedTable) : undefined;
+    if (!resolvedLinkedTable && isTakeawayOrder && cleanTable && !cleanTable.toLowerCase().includes('takeaway')) {
+      const candidateTable = normalizeTable(cleanTable);
+      if (candidateTable && candidateTable !== 'takeaway') {
+        resolvedLinkedTable = candidateTable;
+      }
+    }
+
     const resolvedOrderType: 'Takeaway' | 'Dine-In' = isTakeawayOrder ? 'Takeaway' : (orderData.orderType || 'Dine-In');
     const resolvedTableNumber = isTakeawayOrder
-      ? (assignedTokenNumber ? `Takeaway ${assignedTokenNumber}` : 'Takeaway')
+      ? (resolvedLinkedTable
+          ? `Table ${resolvedLinkedTable} (Parcel #${assignedTokenNumber || 'Takeaway'})`
+          : (assignedTokenNumber ? `Takeaway ${assignedTokenNumber}` : 'Takeaway'))
       : cleanTable;
 
     const newOrder = {
@@ -2070,6 +2355,7 @@ export async function placeOrderCore(
       isCustomerOrder: !isPosOrder,
       invoiceNo: assignedInvoice,
       tokenNumber: assignedTokenNumber,
+      linkedTable: resolvedLinkedTable,
       isSettled: isCompletedSale,
       settledAt: isCompletedSale ? timestamp : undefined,
       paymentMode: isCompletedSale && orderData.paymentMode ? String(orderData.paymentMode).trim() : 'Pending',
@@ -2091,6 +2377,7 @@ export async function placeOrderCore(
       notes: orderData.notes ? String(orderData.notes).slice(0, 300).trim() : undefined,
       status: initialStatus,
       createdAt: timestamp,
+      businessDateKey: getBusinessDateKey(timestamp),
       kotPrintCount: 0,
       kotPrinted: false,
       printCount: 0,
@@ -2102,8 +2389,11 @@ export async function placeOrderCore(
         {
           id: `${orderId}-b1`,
           orderId,
+          invoiceNo: assignedInvoice,
           tableNumber: resolvedTableNumber,
           customerName: resolvedCustomerName,
+          customerPhone: orderData.customerPhone ? String(orderData.customerPhone).slice(0, 20).trim() : undefined,
+          notes: orderData.notes ? String(orderData.notes).slice(0, 300).trim() : undefined,
           waiterName: cleanWaiterName,
           tokenNumber: assignedTokenNumber,
           batchNumber: 1,
@@ -2130,6 +2420,7 @@ export async function placeOrderCore(
 
     return {
       success: true,
+      dbPersisted: true,
       orderId: newOrder.id,
       trackingToken,
       order: {
@@ -2160,6 +2451,94 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
   const cookieDeviceId = cookieStore.get('shifa_customer_device_id')?.value;
   // Security: For customer orders, prioritize verified server cookie to prevent device ID impersonation
   const deviceId = (!isAdmin && cookieDeviceId) ? cookieDeviceId : (orderData?.deviceId || cookieDeviceId || '');
+  if (!isAdmin) {
+    if (String(orderData?.orderType || '').trim() !== 'Takeaway') {
+      const tableMatch = String(orderData?.tableNumber || '').match(/(\d+)/);
+      if (!tableMatch || typeof orderData?.qrToken !== 'string'
+        || !verifyTableQrToken(tableMatch[1], orderData.qrToken)) {
+        return { success: false, error: 'Invalid or missing table QR token.' };
+      }
+    }
+    if (!isMongoConfigured()) {
+      return { success: false, error: 'Customer QR ordering is unavailable.' };
+    }
+    const db = await getMongoDb();
+    if (!db) {
+      return { success: false, error: 'Customer QR ordering is unavailable.' };
+    }
+    const outletId = getActiveOutletId();
+    const readiness = await db.collection<QrReadinessRecord & { outletId: string }>(
+      '_qr_readiness',
+    ).findOne({ outletId });
+    if (!readiness || !isQrReady({
+      posReady: readiness.posReady,
+      sqliteHealthy: readiness.sqliteHealthy,
+      qrReceiverHealthy: readiness.qrReceiverHealthy,
+      relevantPrinterHealthy: readiness.relevantPrinterHealthy,
+      updatedAt: readiness.updatedAt,
+    })) {
+      return { success: false, error: 'Customer QR ordering is paused. Please contact restaurant staff.' };
+    }
+    const pendingCount = await db.collection('orders_active').countDocuments({
+      outletId,
+      status: { $in: ['New', 'Preparing', 'Ready'] },
+    });
+    await db.collection('_qr_capacity').updateOne(
+      { outletId },
+      {
+        $setOnInsert: {
+          outletId,
+          pendingReservations: 0,
+          reservations: [],
+          updatedAt: Date.now(),
+        },
+      },
+      { upsert: true },
+    );
+    const now = Date.now();
+    await db.collection('_qr_capacity').updateOne(
+      { outletId },
+      [
+        {
+          $set: {
+            reservations: {
+              $filter: {
+                input: { $ifNull: ['$reservations', []] },
+                as: 'reservation',
+                cond: { $gt: ['$$reservation.expiresAt', now] },
+              },
+            },
+          },
+        },
+        { $set: { pendingReservations: { $size: '$reservations' }, updatedAt: now } },
+      ],
+    );
+    const reservationId = crypto.randomUUID();
+    const reservation = await db.collection('_qr_capacity').findOneAndUpdate(
+      { outletId, pendingReservations: { $lt: Math.max(0, 100 - pendingCount) } },
+      ({
+        $push: { reservations: { id: reservationId, expiresAt: now + 30000 } },
+        $inc: { pendingReservations: 1 },
+        $set: { updatedAt: now },
+      } as any),
+      { upsert: false, returnDocument: 'after' },
+    );
+    if (!reservation) {
+      return { success: false, error: 'The restaurant is currently busy. Please contact restaurant staff.' };
+    }
+    try {
+      return await placeOrderCore(orderData, idempotencyKey, false, deviceId);
+    } finally {
+      await db.collection('_qr_capacity').updateOne(
+        { outletId },
+        ({
+          $pull: { reservations: { id: reservationId } },
+          $inc: { pendingReservations: -1 },
+          $set: { updatedAt: Date.now() },
+        } as any),
+      );
+    }
+  }
   return placeOrderCore(orderData, idempotencyKey, isAdmin, deviceId);
 }
 
@@ -2193,14 +2572,14 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
           });
         }
       }
-      await saveOrders(orders);
+      await saveOrders(orders, [orders[index]]);
     } else if (isCancelled) {
       // Check if order exists in orders_history and update it there as well
       try {
         let historyOrders: any[] = [];
         const historyFile = getEffectiveFilePath(getOrdersHistoryPath());
         try {
-          const data = await fs.readFile(historyFile, 'utf-8');
+          const data = await fs.readFile(/*turbopackIgnore: true*/ historyFile, 'utf-8');
           historyOrders = JSON.parse(data);
           if (!Array.isArray(historyOrders)) historyOrders = [];
         } catch {
@@ -2230,7 +2609,10 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
             await appendMongoOrdersHistory(getActiveOutletId(), [historyOrders[hIndex]]);
           }
         }
-      } catch (hErr) {
+      } catch (hErr: any) {
+        if (String(hErr?.message || '').includes('[MongoDB]')) {
+          throw hErr;
+        }
         console.warn('Could not update order in history:', hErr);
       }
     }
@@ -2239,13 +2621,11 @@ export async function updateOrderStatus(orderId: string, status: string, reason?
   revalidatePath('/admin/orders');
   revalidatePath('/admin/pos');
   revalidatePath('/order-status');
-  revalidatePath('/menu');
-  revalidatePath('/');
-  return { success: true };
+  return { success: true, dbPersisted: true };
 }
 
 export type MergeTableResult =
-  | { success: true; primaryOrder: any; mergedOrderIds: string[]; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; primaryOrder: any; mergedOrderIds: string[]; message: string; error?: undefined }
   | { success: false; error: string; primaryOrder?: undefined; mergedOrderIds?: undefined; message?: undefined };
 
 export async function mergeTableOrders(
@@ -2290,16 +2670,16 @@ export async function mergeTableOrders(
     const currentBatches: KOTBatch[] = Array.isArray(primary.kotBatches) && primary.kotBatches.length > 0
       ? [...primary.kotBatches]
       : [
-          {
-            id: `${primary.id}-b1`,
-            orderId: primary.id,
-            tableNumber: primary.tableNumber,
-            batchNumber: 1,
-            timestamp: primary.createdAt || timestamp,
-            items: (primary.items || []).map((it: any) => ({ ...it, batchNumber: it.batchNumber || 1 })),
-            type: 'NEW' as const,
-          },
-        ];
+        {
+          id: `${primary.id}-b1`,
+          orderId: primary.id,
+          tableNumber: primary.tableNumber,
+          batchNumber: 1,
+          timestamp: primary.createdAt || timestamp,
+          items: (primary.items || []).map((it: any) => ({ ...it, batchNumber: it.batchNumber || 1 })),
+          type: 'NEW' as const,
+        },
+      ];
 
     const combinedItems = (primary.items || []).map((it: any) => ({
       ...it,
@@ -2314,16 +2694,16 @@ export async function mergeTableOrders(
       const secBatches = Array.isArray(sec.kotBatches) && sec.kotBatches.length > 0
         ? sec.kotBatches
         : [
-            {
-              id: `${sec.id}-b1`,
-              orderId: sec.id,
-              tableNumber: sec.tableNumber,
-              batchNumber: 1,
-              timestamp: sec.createdAt || timestamp,
-              items: sec.items || [],
-              type: 'NEW' as const,
-            },
-          ];
+          {
+            id: `${sec.id}-b1`,
+            orderId: sec.id,
+            tableNumber: sec.tableNumber,
+            batchNumber: 1,
+            timestamp: sec.createdAt || timestamp,
+            items: sec.items || [],
+            type: 'NEW' as const,
+          },
+        ];
 
       for (const b of secBatches) {
         const batchNum = nextBatchNumber++;
@@ -2348,7 +2728,7 @@ export async function mergeTableOrders(
           const existingIdx = combinedItems.findIndex((it: any) =>
             !it.isVoided &&
             ((it.id !== undefined && item.id !== undefined && it.id === item.id) ||
-             (it.name && item.name && it.name.toLowerCase().trim() === item.name.toLowerCase().trim() && Number(it.price) === Number(item.price)))
+              (it.name && item.name && it.name.toLowerCase().trim() === item.name.toLowerCase().trim() && Number(it.price) === Number(item.price)))
           );
           if (existingIdx >= 0) {
             combinedItems[existingIdx].quantity = (Number(combinedItems[existingIdx].quantity) || 0) + (Number(item.quantity) || 1);
@@ -2399,7 +2779,7 @@ export async function mergeTableOrders(
     primary.roundOff = 0;
     primary.totalAmount = mergedMenuTotalAfterDiscount;
 
-    await saveOrders(orders);
+    await saveOrders(orders, [primary, ...secondaries]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -2407,6 +2787,7 @@ export async function mergeTableOrders(
 
     return {
       success: true,
+      dbPersisted: true,
       primaryOrder: primary,
       mergedOrderIds,
       message: `Successfully merged ${secondaries.length} bill(s) into Order ${primary.id} (Total: ₹${primary.totalAmount})`,
@@ -2517,7 +2898,7 @@ export async function voidOrderItem(
     order.kotBatches = [...(order.kotBatches || []), voidKotBatch];
     order.pendingKotBatch = voidKotBatch;
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/orders');
@@ -2525,6 +2906,7 @@ export async function voidOrderItem(
 
     return {
       success: true,
+      dbPersisted: true,
       order,
       voidedItem: itemToVoid,
       voidKotBatch,
@@ -2576,7 +2958,7 @@ export async function settleOrderPayment(
           (it: any) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
         );
         const settings = await getSettings();
-        const isOfferActive = settings?.openingOfferEnabled !== false;
+        const isOfferActive = Boolean(settings?.openingOfferEnabled);
         let promoResult: any = null;
         if (isOfferActive) {
           promoResult = calculateOpeningOffer(cleanIncoming, true);
@@ -2617,25 +2999,39 @@ export async function settleOrderPayment(
     }
 
     if (paymentMode === 'Split') {
-      const cash = Math.round(Number(splitPayment?.cashAmount || 0) * 100) / 100;
-      const upi = Math.round(Number(splitPayment?.upiAmount || 0) * 100) / 100;
-      const card = Math.round(Number(splitPayment?.cardAmount || 0) * 100) / 100;
-      const totalSplit = Math.round((cash + upi + card) * 100) / 100;
+      const cashPaise = rupeesToPaise(Number(splitPayment?.cashAmount || 0));
+      const upiPaise = rupeesToPaise(Number(splitPayment?.upiAmount || 0));
+      const cardPaise = rupeesToPaise(Number(splitPayment?.cardAmount || 0));
+      const totalSplitPaise = cashPaise + upiPaise + cardPaise;
+      const grandTotalPaise = rupeesToPaise(Number(order.totalAmount) || 0);
 
-      if (Math.abs(totalSplit - order.totalAmount) > 1) {
+      if (!validatePaymentSplit(grandTotalPaise, {
+        cashPaise,
+        upiPaise,
+        cardPaise,
+      })) {
         return {
           success: false,
-          error: `Split amounts (₹${totalSplit}) do not equal order total (₹${order.totalAmount})`,
+          error: `Split amounts (₹${paiseToRupees(totalSplitPaise)}) do not equal order total (₹${order.totalAmount})`,
         };
       }
 
       order.splitPayment = {
-        cashAmount: cash,
-        upiAmount: upi,
-        cardAmount: card,
+        cashAmount: paiseToRupees(cashPaise),
+        upiAmount: paiseToRupees(upiPaise),
+        cardAmount: paiseToRupees(cardPaise),
       };
     }
 
+    const currentShift = getBusinessDateKey(timestamp);
+    const createdShift = order.businessDateKey || getBusinessDateKey(order.createdAt || timestamp);
+    if (createdShift !== currentShift) {
+      order.originalBusinessDateKey = createdShift;
+      order.carriedOverFromShift = createdShift;
+    }
+    // Attribute the financial settlement to the shift where payment was collected
+    order.businessDateKey = currentShift;
+    order.settledBusinessDateKey = currentShift;
     order.isSettled = true;
     order.settledAt = timestamp;
     order.status = 'Completed';
@@ -2650,7 +3046,7 @@ export async function settleOrderPayment(
       order.invoiceNo = isCustomValid ? customInvoiceNo : await getNextInvoiceNumber();
     }
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -2658,6 +3054,7 @@ export async function settleOrderPayment(
 
     return {
       success: true,
+      dbPersisted: true,
       order,
       message: `Order ${order.id} settled successfully (Invoice #${order.invoiceNo}, ${paymentMode})`,
     };
@@ -2665,7 +3062,7 @@ export async function settleOrderPayment(
 }
 
 export type UpdateRunningOrderResult =
-  | { success: true; order: any; newKotBatch?: any; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; order: any; newKotBatch?: any; message: string; error?: undefined }
   | { success: false; error: string; order?: undefined; newKotBatch?: undefined; message?: undefined };
 
 /**
@@ -2716,7 +3113,7 @@ export async function updateRunningOrder(
 
     // Grand Opening Promotion: Recalculate promotion eligibility whenever an order is modified
     const settings = await getSettings();
-    const isOfferActive = settings?.openingOfferEnabled !== false;
+    const isOfferActive = Boolean(settings?.openingOfferEnabled);
 
     // Filter out client-sent or stale free promo items so calculation is strictly server-authoritative
     const cleanIncoming = incomingItems.filter(
@@ -2765,14 +3162,22 @@ export async function updateRunningOrder(
       }
     }
 
+    if (!order.invoiceNo) {
+      order.invoiceNo = await getNextInvoiceNumber();
+    }
+
     let newBatch: any = null;
     if (newItemsForKot.length > 0) {
       newBatch = {
         id: `${order.id}-b${nextBatchNumber}`,
         orderId: order.id,
+        invoiceNo: order.invoiceNo,
         tableNumber: order.tableNumber || 'Table',
         customerName: order.customerName,
+        customerPhone: order.customerPhone,
+        notes: order.notes,
         waiterName: order.waiterName,
+        tokenNumber: order.tokenNumber,
         batchNumber: nextBatchNumber,
         timestamp,
         items: newItemsForKot,
@@ -2801,7 +3206,7 @@ export async function updateRunningOrder(
       order.status = 'Preparing';
     }
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -2809,6 +3214,7 @@ export async function updateRunningOrder(
 
     return {
       success: true,
+      dbPersisted: true,
       order,
       newKotBatch: newBatch,
       message: newBatch ? `Running order updated & Round ${nextBatchNumber} KOT queued!` : 'Order updated successfully!',
@@ -2816,8 +3222,68 @@ export async function updateRunningOrder(
   });
 }
 
+export type ReopenOrderResult =
+  | { success: true; dbPersisted?: boolean; order: any; message: string; error?: undefined }
+  | { success: false; error: string; order?: undefined; message?: undefined };
+
+/**
+ * Reopens a completed/settled or takeaway bill into active status so the cashier
+ * can reload it into the POS cart, modify items or payment methods, and re-settle.
+ * Strictly guarded to orders from today's active shift to protect historical Z-reports.
+ */
+export async function reopenOrderForEditing(orderId: string): Promise<ReopenOrderResult> {
+  await assertAdminSession();
+  const cleanOrderId = String(orderId || '').trim();
+  if (!cleanOrderId) {
+    return { success: false, error: 'Order ID is required' };
+  }
+
+  const currentShift = getBusinessDateKey();
+
+  return await ordersLock.runExclusive(async () => {
+    const orders = await getOrders(true);
+    const order = orders.find((o: any) => {
+      if (!o?.id) return false;
+      const oid = String(o.id).trim().toUpperCase();
+      const cid = cleanOrderId.toUpperCase();
+      return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
+    });
+
+    if (!order) {
+      return { success: false, error: 'Order not found' };
+    }
+
+    const orderShift = order.businessDateKey || getBusinessDateKey(order.createdAt || Date.now());
+    if (orderShift !== currentShift) {
+      return {
+        success: false,
+        error: "Only orders from today's active shift can be reopened to protect historical Z-reports.",
+      };
+    }
+
+    order.isSettled = false;
+    order.status = 'New';
+    order.settledAt = undefined;
+    order.reopenedAt = Date.now();
+    order.updatedAt = Date.now();
+
+    await saveOrders(orders, [order]);
+
+    revalidatePath('/admin');
+    revalidatePath('/admin/pos');
+    revalidatePath('/admin/orders');
+
+    return {
+      success: true,
+      dbPersisted: true,
+      order,
+      message: `Order #${order.invoiceNo || order.id} reopened into active status.`,
+    };
+  });
+}
+
 export type TransferTableResult =
-  | { success: true; order: any; fromTable: string; toTable: string; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; order: any; fromTable: string; toTable: string; message: string; error?: undefined }
   | { success: false; error: string; order?: undefined; fromTable?: undefined; toTable?: undefined; message?: undefined };
 
 /**
@@ -2859,7 +3325,7 @@ export async function transferTableOrder(
       }));
     }
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -2867,6 +3333,7 @@ export async function transferTableOrder(
 
     return {
       success: true,
+      dbPersisted: true,
       order,
       fromTable,
       toTable: cleanTarget,
@@ -2876,7 +3343,7 @@ export async function transferTableOrder(
 }
 
 export type UpdateCustomerInfoResult =
-  | { success: true; order: any; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; order: any; message: string; error?: undefined }
   | { success: false; error: string; order?: undefined; message?: undefined };
 
 /**
@@ -2917,7 +3384,7 @@ export async function updateOrderCustomerInfo(
     }
     order.updatedAt = Date.now();
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -2925,6 +3392,7 @@ export async function updateOrderCustomerInfo(
 
     return {
       success: true,
+      dbPersisted: true,
       order,
       message: `Client renamed to "${order.customerName}" successfully!`,
     };
@@ -2932,7 +3400,7 @@ export async function updateOrderCustomerInfo(
 }
 
 export type SettleMultipleResult =
-  | { success: true; settledCount: number; orderIds: string[]; invoiceNos: string[]; totalAmount: number; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; settledCount: number; orderIds: string[]; invoiceNos: string[]; totalAmount: number; message: string; error?: undefined }
   | { success: false; error: string; settledCount?: undefined; orderIds?: undefined; invoiceNos?: undefined; totalAmount?: undefined; message?: undefined };
 
 /**
@@ -2983,7 +3451,8 @@ export async function settleMultipleOrders(
       return { success: false, error: 'No active unsettled orders found matching the provided IDs.' };
     }
 
-    await saveOrders(orders);
+    const changedOrders = orders.filter((o) => settledIds.includes(o.id));
+    await saveOrders(orders, changedOrders.length > 0 ? changedOrders : undefined);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -2991,6 +3460,7 @@ export async function settleMultipleOrders(
 
     return {
       success: true,
+      dbPersisted: true,
       settledCount: settledIds.length,
       orderIds: settledIds,
       invoiceNos,
@@ -3001,11 +3471,11 @@ export async function settleMultipleOrders(
 }
 
 export type ClearTableResult =
-  | { success: true; clearedCount: number; clearedOrderIds: string[]; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; clearedCount: number; clearedOrderIds: string[]; message: string; error?: undefined }
   | { success: false; error: string; clearedCount?: undefined; clearedOrderIds?: undefined; message?: undefined };
 
 export type ClearClientResult =
-  | { success: true; order: any; message: string; error?: undefined }
+  | { success: true; dbPersisted?: boolean; order: any; message: string; error?: undefined }
   | { success: false; error: string; order?: undefined; message?: undefined };
 
 /**
@@ -3052,7 +3522,8 @@ export async function clearTableOrders(
     }
 
     if (clearedOrderIds.length > 0) {
-      await saveOrders(orders);
+      const changedOrders = orders.filter((o) => clearedOrderIds.includes(o.id));
+      await saveOrders(orders, changedOrders.length > 0 ? changedOrders : undefined);
       revalidatePath('/admin');
       revalidatePath('/admin/pos');
       revalidatePath('/admin/orders');
@@ -3060,6 +3531,7 @@ export async function clearTableOrders(
 
     return {
       success: true,
+      dbPersisted: true,
       clearedCount: clearedOrderIds.length,
       clearedOrderIds,
       message: clearedOrderIds.length > 0
@@ -3110,7 +3582,7 @@ export async function clearClientOrder(
       order.invoiceNo = await getNextInvoiceNumber();
     }
 
-    await saveOrders(orders);
+    await saveOrders(orders, [order]);
 
     revalidatePath('/admin');
     revalidatePath('/admin/pos');
@@ -3120,6 +3592,7 @@ export async function clearClientOrder(
     const invLabel = order.invoiceNo ? ` [Inv: #${order.invoiceNo}]` : '';
     return {
       success: true,
+      dbPersisted: true,
       order,
       message: `Client ${clientLabel} cleared & settled successfully (${order.paymentMode})${invLabel}.`,
     };
@@ -3129,7 +3602,7 @@ export async function clearClientOrder(
 export async function syncOfflineOrders(offlineOrders: any[]) {
   await assertAdminSession();
   if (!Array.isArray(offlineOrders) || offlineOrders.length === 0) {
-    return { success: true, syncedIds: [], alreadyExistsIds: [], errors: [] };
+    return { success: true, dbPersisted: true, syncedIds: [], alreadyExistsIds: [], errors: [] };
   }
 
   await maybeCheckAutoResetShift();
@@ -3137,6 +3610,7 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
   const syncedIds: string[] = [];
   const alreadyExistsIds: string[] = [];
   const errors: string[] = [];
+  const redisSyncedOrders: any[] = [];
 
   return await ordersLock.runExclusive(async () => {
     const orders = await getOrdersInternal(true);
@@ -3148,26 +3622,69 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
       const idempotencyKey = String(rawOrder.idempotencyKey || rawOrder.id || '').trim();
       const orderId = String(rawOrder.id || `ORD-OFF-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`).trim();
 
-      const existing = orders.find(
+      const existingIdx = orders.findIndex(
         (o: any) =>
-          (idempotencyKey && o.idempotencyKey === idempotencyKey) ||
+          (idempotencyKey && (o.idempotencyKey === idempotencyKey || (Array.isArray(o.idempotencyKeys) && o.idempotencyKeys.includes(idempotencyKey)))) ||
           String(o.id).toUpperCase() === orderId.toUpperCase()
       );
 
-      if (existing) {
-        alreadyExistsIds.push(orderId);
+      if (existingIdx !== -1) {
+        const existing = orders[existingIdx];
+        const hasExactKey =
+          idempotencyKey &&
+          (existing.idempotencyKey === idempotencyKey ||
+            (Array.isArray(existing.idempotencyKeys) && existing.idempotencyKeys.includes(idempotencyKey)));
+
+        // If this offline payload has a new state mutation (e.g. settled or updated items) with a different key, merge it!
+        const incomingUpdatedAt = Number(rawOrder.updatedAt || rawOrder.settledAt || rawOrder.createdAt || 0);
+        const existingUpdatedAt = Number(existing.updatedAt || existing.createdAt || 0);
+        const isNewerMutation =
+          !hasExactKey &&
+          ((Boolean(rawOrder.isSettled) && !existing.isSettled) ||
+            rawOrder.status === 'Cancelled' ||
+            incomingUpdatedAt >= existingUpdatedAt);
+
+        if (!isNewerMutation) {
+          alreadyExistsIds.push(orderId);
+          continue;
+        }
+
+        const mergedOrder = {
+          ...existing,
+          ...rawOrder,
+          id: existing.id,
+          invoiceNo:
+            existing.invoiceNo && !String(existing.invoiceNo).startsWith('INV-OFF-')
+              ? existing.invoiceNo
+              : rawOrder.invoiceNo && !String(rawOrder.invoiceNo).startsWith('INV-OFF-')
+                ? rawOrder.invoiceNo
+                : await getNextInvoiceNumber(),
+          idempotencyKeys: Array.from(
+            new Set([
+              ...(Array.isArray(existing.idempotencyKeys) ? existing.idempotencyKeys : existing.idempotencyKey ? [existing.idempotencyKey] : []),
+              ...(idempotencyKey ? [idempotencyKey] : []),
+            ])
+          ),
+          updatedAt: Math.max(Date.now(), incomingUpdatedAt),
+          isOfflineSync: true,
+          syncedAt: Date.now(),
+        };
+        orders[existingIdx] = mergedOrder;
+        ordersModified = true;
+        syncedIds.push(orderId);
+        redisSyncedOrders.push(mergedOrder);
         continue;
       }
 
       const sanitizedItems = Array.isArray(rawOrder.items)
         ? rawOrder.items.slice(0, 100).map((item: any) => ({
-            id: item.id ?? undefined,
-            name: String(item.name || 'Item').slice(0, 100),
-            price: Math.max(0, Number(item.price) || 0),
-            quantity: Math.max(1, Math.min(99, Math.floor(Number(item.quantity) || 1))),
-            dietary: item.dietary ? String(item.dietary).slice(0, 30) : undefined,
-            notes: item.notes ? String(item.notes).slice(0, 200) : undefined,
-          }))
+          id: item.id ?? undefined,
+          name: String(item.name || 'Item').slice(0, 100),
+          price: Math.max(0, Number(item.price) || 0),
+          quantity: Math.max(1, Math.min(99, Math.floor(Number(item.quantity) || 1))),
+          dietary: item.dietary ? String(item.dietary).slice(0, 30) : undefined,
+          notes: item.notes ? String(item.notes).slice(0, 200) : undefined,
+        }))
         : [];
 
       if (sanitizedItems.length === 0) {
@@ -3175,10 +3692,31 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
         continue;
       }
 
-      const totalAmount =
-        typeof rawOrder.totalAmount === 'number' && Number.isFinite(rawOrder.totalAmount) && rawOrder.totalAmount >= 0
-          ? Math.round(rawOrder.totalAmount * 100) / 100
-          : sanitizedItems.reduce((acc: number, it: any) => acc + it.price * it.quantity, 0);
+      const replaySettings = await getSettings();
+      const replayTaxRate = Number(
+        rawOrder.taxRatePercent
+        ?? replaySettings?.taxRatePercent
+        ?? replaySettings?.gstRatePercent
+        ?? replaySettings?.gstRate
+        ?? 5
+      );
+      const replayMenuTotalPaise = sanitizedItems.reduce(
+        (acc: number, item: any) => acc + Math.round(item.price * 100) * item.quantity,
+        0,
+      );
+      const replayDiscountPaise = Math.round(
+        Math.min(replayMenuTotalPaise, Math.max(0, Number(rawOrder.discountAmount) || 0) * 100),
+      );
+      const replayCalculation = calculateBill({
+        menuTotalPaise: replayMenuTotalPaise,
+        discountPaise: replayDiscountPaise,
+        taxRatePercent: Number.isFinite(replayTaxRate) ? replayTaxRate : 5,
+        taxExempt: Number(replayTaxRate) <= 0,
+        isTakeaway: String(rawOrder.orderType || '').toLowerCase() === 'takeaway',
+        packingFeeEnabled: String(rawOrder.orderType || '').toLowerCase() === 'takeaway',
+      });
+      const replayPackingPaise = replayCalculation.packingChargePaise;
+      const totalAmount = paiseToRupees(replayCalculation.grandTotalPaise);
 
       const cleanTable = String(rawOrder.tableNumber || 'Takeaway').trim().slice(0, 50);
       const cleanCustomerName = String(rawOrder.customerName || 'Guest').trim().slice(0, 60);
@@ -3196,18 +3734,44 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
         finalInvoiceNo = await getNextInvoiceNumber();
       }
 
+      const orderCreatedAt = Number(rawOrder.createdAt) || Date.now();
+      const isCompleted = (rawOrder.status || 'Completed') === 'Completed';
+      const isSettled = Boolean(rawOrder.isSettled || isCompleted || (rawOrder.paymentMode && String(rawOrder.paymentMode).toLowerCase() !== 'pending'));
+
       const newOrder = {
         ...rawOrder,
         id: orderId,
         invoiceNo: finalInvoiceNo,
         offlineInvoiceNo: rawOrder.invoiceNo || undefined,
         items: sanitizedItems,
-        totalAmount,
+        subtotal: typeof rawOrder.subtotal === 'number'
+          ? rawOrder.subtotal
+          : paiseToRupees(replayCalculation.taxableBasePaise),
+        discountAmount: typeof rawOrder.discountAmount === 'number'
+          ? rawOrder.discountAmount
+          : paiseToRupees(replayDiscountPaise),
+        taxRatePercent: replayCalculation.taxPaise > 0 ? replayTaxRate : 0,
+        taxAmount: typeof rawOrder.taxAmount === 'number'
+          ? rawOrder.taxAmount
+          : paiseToRupees(replayCalculation.taxPaise),
+        packingCharge: typeof rawOrder.packingCharge === 'number'
+          ? rawOrder.packingCharge
+          : paiseToRupees(replayPackingPaise),
+        roundOff: typeof rawOrder.roundOff === 'number'
+          ? rawOrder.roundOff
+          : paiseToRupees(replayCalculation.roundOffPaise),
+        totalAmount: typeof rawOrder.totalAmount === 'number'
+          ? rawOrder.totalAmount
+          : totalAmount,
         tableNumber: cleanTable,
         customerName: cleanCustomerName,
         status: rawOrder.status || 'Completed',
-        createdAt: Number(rawOrder.createdAt) || Date.now(),
+        isSettled,
+        settledAt: isSettled ? (Number(rawOrder.settledAt) || orderCreatedAt) : undefined,
+        businessDateKey: rawOrder.businessDateKey || getBusinessDateKey(orderCreatedAt),
+        createdAt: orderCreatedAt,
         idempotencyKey,
+        idempotencyKeys: idempotencyKey ? [idempotencyKey] : [],
         isOfflineSync: true,
         syncedAt: Date.now(),
       };
@@ -3215,35 +3779,36 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
       orders.unshift(newOrder);
       ordersModified = true;
       syncedIds.push(orderId);
-
-      if (redis) {
-        try {
-          const multi = redis.multi();
-          multi.lpush(ordersKey(), JSON.stringify(newOrder));
-          if (idempotencyKey) {
-            multi.hset(`${getRedisPrefix()}:idempotency`, idempotencyKey, orderId);
-          }
-          await multi.exec();
-        } catch (rErr) {
-          console.error('Redis error syncing offline order:', rErr);
-        }
-      }
+      redisSyncedOrders.push(newOrder);
     }
 
     if (ordersModified) {
-      await saveOrders(orders);
+      const newlySynced = orders.filter((o) => syncedIds.includes(o.id));
+      // Save to primary database FIRST; throws explicitly if DB write fails
+      await saveOrders(orders, newlySynced.length > 0 ? newlySynced : undefined);
       if (redis) {
         try {
-          await redis.set(latestOrderTimeKey(), Date.now().toString());
-        } catch {}
+          const multi = redis.multi();
+          for (const syncedOrd of redisSyncedOrders) {
+            if (syncedOrd.idempotencyKey) {
+              multi.hset(`${getRedisPrefix()}:idempotency`, syncedOrd.idempotencyKey, syncedOrd.id);
+            }
+          }
+          multi.set(latestOrderTimeKey(), Date.now().toString());
+          await multi.exec();
+        } catch (rErr) {
+          console.error('Redis idempotency update error after offline sync:', rErr);
+        }
       }
     }
 
     revalidatePath('/admin');
     revalidatePath('/admin/orders');
+    revalidatePath('/admin/pos');
 
     return {
       success: true,
+      dbPersisted: true,
       syncedIds,
       alreadyExistsIds,
       errors,
@@ -3254,10 +3819,11 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
 export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
   await assertAdminSession();
   if (!Array.isArray(statusUpdates) || statusUpdates.length === 0) {
-    return { success: true, syncedIds: [] };
+    return { success: true, dbPersisted: true, syncedIds: [] };
   }
 
   const syncedIds: string[] = [];
+  const modifiedOrderIds = new Set<string>();
 
   await ordersLock.runExclusive(async () => {
     const orders = await getOrdersInternal(true);
@@ -3278,17 +3844,19 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
           orders[index].status = update.status;
           orders[index].updatedAt = update.timestamp || Date.now();
           if (update.status === 'Cancelled') {
+            const reason = String(update.reason || 'Cancelled by staff').trim();
             orders[index].isSettled = true;
             orders[index].cancelledAt = update.timestamp || Date.now();
-            orders[index].cancelReason = 'Cancelled while offline';
+            orders[index].cancelReason = reason;
             orders[index].pendingKotBatch = null;
             if (Array.isArray(orders[index].items)) {
               orders[index].items.forEach((it: any) => {
                 it.isVoided = true;
-                if (!it.voidReason) it.voidReason = 'Cancelled while offline';
+                if (!it.voidReason) it.voidReason = reason;
               });
             }
           }
+          modifiedOrderIds.add(orders[index].id);
           modified = true;
         }
         syncedIds.push(update.id);
@@ -3298,7 +3866,8 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
     }
 
     if (modified) {
-      await saveOrders(orders);
+      const updatedOrders = orders.filter((o) => modifiedOrderIds.has(o.id));
+      await saveOrders(orders, updatedOrders.length > 0 ? updatedOrders : undefined);
     }
   });
 
@@ -3306,8 +3875,275 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
   revalidatePath('/admin/orders');
   revalidatePath('/admin/pos');
   revalidatePath('/order-status');
-  revalidatePath('/menu');
-  return { success: true, syncedIds };
+  return { success: true, dbPersisted: true, syncedIds };
+}
+
+/**
+ * Standardized offline mutation replay handler.
+ * Executes queued settlements, running-order updates, cancellations, transfers, and merges in strict FIFO order.
+ */
+export async function syncOfflineMutations(mutations: any[]) {
+  await assertAdminSession();
+  if (!Array.isArray(mutations) || mutations.length === 0) {
+    return { success: true, dbPersisted: true, syncedIds: [], errors: [] };
+  }
+
+  const syncedIds: string[] = [];
+  const errors: string[] = [];
+  const modifiedOrderIds = new Set<string>();
+
+  await ordersLock.runExclusive(async () => {
+    const orders = await getOrdersInternal(true);
+    let modified = false;
+
+    const findOrderById = (targetId: string) => {
+      const cid = String(targetId || '').trim().toUpperCase();
+      return orders.find((o: any) => {
+        if (!o?.id) return false;
+        const oid = String(o.id).trim().toUpperCase();
+        return oid === cid || oid === `ORD-${cid}` || cid === `ORD-${oid}`;
+      });
+    };
+
+    const normalizeTable = (tbl: any): string => {
+      if (!tbl) return '';
+      return String(tbl).trim().toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
+    };
+
+    const sorted = [...mutations].sort((a, b) => (Number(a?.timestamp) || 0) - (Number(b?.timestamp) || 0));
+
+    for (const mut of sorted) {
+      if (!mut?.id || !mut?.type) continue;
+      const mutKey = String(mut.idempotencyKey || mut.id);
+      const payload = mut.payload || {};
+      const ts = Number(mut.timestamp) || Date.now();
+
+      try {
+        if (mut.type === 'settle_order') {
+          const order = findOrderById(payload.orderId);
+          if (!order) {
+            syncedIds.push(mut.id);
+            continue;
+          }
+          if (Array.isArray(order.idempotencyKeys) && order.idempotencyKeys.includes(mutKey)) {
+            syncedIds.push(mut.id);
+            continue;
+          }
+          const incomingSettlement = {
+            paymentMode: payload.paymentMode,
+            totalAmount: Number(payload.updatedData?.totalAmount ?? order.totalAmount),
+            splitPayment: payload.splitPayment,
+          };
+          if (order.isSettled && detectPaymentConflict(order, incomingSettlement)) {
+            order.conflictStatus = 'Quarantined';
+            order.conflictEvents = Array.isArray(order.conflictEvents)
+              ? [...order.conflictEvents, {
+                source: 'offline-mutation',
+                mutationId: mut.id,
+                existing: {
+                  paymentMode: order.paymentMode,
+                  totalAmount: order.totalAmount,
+                  splitPayment: order.splitPayment,
+                },
+                incoming: incomingSettlement,
+                detectedAt: ts,
+              }]
+              : [{
+                source: 'offline-mutation',
+                mutationId: mut.id,
+                existing: {
+                  paymentMode: order.paymentMode,
+                  totalAmount: order.totalAmount,
+                  splitPayment: order.splitPayment,
+                },
+                incoming: incomingSettlement,
+                detectedAt: ts,
+              }];
+            modifiedOrderIds.add(order.id);
+            modified = true;
+            syncedIds.push(mut.id);
+            continue;
+          }
+          if (payload.updatedData) {
+            if (Array.isArray(payload.updatedData.items) && payload.updatedData.items.length > 0) {
+              order.items = payload.updatedData.items;
+            }
+            if (typeof payload.updatedData.subtotal === 'number') order.subtotal = Math.max(0, payload.updatedData.subtotal);
+            if (typeof payload.updatedData.discountAmount === 'number') order.discountAmount = Math.max(0, payload.updatedData.discountAmount);
+            if (typeof payload.updatedData.packingCharge === 'number') order.packingCharge = Math.max(0, payload.updatedData.packingCharge);
+            if (typeof payload.updatedData.taxAmount === 'number') order.taxAmount = Math.max(0, payload.updatedData.taxAmount);
+            if (typeof payload.updatedData.roundOff === 'number') order.roundOff = payload.updatedData.roundOff;
+            if (typeof payload.updatedData.totalAmount === 'number') order.totalAmount = Math.max(0, Math.round(payload.updatedData.totalAmount));
+            if (payload.updatedData.waiterName !== undefined) order.waiterName = String(payload.updatedData.waiterName).trim() || undefined;
+            if (payload.updatedData.customerName !== undefined) order.customerName = String(payload.updatedData.customerName).trim() || order.customerName;
+          }
+
+          order.paymentMode = payload.paymentMode || order.paymentMode || 'Cash';
+          if (order.paymentMode === 'Split' && payload.splitPayment) {
+            order.splitPayment = payload.splitPayment;
+          }
+          const shift = getBusinessDateKey(ts);
+          order.businessDateKey = shift;
+          order.settledBusinessDateKey = shift;
+          order.isSettled = true;
+          order.settledAt = ts;
+          order.status = 'Completed';
+          order.updatedAt = Math.max(ts, Number(order.updatedAt) || 0);
+          if (!order.invoiceNo || String(order.invoiceNo).startsWith('INV-OFF-')) {
+            const customInv = payload.customInvoiceNo;
+            const isCustomValid =
+              customInv &&
+              !String(customInv).startsWith('INV-OFF-') &&
+              !orders.some((o: any) => o.id !== order.id && o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(customInv).toUpperCase());
+            order.invoiceNo = isCustomValid ? customInv : await getNextInvoiceNumber();
+          }
+          order.idempotencyKeys = Array.from(new Set([...(Array.isArray(order.idempotencyKeys) ? order.idempotencyKeys : []), mutKey]));
+          modifiedOrderIds.add(order.id);
+          modified = true;
+          syncedIds.push(mut.id);
+        } else if (mut.type === 'settle_multiple') {
+          const orderIds: string[] = Array.isArray(payload.orderIds) ? payload.orderIds : [];
+          const targetSet = new Set(orderIds.map((id) => String(id).toUpperCase().replace(/^ORD-/, '')));
+          for (const order of orders) {
+            if (!order || order.status === 'Cancelled') continue;
+            const cleanOid = String(order.id).toUpperCase().replace(/^ORD-/, '');
+            if (targetSet.has(cleanOid)) {
+              if (!order.isSettled) {
+                order.isSettled = true;
+                order.settledAt = ts;
+                order.status = 'Completed';
+                order.paymentMode = payload.paymentMode || 'Cash';
+                if (order.paymentMode === 'Split' && payload.splitPayment) {
+                  order.splitPayment = payload.splitPayment;
+                }
+                order.updatedAt = Math.max(ts, Number(order.updatedAt) || 0);
+                if (!order.invoiceNo || String(order.invoiceNo).startsWith('INV-OFF-')) {
+                  order.invoiceNo = await getNextInvoiceNumber();
+                }
+                modifiedOrderIds.add(order.id);
+                modified = true;
+              }
+            }
+          }
+          syncedIds.push(mut.id);
+        } else if (mut.type === 'update_running') {
+          const order = findOrderById(payload.orderId);
+          if (!order || order.isSettled) {
+            syncedIds.push(mut.id);
+            continue;
+          }
+          if (Array.isArray(order.idempotencyKeys) && order.idempotencyKeys.includes(mutKey)) {
+            syncedIds.push(mut.id);
+            continue;
+          }
+          const u = payload.updatedData || {};
+          if (Array.isArray(u.items)) order.items = u.items;
+          if (typeof u.subtotal === 'number') order.subtotal = u.subtotal;
+          if (typeof u.discountAmount === 'number') order.discountAmount = u.discountAmount;
+          if (typeof u.packingCharge === 'number') order.packingCharge = u.packingCharge;
+          if (typeof u.taxAmount === 'number') order.taxAmount = u.taxAmount;
+          if (typeof u.roundOff === 'number') order.roundOff = u.roundOff;
+          if (typeof u.totalAmount === 'number') order.totalAmount = u.totalAmount;
+          if (u.waiterName !== undefined) order.waiterName = String(u.waiterName).trim() || undefined;
+          if (u.customerName !== undefined) order.customerName = String(u.customerName).trim() || order.customerName;
+          order.updatedAt = Math.max(ts, Number(order.updatedAt) || 0);
+          if (order.status !== 'Ready') order.status = 'Preparing';
+          order.idempotencyKeys = Array.from(new Set([...(Array.isArray(order.idempotencyKeys) ? order.idempotencyKeys : []), mutKey]));
+          modifiedOrderIds.add(order.id);
+          modified = true;
+          syncedIds.push(mut.id);
+        } else if (mut.type === 'status_update') {
+          const order = findOrderById(payload.orderId);
+          if (!order) {
+            syncedIds.push(mut.id);
+            continue;
+          }
+          const currentUpdated = Number(order.updatedAt || order.createdAt || 0);
+          if (ts >= currentUpdated) {
+            const normStatus = String(payload.status || '').trim();
+            const isCancel = normStatus.toLowerCase() === 'cancelled' || normStatus.toLowerCase() === 'canceled';
+            order.status = isCancel ? 'Cancelled' : normStatus;
+            order.updatedAt = ts;
+            if (isCancel) {
+              const reason = String(payload.reason || 'Cancelled by staff').trim();
+              order.isSettled = true;
+              order.cancelledAt = ts;
+              order.cancelReason = reason;
+              order.pendingKotBatch = null;
+              if (Array.isArray(order.items)) {
+                order.items.forEach((it: any) => {
+                  it.isVoided = true;
+                  if (!it.voidReason) it.voidReason = reason;
+                });
+              }
+            }
+            modifiedOrderIds.add(order.id);
+            modified = true;
+          }
+          syncedIds.push(mut.id);
+        } else if (mut.type === 'transfer_table') {
+          const order = findOrderById(payload.orderId);
+          if (order && payload.targetTable) {
+            order.tableNumber = String(payload.targetTable).trim();
+            order.updatedAt = Math.max(ts, Number(order.updatedAt) || 0);
+            if (Array.isArray(order.kotBatches)) {
+              order.kotBatches = order.kotBatches.map((b: any) => ({ ...b, tableNumber: order.tableNumber }));
+            }
+            modifiedOrderIds.add(order.id);
+            modified = true;
+          }
+          syncedIds.push(mut.id);
+        } else if (mut.type === 'rename_client') {
+          const order = findOrderById(payload.orderId);
+          if (order) {
+            order.customerName = String(payload.customerName || 'Guest').trim();
+            if (payload.customerPhone !== undefined) order.customerPhone = String(payload.customerPhone).trim();
+            if (payload.waiterName !== undefined) order.waiterName = String(payload.waiterName).trim() || undefined;
+            order.updatedAt = Math.max(ts, Number(order.updatedAt) || 0);
+            modifiedOrderIds.add(order.id);
+            modified = true;
+          }
+          syncedIds.push(mut.id);
+        } else if (mut.type === 'clear_table') {
+          const targetNorm = normalizeTable(payload.tableNumber);
+          for (const order of orders) {
+            if (!order || order.status === 'Cancelled' || order.isSettled) continue;
+            if (normalizeTable(order.tableNumber) === targetNorm) {
+              order.isSettled = true;
+              order.settledAt = ts;
+              order.status = 'Completed';
+              order.paymentMode = payload.paymentMode || 'Cash';
+              if (order.paymentMode === 'Split' && payload.splitPayment) {
+                order.splitPayment = payload.splitPayment;
+              }
+              order.updatedAt = ts;
+              if (!order.invoiceNo || String(order.invoiceNo).startsWith('INV-OFF-')) {
+                order.invoiceNo = await getNextInvoiceNumber();
+              }
+              modifiedOrderIds.add(order.id);
+              modified = true;
+            }
+          }
+          syncedIds.push(mut.id);
+        } else {
+          syncedIds.push(mut.id);
+        }
+      } catch (err: any) {
+        errors.push(`Mutation ${mut.id} (${mut.type}): ${err?.message || 'Replay error'}`);
+      }
+    }
+
+    if (modified) {
+      const updatedOrders = orders.filter((o) => modifiedOrderIds.has(o.id));
+      await saveOrders(orders, updatedOrders.length > 0 ? updatedOrders : undefined);
+    }
+  });
+
+  revalidatePath('/admin');
+  revalidatePath('/admin/orders');
+  revalidatePath('/admin/pos');
+  revalidatePath('/order-status');
+  return { success: true, dbPersisted: true, syncedIds, errors };
 }
 
 
@@ -3322,10 +4158,10 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
     }
     const upperId = cleanId.toUpperCase();
 
-    // 1. High-Performance O(1) Instant In-Memory Lookup:
-    // If the order is in active memory cache, resolve in < 1ms with zero database/disk latency!
+    // 1. High-Performance O(1) Instant In-Memory Lookup (within 6s TTL):
+    // Prevents stale status reads across multi-instance serverless deployments.
     let matchedOrder: any = null;
-    if (ordersMemoryCache?.ordersById) {
+    if (ordersMemoryCache?.ordersById && Date.now() - ordersMemoryCache.mtimeMs < 6000) {
       matchedOrder =
         ordersMemoryCache.ordersById.get(cleanId) ||
         ordersMemoryCache.ordersById.get(upperId) ||
@@ -3487,6 +4323,8 @@ export async function searchOrdersAcrossHistory(query: string, limit = 50): Prom
   return results;
 }
 
+let latestOrderTimestampCache: { ts: string; fetchedAt: number } | null = null;
+
 export async function getLatestOrderTimestamp() {
   if (redis) {
     try {
@@ -3494,6 +4332,27 @@ export async function getLatestOrderTimestamp() {
       return time || '0';
     } catch {
       // fallback
+    }
+  }
+  if (isMongoConfigured()) {
+    if (latestOrderTimestampCache && Date.now() - latestOrderTimestampCache.fetchedAt < 1500) {
+      return latestOrderTimestampCache.ts;
+    }
+    try {
+      const db = await getMongoDb();
+      if (db) {
+        const doc = await db.collection('counters').findOne(
+          { outletId: getActiveOutletId(), name: 'orders_last_updated' },
+          { projection: { timestamp: 1 } }
+        );
+        if (doc?.timestamp) {
+          const ts = String(doc.timestamp);
+          latestOrderTimestampCache = { ts, fetchedAt: Date.now() };
+          return ts;
+        }
+      }
+    } catch {
+      // fallback to memory/disk
     }
   }
   if (ordersMemoryCache) {
@@ -3513,6 +4372,65 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
   } catch {
     // Non-admin or POS device recording a completed print action
   }
+  const now = Date.now();
+  const outletId = getActiveOutletId();
+
+  // Fast atomic partial update when MongoDB is primary: avoids loading/rewriting 500 orders
+  // and protects kotBatches from being stripped by replaceOne on cold caches.
+  if (isMongoConfigured()) {
+    try {
+      const db = await getMongoDb();
+      if (db) {
+        const updateDoc =
+          type === 'bill'
+            ? {
+                $inc: { printCount: 1, billPrintCount: 1 },
+                $set: { billPrinted: true, lastBillPrintedAt: now },
+              }
+            : {
+                $inc: { kotPrintCount: 1 },
+                $set: { kotPrinted: true, lastKotPrintedAt: now, pendingKotBatch: null },
+              };
+        await db.collection('orders_active').updateOne({ outletId, id: orderId }, updateDoc);
+
+        if (ordersMemoryCache) {
+          const cachedOrder = ordersMemoryCache.ordersById.get(orderId);
+          if (cachedOrder) {
+            if (type === 'bill') {
+              cachedOrder.printCount = (cachedOrder.printCount || 0) + 1;
+              cachedOrder.billPrintCount = (cachedOrder.billPrintCount || 0) + 1;
+              cachedOrder.billPrinted = true;
+              cachedOrder.lastBillPrintedAt = now;
+            } else {
+              cachedOrder.kotPrintCount = (cachedOrder.kotPrintCount || 0) + 1;
+              cachedOrder.kotPrinted = true;
+              cachedOrder.lastKotPrintedAt = now;
+              cachedOrder.pendingKotBatch = null;
+            }
+          }
+          ordersMemoryCache.mtimeMs = now;
+        }
+        latestOrderTimestampCache = { ts: now.toString(), fetchedAt: now };
+
+        if (redis) {
+          await redis.set(latestOrderTimeKey(), now.toString()).catch(() => {});
+        } else {
+          await db
+            .collection('counters')
+            .updateOne(
+              { outletId, name: 'orders_last_updated' },
+              { $set: { timestamp: now, updatedAt: new Date(now) } },
+              { upsert: true }
+            )
+            .catch(() => {});
+        }
+        return { success: true, dbPersisted: true };
+      }
+    } catch (err) {
+      console.warn('[MongoDB] Atomic recordOrderPrint fallback:', (err as Error)?.message);
+    }
+  }
+
   await ordersLock.runExclusive(async () => {
     const orders = await getOrdersInternal();
     const index = orders.findIndex((o: any) => o.id === orderId);
@@ -3521,68 +4439,114 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
         orders[index].printCount = (orders[index].printCount || 0) + 1;
         orders[index].billPrintCount = (orders[index].billPrintCount || 0) + 1;
         orders[index].billPrinted = true;
-        orders[index].lastBillPrintedAt = Date.now();
+        orders[index].lastBillPrintedAt = now;
       } else {
         orders[index].kotPrintCount = (orders[index].kotPrintCount || 0) + 1;
         orders[index].kotPrinted = true;
-        orders[index].lastKotPrintedAt = Date.now();
+        orders[index].lastKotPrintedAt = now;
         orders[index].pendingKotBatch = null;
       }
       await saveOrders(orders, [orders[index]]);
     }
   });
-  return { success: true };
+  return { success: true, dbPersisted: true };
 }
 
 const invoiceMutex = new AsyncMutex('invoice_sequence_lock');
 
-export async function getNextInvoiceNumber(): Promise<string> {
-  await assertAdminSession();
-  return await invoiceMutex.runExclusive(async () => {
-    const orders = await getOrdersInternal();
-    let maxSeq = 0;
+function formatInvoiceNumberCore(businessDateKey: string, seq: number): string {
+  const parts = businessDateKey.split('-');
+  const yy = (parts[0] || '26').slice(-2);
+  const mm = (parts[1] || '01').padStart(2, '0');
+  const dd = (parts[2] || '01').padStart(2, '0');
+  const numStr = String(Math.max(1, seq)).padStart(4, '0');
+  return `${yy}/${mm}/${dd}/${numStr}`;
+}
 
-    const parseInvoiceNum = (inv: any): number => {
-      if (!inv) return 0;
-      const s = String(inv).trim();
-      // Strictly ignore temporary offline numbers
-      if (s.startsWith('INV-OFF-')) return 0;
-      const match = s.match(/^INV-(?:.*-)?(\d+)$/i);
-      if (match) {
-        const num = parseInt(match[1], 10);
-        if (!isNaN(num) && num > 0 && num < 10000000) return num;
+function parseInvoiceSequenceCore(inv: any, targetBusinessDate?: string): number {
+  if (!inv) return 0;
+  const s = String(inv).trim();
+  // Strictly ignore temporary offline numbers
+  if (s.startsWith('INV-OFF-')) return 0;
+
+  // Match YY/MM/DD/XXXX
+  const dateMatch = s.match(/^(\d{2})\/(\d{2})\/(\d{2})\/(\d+)$/);
+  if (dateMatch) {
+    if (targetBusinessDate) {
+      const parts = targetBusinessDate.split('-');
+      const expYy = (parts[0] || '').slice(-2);
+      const expMm = (parts[1] || '').padStart(2, '0');
+      const expDd = (parts[2] || '').padStart(2, '0');
+      if (dateMatch[1] === expYy && dateMatch[2] === expMm && dateMatch[3] === expDd) {
+        return parseInt(dateMatch[4], 10) || 0;
       }
       return 0;
-    };
-
-    for (const o of orders) {
-      const num = parseInvoiceNum(o?.invoiceNo);
-      if (num > maxSeq) maxSeq = num;
     }
+    return parseInt(dateMatch[4], 10) || 0;
+  }
 
-    // Check recent archive as well to ensure continuous monotonically increasing invoice sequence
-    try {
-      const archived = await getArchivedOrdersInternal(20);
-      for (const a of archived) {
-        const num = parseInvoiceNum(a?.invoiceNo);
+  // Legacy INV-XXX backward compatibility
+  const legacyMatch = s.match(/^INV-(?:.*-)?(\d+)$/i);
+  if (legacyMatch) {
+    const num = parseInt(legacyMatch[1], 10);
+    if (!isNaN(num) && num > 0 && num < 10000000) return num;
+  }
+  return 0;
+}
+
+export async function formatInvoiceNumber(businessDateKey: string, seq: number): Promise<string> {
+  return formatInvoiceNumberCore(businessDateKey, seq);
+}
+
+export async function parseInvoiceSequence(inv: any, targetBusinessDate?: string): Promise<number> {
+  return parseInvoiceSequenceCore(inv, targetBusinessDate);
+}
+
+let verifiedInvoiceSeedDate = '';
+
+async function allocateNextInvoiceNumberInternal(): Promise<string> {
+  return await invoiceMutex.runExclusive(async () => {
+    const businessDateKey = getBusinessDateKey();
+    const outletId = getActiveOutletId();
+    const hasDistributedStore = Boolean(redis) || isMongoConfigured();
+    const needsColdSeed = !hasDistributedStore || verifiedInvoiceSeedDate !== businessDateKey;
+
+    let maxSeq = 0;
+    if (needsColdSeed) {
+      const orders = await getOrdersInternal(true, true);
+      for (const o of orders) {
+        const num = parseInvoiceSequenceCore(o?.invoiceNo, businessDateKey);
         if (num > maxSeq) maxSeq = num;
       }
-    } catch {
-      // ignore
+
+      // Check recent archive once per runtime shift to ensure continuous monotonically increasing invoice sequence
+      try {
+        const archived = await getArchivedOrdersInternal(50);
+        for (const a of archived) {
+          const num = parseInvoiceSequenceCore(a?.invoiceNo, businessDateKey);
+          if (num > maxSeq) maxSeq = num;
+        }
+      } catch {
+        // ignore
+      }
     }
+
+    let allocatedSeq = maxSeq + 1;
 
     // 1. Distributed Redis atomic increment if configured
     if (redis) {
       try {
-        const counterKey = `${getRedisPrefix()}:invoice_sequence`;
-        const current = await redis.get(counterKey);
-        if (maxSeq === 0 && current && parseInt(current, 10) > 0) {
-          await redis.set(counterKey, '0');
-        } else if (!current || parseInt(current, 10) < maxSeq) {
-          await redis.set(counterKey, maxSeq.toString());
+        const counterKey = `${getRedisPrefix()}:invoice_sequence:${businessDateKey}`;
+        if (needsColdSeed) {
+          const current = await redis.get(counterKey);
+          if (!current || parseInt(current, 10) < maxSeq) {
+            await redis.set(counterKey, maxSeq.toString());
+          }
+          verifiedInvoiceSeedDate = businessDateKey;
         }
         const nextSeq = await redis.incr(counterKey);
-        return `INV-${nextSeq.toString().padStart(3, '0')}`;
+        allocatedSeq = Math.max(Number(nextSeq) || 1, allocatedSeq);
+        return formatInvoiceNumberCore(businessDateKey, allocatedSeq);
       } catch {
         // fallback
       }
@@ -3593,42 +4557,39 @@ export async function getNextInvoiceNumber(): Promise<string> {
       try {
         const db = await getMongoDb();
         if (db) {
-          // If system has 0 invoice records anywhere (clean Day 1 start), reset counter to 0 so next is INV-001
-          if (maxSeq === 0) {
-            const existingDoc = await db.collection('counters').findOne({ outletId: getActiveOutletId(), name: 'invoice_sequence' });
-            if (existingDoc && (existingDoc.seq || 0) > 0) {
-              await db.collection('counters').updateOne(
-                { outletId: getActiveOutletId(), name: 'invoice_sequence' },
-                { $set: { seq: 0 } }
-              );
-            }
-          } else {
+          if (needsColdSeed && maxSeq > 0) {
             await db.collection('counters').updateOne(
-              { outletId: getActiveOutletId(), name: 'invoice_sequence', seq: { $lt: maxSeq } },
-              { $set: { seq: maxSeq } }
+              { outletId, name: `invoice_sequence_${businessDateKey}` },
+              { $max: { seq: maxSeq } },
+              { upsert: true }
             );
           }
           const counterDoc = await db.collection('counters').findOneAndUpdate(
-            { outletId: getActiveOutletId(), name: 'invoice_sequence' },
+            { outletId, name: `invoice_sequence_${businessDateKey}` },
             { $inc: { seq: 1 } },
             { upsert: true, returnDocument: 'after' }
           );
-          const finalSeq = counterDoc?.seq || (maxSeq + 1);
-          return `INV-${finalSeq.toString().padStart(3, '0')}`;
+          verifiedInvoiceSeedDate = businessDateKey;
+          const mongoSeq = counterDoc?.value?.seq || (counterDoc as any)?.seq || 1;
+          allocatedSeq = Math.max(Number(mongoSeq) || 1, allocatedSeq);
+          return formatInvoiceNumberCore(businessDateKey, allocatedSeq);
         }
       } catch (mErr) {
         console.warn('[MongoDB] atomic invoice counter fallback:', mErr);
       }
     }
 
-    const seq = (maxSeq + 1).toString().padStart(3, '0');
-    return `INV-${seq}`;
+    return formatInvoiceNumberCore(businessDateKey, allocatedSeq);
   });
+}
+
+export async function getNextInvoiceNumber(): Promise<string> {
+  await assertAdminSession();
+  return await allocateNextInvoiceNumberInternal();
 }
 
 /**
  * Resets the invoice sequence counter in MongoDB Atlas, Redis, and local caches.
- * Setting targetSeq to 0 ensures the next invoice starts cleanly at INV-001.
  * Strictly requires verified admin session.
  */
 export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
@@ -3639,10 +4600,12 @@ export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
   await assertAdminSession();
   const outletId = getActiveOutletId();
   const cleanSeq = Math.max(0, Math.floor(Number(targetSeq) || 0));
+  const businessDateKey = getBusinessDateKey();
+  verifiedInvoiceSeedDate = businessDateKey;
 
   if (redis) {
     try {
-      const counterKey = `${getRedisPrefix()}:invoice_sequence`;
+      const counterKey = `${getRedisPrefix()}:invoice_sequence:${businessDateKey}`;
       await redis.set(counterKey, cleanSeq.toString());
     } catch (rErr) {
       console.warn('Redis resetInvoiceSequence warning:', rErr);
@@ -3654,21 +4617,22 @@ export async function resetInvoiceSequence(targetSeq: number = 0): Promise<{
       const db = await getMongoDb();
       if (db) {
         await db.collection('counters').updateOne(
-          { outletId, name: 'invoice_sequence' },
+          { outletId, name: `invoice_sequence_${businessDateKey}` },
           { $set: { seq: cleanSeq } },
           { upsert: true }
         );
       }
     } catch (mErr) {
-      console.error('[MongoDB] resetInvoiceSequence error:', mErr);
+      console.warn('MongoDB resetInvoiceSequence warning:', mErr);
     }
   }
 
-  const nextSeq = (cleanSeq + 1).toString().padStart(3, '0');
+  const nextSeq = cleanSeq + 1;
+  const nextInvoiceNo = formatInvoiceNumberCore(businessDateKey, nextSeq);
   return {
     success: true,
-    nextInvoiceNumber: `INV-${nextSeq}`,
-    message: `Invoice sequence successfully reset to ${cleanSeq}. Next customer bill will be INV-${nextSeq}.`,
+    nextInvoiceNumber: nextInvoiceNo,
+    message: `Invoice sequence successfully reset for ${businessDateKey}. Next invoice will be ${nextInvoiceNo}.`,
   };
 }
 
@@ -3681,9 +4645,9 @@ function formatTakeawayToken(seq: number | string): string {
   const digits = cleanStr.replace(/\D/g, '');
   const num = parseInt(digits, 10);
   if (!isNaN(num) && num > 0) {
-    return `#${String(num).padStart(2, '0')}`;
+    return String(num).padStart(3, '0');
   }
-  return '#01';
+  return '001';
 }
 
 export async function peekNextTakeawayTokenNumber(): Promise<string> {
@@ -3704,7 +4668,7 @@ export async function peekNextTakeawayTokenNumber(): Promise<string> {
 
       if (isToday) {
         const isTk = String(o.orderType || '').toLowerCase().includes('takeaway') ||
-                     String(o.tableNumber || '').toLowerCase().includes('takeaway');
+          String(o.tableNumber || '').toLowerCase().includes('takeaway');
         if (isTk) {
           if (o.tokenNumber) {
             const num = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
@@ -3712,7 +4676,7 @@ export async function peekNextTakeawayTokenNumber(): Promise<string> {
               maxTodayToken = num;
             }
           }
-          const match = String(o.tableNumber || '').match(/#(\d+)/);
+          const match = String(o.tableNumber || '').match(/#?(\d+)/);
           if (match) {
             const num = parseInt(match[1], 10);
             if (!isNaN(num) && num > maxTodayToken) {
@@ -3727,7 +4691,10 @@ export async function peekNextTakeawayTokenNumber(): Promise<string> {
       try {
         const db = await getMongoDb();
         if (db) {
-          const doc = await db.collection('counters').findOne({ name: `takeaway_token_${businessDateKey}` });
+          const doc = await db.collection('counters').findOne({
+            outletId: getActiveOutletId(),
+            name: `takeaway_token_${businessDateKey}`,
+          });
           if (doc && typeof doc.seq === 'number' && doc.seq > maxTodayToken) {
             maxTodayToken = doc.seq;
           }
@@ -3739,9 +4706,11 @@ export async function peekNextTakeawayTokenNumber(): Promise<string> {
 
     return formatTakeawayToken(maxTodayToken + 1);
   } catch {
-    return '#01';
+    return '001';
   }
 }
+
+let verifiedTakeawaySeedDate = '';
 
 export async function allocateTakeawayToken(customToken?: string): Promise<string> {
   return await takeawayTokenMutex.runExclusive(async () => {
@@ -3751,34 +4720,40 @@ export async function allocateTakeawayToken(customToken?: string): Promise<strin
     }
 
     const businessDateKey = getBusinessDateKey();
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const startOfTodayMs = today.getTime();
+    const outletId = getActiveOutletId();
+    const hasDistributedStore = Boolean(redis) || isMongoConfigured();
+    const needsColdSeed = !hasDistributedStore || verifiedTakeawaySeedDate !== businessDateKey;
 
-    const orders = await getOrdersInternal();
     let maxTodayToken = 0;
+    if (needsColdSeed) {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+      const startOfTodayMs = today.getTime();
 
-    for (const o of orders) {
-      if (!o) continue;
-      const orderTime = Number(o.createdAt) || 0;
-      const orderBusinessDate = o.businessDateKey || getBusinessDateKey(orderTime);
-      const isToday = orderBusinessDate === businessDateKey || orderTime >= startOfTodayMs;
+      const orders = await getOrdersInternal(true, true);
 
-      if (isToday) {
-        const isTk = String(o.orderType || '').toLowerCase().includes('takeaway') ||
-                     String(o.tableNumber || '').toLowerCase().includes('takeaway');
-        if (isTk) {
-          if (o.tokenNumber) {
-            const num = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
-            if (!isNaN(num) && num > maxTodayToken) {
-              maxTodayToken = num;
+      for (const o of orders) {
+        if (!o) continue;
+        const orderTime = Number(o.createdAt) || 0;
+        const orderBusinessDate = o.businessDateKey || getBusinessDateKey(orderTime);
+        const isToday = orderBusinessDate === businessDateKey || orderTime >= startOfTodayMs;
+
+        if (isToday) {
+          const isTk = String(o.orderType || '').toLowerCase().includes('takeaway') ||
+            String(o.tableNumber || '').toLowerCase().includes('takeaway');
+          if (isTk) {
+            if (o.tokenNumber) {
+              const num = parseInt(String(o.tokenNumber).replace(/\D/g, ''), 10);
+              if (!isNaN(num) && num > maxTodayToken) {
+                maxTodayToken = num;
+              }
             }
-          }
-          const match = String(o.tableNumber || '').match(/#(\d+)/);
-          if (match) {
-            const num = parseInt(match[1], 10);
-            if (!isNaN(num) && num > maxTodayToken) {
-              maxTodayToken = num;
+            const match = String(o.tableNumber || '').match(/#(\d+)/);
+            if (match) {
+              const num = parseInt(match[1], 10);
+              if (!isNaN(num) && num > maxTodayToken) {
+                maxTodayToken = num;
+              }
             }
           }
         }
@@ -3792,11 +4767,19 @@ export async function allocateTakeawayToken(customToken?: string): Promise<strin
       try {
         const db = await getMongoDb();
         if (db) {
+          if (needsColdSeed && maxTodayToken > 0) {
+            await db.collection('counters').updateOne(
+              { outletId, name: `takeaway_token_${businessDateKey}` },
+              { $max: { seq: maxTodayToken } },
+              { upsert: true }
+            );
+          }
           const counterDoc = await db.collection('counters').findOneAndUpdate(
-            { name: `takeaway_token_${businessDateKey}` },
+            { outletId, name: `takeaway_token_${businessDateKey}` },
             { $inc: { seq: 1 }, $setOnInsert: { createdAt: new Date() } },
             { upsert: true, returnDocument: 'after' }
           );
+          verifiedTakeawaySeedDate = businessDateKey;
           const mongoSeq = counterDoc?.value?.seq || (counterDoc as any)?.seq || 1;
           allocatedSeq = Math.max(mongoSeq, allocatedSeq);
         }
@@ -3809,6 +4792,13 @@ export async function allocateTakeawayToken(customToken?: string): Promise<strin
     if (redis) {
       try {
         const counterKey = `${getRedisPrefix()}:takeaway_token:${businessDateKey}`;
+        if (needsColdSeed && maxTodayToken > 0) {
+          const current = await redis.get(counterKey);
+          if (!current || parseInt(current, 10) < maxTodayToken) {
+            await redis.set(counterKey, maxTodayToken.toString());
+          }
+        }
+        verifiedTakeawaySeedDate = businessDateKey;
         const redisSeq = await redis.incr(counterKey);
         allocatedSeq = Math.max(Number(redisSeq) || 1, allocatedSeq);
       } catch {
@@ -3829,17 +4819,29 @@ export async function getNextTakeawayTokenNumber(): Promise<string> {
 // ==========================================
 
 const dailyReportsKey = () => `${getRedisPrefix()}:daily_reports`;
+let cachedReportsStore: { outletId: string; data: DailyReportsStore; timestamp: number } | null = null;
+const REPORTS_CACHE_TTL_MS = 30000; // 30-second in-memory cache to prevent repeated MongoDB queries
 
+let dailySummaryMemoryCache: {
+  outletId: string;
+  dateKey: string;
+  data: any;
+  timestamp: number;
+} | null = null;
+const DAILY_SUMMARY_CACHE_TTL_MS = 20000; // 20-second in-memory cache for instant dashboard polling
 
-export async function getDailyReportsStore(skipAdminCheck = false): Promise<DailyReportsStore> {
-  if (!skipAdminCheck) {
-    await assertAdminSession();
-  }
+async function getDailyReportsStoreInternal(): Promise<DailyReportsStore> {
   const outletId = getActiveOutletId();
+
+  if (cachedReportsStore && cachedReportsStore.outletId === outletId && (Date.now() - cachedReportsStore.timestamp < REPORTS_CACHE_TTL_MS)) {
+    return cachedReportsStore.data;
+  }
+
   if (isMongoConfigured()) {
     try {
       const mongoStore = await getMongoDailyReportsStore(outletId);
       if (mongoStore !== null) {
+        cachedReportsStore = { outletId, data: mongoStore, timestamp: Date.now() };
         return mongoStore;
       }
     } catch (err) {
@@ -3850,44 +4852,62 @@ export async function getDailyReportsStore(skipAdminCheck = false): Promise<Dail
   if (redis) {
     try {
       const raw = await redis.get(dailyReportsKey());
-      if (raw) return JSON.parse(raw);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        cachedReportsStore = { outletId, data: parsed, timestamp: Date.now() };
+        return parsed;
+      }
     } catch (err) {
       console.error('Redis error reading daily reports:', err);
     }
   } else {
     try {
       const reportsPath = getEffectiveFilePath(getDailyReportsPath());
-      if (fsSync.existsSync(reportsPath)) {
-        const raw = await fs.readFile(reportsPath, 'utf-8');
-        return JSON.parse(raw);
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ reportsPath)) {
+        const raw = await fs.readFile(/*turbopackIgnore: true*/ reportsPath, 'utf-8');
+        const parsed = JSON.parse(raw);
+        cachedReportsStore = { outletId, data: parsed, timestamp: Date.now() };
+        return parsed;
       }
-      const fallbackReportsPath = getEffectiveFilePath(path.join(process.cwd(), 'daily_reports.json'));
-      if (fsSync.existsSync(fallbackReportsPath)) {
-        const raw = await fs.readFile(fallbackReportsPath, 'utf-8');
-        return JSON.parse(raw);
+      const fallbackReportsPath = getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'daily_reports.json'));
+      if (fsSync.existsSync(/*turbopackIgnore: true*/ fallbackReportsPath)) {
+        const raw = await fs.readFile(/*turbopackIgnore: true*/ fallbackReportsPath, 'utf-8');
+        const parsed = JSON.parse(raw);
+        cachedReportsStore = { outletId, data: parsed, timestamp: Date.now() };
+        return parsed;
       }
     } catch {
       // return default
     }
   }
-  return {
+  const defaultStore: DailyReportsStore = {
     lastResetBusinessDate: getBusinessDateKey(),
     reports: [],
   };
+  cachedReportsStore = { outletId, data: defaultStore, timestamp: Date.now() };
+  return defaultStore;
+}
+
+export async function getDailyReportsStore(): Promise<DailyReportsStore> {
+  await assertAdminSession();
+  return getDailyReportsStoreInternal();
 }
 
 async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
-    try {
-      await saveMongoDailyReportsStore(outletId, store);
-    } catch (err) {
-      console.error('[MongoDB] saveDailyReportsStore error:', err);
-    }
+    await saveMongoDailyReportsStore(outletId, store);
   }
+  cachedReportsStore = { outletId, data: store, timestamp: Date.now() };
+  dailySummaryMemoryCache = null;
 
   if (redis) {
-    await redis.set(dailyReportsKey(), JSON.stringify(store));
+    try {
+      await redis.set(dailyReportsKey(), JSON.stringify(store));
+    } catch (err) {
+      console.error('Redis error in saveDailyReportsStore:', err);
+      if (!isMongoConfigured()) throw err;
+    }
   } else {
     try {
       await writeOutletFiles('daily_reports', JSON.stringify(store, null, 2));
@@ -3904,17 +4924,47 @@ async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
  * If yes, archives yesterday's Z-Report, resets the operational dashboard,
  * triggers the 1-Year Retention & 85% Auto-Pruner, and archives past shift orders.
  */
+let lastShiftCheckTimeMs = 0;
+
 async function checkAndAutoResetShiftCore(): Promise<boolean> {
+  const now = Date.now();
+  // Throttle shift check to at most once every 30 seconds to prevent concurrent parallel lock contention
+  if (now - lastShiftCheckTimeMs < 30000) {
+    return false;
+  }
+  lastShiftCheckTimeMs = now;
   const currentBusinessDate = getBusinessDateKey();
-  const store = await getDailyReportsStore(true);
+  const store = await getDailyReportsStoreInternal();
 
   if (store.lastResetBusinessDate !== currentBusinessDate) {
     const previousDateKey = store.lastResetBusinessDate;
-    const orders = await getOrdersInternal(true);
-    const previousZReport = computeZReportFromOrders(orders, previousDateKey, true);
+    
+    // Cross-reference both active and archived historical orders to compute the full shift report
+    const [allActive, allHistory] = await Promise.all([
+      getOrdersInternal(true, false),
+      getArchivedOrdersInternal(2000),
+    ]);
+    const orderMap = new Map<string, any>();
+    allActive.forEach((o) => { if (o?.id) orderMap.set(o.id, o); });
+    allHistory.forEach((o) => { if (o?.id && !orderMap.has(o.id)) orderMap.set(o.id, o); });
+    const allOrders = Array.from(orderMap.values());
 
-    store.reports = store.reports.filter(r => r.dateKey !== previousDateKey);
-    store.reports.unshift(previousZReport);
+    const shiftOrders = allOrders.filter((o) => {
+      if (!o) return false;
+      const orderDate = o.businessDateKey || (o.createdAt ? getBusinessDateKey(o.createdAt) : null);
+      return orderDate === previousDateKey;
+    });
+
+    const previousZReport = computeZReportFromOrders(shiftOrders, previousDateKey, true);
+
+    // Safeguard: Never overwrite an existing valid report with a zero-order dummy report
+    const existingReport = store.reports.find(r => r.dateKey === previousDateKey);
+    if (previousZReport.totalOrders === 0 && existingReport && (existingReport.totalOrders > 0 || existingReport.totalRevenue > 0)) {
+      // Keep existing valid report
+    } else {
+      store.reports = store.reports.filter(r => r.dateKey !== previousDateKey);
+      store.reports.unshift(previousZReport);
+    }
 
     // Maintain a full 365-day history of daily rollups for annual analytics
     if (store.reports.length > 365) {
@@ -3926,15 +4976,15 @@ async function checkAndAutoResetShiftCore(): Promise<boolean> {
     // Auto-clean at 2:00 AM: archive completed/cancelled orders from previous shifts.
     // ALWAYS preserve all unsettled active orders (New, Preparing, Ready, Served tables that haven't paid yet)
     // AND all orders placed in the new/current business day!
-    const freshOrders = orders.filter((o: any) => {
+    const freshOrders = allActive.filter((o: any) => {
       const s = String(o.status || '').toLowerCase().trim();
       const isUnsettledTable = !o.isSettled && s !== 'cancelled' && s !== 'canceled' && s !== 'completed';
       if (isUnsettledTable) return true;
       return getBusinessDateKey(o.createdAt) === currentBusinessDate;
     });
 
-    if (freshOrders.length !== orders.length) {
-      const archived = orders.filter((o: any) => !freshOrders.includes(o));
+    if (freshOrders.length !== allActive.length) {
+      const archived = allActive.filter((o: any) => !freshOrders.includes(o));
       if (archived.length > 0) {
         await appendToOrdersHistory(archived);
       }
@@ -3981,6 +5031,7 @@ async function checkAndAutoResetShiftCore(): Promise<boolean> {
 export async function executeDailyShiftResetCron(options?: {
   targetDateKey?: string;
   force?: boolean;
+  authorizationProof?: string;
 }): Promise<{
   success: boolean;
   message: string;
@@ -3990,9 +5041,17 @@ export async function executeDailyShiftResetCron(options?: {
   ordersArchivedCount: number;
   timestamp: number;
 }> {
+  const proof = String(options?.authorizationProof || '');
+  const isServerSecret =
+    Boolean(process.env.CRON_SECRET && proof === process.env.CRON_SECRET)
+    || Boolean(process.env.ADMIN_PASSWORD && proof === process.env.ADMIN_PASSWORD);
+  const isAdminProof = await verifySessionToken(proof);
+  if (!isServerSecret && !isAdminProof) {
+    throw new Error('Unauthorized: Daily shift reset requires verified authorization');
+  }
   return await ordersLock.runExclusive(async () => {
     const currentBusinessDate = getBusinessDateKey();
-    const store = await getDailyReportsStore(true);
+    const store = await getDailyReportsStoreInternal();
     const targetShift = options?.targetDateKey || store.lastResetBusinessDate || currentBusinessDate;
 
     // Fetch all orders across active and history for the shift
@@ -4029,12 +5088,17 @@ export async function executeDailyShiftResetCron(options?: {
       await appendToOrdersHistory(completedOrSettled);
     }
 
+    // Keep only genuinely unsettled active dining tables for the new shift and prune active orders storage
+    const archivedIds = new Set(completedOrSettled.map((o) => String(o.id)));
+    const remainingActive = allActive.filter((o) => !archivedIds.has(String(o.id)));
+    await saveOrders(remainingActive);
+
     // Invalidate Next.js cache paths
     try {
       revalidatePath('/admin');
       revalidatePath('/admin/orders');
       revalidatePath('/admin/pos');
-    } catch {}
+    } catch { }
 
     const timestamp = Date.now();
     return {
@@ -4049,11 +5113,37 @@ export async function executeDailyShiftResetCron(options?: {
   });
 }
 
-export async function resetDailyShift(): Promise<{ success: boolean; report: DailyReportSummary }> {
+export async function resetDailyShift(reconciliation?: {
+  openingFloat?: number;
+  cashExpenses?: number;
+  actualCash?: number;
+  notes?: string;
+}): Promise<{ success: boolean; report: DailyReportSummary }> {
   await assertAdminSession();
   const currentBusinessDate = getBusinessDateKey();
   const orders = await getOrders(true);
   const report = computeZReportFromOrders(orders, currentBusinessDate, false);
+
+  if (reconciliation) {
+    const openingFloat = Math.max(0, Number(reconciliation.openingFloat) || 0);
+    const cashExpenses = Math.max(0, Number(reconciliation.cashExpenses) || 0);
+    const cashSales = Math.max(0, Number(report.cashRevenue) || 0);
+    const expectedCash = Math.round((openingFloat + cashSales - cashExpenses) * 100) / 100;
+    const actualCash = typeof reconciliation.actualCash === 'number' && Number.isFinite(reconciliation.actualCash)
+      ? Math.max(0, Math.round(reconciliation.actualCash * 100) / 100)
+      : expectedCash;
+    const variance = Math.round((actualCash - expectedCash) * 100) / 100;
+
+    report.cashDrawer = {
+      openingFloat,
+      cashSales,
+      cashExpenses,
+      expectedCash,
+      actualCash,
+      variance,
+      notes: reconciliation.notes ? String(reconciliation.notes).slice(0, 500) : undefined,
+    };
+  }
 
   const store = await getDailyReportsStore();
   store.reports = store.reports.filter(r => r.dateKey !== currentBusinessDate);
@@ -4078,6 +5168,8 @@ export async function resetDailyShift(): Promise<{ success: boolean; report: Dai
 
   revalidatePath('/admin');
   revalidatePath('/admin/orders');
+  revalidatePath('/admin/reports');
+  revalidatePath('/admin/pos');
   return { success: true, report };
 }
 
@@ -4113,19 +5205,18 @@ export async function getHistoricalZReports(options?: GetZReportsOptions): Promi
     days = options.days;
   }
 
-  const store = await getDailyReportsStore(true);
-  const activeOrders = await getOrdersInternal(true, false);
-  const archivedOrders = await getArchivedOrdersInternal(50000);
+  if (options?.forceRefresh) {
+    cachedReportsStore = null;
+    ordersMemoryCache = null;
+  }
 
-  // Build unified map of unique orders
-  const allOrdersMap = new Map<string, any>();
-  activeOrders.forEach((o) => { if (o?.id) allOrdersMap.set(o.id, o); });
-  archivedOrders.forEach((o) => { if (o?.id && !allOrdersMap.has(o.id)) allOrdersMap.set(o.id, o); });
-  const allOrders = Array.from(allOrdersMap.values());
-
+  const store = await getDailyReportsStoreInternal();
   const currentBusinessDate = getBusinessDateKey();
+  // Use today-filtered orders cache so Z-report queries never evict live ordersMemoryCache
+  const todayOrders = await getOrdersInternal(true, true);
+
   const archivedToday = store.reports.find(r => r.dateKey === currentBusinessDate);
-  const liveShiftReport = computeZReportFromOrders(activeOrders, currentBusinessDate, false);
+  const liveShiftReport = computeZReportFromOrders(todayOrders, currentBusinessDate, false);
 
   const todayReport: DailyReportSummary = archivedToday
     ? mergeReportSummaries(archivedToday, liveShiftReport)
@@ -4135,54 +5226,54 @@ export async function getHistoricalZReports(options?: GetZReportsOptions): Promi
   store.reports.forEach(r => reportMap.set(r.dateKey, r));
   reportMap.set(currentBusinessDate, todayReport);
 
-  // Group all orders by business date to backfill / verify historical days
-  const ordersByDate = new Map<string, any[]>();
-  allOrders.forEach(o => {
-    if (!o) return;
-    const dateKey = o.businessDateKey || (o.createdAt ? getBusinessDateKey(o.createdAt) : null);
-    if (dateKey) {
-      const list = ordersByDate.get(dateKey) || [];
-      list.push(o);
-      ordersByDate.set(dateKey, list);
-    }
-  });
+  // High-performance query optimization: query raw historical archives from MongoDB only when forceRefresh is requested,
+  // or if pre-aggregated daily reports store is empty, or if any historical report within the range has 0 orders
+  const hasIncompleteReports = store.reports.some(r => r.totalOrders === 0 && r.dateKey !== currentBusinessDate);
+  if (options?.forceRefresh || store.reports.length === 0 || hasIncompleteReports) {
+    const archiveLimit = range === 'all' || days > 90 ? 2000 : days > 30 ? 600 : 300;
+    const [allActiveOrders, archivedOrders] = await Promise.all([
+      getOrdersInternal(true, false),
+      getArchivedOrdersInternal(archiveLimit),
+    ]);
 
-  // Verify or backfill any day where orders exist
-  ordersByDate.forEach((dateOrders, dateKey) => {
-    if (dateKey === currentBusinessDate) return;
-    const existing = reportMap.get(dateKey);
-    if (!existing || (existing.totalOrders === 0 && dateOrders.length > 0) || options?.forceRefresh) {
-      const recomputed = computeZReportFromOrders(dateOrders, dateKey, true);
-      reportMap.set(dateKey, recomputed);
-    }
-  });
+    // Build unified map of unique orders
+    const allOrdersMap = new Map<string, any>();
+    allActiveOrders.forEach((o) => { if (o?.id) allOrdersMap.set(o.id, o); });
+    archivedOrders.forEach((o) => { if (o?.id && !allOrdersMap.has(o.id)) allOrdersMap.set(o.id, o); });
+    const allOrders = Array.from(allOrdersMap.values());
 
-  const results: DailyReportSummary[] = [];
-  for (let i = 0; i < days; i++) {
-    const targetMs = Date.now() - i * 24 * 60 * 60 * 1000;
-    const dateKey = getBusinessDateKey(targetMs);
+    // Group all orders by business date to backfill / verify historical days
+    const ordersByDate = new Map<string, any[]>();
+    allOrders.forEach(o => {
+      if (!o) return;
+      const dateKey = o.businessDateKey || (o.createdAt ? getBusinessDateKey(o.createdAt) : null);
+      if (dateKey) {
+        const list = ordersByDate.get(dateKey) || [];
+        list.push(o);
+        ordersByDate.set(dateKey, list);
+      }
+    });
 
-    if (reportMap.has(dateKey)) {
-      results.push(reportMap.get(dateKey)!);
-    } else {
-      const dayOrders = ordersByDate.get(dateKey) || [];
-      const computed = computeZReportFromOrders(dayOrders, dateKey, false);
-      results.push(computed);
-    }
-  }
-
-  // If "all" requested, append any older reports that exceed "days" count
-  if (range === 'all') {
-    const existingDates = new Set(results.map(r => r.dateKey));
-    reportMap.forEach((rep, dKey) => {
-      if (!existingDates.has(dKey)) {
-        results.push(rep);
+    // Verify or backfill any day where orders exist
+    ordersByDate.forEach((dateOrders, dateKey) => {
+      if (dateKey === currentBusinessDate) return;
+      const existing = reportMap.get(dateKey);
+      if (!existing || (existing.totalOrders === 0 && dateOrders.length > 0) || options?.forceRefresh) {
+        const recomputed = computeZReportFromOrders(dateOrders, dateKey, true);
+        reportMap.set(dateKey, recomputed);
       }
     });
   }
 
-  results.sort((a, b) => b.dateKey.localeCompare(a.dateKey));
-  return results;
+  // Filter out dummy/empty days that have 0 orders and 0 revenue, while ALWAYS preserving today's active shift!
+  const meaningfulReports = Array.from(reportMap.values())
+    .filter(r => (Number(r.totalOrders) > 0 || Number(r.totalRevenue) > 0 || r.dateKey === currentBusinessDate))
+    .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+
+  if (range === 'all') {
+    return meaningfulReports;
+  }
+  return meaningfulReports.slice(0, days);
 }
 
 /**
@@ -4205,7 +5296,7 @@ export async function syncAndVerifyAllReportsAction(): Promise<{
   const currentKey = getBusinessDateKey();
   const reports = await getHistoricalZReports({ range: 'all', forceRefresh: true });
   const meaningfulReports = reports.filter(r => r.totalOrders > 0 || r.dateKey === currentKey);
-  const store = await getDailyReportsStore(true);
+  const store = await getDailyReportsStoreInternal();
   store.reports = meaningfulReports;
   store.lastResetBusinessDate = currentKey;
   await saveDailyReportsStore(store);
@@ -4214,7 +5305,7 @@ export async function syncAndVerifyAllReportsAction(): Promise<{
     revalidatePath('/admin');
     revalidatePath('/admin/orders');
     revalidatePath('/admin/pos');
-  } catch {}
+  } catch { }
 
   return {
     success: true,
@@ -4225,10 +5316,28 @@ export async function syncAndVerifyAllReportsAction(): Promise<{
 
 export async function getDailySalesSummary(targetDateKey?: string): Promise<any> {
   await assertAdminSession();
-  await checkAndAutoResetShiftCore();
+  const outletId = getActiveOutletId();
   const dateKey = targetDateKey || getBusinessDateKey();
-  const orders = await getOrdersInternal(true, false);
-  const store = await getDailyReportsStore(true);
+
+  if (
+    dailySummaryMemoryCache &&
+    dailySummaryMemoryCache.outletId === outletId &&
+    dailySummaryMemoryCache.dateKey === dateKey &&
+    Date.now() - dailySummaryMemoryCache.timestamp < DAILY_SUMMARY_CACHE_TTL_MS
+  ) {
+    return dailySummaryMemoryCache.data;
+  }
+
+  await checkAndAutoResetShiftCore();
+  const currentBusinessDate = getBusinessDateKey();
+  const [orders, store] = await Promise.all([
+    dateKey === currentBusinessDate
+      ? getOrdersInternal(true, true)
+      : isMongoConfigured()
+        ? getMongoOrdersByDateFilter(outletId, { dateRange: 'custom', startDate: dateKey, endDate: dateKey })
+        : getOrdersInternal(true, false),
+    getDailyReportsStoreInternal(),
+  ]);
   const archivedToday = store.reports.find(r => r.dateKey === dateKey);
   const liveShiftReport = computeZReportFromOrders(orders, dateKey);
 
@@ -4244,7 +5353,7 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
   const yesterdayRevenue = yesterdayReport?.totalRevenue || 0;
   const yesterdayOrders = yesterdayReport?.totalOrders || 0;
 
-  return {
+  const result = {
     date: report.formattedDate,
     dateKey: report.dateKey,
     totalOrders: report.totalOrders,
@@ -4266,6 +5375,15 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
       amount: it.totalAmount,
     })),
   };
+
+  dailySummaryMemoryCache = {
+    outletId,
+    dateKey,
+    data: result,
+    timestamp: Date.now(),
+  };
+
+  return result;
 }
 
 export async function getInstalledWindowsPrinters(): Promise<string[]> {
@@ -4318,7 +5436,7 @@ export async function printSilentViaWindows(
 
       await execFilePromise(
         'powershell.exe',
-        ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
+        ['-NoProfile', '-NoLogo', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-Command', psScript],
         {
           timeout: 12000,
           env: {

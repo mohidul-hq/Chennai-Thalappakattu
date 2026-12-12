@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Plus, Search, Trash2, UtensilsCrossed, Flame, Edit, X, Upload, Image as ImageIcon, Check, ChevronDown } from 'lucide-react';
+import { Plus, Search, Trash2, UtensilsCrossed, Flame, Edit, X, Check, Clock } from 'lucide-react';
 import Image from 'next/image';
 import { addItem, updateMenuItem, deleteItem, uploadImage } from '@/app/actions';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
@@ -74,6 +74,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   const [editingItem, setEditingItem] = useState<any>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState<'all' | 'combos' | 'regular'>('all');
   
   // Form State
   const [name, setName] = useState('');
@@ -87,6 +88,12 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
   const [description, setDescription] = useState('');
   const [isSpecial, setIsSpecial] = useState(false);
   const [isPopular, setIsPopular] = useState(false);
+  const [isLimited, setIsLimited] = useState(false);
+  const [isCombo, setIsCombo] = useState(false);
+  const [originalPrice, setOriginalPrice] = useState('');
+  const [comboItems, setComboItems] = useState<Array<{ name: string; quantity: number; portion?: string; dietary?: string }>>([
+    { name: '', quantity: 1, portion: '', dietary: 'Non-Veg' }
+  ]);
   const [onlineOrdering, setOnlineOrdering] = useState(true);
   const [swiggyPartner, setSwiggyPartner] = useState(true);
   const [prepTime, setPrepTime] = useState('15 min');
@@ -111,6 +118,10 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     setDescription('');
     setIsSpecial(false);
     setIsPopular(false);
+    setIsLimited(false);
+    setIsCombo(false);
+    setOriginalPrice('');
+    setComboItems([{ name: '', quantity: 1, portion: '', dietary: 'Non-Veg' }]);
     setOnlineOrdering(true);
     setSwiggyPartner(true);
     setPrepTime('15 min');
@@ -132,6 +143,19 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     setDescription(item.description || '');
     setIsSpecial(item.isSpecial || false);
     setIsPopular(item.isPopular || false);
+    setIsLimited(Boolean(item.isLimited));
+    setIsCombo(Boolean(item.isCombo));
+    setOriginalPrice(item.originalPrice ? String(item.originalPrice) : '');
+    setComboItems(
+      Array.isArray(item.comboItems) && item.comboItems.length > 0
+        ? item.comboItems.map((ci: any) => ({
+            name: ci.name || '',
+            quantity: Number(ci.quantity) || 1,
+            portion: ci.portion || '',
+            dietary: ci.dietary || 'Non-Veg',
+          }))
+        : [{ name: '', quantity: 1, portion: '', dietary: 'Non-Veg' }]
+    );
     setOnlineOrdering(true);
     setSwiggyPartner(true);
     setPrepTime('15 min');
@@ -146,18 +170,35 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     e.preventDefault();
     setIsSaving(true);
     try {
+      const parsedOriginalPrice = isCombo && originalPrice ? Number(originalPrice) : undefined;
+      const parsedPrice = Number(price);
+      const parsedSavings = parsedOriginalPrice && parsedPrice ? Math.max(0, parsedOriginalPrice - parsedPrice) : undefined;
+      const cleanComboItems = isCombo
+        ? comboItems.filter(ci => ci.name && ci.name.trim().length > 0).map(ci => ({
+            name: ci.name.trim(),
+            quantity: Number(ci.quantity) || 1,
+            portion: ci.portion?.trim() || undefined,
+            dietary: ci.dietary || 'Non-Veg',
+          }))
+        : undefined;
+
       const payload = {
         name,
         code: code.trim() || undefined,
         categoryId: Number(categoryId),
-        price: Number(price),
+        price: parsedPrice,
         dietary,
         status,
         image,
         description,
         isSpecial,
         isPopular,
+        isLimited,
         kitchen: kitchen || undefined,
+        isCombo: Boolean(isCombo),
+        originalPrice: parsedOriginalPrice,
+        savingsAmount: parsedSavings,
+        comboItems: cleanComboItems,
       };
 
       if (editingItem) {
@@ -191,7 +232,7 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     };
     window.addEventListener('keydown', handleKeyboard);
     return () => window.removeEventListener('keydown', handleKeyboard);
-  }, [isModalOpen, name, code, categoryId, price, dietary, status, image, description, isSpecial, isPopular]);
+  }, [isModalOpen, name, code, categoryId, price, dietary, status, image, description, isSpecial, isPopular, isLimited, isCombo, originalPrice, comboItems]);
 
   const handleDelete = async (id: number) => {
     if (confirm('Are you sure you want to delete this item?')) {
@@ -212,44 +253,99 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
     setItems(items.map(i => i.id === item.id ? { ...i, isPopular: updatedStatus } : i));
   };
 
+  const toggleLimited = async (item: any) => {
+    const updatedStatus = !item.isLimited;
+    await updateMenuItem(item.id, { isLimited: updatedStatus });
+    setItems(items.map(i => i.id === item.id ? { ...i, isLimited: updatedStatus } : i));
+  };
+
   const getCategoryName = (id: number) => {
     return categories.find(c => c.id === id)?.name || 'Unknown';
   };
 
-  const filteredItems = items.filter(item => 
-    item.name.toLowerCase().includes(searchQuery.toLowerCase())
-  );
+  const filteredItems = items.filter(item => {
+    const matchesSearch = item.name.toLowerCase().includes(searchQuery.toLowerCase()) || 
+      (item.code && String(item.code).toLowerCase().includes(searchQuery.toLowerCase()));
+    if (!matchesSearch) return false;
+    if (activeTab === 'combos') return Boolean(item.isCombo);
+    if (activeTab === 'regular') return !item.isCombo;
+    return true;
+  });
 
   return (
     <div className="flex flex-col gap-6 w-full max-w-[1440px] pb-12">
       {/* Top Header Console */}
-      <header className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-            Menu Items
-          </h1>
-          <p className="text-muted-foreground mt-1 text-xs sm:text-sm">
-            {items.length} dishes registered &bull; {items.filter(i => i.status === 'Available').length} active &bull; {items.filter(i => i.isPopular).length} popular &bull; {items.filter(i => i.isSpecial).length} specials
-          </p>
+      <header className="rounded-xl border border-border bg-card p-5 sm:p-6 shadow-2xs flex flex-col gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div>
+            <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
+              Menu Items
+            </h1>
+            <p className="text-muted-foreground mt-1 text-xs sm:text-sm">
+              {items.length} dishes registered &bull; {items.filter(i => i.isCombo).length} combo deals &bull; {items.filter(i => i.isPopular).length} popular &bull; {items.filter(i => i.isLimited).length} limited &bull; {items.filter(i => i.status === 'Available').length} active
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2.5 w-full lg:w-auto flex-wrap">
+            <div className="relative flex-1 sm:w-72">
+              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input 
+                type="text" 
+                placeholder="Search dishes or codes..." 
+                value={searchQuery}
+                onChange={e => setSearchQuery(e.target.value)}
+                className="w-full pl-8 pr-3 py-2 bg-background text-foreground border border-border rounded-lg text-xs font-medium outline-hidden focus:border-primary focus:ring-1 focus:ring-primary shadow-2xs placeholder:text-muted-foreground"
+              />
+            </div>
+            <button 
+              onClick={openAddModal} 
+              className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-lg text-xs font-semibold shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add New Dish</span>
+            </button>
+          </div>
         </div>
 
-        <div className="flex items-center gap-2.5 w-full lg:w-auto flex-wrap">
-          <div className="relative flex-1 sm:w-72">
-            <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <input 
-              type="text" 
-              placeholder="Search dishes..." 
-              value={searchQuery}
-              onChange={e => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-2 bg-background text-foreground border border-border rounded-lg text-xs font-medium outline-hidden focus:border-primary focus:ring-1 focus:ring-primary shadow-2xs placeholder:text-muted-foreground"
-            />
-          </div>
-          <button 
-            onClick={openAddModal} 
-            className="flex items-center gap-2 bg-primary hover:bg-primary/90 text-primary-foreground px-4 py-2 rounded-lg text-xs font-semibold shadow-xs transition-all active:scale-95 shrink-0 cursor-pointer"
+        {/* Tab switcher: All / Combos / Regular */}
+        <div className="flex items-center gap-1.5 border-t border-border/60 pt-3 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setActiveTab('all')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === 'all'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+            }`}
           >
-            <Plus className="w-4 h-4" />
-            <span>Add New Dish</span>
+            All Items ({items.length})
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('combos')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+              activeTab === 'combos'
+                ? 'bg-blue-600 text-white shadow-xs'
+                : 'text-muted-foreground hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-950/30'
+            }`}
+          >
+            <span>Combo Deals &amp; Meals</span>
+            <span className={`text-[10px] px-1.5 py-0.2 rounded-full font-bold ${
+              activeTab === 'combos' ? 'bg-white/20 text-white' : 'bg-blue-100 text-blue-700 dark:bg-blue-900/50 dark:text-blue-300'
+            }`}>
+              {items.filter(i => i.isCombo).length}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('regular')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+              activeTab === 'regular'
+                ? 'bg-primary text-primary-foreground shadow-xs'
+                : 'text-muted-foreground hover:text-foreground hover:bg-muted/60'
+            }`}
+          >
+            Regular Dishes ({items.filter(i => !i.isCombo).length})
           </button>
         </div>
       </header>
@@ -259,7 +355,11 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
         {filteredItems.map((item) => (
           <div 
             key={item.id} 
-            className="bg-card border border-border/80 hover:border-blue-500/40 rounded-2xl shadow-xs overflow-hidden flex flex-col group transition-all hover:shadow-md"
+            className={`bg-card border rounded-2xl shadow-xs overflow-hidden flex flex-col group transition-all hover:shadow-md ${
+              item.isCombo 
+                ? 'border-blue-500/40 hover:border-blue-500 ring-1 ring-blue-500/10' 
+                : 'border-border/80 hover:border-blue-500/40'
+            }`}
           >
             <div className="h-44 w-full bg-muted/40 relative flex items-center justify-center overflow-hidden">
               {item.image ? (
@@ -280,6 +380,21 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                   <span className="text-xs font-bold text-muted-foreground">{item.name}</span>
                 </div>
               )}
+
+              {/* Combo Banner Top Left */}
+              {item.isCombo && (
+                <div className="absolute top-2.5 left-2.5 flex items-center gap-1.5 z-10">
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-bold shadow-xs flex items-center gap-1 backdrop-blur-md bg-blue-900/90 text-white border border-blue-400/50">
+                    COMBO
+                  </span>
+                  {item.savingsAmount ? (
+                    <span className="px-2 py-0.5 rounded-md text-[10px] font-bold shadow-xs bg-emerald-600 text-white">
+                      Save ₹{item.savingsAmount}
+                    </span>
+                  ) : null}
+                </div>
+              )}
+
               {item.status === 'Unavailable' && (
                 <div className="absolute inset-0 bg-black/60 backdrop-blur-xs flex items-center justify-center">
                   <span className="bg-rose-500 text-white px-3 py-1 rounded-full text-xs font-semibold shadow-sm">
@@ -287,12 +402,18 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                   </span>
                 </div>
               )}
-              {/* Dietary & Popular Pill Top Right */}
+              {/* Dietary & Popular/Limited Pill Top Right */}
               <div className="absolute top-2.5 right-2.5 flex items-center gap-1.5">
                 {item.isPopular && (
                   <span className="px-2 py-0.5 rounded-md text-[10px] font-medium shadow-xs flex items-center gap-1 backdrop-blur-md bg-orange-950/80 text-orange-300 border border-orange-500/40">
                     <Flame className="w-3 h-3 text-orange-400 fill-orange-400" />
                     Popular
+                  </span>
+                )}
+                {item.isLimited && (
+                  <span className="px-2 py-0.5 rounded-md text-[10px] font-medium shadow-xs flex items-center gap-1 backdrop-blur-md bg-rose-950/80 text-rose-300 border border-rose-500/40">
+                    <Clock className="w-3 h-3 text-rose-400" />
+                    Limited
                   </span>
                 )}
                 <span className={`px-2 py-0.5 rounded-md text-[10px] font-medium shadow-xs flex items-center gap-1 backdrop-blur-md ${
@@ -317,13 +438,25 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                       </svg>
                     </span>
                   )}
+                  {item.isLimited && (
+                    <span className="text-rose-500 shrink-0" title="Limited Batch (Daily Special)">
+                      <Clock className="w-3.5 h-3.5" />
+                    </span>
+                  )}
                 </h3>
-                <span className="font-semibold font-mono tabular-nums text-base text-foreground shrink-0">
-                  ₹{item.price}
-                </span>
+                <div className="flex flex-col items-end shrink-0">
+                  <span className="font-semibold font-mono tabular-nums text-base text-foreground">
+                    ₹{item.price}
+                  </span>
+                  {item.originalPrice && Number(item.originalPrice) > Number(item.price) && (
+                    <span className="text-[11px] line-through text-muted-foreground font-mono">
+                      ₹{item.originalPrice}
+                    </span>
+                  )}
+                </div>
               </div>
 
-              <div className="flex items-center gap-2 mt-2">
+              <div className="flex items-center gap-2 mt-2 flex-wrap">
                 <span className="bg-blue-500/10 text-blue-600 dark:text-blue-400 text-[10px] px-2 py-0.5 rounded-md font-mono font-medium border border-blue-500/20">
                   #{item.code || item.id}
                 </span>
@@ -340,12 +473,35 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                     Normal
                   </span>
                 )}
-                {item.description && (
+                {item.description && !item.isCombo && (
                   <p className="text-[11px] text-muted-foreground truncate max-w-[150px]">
                     {item.description}
                   </p>
                 )}
               </div>
+
+              {/* Combo Bundled Sub-Items Checklist */}
+              {item.isCombo && item.comboItems && item.comboItems.length > 0 && (
+                <div className="mt-2.5 pt-2 border-t border-border/50 text-[11px]">
+                  <div className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between mb-1.5">
+                    <span className="text-blue-600 dark:text-blue-400 font-bold flex items-center gap-1">
+                      <span>Includes ({item.comboItems.length} items):</span>
+                    </span>
+                    {item.savingsAmount ? (
+                      <span className="text-[10px] font-bold text-emerald-600 dark:text-emerald-400">
+                        ₹{item.savingsAmount} Savings
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="flex flex-wrap gap-1">
+                    {item.comboItems.map((ci: any, idx: number) => (
+                      <span key={idx} className="bg-muted/80 text-foreground px-2 py-0.5 rounded-md text-[10px] font-medium border border-border/50">
+                        {ci.quantity}× {ci.name}{ci.portion ? ` (${ci.portion})` : ''}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <div className="mt-auto pt-4 flex items-center justify-between border-t border-border/70 mt-3">
                 <div className="flex items-center gap-1.5">
@@ -376,6 +532,17 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                     <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24">
                       <path d="M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z"/>
                     </svg>
+                  </button>
+                  <button 
+                    onClick={() => toggleLimited(item)} 
+                    className={`p-2 transition-all rounded-xl cursor-pointer min-w-[38px] min-h-[38px] flex items-center justify-center ${
+                      item.isLimited 
+                        ? 'text-rose-500 bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30' 
+                        : 'text-muted-foreground hover:text-rose-500 hover:bg-muted'
+                    }`} 
+                    title={item.isLimited ? "Remove from Limited Batch" : "Mark as Limited Batch (Daily Special)"}
+                  >
+                    <Clock className="w-4 h-4" />
                   </button>
                   <button 
                     onClick={() => openEditModal(item)} 
@@ -545,6 +712,139 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                 </select>
               </div>
 
+              {/* Combo Deal Toggle & Sub-Item Builder */}
+              <div className="rounded-2xl border border-slate-200 dark:border-border p-4 bg-slate-50/70 dark:bg-muted/30 space-y-3.5">
+                <div className="flex items-center justify-between">
+                  <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                    <input 
+                      type="checkbox" 
+                      checked={isCombo} 
+                      onChange={e => {
+                        const checked = e.target.checked;
+                        setIsCombo(checked);
+                        if (checked) {
+                          const comboCat = categories.find(c => c.name.toLowerCase().includes('combo') || c.id === 23);
+                          if (comboCat) setCategoryId(comboCat.id);
+                        }
+                      }} 
+                      className="h-4.5 w-4.5 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" 
+                    />
+                    <div>
+                      <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground flex items-center gap-1.5">
+                        <span>Value Meal / Combo Deal</span>
+                        <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300">
+                          Special Bundling
+                        </span>
+                      </span>
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        Bundle multiple menu items at a discounted package price with savings badge
+                      </p>
+                    </div>
+                  </label>
+                </div>
+
+                {isCombo && (
+                  <div className="space-y-3 pt-2 border-t border-slate-200/80 dark:border-border/60">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="text-xs font-bold text-slate-900 dark:text-foreground block mb-1">
+                          Original MRP Sum (₹)
+                        </label>
+                        <input 
+                          type="number" 
+                          min="0" 
+                          step="any"
+                          value={originalPrice} 
+                          onChange={e => setOriginalPrice(e.target.value)} 
+                          placeholder="e.g. 390 (Unbundled sum)" 
+                          className="w-full rounded-xl border border-slate-200 dark:border-border bg-white dark:bg-background px-3 py-2 text-xs sm:text-sm font-medium text-slate-900 dark:text-foreground outline-none focus:border-blue-600 shadow-2xs" 
+                        />
+                      </div>
+                      <div className="flex flex-col justify-end">
+                        <div className="rounded-xl border border-emerald-500/30 bg-emerald-50/50 dark:bg-emerald-950/20 px-3 py-2 text-xs flex items-center justify-between">
+                          <span className="text-emerald-800 dark:text-emerald-300 font-semibold">Customer Saves:</span>
+                          <span className="font-bold text-emerald-700 dark:text-emerald-400 font-mono text-sm">
+                            {originalPrice && price && Number(originalPrice) > Number(price) 
+                              ? `₹${Number(originalPrice) - Number(price)} (${Math.round(((Number(originalPrice) - Number(price)) / Number(originalPrice)) * 100)}% OFF)`
+                              : '₹0 (0% OFF)'}
+                          </span>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Bundled Sub-Items Section */}
+                    <div>
+                      <div className="flex items-center justify-between mb-2">
+                        <label className="text-xs font-bold text-slate-900 dark:text-foreground">
+                          Included Dishes in this Combo ({comboItems.length})
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setComboItems([...comboItems, { name: '', quantity: 1, portion: '', dietary: 'Non-Veg' }])}
+                          className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-1 cursor-pointer"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Add Sub-Item
+                        </button>
+                      </div>
+
+                      <div className="space-y-2">
+                        {comboItems.map((cItem, idx) => (
+                          <div key={idx} className="flex items-center gap-2 bg-white dark:bg-background border border-slate-200 dark:border-border p-2 rounded-xl">
+                            <input
+                              type="text"
+                              value={cItem.name}
+                              onChange={e => {
+                                const updated = [...comboItems];
+                                updated[idx].name = e.target.value;
+                                setComboItems(updated);
+                              }}
+                              placeholder="Dish name (e.g. Chicken Dum Biryani)"
+                              className="flex-1 text-xs px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-border outline-none focus:border-blue-500"
+                              required={isCombo}
+                            />
+                            <div className="w-16">
+                              <input
+                                type="number"
+                                min="1"
+                                value={cItem.quantity}
+                                onChange={e => {
+                                  const updated = [...comboItems];
+                                  updated[idx].quantity = Math.max(1, Number(e.target.value));
+                                  setComboItems(updated);
+                                }}
+                                placeholder="Qty"
+                                className="w-full text-xs px-2 py-1.5 rounded-lg border border-slate-200 dark:border-border outline-none text-center font-mono"
+                              />
+                            </div>
+                            <input
+                              type="text"
+                              value={cItem.portion || ''}
+                              onChange={e => {
+                                const updated = [...comboItems];
+                                updated[idx].portion = e.target.value;
+                                setComboItems(updated);
+                              }}
+                              placeholder="Portion (e.g. 1 Pc / 250ml)"
+                              className="w-28 text-xs px-2 py-1.5 rounded-lg border border-slate-200 dark:border-border outline-none"
+                            />
+                            {comboItems.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => setComboItems(comboItems.filter((_, i) => i !== idx))}
+                                className="p-1.5 text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/30 rounded-lg cursor-pointer"
+                                title="Remove sub-item"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Row 4: Image URL with inline Upload button */}
               <div>
                 <label className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground block mb-1.5">
@@ -620,6 +920,17 @@ export default function MenuItemsClient({ initialItems, categories }: { initialI
                   />
                   <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground">
                     Mark as &quot;Popular Dish&quot; (Top 10)
+                  </span>
+                </label>
+                <label className="flex items-center gap-2.5 cursor-pointer select-none">
+                  <input 
+                    type="checkbox" 
+                    checked={isLimited} 
+                    onChange={e => setIsLimited(e.target.checked)} 
+                    className="h-4.5 w-4.5 rounded border-slate-300 text-rose-600 focus:ring-rose-500 cursor-pointer" 
+                  />
+                  <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-foreground">
+                    Mark as &quot;Limited Batch&quot; (Daily Fresh)
                   </span>
                 </label>
               </div>

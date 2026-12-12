@@ -1,5 +1,6 @@
 import QRCode from 'qrcode';
 import { POSOrder, KOTBatch, DailySalesReport, PaperWidth, PrinterConfig } from './types';
+import { calculateBillAmounts, resolveBillDocumentTitle } from './TextFormatter';
 import { RESTAURANT_LOGO_THERMAL_BASE64, RESTAURANT_LOGO_THERMAL_URL } from '@/lib/restaurantLogo';
 
 function escapeHtml(unsafe: any): string {
@@ -54,7 +55,12 @@ export class ReceiptRenderer {
 
     const itemRows = kot.items
       .map(
-        item => `
+        item => {
+          const cleanNotes = item.notes && !item.notes.includes('Grand Opening') && !item.notes.includes('Buy 2 Get 1') && !item.notes.includes('FREE PROMO')
+            ? item.notes
+            : undefined;
+          const isCombo = Boolean(item.isCombo || (item.comboItems && item.comboItems.length > 0));
+          return `
         <tr style="border-bottom: 1px dashed #000000;">
           <td style="width: 22%; vertical-align: middle; padding: 3px 0; text-align: center;">
             <span style="display: inline-block; font-size: ${is58mm ? '13px' : '15px'}; font-weight: 900; border: 1.5px solid #000000; color: #000000; padding: 1px 4px; border-radius: 3px; font-variant-numeric: tabular-nums; line-height: 1.1; min-width: 26px; text-align: center;">
@@ -64,17 +70,24 @@ export class ReceiptRenderer {
           <td style="width: 78%; vertical-align: middle; padding: 3px 0 3px 6px; color: #000000;">
             <div style="font-size: ${is58mm ? '12px' : '13.5px'}; font-weight: 900; line-height: 1.2; word-break: break-word;">
               ${escapeHtml(item.name)}
+              ${isCombo ? `<span style="display: inline-block; font-size: ${is58mm ? '9px' : '10px'}; font-weight: 900; background: #000000; color: #ffffff; padding: 1px 4px; border-radius: 2px; margin-left: 4px; vertical-align: middle;">[COMBO]</span>` : ''}
               ${(item.isPromoFree || String(item.name || '').includes('(FREE PROMO)')) ? `<span style="display: inline-block; font-size: ${is58mm ? '9px' : '10px'}; font-weight: 900; background: #000000; color: #ffffff; padding: 1px 4px; border-radius: 2px; margin-left: 4px; vertical-align: middle;">★ FREE OFFER</span>` : ''}
             </div>
-            ${item.notes
+            ${item.comboItems && item.comboItems.length > 0 ? `
+              <div style="font-size: ${is58mm ? '9px' : '10.5px'}; font-weight: 700; color: #000000; margin-top: 2px; padding: 2px 4px; background: #f8fafc; border-left: 2px solid #000000; border-radius: 2px;">
+                ${item.comboItems.map(ci => `<div>+ ${(Number(ci.quantity) || 1) * item.quantity}× ${escapeHtml(ci.name)}${ci.portion ? ` (${escapeHtml(ci.portion)})` : ''}</div>`).join('')}
+              </div>
+            ` : ''}
+            ${cleanNotes
             ? `<div style="font-weight: 800; font-size: ${is58mm ? '9px' : '10px'}; margin-top: 1.5px; padding: 1px 4px; border: 1px solid #000000; border-radius: 2px; display: inline-block; background: #ffffff;">
-                    NOTE: ${escapeHtml(item.notes)}
+                    NOTE: ${escapeHtml(cleanNotes)}
                   </div>`
             : ''
           }
           </td>
         </tr>
-      `
+      `;
+        }
       )
       .join('');
 
@@ -112,7 +125,7 @@ export class ReceiptRenderer {
         <!-- Order ID, Time & Server -->
         <div style="font-size: ${is58mm ? '9.5px' : '10.5px'}; font-weight: 700; line-height: 1.3; margin: 2px 0;">
           <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span>Order: <strong>#${escapeHtml(kot.orderId || kot.id || 'N/A')}</strong> ${isRunning ? `(R#${escapeHtml(String(kot.batchNumber))})` : ''}</span>
+            <span>Order / Inv: <strong>#${escapeHtml(kot.invoiceNo || kot.orderId || kot.id || 'N/A')}</strong> ${isRunning ? `(R#${escapeHtml(String(kot.batchNumber))})` : ''}</span>
             <span>${timeStr} &bull; ${dateStr}</span>
           </div>
           ${kot.waiterName ? `
@@ -120,18 +133,39 @@ export class ReceiptRenderer {
             Server / Waiter: <strong>${escapeHtml(kot.waiterName)}</strong>
           </div>
           ` : ''}
+          ${kot.customerPhone ? `
+          <div style="margin-top: 1px; font-size: 0.95em;">
+            Phone: <strong>${escapeHtml(kot.customerPhone)}</strong>
+          </div>
+          ` : ''}
+          ${kot.notes ? `
+          <div style="margin-top: 2px; font-size: 0.9em; font-weight: 800; border: 1px dashed #000000; padding: 2px 4px; border-radius: 2px;">
+            Order Note: ${escapeHtml(kot.notes)}
+          </div>
+          ` : ''}
         </div>
 
         <!-- Compact Table & High-Contrast Guest Box -->
-        <div style="border: 2px solid #000000; border-radius: 5px; padding: 3px 4px; margin: 3px 0; text-align: center; background: #ffffff;">
-          <div style="font-size: ${is58mm ? '8.5px' : '9.5px'}; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: #000000;">
+        <div style="border: 1.5px solid #000000; border-radius: 4px; padding: 3px 4px; margin: 3px 0; text-align: center; background: #ffffff;">
+          <div style="font-size: ${is58mm ? '8px' : '9px'}; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; color: #000000;">
             ${isTakeaway ? 'TAKEAWAY ORDER' : 'DINE-IN TABLE'}
           </div>
-          <div style="font-size: ${is58mm ? '18px' : '22px'}; font-weight: 900; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
-            ${isTakeaway ? (kot.tokenNumber ? `TOKEN ${String(kot.tokenNumber).startsWith('#') ? escapeHtml(String(kot.tokenNumber)) : `#${escapeHtml(String(kot.tokenNumber))}`}` : (kot.tableNumber && kot.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(kot.tableNumber).toUpperCase() : 'TAKEAWAY')) : `TABLE ${escapeHtml(kot.tableNumber || '1')}`}
+          ${isTakeaway ? `
+          <div style="font-size: ${is58mm ? '13px' : '15px'}; font-weight: 800; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
+            ${kot.tokenNumber ? `TOKEN ${String(kot.tokenNumber).startsWith('#') ? escapeHtml(String(kot.tokenNumber)) : `#${escapeHtml(String(kot.tokenNumber))}`}` : (kot.tableNumber && kot.tableNumber.toLowerCase() !== 'takeaway' ? escapeHtml(kot.tableNumber).toUpperCase() : 'TAKEAWAY')}
           </div>
+          ${(kot.tableNumber && kot.tableNumber.toLowerCase().includes('table')) ? `
+          <div style="font-size: ${is58mm ? '9.5px' : '11px'}; font-weight: 900; background: #000000; color: #ffffff; padding: 1px 4px; border-radius: 2px; margin-top: 2px; letter-spacing: 0.5px;">
+            *** PARCEL FOR ${escapeHtml(kot.tableNumber).toUpperCase()} ***
+          </div>
+          ` : ''}
+          ` : `
+          <div style="font-size: ${is58mm ? '14px' : '16px'}; font-weight: 800; line-height: 1.15; padding: 1px 0; color: #000000; letter-spacing: 0.5px;">
+            TABLE ${escapeHtml(kot.tableNumber || '1')}
+          </div>
+          `}
           ${kot.customerName ? `
-          <div style="margin-top: 2px; font-size: ${is58mm ? '11.5px' : '13px'}; font-weight: 900; border-top: 1.5px solid #000000; padding-top: 2px; color: #000000; letter-spacing: 0.3px; text-transform: uppercase;">
+          <div style="margin-top: 2px; font-size: ${is58mm ? '10.5px' : '11.5px'}; font-weight: 800; border-top: 1px solid #000000; padding-top: 2px; color: #000000; letter-spacing: 0.3px; text-transform: uppercase;">
             GUEST / CLIENT: <strong>${escapeHtml(kot.customerName)}</strong>
           </div>
           ` : ''}
@@ -186,9 +220,6 @@ export class ReceiptRenderer {
       ? await this.generateUpiQrDataUrl(config.upiId, restaurantDetails.name, targetUpiAmount, order.id)
       : null;
 
-    const discount = Number(order.discountAmount || 0);
-    const isTaxExempt = order.taxAmount === 0 && order.taxRatePercent === 0;
-
     const activeBillItems = [...(order.items || [])].filter(item => !item.isVoided);
 
     // Ensure promotional free items from confirmed promotion snapshot are always present on the bill
@@ -239,7 +270,18 @@ export class ReceiptRenderer {
     );
 
     // Consolidate bill items so identical dishes appear as a single row with combined quantity
-    const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number; isAddon?: boolean; isPromoFree?: boolean }>();
+    const consolidatedMap = new Map<string, {
+      id?: any;
+      name: string;
+      quantity: number;
+      price: number;
+      isAddon?: boolean;
+      isPromoFree?: boolean;
+      isCombo?: boolean;
+      originalPrice?: number;
+      savingsAmount?: number;
+      comboItems?: Array<{ name: string; quantity: number; portion?: string; dietary?: string }>;
+    }>();
     for (const item of activeBillItems) {
       const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
       const existing = consolidatedMap.get(key);
@@ -247,6 +289,7 @@ export class ReceiptRenderer {
         existing.quantity += (Number(item.quantity) || 1);
         if (item.isAddon || (item.batchNumber && item.batchNumber > 1)) existing.isAddon = true;
         if (item.isPromoFree) existing.isPromoFree = true;
+        if (item.isCombo) existing.isCombo = true;
       } else {
         consolidatedMap.set(key, {
           id: item.id,
@@ -255,42 +298,27 @@ export class ReceiptRenderer {
           price: Number(item.price) || 0,
           isAddon: Boolean(item.isAddon || (item.batchNumber && item.batchNumber > 1)),
           isPromoFree: Boolean(item.isPromoFree),
+          isCombo: Boolean(item.isCombo),
+          originalPrice: item.originalPrice,
+          savingsAmount: item.savingsAmount,
+          comboItems: item.comboItems,
         });
       }
     }
     const consolidatedBillItems = Array.from(consolidatedMap.values());
     const totalBillQuantity = consolidatedBillItems.reduce((acc, i) => acc + i.quantity, 0);
+    const totalComboSavings = consolidatedBillItems.reduce((acc, it) => acc + (it.savingsAmount ? it.savingsAmount * it.quantity : 0), 0);
 
     // GST Inclusive Pricing (5%): calculate base rate & base amount excluding GST
-    const computedBaseSubtotal = consolidatedBillItems.reduce((acc, item) => {
-      const menuP = Number(item.price) || 0;
-      const bRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
-      return acc + Math.round((bRate * item.quantity) * 100) / 100;
-    }, 0);
-
-    const menuItemsSum = consolidatedBillItems.reduce((acc, item) => acc + ((Number(item.price) || 0) * item.quantity), 0);
-    const packingCharge = (order.packingCharge !== undefined && order.packingCharge !== null)
-      ? Number(order.packingCharge)
-      : (String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway'
-        ? Math.round((Math.max(0, menuItemsSum - discount) * 0.05) * 100) / 100
-        : 0);
-
-    const expectedGrandTotal = Math.max(0, Math.round((menuItemsSum - discount + packingCharge) * 100) / 100);
-    const finalGrandTotal = (order.totalAmount !== undefined && order.totalAmount !== null && Number(order.totalAmount) > 0)
-      ? Number(order.totalAmount)
-      : expectedGrandTotal;
-
-    const subtotal = (order.subtotal !== undefined && order.subtotal !== null && Number(order.subtotal) > 0 && Number(order.subtotal) <= finalGrandTotal && !isTaxExempt)
-      ? Number(order.subtotal)
-      : (isTaxExempt ? expectedGrandTotal : Math.round(computedBaseSubtotal * 100) / 100);
-
-    const taxableAmount = Math.max(0, subtotal - discount);
-    const taxAmount = isTaxExempt
-      ? 0
-      : Math.max(0, Math.round((finalGrandTotal - taxableAmount - packingCharge) * 100) / 100);
-
-    // Default Round-Off is ₹0.00
-    const roundOff = (order.roundOff !== undefined && order.roundOff !== null) ? Number(order.roundOff) : 0;
+    const {
+      isTaxExempt,
+      subtotal,
+      discount,
+      packingCharge,
+      taxAmount,
+      finalGrandTotal,
+      roundOff,
+    } = calculateBillAmounts(order, consolidatedBillItems);
 
     // Render item rows: Columns arranged in exact order: 1. Rate, 2. Quantity, 3. Amount
     // Modern uncluttered layout with generous whitespace and strictly right-aligned numerical columns
@@ -298,6 +326,7 @@ export class ReceiptRenderer {
       .map(item => {
         const menuP = Number(item.price) || 0;
         const isPromo = Boolean(item.isPromoFree || menuP === 0 || String(item.name || '').includes('(FREE PROMO)'));
+        const isCombo = Boolean(item.isCombo || (item.comboItems && item.comboItems.length > 0));
         const baseRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
         const baseAmt = Math.round((baseRate * item.quantity) * 100) / 100;
 
@@ -305,7 +334,12 @@ export class ReceiptRenderer {
           return `
             <tr style="border: none;">
               <td colspan="3" style="font-size: 10px; font-weight: 700; padding: 3px 0 1px 0; word-break: break-word; color: #000000; line-height: 1.25;">
-                ${escapeHtml(item.name)} ${isPromo ? '<span style="font-size: 9px; font-weight: 900; background: #000; color: #fff; padding: 0 3px; border-radius: 2px;">FREE</span>' : ''}
+                ${escapeHtml(item.name)} ${isPromo ? '<span style="font-size: 9px; font-weight: 900; background: #000; color: #fff; padding: 0 3px; border-radius: 2px;">FREE</span>' : ''}${isCombo ? '<span style="font-size: 8.5px; font-weight: 900; background: #000; color: #fff; padding: 0 3px; border-radius: 2px; margin-left: 3px;">COMBO</span>' : ''}
+                ${isCombo && item.comboItems && item.comboItems.length > 0 ? `
+                  <div style="font-size: 8px; font-weight: 600; color: #333333; margin-top: 1px;">
+                    Inc: ${item.comboItems.map(c => `${c.quantity}× ${escapeHtml(c.name)}`).join(', ')}
+                  </div>
+                ` : ''}
               </td>
             </tr>
             <tr style="border: none;">
@@ -318,7 +352,12 @@ export class ReceiptRenderer {
         return `
           <tr style="border: none;">
             <td style="width: 46%; text-align: left; padding: 4px 2px 4px 0; font-size: 10.5px; font-weight: 700; word-break: break-word; line-height: 1.25; color: #000000;">
-              ${escapeHtml(item.name)} ${isPromo ? '<span style="font-size: 9px; font-weight: 900; background: #000; color: #fff; padding: 1px 3px; border-radius: 2px; margin-left: 3px;">FREE</span>' : ''}
+              ${escapeHtml(item.name)} ${isPromo ? '<span style="font-size: 9px; font-weight: 900; background: #000; color: #fff; padding: 1px 3px; border-radius: 2px; margin-left: 3px;">FREE</span>' : ''}${isCombo ? '<span style="font-size: 8.5px; font-weight: 900; background: #000; color: #fff; padding: 1px 3px; border-radius: 2px; margin-left: 3px;">COMBO</span>' : ''}
+              ${isCombo && item.comboItems && item.comboItems.length > 0 ? `
+                <div style="font-size: 8.5px; font-weight: 600; color: #333333; margin-top: 1px;">
+                  Includes: ${item.comboItems.map(c => `${c.quantity}× ${escapeHtml(c.name)}`).join(', ')}
+                </div>
+              ` : ''}
             </td>
             <td style="width: 18%; text-align: right; padding: 4px 2px 4px 0; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #000000;">${isPromo ? '0.00' : baseRate.toFixed(2)}</td>
             <td style="width: 14%; text-align: right; padding: 4px 2px 4px 0; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; color: #000000;">${escapeHtml(item.quantity)}×</td>
@@ -331,8 +370,8 @@ export class ReceiptRenderer {
     const timeStr = new Date(order.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
     const dateStr = new Date(order.createdAt).toLocaleDateString();
 
-    const gstin = restaurantDetails.gstin || config?.gstin;
-    const fssai = restaurantDetails.fssai || config?.fssai;
+    const gstin = restaurantDetails.gstin !== undefined ? String(restaurantDetails.gstin).trim() : String(config?.gstin || '').trim();
+    const fssai = restaurantDetails.fssai !== undefined ? String(restaurantDetails.fssai).trim() : String(config?.fssai || '').trim();
     const isTakeaway = String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway';
 
     const paymentLabel = order.paymentMode === 'Split'
@@ -371,15 +410,15 @@ export class ReceiptRenderer {
           <!-- GSTIN & FSSAI -->
           ${(gstin || fssai) ? `<div style="font-size: ${is58mm ? '9px' : '10px'}; font-weight: 700; color: #000000; margin: 1px 0; line-height: 1.2;">${gstin ? `GSTIN: ${escapeHtml(gstin)}` : ''}${gstin && fssai ? ' &bull; ' : ''}${fssai ? `FSSAI: ${escapeHtml(fssai)}` : ''}</div>` : ''}
 
-          <!-- Solid line divider above TAX INVOICE -->
+          <!-- Solid line divider above Document Title -->
           <div style="border-top: 1px solid #000000; margin: 4px 0 3px 0;"></div>
 
-          <!-- Tax Invoice Title -->
+          <!-- Tax Invoice / Bill Title -->
           <div style="margin: 2px 0; font-size: ${is58mm ? '11px' : '12px'}; font-weight: 900; letter-spacing: 1.2px; text-transform: uppercase; color: #000000;">
-            ${isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE'}
+            ${resolveBillDocumentTitle({ gstin, taxAmount, isDuplicate })}
           </div>
 
-          <!-- Solid line divider below TAX INVOICE -->
+          <!-- Solid line divider below Document Title -->
           <div style="border-top: 1px solid #000000; margin: 3px 0 4px 0;"></div>
         </div>
 
@@ -474,10 +513,24 @@ export class ReceiptRenderer {
         ? `
           <div style="margin: 5px 0; padding: 4px; border: 1.5px dashed #000000; border-radius: 4px; text-align: center; color: #000000;">
             <div style="font-size: ${is58mm ? '10px' : '11px'}; font-weight: 900; letter-spacing: 0.5px;">
-              🎉 YOU SAVED ₹${Number((order as any).promotion.promoDiscount).toFixed(2)}!
+              YOU SAVED ₹${Number((order as any).promotion.promoDiscount).toFixed(2)}!
             </div>
             <div style="font-size: ${is58mm ? '8.5px' : '9.5px'}; font-weight: 700;">
               Grand Opening Offer: Buy 2 Get 1 Free Applied
+            </div>
+          </div>
+          `
+        : ''
+      }
+
+        ${totalComboSavings > 0
+        ? `
+          <div style="margin: 5px 0; padding: 4px; border: 1.5px dashed #000000; border-radius: 4px; text-align: center; color: #000000;">
+            <div style="font-size: ${is58mm ? '10px' : '11px'}; font-weight: 900; letter-spacing: 0.5px;">
+              COMBO SAVINGS: ₹${totalComboSavings.toFixed(2)}!
+            </div>
+            <div style="font-size: ${is58mm ? '8.5px' : '9.5px'}; font-weight: 700;">
+              Special Bundled Value Meal Pricing Applied
             </div>
           </div>
           `
@@ -595,6 +648,46 @@ export class ReceiptRenderer {
             <span>₹${report.totalTax.toFixed(2)}</span>
           </div>
         </div>
+
+        ${report.cashDrawer ? `
+          <div class="divider-dash"></div>
+          <div class="bold" style="margin-bottom: 4px; font-size: 0.95em;">CASH DRAWER RECONCILIATION</div>
+          <div style="font-size: 0.95em;">
+            <div style="display: flex; justify-content: space-between; padding: 2px 0;">
+              <span>Opening Float:</span>
+              <span class="bold">₹${report.cashDrawer.openingFloat.toFixed(2)}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 2px 0;">
+              <span>(+) Cash Sales:</span>
+              <span class="bold">₹${report.cashDrawer.cashSales.toFixed(2)}</span>
+            </div>
+            ${report.cashDrawer.cashExpenses > 0 ? `
+              <div style="display: flex; justify-content: space-between; padding: 2px 0; color: #b91c1c;">
+                <span>(-) Cash Expenses:</span>
+                <span class="bold">-₹${report.cashDrawer.cashExpenses.toFixed(2)}</span>
+              </div>
+            ` : ''}
+            <div style="display: flex; justify-content: space-between; padding: 2px 0; font-weight: 700;">
+              <span>Expected in Drawer:</span>
+              <span>₹${report.cashDrawer.expectedCash.toFixed(2)}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 2px 0; font-weight: 700;">
+              <span>Actual Counted Cash:</span>
+              <span>₹${report.cashDrawer.actualCash.toFixed(2)}</span>
+            </div>
+            <div style="display: flex; justify-content: space-between; padding: 3px 0; font-weight: 800; border-top: 1px dashed #000; margin-top: 2px;">
+              <span>Cash Discrepancy:</span>
+              <span class="${report.cashDrawer.variance < 0 ? 'color: #b91c1c;' : ''}">
+                ${report.cashDrawer.variance === 0 ? '₹0.00 (BALANCED)' : (report.cashDrawer.variance > 0 ? `+₹${report.cashDrawer.variance.toFixed(2)} (OVER)` : `-₹${Math.abs(report.cashDrawer.variance).toFixed(2)} (SHORT)`)}
+              </span>
+            </div>
+            ${report.cashDrawer.notes ? `
+              <div style="font-size: 0.85em; color: #4b5563; margin-top: 2px; font-style: italic;">
+                Note: ${escapeHtml(report.cashDrawer.notes)}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
 
         <div class="divider-double"></div>
 

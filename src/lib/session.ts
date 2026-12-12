@@ -10,6 +10,9 @@ function getDerivedSecret(): string {
   if (process.env.SESSION_SECRET && process.env.SESSION_SECRET.length >= 16) {
     return process.env.SESSION_SECRET;
   }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('SESSION_SECRET must contain at least 16 characters in production');
+  }
   const base =
     process.env.SESSION_SECRET ||
     process.env.ADMIN_PASS ||

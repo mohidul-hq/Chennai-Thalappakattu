@@ -26,13 +26,16 @@ import {
   PanelLeft,
   Keyboard,
   FileSpreadsheet,
+  QrCode,
 } from 'lucide-react';
 import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
 import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
 import { useEffect, useState, useCallback } from 'react';
 import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
+import AdminSessionGuard from '@/components/admin/AdminSessionGuard';
+import TableQrModal from '@/components/admin/TableQrModal';
 import { offlineSyncEngine, OfflineSyncState } from '@/lib/offline/offlineSync';
-import ZReportModal from '@/components/admin/ZReportModal';
+import { quickLogout } from '@/lib/authClient';
 
 // Isolated leaf component for the live clock to prevent re-rendering the layout tree every second
 function AdminClock() {
@@ -83,21 +86,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
   const [syncState, setSyncState] = useState<OfflineSyncState>(() => offlineSyncEngine.getState());
   const [isSyncingManual, setIsSyncingManual] = useState(false);
-  const [isZReportOpen, setIsZReportOpen] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
+  const [isTableQrModalOpen, setIsTableQrModalOpen] = useState(false);
 
-  // Proactively prefetch all administrative routes on load for instantaneous navigation
+  // Proactively prefetch primary operational admin routes (secondary routes prefetch on link viewport/hover)
   useEffect(() => {
     if (isLoginPage) return;
     try {
       router.prefetch('/admin');
       router.prefetch('/admin/pos');
       router.prefetch('/admin/orders');
-      router.prefetch('/admin/floor');
-      router.prefetch('/admin/menu-items');
-      router.prefetch('/admin/categories');
-      router.prefetch('/admin/settings');
-      router.prefetch('/admin/swiggy');
+      router.prefetch('/admin/reports');
     } catch {}
   }, [router, isLoginPage]);
 
@@ -143,16 +142,27 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     };
 
     updateBadge();
-    const interval = setInterval(updateBadge, 5000);
+    const interval = setInterval(updateBadge, 20000);
     const handleVisibility = () => {
       if (!document.hidden) updateBadge();
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
+    let bc: BroadcastChannel | null = null;
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        bc = new BroadcastChannel('hotel_pos_auto_print');
+        bc.onmessage = () => {
+          updateBadge();
+        };
+      }
+    } catch {}
+
     return () => {
       unsub();
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
+      if (bc) bc.close();
     };
   }, [isLoginPage]);
 
@@ -169,13 +179,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
       // Escape always closes any open modals
       if (e.key === 'Escape') {
-        if (isShortcutsModalOpen) {
-          setIsShortcutsModalOpen(false);
+        if (isTableQrModalOpen) {
+          setIsTableQrModalOpen(false);
           e.preventDefault();
           return;
         }
-        if (isZReportOpen) {
-          setIsZReportOpen(false);
+        if (isShortcutsModalOpen) {
+          setIsShortcutsModalOpen(false);
           e.preventDefault();
           return;
         }
@@ -200,10 +210,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         return;
       }
 
-      // F8: Z-Report modal trigger across entire admin
+      // F8: Z-Report & Shift Close trigger -> navigates directly to unified /admin/reports?tab=zreport
       if (e.key === 'F8') {
         e.preventDefault();
-        setIsZReportOpen((prev) => !prev);
+        router.push('/admin/reports?tab=zreport');
         return;
       }
 
@@ -231,11 +241,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         router.push('/admin/floor');
         return;
       }
+
+      if (e.key === 'F5' || (e.altKey && (e.key === '5' || e.key === '%'))) {
+        e.preventDefault();
+        router.push('/admin/reports');
+        return;
+      }
     };
 
     window.addEventListener('keydown', handleGlobalShortcuts);
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
-  }, [router, toggleSidebar, isShortcutsModalOpen, isZReportOpen, isMobileMenuOpen]);
+  }, [router, toggleSidebar, isShortcutsModalOpen, isMobileMenuOpen]);
 
   const handleManualSync = async () => {
     setIsSyncingManual(true);
@@ -255,6 +271,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     { label: 'Dashboard', href: '/admin', icon: LayoutDashboard, shortcut: 'F1' },
     { label: 'POS Billing', href: '/admin/pos', icon: Calculator, shortcut: 'F2' },
     { label: 'Live Orders', href: '/admin/orders', icon: Bell, badge: pendingOrderCount, shortcut: 'F3' },
+    { label: 'Reports & Z-Report', href: '/admin/reports', icon: FileSpreadsheet, shortcut: 'F5' },
     { label: 'Floor Plan', href: '/admin/floor', icon: LayoutGrid, shortcut: 'F4' },
     { label: 'Menu Items', href: '/admin/menu-items', icon: UtensilsCrossed },
     { label: 'Categories', href: '/admin/categories', icon: Tags },
@@ -275,6 +292,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
         return { title: 'POS Billing Terminal', icon: Receipt };
       case '/admin/orders':
         return { title: 'Live Kitchen Orders Queue', icon: Bell };
+      case '/admin/reports':
+        return { title: 'Sales Reports & Z-Report', icon: FileSpreadsheet };
       case '/admin/menu-items':
         return { title: 'Menu Items Catalog', icon: UtensilsCrossed };
       case '/admin/categories':
@@ -315,15 +334,16 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       }`}
     >
       <AdminBackgroundPrinter />
+      <AdminSessionGuard />
 
       {/* Top Mobile Header (Dark Slate/Navy Theme) */}
       <div className="lg:hidden fixed top-0 left-0 right-0 h-16 bg-[#0b132b] text-white border-b border-slate-800 z-40 flex items-center justify-between px-3 sm:px-4 shadow-sm">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg overflow-hidden bg-white dark:bg-slate-900 border border-slate-700/60 p-0.5 shadow-xs">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl overflow-hidden bg-white border border-white/20 p-1 shadow-xs">
             <img
               src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
               alt={restaurantName}
-              className="w-full h-full object-contain rounded-md"
+              className="w-full h-full object-contain"
             />
           </div>
           <div className="min-w-0">
@@ -404,25 +424,37 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* Responsive Collapsible Sidebar Menu (Hardware-Accelerated 60fps Transitions) */}
       <aside
         className={`
-          fixed inset-y-0 left-0 flex flex-col bg-[#0b132b] dark:bg-[#070d1e] text-slate-100 border-r border-slate-800/80 shadow-md z-50
+          fixed inset-y-0 left-0 flex flex-col bg-[#0b132b] dark:bg-[#070d1e] text-slate-100 border-r border-slate-800/80 shadow-md z-50 overflow-x-hidden
           transition-[width,transform,padding] duration-200 ease-out will-change-[width,transform] transform-gpu
-          ${isSidebarCollapsed ? 'w-[70px] p-2.5' : 'w-[245px] p-4'}
-          ${isMobileMenuOpen ? 'translate-x-0 w-[245px] p-4' : '-translate-x-full lg:translate-x-0'}
+          ${isSidebarCollapsed && !isMobileMenuOpen ? 'w-[76px] px-3 py-4' : 'w-[252px] p-4'}
+          ${isMobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'}
         `}
       >
-        {/* Brand Header */}
-        <div className="flex items-center justify-between pb-4 border-b border-slate-800/80">
+        {/* Brand Header: cleanly stacks centered logo + unclipped maximize trigger when minimized */}
+        <div
+          className={`flex pb-4 border-b border-slate-800/80 ${
+            isSidebarCollapsed && !isMobileMenuOpen
+              ? 'flex-col items-center gap-2.5'
+              : 'items-center justify-between gap-2'
+          }`}
+        >
           <Link
             href="/admin"
             prefetch={true}
-            className="flex items-center gap-3 min-w-0 group"
-            title="Chennai Thalappakattu - FlowPOS 3.0"
+            className={`flex items-center min-w-0 group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c59b27]/70 rounded-xl ${
+              isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-3 flex-1'
+            }`}
+            title={`${restaurantName} - FlowPOS 3.0`}
           >
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl overflow-hidden bg-white dark:bg-slate-900 border border-slate-700/60 p-0.5 shadow-xs group-hover:scale-105 transition-transform duration-150">
+            <div
+              className={`flex shrink-0 items-center justify-center rounded-xl overflow-hidden bg-white border border-white/20 p-1 shadow-xs transition-transform duration-150 group-hover:scale-[1.03] ${
+                isSidebarCollapsed && !isMobileMenuOpen ? 'h-11 w-11' : 'h-10 w-10'
+              }`}
+            >
               <img
                 src={RESTAURANT_LOGO_BASE64 || RESTAURANT_LOGO_URL}
                 alt={restaurantName}
-                className="w-full h-full object-contain rounded-lg"
+                className="w-full h-full object-contain"
               />
             </div>
             {(!isSidebarCollapsed || isMobileMenuOpen) && (
@@ -441,17 +473,21 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             )}
           </Link>
 
-          {/* Desktop Sidebar Collapse Toggle Trigger */}
+          {/* Desktop Sidebar Minimize / Maximize Trigger (Always visible & unclipped) */}
           <button
+            type="button"
             onClick={toggleSidebar}
-            className="hidden lg:flex p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg transition-colors duration-150 cursor-pointer active:scale-95"
-            title={isSidebarCollapsed ? 'Expand sidebar ([ or Ctrl+B)' : 'Collapse sidebar ([ or Ctrl+B)'}
-            aria-label="Toggle sidebar collapse"
+            className={`hidden lg:flex items-center justify-center shrink-0 rounded-lg border border-slate-700/70 bg-slate-900/70 text-slate-300 hover:text-white hover:bg-slate-800 hover:border-slate-600 transition-colors duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#c59b27]/70 ${
+              isSidebarCollapsed ? 'h-8 w-11' : 'h-8 w-8'
+            }`}
+            title={isSidebarCollapsed ? 'Maximize sidebar ([ or Ctrl+B)' : 'Minimize sidebar ([ or Ctrl+B)'}
+            aria-label={isSidebarCollapsed ? 'Maximize sidebar' : 'Minimize sidebar'}
+            aria-expanded={!isSidebarCollapsed}
           >
             {isSidebarCollapsed ? (
-              <PanelLeft className="w-4 h-4 text-slate-300" />
+              <PanelLeft className="w-4 h-4 text-[#c59b27]" />
             ) : (
-              <PanelLeftClose className="w-4 h-4 text-slate-400" />
+              <PanelLeftClose className="w-4 h-4 text-slate-300" />
             )}
           </button>
         </div>
@@ -491,7 +527,9 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                     : 'justify-between px-3 py-2.5'
                 } ${
                   isActive
-                    ? 'bg-slate-800/90 text-white font-medium border-l-[3px] border-[#c59b27]'
+                    ? isSidebarCollapsed && !isMobileMenuOpen
+                      ? 'bg-slate-800/90 text-white font-medium ring-1 ring-[#c59b27]/60'
+                      : 'bg-slate-800/90 text-white font-medium border-l-[3px] border-[#c59b27]'
                     : 'text-slate-300 hover:text-white hover:bg-slate-800/60 font-normal'
                 }`}
               >
@@ -530,29 +568,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               </Link>
             );
           })}
-
-          {/* Quick Z-Report Trigger in Sidebar */}
-          <button
-            onClick={() => setIsZReportOpen(true)}
-            title="Open Z-Reports (F8)"
-            className={`group flex items-center rounded-xl text-sm transition-[background-color,color,transform] duration-150 ease-out cursor-pointer active:scale-[0.98] text-slate-300 hover:text-white hover:bg-slate-800/80 font-medium ${
-              isSidebarCollapsed && !isMobileMenuOpen
-                ? 'justify-center p-2.5'
-                : 'justify-between px-3 py-2.5'
-            }`}
-          >
-            <div className={`flex items-center min-w-0 ${isSidebarCollapsed && !isMobileMenuOpen ? 'justify-center' : 'gap-3'}`}>
-              <FileSpreadsheet className="w-4 h-4 shrink-0 text-slate-400 group-hover:text-slate-200 group-hover:scale-105 transition-transform duration-150" />
-              {(!isSidebarCollapsed || isMobileMenuOpen) && (
-                <span className="truncate">Z-Reports</span>
-              )}
-            </div>
-            {(!isSidebarCollapsed || isMobileMenuOpen) && (
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-mono text-slate-400 bg-slate-800/80 border border-slate-700">
-                F8
-              </span>
-            )}
-          </button>
 
           {/* Online Aggregators Section */}
           {(!isSidebarCollapsed || isMobileMenuOpen) ? (
@@ -684,17 +699,13 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
           {/* Sign Out Session Button */}
           <button
-            onClick={async () => {
-              await logoutAdmin();
-              router.push('/admin/login');
-              router.refresh();
-            }}
+            onClick={() => quickLogout('user')}
             className={`w-full flex items-center rounded-lg text-xs font-medium text-slate-400 hover:text-red-400 hover:bg-red-950/30 transition-all duration-150 cursor-pointer active:scale-95 ${
               isSidebarCollapsed && !isMobileMenuOpen
                 ? 'justify-center p-2'
                 : 'gap-2 px-2.5 py-1.5 text-left'
             }`}
-            title="Sign Out Session"
+            title="Sign Out Session (Instant Quick Logout)"
           >
             <LogOut className="w-3.5 h-3.5 shrink-0" />
             {(!isSidebarCollapsed || isMobileMenuOpen) && <span>Sign Out</span>}
@@ -714,7 +725,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       {/* Main Content Shell with Dynamic Responsive Margin */}
       <div
         className={`flex-1 flex flex-col transition-[margin] duration-200 ease-out will-change-[margin] ${
-          isSidebarCollapsed ? 'lg:ml-[70px]' : 'lg:ml-[245px]'
+          isSidebarCollapsed ? 'lg:ml-[76px]' : 'lg:ml-[252px]'
         } ${
           isFullscreenTerminal
             ? 'h-[100dvh] max-h-[100dvh] overflow-hidden min-h-0'
@@ -755,6 +766,17 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
             {/* Right: Controls & CTAs */}
             <div className="flex items-center gap-2.5">
+              {/* Table QRs Quick Trigger in Header */}
+              <button
+                type="button"
+                onClick={() => setIsTableQrModalOpen(true)}
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                title="Generate & Print Table QR Codes"
+              >
+                <QrCode className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
+                <span className="font-semibold">Table QRs</span>
+              </button>
+
               {/* Keyboard Shortcuts Trigger Button */}
               <button
                 onClick={() => setIsShortcutsModalOpen(true)}
@@ -768,24 +790,24 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 </span>
               </button>
 
-              {/* Z-Report Quick Trigger */}
-              <button
-                onClick={() => setIsZReportOpen(true)}
+              {/* Z-Report Quick Link in Header */}
+              <Link
+                href="/admin/reports?tab=zreport"
                 className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
-                title="Open Daily Z-Reports (F8)"
+                title="Open Daily Z-Reports & Shift Close (F8)"
               >
-                <FileSpreadsheet className="w-3.5 h-3.5 text-slate-500" />
-                <span>Z-Report</span>
+                <FileSpreadsheet className="w-3.5 h-3.5 text-amber-500" />
+                <span className="font-semibold">Z-Report</span>
                 <span className="font-mono text-[10px] bg-slate-200 dark:bg-slate-800 px-1 py-0.2 rounded text-slate-600 dark:text-slate-400">
                   F8
                 </span>
-              </button>
+              </Link>
 
-              {/* Real-time Network & Offline Status Indicator */}
+              {/* Real-time Network, Database & Offline Status Indicator */}
               <button
                 onClick={handleManualSync}
                 className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
-                  syncState.status === 'offline'
+                  syncState.status === 'offline' || !syncState.dbConnected
                     ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20'
                     : syncState.pendingCount > 0
                     ? 'bg-blue-500/10 border-blue-500/30 text-blue-700 dark:text-blue-400 hover:bg-blue-500/20'
@@ -793,10 +815,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 }`}
                 title={
                   syncState.status === 'offline'
-                    ? 'Operating Offline. Click to sync pending queue.'
+                    ? 'Operating Offline. Click to test connection & sync pending queue.'
+                    : !syncState.dbConnected
+                    ? 'Database temporarily unreachable. Orders are safely queued in IndexedDB.'
                     : syncState.pendingCount > 0
-                    ? 'Syncing offline orders...'
-                    : 'Cloud sync active & connected'
+                    ? 'Syncing queued offline records to database...'
+                    : 'Cloud database sync active & connected'
                 }
               >
                 {isSyncingManual ? (
@@ -804,7 +828,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 ) : (
                   <span
                     className={`w-2 h-2 rounded-full ${
-                      syncState.status === 'offline'
+                      syncState.status === 'offline' || !syncState.dbConnected
                         ? 'bg-amber-500 animate-pulse'
                         : syncState.pendingCount > 0
                         ? 'bg-blue-500 animate-pulse'
@@ -815,6 +839,8 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 <span className="font-medium text-[11px]">
                   {syncState.status === 'offline'
                     ? `Offline${syncState.pendingCount > 0 ? ` (${syncState.pendingCount})` : ''}`
+                    : !syncState.dbConnected
+                    ? `DB Offline${syncState.pendingCount > 0 ? ` (${syncState.pendingCount})` : ''}`
                     : syncState.pendingCount > 0
                     ? `Syncing (${syncState.pendingCount})`
                     : 'Online'}
@@ -840,20 +866,32 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           </header>
         )}
 
-        {/* Offline Alert Strip */}
-        {syncState.status === 'offline' && !isFullscreenTerminal && (
+        {/* Offline / Database Degraded Alert Strip */}
+        {(syncState.status === 'offline' || !syncState.dbConnected || syncState.pendingCount > 0) && !isFullscreenTerminal && (
           <div className="bg-amber-500/10 border-b border-amber-500/20 text-amber-800 dark:text-amber-200 px-4 py-2 text-xs flex items-center justify-between z-20">
             <div className="flex items-center gap-2">
               <WifiOff className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400 shrink-0" />
               <span>
-                <strong>Offline Mode Active:</strong> FlowPOS is storing orders safely in local memory. Orders will auto-sync upon reconnection.
+                {!syncState.dbConnected ? (
+                  <>
+                    <strong>Database Outage Protection Active:</strong> Orders, settlements, and status updates are safely stored in local IndexedDB ({syncState.pendingCount} pending) and will auto-sync upon DB recovery.
+                  </>
+                ) : syncState.status === 'offline' ? (
+                  <>
+                    <strong>Offline Mode Active:</strong> FlowPOS is storing orders safely in local IndexedDB ({syncState.pendingCount} pending). Orders will auto-sync upon reconnection.
+                  </>
+                ) : (
+                  <>
+                    <strong>Syncing Queued Transactions:</strong> {syncState.pendingCount} locally stored transaction(s) pending database confirmation.
+                  </>
+                )}
               </span>
             </div>
             <button
               onClick={handleManualSync}
               className="px-2.5 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 font-semibold cursor-pointer text-[11px] shrink-0 transition-colors"
             >
-              Test Connection
+              Retry Sync
             </button>
           </div>
         )}
@@ -888,13 +926,6 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
           )}
         </main>
       </div>
-
-      {/* Global Z-Report Modal */}
-      <ZReportModal
-        isOpen={isZReportOpen}
-        onClose={() => setIsZReportOpen(false)}
-        restaurantName={restaurantName}
-      />
 
       {/* Global Keyboard Shortcuts Cheatsheet Modal */}
       {isShortcutsModalOpen && (
@@ -975,6 +1006,15 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
             </div>
           </div>
         </div>
+      )}
+
+      {/* Global Table QRs Generator Modal */}
+      {isTableQrModalOpen && (
+        <TableQrModal
+          isOpen={isTableQrModalOpen}
+          onClose={() => setIsTableQrModalOpen(false)}
+          restaurantName={restaurantName}
+        />
       )}
     </div>
   );

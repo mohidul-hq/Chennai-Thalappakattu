@@ -13,20 +13,27 @@ export async function middleware(request: NextRequest) {
     if (!isValid) {
       const loginUrl = new URL('/admin/login', request.url);
       loginUrl.searchParams.set('from', pathname);
+      loginUrl.searchParams.set('reason', authCookie ? 'expired' : 'required');
       const res = NextResponse.redirect(loginUrl);
-      if (authCookie) {
-        res.cookies.delete('admin_session');
-      }
+      res.cookies.set('admin_session', '', {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 0,
+        expires: new Date(0),
+        path: '/',
+      });
       return res;
     }
   }
 
-  // Protect /api/admin routes (except maintenance password endpoints)
+  // Protect /api/admin routes (except maintenance password endpoints and logout)
   if (
     pathname.startsWith('/api/admin') &&
     !pathname.startsWith('/api/admin/download-pos-bat') &&
     !pathname.startsWith('/api/admin/download-pos-app') &&
-    !pathname.startsWith('/api/admin/sync-redis-to-mongo')
+    !pathname.startsWith('/api/admin/sync-redis-to-mongo') &&
+    !pathname.startsWith('/api/admin/logout')
   ) {
     const authCookie = request.cookies.get('admin_session');
     const isValid = await verifySessionToken(authCookie?.value);

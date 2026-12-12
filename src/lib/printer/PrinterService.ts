@@ -2,7 +2,7 @@ import { POSOrder, KOTBatch, DailySalesReport, PrinterConfig } from './types';
 import { getStoredPrinterConfig, markKotBatchAsPrinted, markBillAsPrinted } from './printerStorage';
 import { UniversalPrinter } from './UniversalPrint';
 import { EscPosGenerator } from './EscPosGenerator';
-import { TextFormatter } from './TextFormatter';
+import { TextFormatter, calculateBillAmounts, resolveBillDocumentTitle } from './TextFormatter';
 import { ReceiptRenderer } from './ReceiptRenderer';
 import { WebBluetoothDriver } from './WebBluetoothDriver';
 import { WebUsbDriver } from './WebUsbDriver';
@@ -24,12 +24,11 @@ export class PrinterService {
       async () => {
         try {
           const result = await task();
-          // Safe buffer time after printing for thermal cutter and printer buffer flush
-          // 500ms is sufficient for Windows spooler; actual print call adds its own network/USB latency
-          await new Promise(r => setTimeout(r, 500));
+          // Ultra-lean buffer (50ms) to yield event loop and serialize spooler jobs without artificial user lag
+          await new Promise(r => setTimeout(r, 50));
           return result;
         } catch (err) {
-          await new Promise(r => setTimeout(r, 500));
+          await new Promise(r => setTimeout(r, 50));
           throw err;
         }
       },
@@ -37,10 +36,10 @@ export class PrinterService {
         console.warn('Recovering from prior print job error:', prevErr);
         try {
           const result = await task();
-          await new Promise(r => setTimeout(r, 500));
+          await new Promise(r => setTimeout(r, 50));
           return result;
         } catch (err) {
-          await new Promise(r => setTimeout(r, 500));
+          await new Promise(r => setTimeout(r, 50));
           throw err;
         }
       }
@@ -60,19 +59,45 @@ export class PrinterService {
   ): Promise<{ success: boolean; message?: string }> {
     const config = { ...getStoredPrinterConfig(overrideConfig), ...overrideConfig };
 
-    // GUARANTEE: Grand Opening promotional free items must ALWAYS appear on Kitchen KOTs
-    // so kitchen chefs know to prepare the extra complimentary plates!
-    const rawKotItems = Array.isArray(kot.items) ? [...kot.items] : [];
-    const hasPromoFreeItem = rawKotItems.some(
-      (it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
+    // Opening offer: Only synthesize promotional items if openingOfferEnabled is explicitly TRUE.
+    // When offer is closed/turned off in admin settings, NEVER inject promo items and strictly strip any promo items or marketing notes.
+    const isOfferActive = Boolean(
+      overrideConfig?.openingOfferEnabled !== undefined
+        ? overrideConfig.openingOfferEnabled
+        : (config as any)?.openingOfferEnabled
     );
 
-    if (!hasPromoFreeItem) {
-      const offerResult = calculateOpeningOffer(rawKotItems, true);
-      if (offerResult.freeItems.length > 0) {
-        rawKotItems.push(...offerResult.freeItems);
+    let rawKotItems = Array.isArray(kot.items) ? [...kot.items] : [];
+
+    if (isOfferActive) {
+      const hasPromoFreeItem = rawKotItems.some(
+        (it: any) => it.isPromoFree || String(it.name || '').includes('(FREE PROMO)')
+      );
+      if (!hasPromoFreeItem) {
+        const offerResult = calculateOpeningOffer(rawKotItems, true);
+        if (offerResult.freeItems.length > 0) {
+          rawKotItems.push(...offerResult.freeItems);
+        }
       }
+    } else {
+      // Offer is closed/off: eliminate any free promo items from KOT
+      rawKotItems = rawKotItems.filter(
+        (it: any) => !it.isPromoFree && !String(it.name || '').includes('(FREE PROMO)')
+      );
     }
+
+    // Clean promotional marketing notes from KOT items so kitchen cooks only see actual cooking instructions
+    rawKotItems = rawKotItems.map((item: any) => {
+      if (item.notes && (
+        item.notes.includes('Grand Opening') ||
+        item.notes.includes('Buy 2 Get 1') ||
+        item.notes.includes('FREE PROMO')
+      )) {
+        return { ...item, notes: undefined };
+      }
+      return item;
+    });
+
     const resolvedKot: KOTBatch = { ...kot, items: rawKotItems };
 
     const normalEnabled = overrideConfig?.kitchenPrinterEnabled !== undefined
@@ -119,8 +144,8 @@ export class PrinterService {
               skipMultiKitchenSplit: true,
             }
           );
-          // Hardware pacing
-          await new Promise((r) => setTimeout(r, 600));
+          // Hardware pacing (80ms is sufficient for multi-station handover)
+          await new Promise((r) => setTimeout(r, 80));
         }
 
         // 2. Tandoor Kitchen Ticket (if enabled)
@@ -178,7 +203,12 @@ export class PrinterService {
         const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI?.isElectron);
         if (isElectron) {
           const html = ReceiptRenderer.renderKOTHtml(resolvedKot, isDuplicate, config.paperWidth);
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(
+            html,
+            config.paperWidth,
+            targetPrinter,
+            resolvedKot.kitchenStation === 'Tandoor' ? 'Tandoor' : 'NormalKitchen',
+          );
           return { success };
         }
 
@@ -220,7 +250,7 @@ export class PrinterService {
           lines.push(formatter.divider('='));
           lines.push(
             formatter.leftRight(
-              `Order: ${resolvedKot.orderId}${isAddon ? ` (R#${resolvedKot.batchNumber})` : ''}`,
+              `Order: ${resolvedKot.invoiceNo || resolvedKot.orderId}${isAddon ? ` (R#${resolvedKot.batchNumber})` : ''}`,
               new Date(resolvedKot.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
             )
           );
@@ -231,6 +261,12 @@ export class PrinterService {
                 resolvedKot.waiterName ? `Server: ${resolvedKot.waiterName}` : ''
               )
             );
+          }
+          if (resolvedKot.customerPhone) {
+            lines.push(formatter.left(`Phone: ${resolvedKot.customerPhone}`));
+          }
+          if (resolvedKot.notes) {
+            lines.push(formatter.left(`Note: ${resolvedKot.notes}`));
           }
           lines.push(formatter.center(`TABLE: ${resolvedKot.tableNumber}${resolvedKot.customerName ? ` (GUEST: ${resolvedKot.customerName.toUpperCase()})` : ''}`));
           lines.push(formatter.divider('-'));
@@ -263,7 +299,12 @@ export class PrinterService {
 
         // Universal Driverless Print (only for universal engine)
         const html = ReceiptRenderer.renderKOTHtml(resolvedKot, isDuplicate, config.paperWidth);
-        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+        const success = await UniversalPrinter.printHtml(
+          html,
+          config.paperWidth,
+          targetPrinter,
+          resolvedKot.kitchenStation === 'Tandoor' ? 'Tandoor' : 'NormalKitchen',
+        );
         return { success };
       } catch (err: any) {
         console.warn('Print error:', err.message || err);
@@ -272,7 +313,12 @@ export class PrinterService {
         }
         try {
           const html = ReceiptRenderer.renderKOTHtml(resolvedKot, isDuplicate, config.paperWidth);
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(
+            html,
+            config.paperWidth,
+            targetPrinter,
+            resolvedKot.kitchenStation === 'Tandoor' ? 'Tandoor' : 'NormalKitchen',
+          );
           return { success, message: 'Printed via Universal Print' };
         } catch (fallbackErr: any) {
           return { success: false, message: fallbackErr.message || 'Print failed' };
@@ -318,7 +364,7 @@ export class PrinterService {
             { ...order, items: normalItems },
             { ...config, windowsPrinterName: config.kitchenPrinterName || config.windowsPrinterName, skipMultiKitchenSplit: true }
           );
-          await new Promise((r) => setTimeout(r, 600));
+          await new Promise((r) => setTimeout(r, 80));
         }
         let tandoorRes = { success: true };
         if (tandoorEnabled) {
@@ -363,7 +409,7 @@ export class PrinterService {
               <p style="font-weight: bold; margin: 4px 0;">DISREGARD PREVIOUS KOT</p>
             </div>
           `;
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'NormalKitchen');
           return { success };
         }
 
@@ -401,7 +447,7 @@ export class PrinterService {
             <p style="font-weight: bold; margin: 4px 0;">DISREGARD PREVIOUS KOT</p>
           </div>
         `;
-        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'NormalKitchen');
         return { success };
       } catch (err: any) {
         console.warn('KOT Cancellation print error:', err?.message || err);
@@ -450,7 +496,7 @@ export class PrinterService {
             config,
             isDuplicate
           );
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'FrontDesk');
           return { success };
         }
 
@@ -462,13 +508,45 @@ export class PrinterService {
 
         if (useWindows) {
           const formatter = new TextFormatter(config.paperWidth);
+          const activeItems = (order.items || []).filter(item => !item.isVoided);
+          const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
+          for (const item of activeItems) {
+            const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
+            const existing = consolidatedMap.get(key);
+            if (existing) {
+              existing.quantity += (Number(item.quantity) || 1);
+            } else {
+              consolidatedMap.set(key, {
+                id: item.id,
+                name: item.name,
+                quantity: Number(item.quantity) || 1,
+                price: Number(item.price) || 0,
+              });
+            }
+          }
+          const consolidatedBillItems = Array.from(consolidatedMap.values());
+          const totalBillQuantity = consolidatedBillItems.reduce((acc, i) => acc + i.quantity, 0);
+
+          const {
+            isTaxExempt,
+            subtotal,
+            discount,
+            packingCharge,
+            taxAmount,
+            finalGrandTotal,
+            roundOff,
+          } = calculateBillAmounts(order, consolidatedBillItems);
+
+          const gstin = restaurantDetails.gstin !== undefined ? String(restaurantDetails.gstin).trim() : String(config.gstin || '').trim();
+          const fssai = restaurantDetails.fssai !== undefined ? String(restaurantDetails.fssai).trim() : String(config.fssai || '').trim();
+
           const lines: string[] = [];
-          lines.push(formatter.center(isDuplicate ? '*** DUPLICATE TAX INVOICE ***' : 'TAX INVOICE'));
+          lines.push(formatter.center(resolveBillDocumentTitle({ gstin, taxAmount, isDuplicate })));
           lines.push(formatter.center(restaurantDetails.name || 'Hotel POS'));
           if (restaurantDetails.address) lines.push(formatter.center(restaurantDetails.address));
           if (restaurantDetails.phone) lines.push(formatter.center(`Tel: ${restaurantDetails.phone}`));
-          if (restaurantDetails.gstin || config.gstin) lines.push(formatter.center(`GSTIN: ${restaurantDetails.gstin || config.gstin}`));
-          if (restaurantDetails.fssai || config.fssai) lines.push(formatter.center(`FSSAI: ${restaurantDetails.fssai || config.fssai}`));
+          if (gstin) lines.push(formatter.center(`GSTIN: ${gstin}`));
+          if (fssai) lines.push(formatter.center(`FSSAI: ${fssai}`));
 
           const isMergedBill = Boolean(
             order.isMerged ||
@@ -504,24 +582,6 @@ export class PrinterService {
           if (order.customerName && order.customerName.toLowerCase() !== 'guest') {
             lines.push(formatter.leftRight(`Customer: ${order.customerName}`, ''));
           }
-          const activeItems = (order.items || []).filter(item => !item.isVoided);
-          const consolidatedMap = new Map<string, { id?: any; name: string; quantity: number; price: number }>();
-          for (const item of activeItems) {
-            const key = `${item.id !== undefined ? item.id : ''}_${(item.name || '').toLowerCase().trim()}_${item.price}`;
-            const existing = consolidatedMap.get(key);
-            if (existing) {
-              existing.quantity += (Number(item.quantity) || 1);
-            } else {
-              consolidatedMap.set(key, {
-                id: item.id,
-                name: item.name,
-                quantity: Number(item.quantity) || 1,
-                price: Number(item.price) || 0,
-              });
-            }
-          }
-          const consolidatedBillItems = Array.from(consolidatedMap.values());
-          const totalBillQuantity = consolidatedBillItems.reduce((acc, i) => acc + i.quantity, 0);
 
           if (isMergedBill) {
             lines.push(formatter.leftRight(`Rounds: ${totalRounds} (Combined)`, `Items: ${totalBillQuantity}`));
@@ -534,8 +594,6 @@ export class PrinterService {
           }
           lines.push(formatter.divider('-'));
 
-          const isTaxExempt = order.taxAmount === 0 && order.taxRatePercent === 0;
-
           for (const item of consolidatedBillItems) {
             const menuPrice = Number(item.price) || 0;
             const baseRate = isTaxExempt ? menuPrice : Math.round((menuPrice / 1.05) * 100) / 100;
@@ -544,33 +602,12 @@ export class PrinterService {
           }
           lines.push(formatter.divider('-'));
 
-          const computedBaseSubtotal = consolidatedBillItems.reduce((acc, i) => {
-            const menuP = Number(i.price) || 0;
-            const bRate = isTaxExempt ? menuP : Math.round((menuP / 1.05) * 100) / 100;
-            return acc + Math.round((bRate * i.quantity) * 100) / 100;
-          }, 0);
-
-          const menuSum = consolidatedBillItems.reduce((acc, i) => acc + ((Number(i.price) || 0) * i.quantity), 0);
-          const discount = Number(order.discountAmount || 0);
-          const expectedGrandTotal = Math.max(0, Math.round((menuSum - discount) * 100) / 100);
-          const finalGrandTotal = (order.totalAmount !== undefined && order.totalAmount !== null && Number(order.totalAmount) > 0)
-            ? Number(order.totalAmount)
-            : expectedGrandTotal;
-
-          const subtotal = (order.subtotal !== undefined && order.subtotal !== null && Number(order.subtotal) > 0 && Number(order.subtotal) <= finalGrandTotal && !isTaxExempt)
-            ? Number(order.subtotal)
-            : (isTaxExempt ? expectedGrandTotal : Math.round(computedBaseSubtotal * 100) / 100);
-
-          const taxableAmount = Math.max(0, subtotal - discount);
-          const taxAmount = isTaxExempt
-            ? 0
-            : Math.max(0, Math.round((finalGrandTotal - taxableAmount) * 100) / 100);
-
-          const roundOff = (order.roundOff !== undefined && order.roundOff !== null) ? Number(order.roundOff) : 0;
-
           lines.push(formatter.leftRight('Subtotal:', `Rs.${subtotal.toFixed(2)}`));
           if (discount > 0) {
             lines.push(formatter.leftRight('Discount:', `-Rs.${discount.toFixed(2)}`));
+          }
+          if (packingCharge > 0) {
+            lines.push(formatter.leftRight('Takeaway Packing (5%):', `+Rs.${packingCharge.toFixed(2)}`));
           }
           if (taxAmount > 0) {
             lines.push(formatter.leftRight('GST (5%):', `+Rs.${taxAmount.toFixed(2)}`));
@@ -614,7 +651,7 @@ export class PrinterService {
           config,
           isDuplicate
         );
-        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'FrontDesk');
         return { success };
       } catch (err: any) {
         console.warn('Print error:', err.message || err);
@@ -628,7 +665,7 @@ export class PrinterService {
             config,
             isDuplicate
           );
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'FrontDesk');
           return { success, message: 'Printed via Universal Print' };
         } catch (fallbackErr: any) {
           return { success: false, message: fallbackErr.message || 'Print failed' };
@@ -659,7 +696,7 @@ export class PrinterService {
         const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI?.isElectron);
         if (isElectron) {
           const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'FrontDesk');
           return { success };
         }
 
@@ -678,13 +715,13 @@ export class PrinterService {
         }
 
         const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
-        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+        const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'FrontDesk');
         return { success };
       } catch (err: any) {
         console.warn('Direct printer failed, fallback to Universal Print:', err);
         try {
           const html = ReceiptRenderer.renderZReportHtml(report, restaurantName, config.paperWidth);
-          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter);
+          const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'FrontDesk');
           return { success, message: 'Printed via Universal Print (Fallback)' };
         } catch (fallbackErr: any) {
           return { success: false, message: fallbackErr.message || 'Print failed' };
@@ -714,8 +751,8 @@ export class PrinterService {
       // 1. Print Kitchen Ticket (KOT) first via FIFO queue
       const kotRes = await this.printKOT(kot, false, overrideConfig);
 
-      // Safe pause between jobs to allow hardware paper cut and spooler flush
-      await new Promise(resolve => setTimeout(resolve, 1200));
+      // Fast hardware cut & spooler flush buffer (150ms allows paper knife reset without stalling cashier)
+      await new Promise(resolve => setTimeout(resolve, 150));
 
       // 2. Print Customer Tax Bill second via FIFO queue
       const billRes = await this.printCustomerBill(order, restaurantDetails, false, overrideConfig);

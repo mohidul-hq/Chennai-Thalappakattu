@@ -1,12 +1,22 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { isMongoConfigured, pingMongoHealth } from '@/lib/db/mongodb';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const dbConfigured = isMongoConfigured();
+  const dbConnected = dbConfigured ? await pingMongoHealth(2500) : true;
+  const strictDb = req.nextUrl.searchParams.get('strictDb') === '1';
+
   return NextResponse.json(
-    { ok: true, timestamp: Date.now() },
     {
-      status: 200,
+      ok: true,
+      dbConfigured,
+      dbConnected,
+      timestamp: Date.now(),
+    },
+    {
+      status: strictDb && !dbConnected ? 503 : 200,
       headers: {
         'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
         'Pragma': 'no-cache',

@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { randomUUID } from 'crypto';
 import { placeOrderCore } from '@/app/actions';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { verifySessionToken } from '@/lib/session';
+import { isMongoConfigured, getMongoDb } from '@/lib/db/mongodb';
+import { isQrCapacityAvailable, isQrReady, type QrReadinessRecord } from '@/lib/qr/readiness';
+import { verifyTableQrToken } from '@/lib/qr/tableToken';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +42,43 @@ export async function POST(req: NextRequest) {
     }
 
     const isAdmin = await verifySessionToken(req.cookies.get('admin_session')?.value);
+    let qrCapacityDb: any = null;
+    let qrOutletId = '';
+    if (!isAdmin) {
+      if (!isMongoConfigured()) {
+        return NextResponse.json(
+          { success: false, error: 'Customer QR ordering is unavailable because cloud order storage is unavailable.' },
+          { status: 503 },
+        );
+      }
+
+      const outletId = process.env.RESTAURANT_ID || 'shifa-hotel';
+      const db = await getMongoDb();
+      if (!db) {
+        return NextResponse.json(
+          { success: false, error: 'Customer QR ordering is unavailable because cloud order storage is unavailable.' },
+          { status: 503 },
+        );
+      }
+      qrCapacityDb = db;
+      qrOutletId = outletId;
+      const readiness = await db.collection<QrReadinessRecord & { outletId: string }>(
+        '_qr_readiness',
+      ).findOne({ outletId });
+      if (!readiness || !isQrReady({
+        posReady: readiness.posReady,
+        sqliteHealthy: readiness.sqliteHealthy,
+        qrReceiverHealthy: readiness.qrReceiverHealthy,
+        relevantPrinterHealthy: readiness.relevantPrinterHealthy,
+        updatedAt: readiness.updatedAt,
+      })) {
+        return NextResponse.json(
+          { success: false, error: 'Customer QR ordering is paused. Please contact restaurant staff.' },
+          { status: 503 },
+        );
+      }
+
+    }
     const headerDeviceId = req.headers.get('x-device-id');
     const cookieDeviceId = req.cookies.get('shifa_customer_device_id')?.value;
     // Security: Prioritize server-verified cookie for non-admins to prevent device ID tampering
@@ -49,6 +90,13 @@ export async function POST(req: NextRequest) {
     // 2. Rate limiting for non-admin customer orders:
     // Max 10 order submissions per 60 seconds per IP/device (blocks bot attacks & accidental multi-clicks)
     if (!isAdmin) {
+      const ipLimit = checkRateLimit(`order_create_ip:${clientIp}`, 30, 60);
+      if (!ipLimit.success) {
+        return NextResponse.json(
+          { success: false, error: 'Too many order requests from this network. Please try again shortly.', retryAfter: ipLimit.resetSeconds },
+          { status: 429, headers: { 'Retry-After': String(ipLimit.resetSeconds) } },
+        );
+      }
       const rateLimitKey = `order_create:${deviceId || clientIp}`;
       const rl = checkRateLimit(rateLimitKey, 10, 60);
 
@@ -109,6 +157,16 @@ export async function POST(req: NextRequest) {
     if (orderData.tableNumber) {
       orderData.tableNumber = String(orderData.tableNumber).slice(0, 50).replace(/[<>'"]/g, '').trim();
     }
+    if (!isAdmin && String(orderData.orderType || '').trim() !== 'Takeaway') {
+      const tableMatch = String(orderData.tableNumber || '').match(/(\d+)/);
+      if (!tableMatch || typeof orderData.qrToken !== 'string'
+        || !verifyTableQrToken(tableMatch[1], orderData.qrToken)) {
+        return NextResponse.json(
+          { success: false, error: 'Invalid or tampered table QR token.' },
+          { status: 403 },
+        );
+      }
+    }
 
     // Security: Mandatory & strictly sanitized customer name for table QR / public orders
     const rawCustomerName = String(orderData.customerName || '').replace(/[^a-zA-Z0-9\s.'-]/g, '').slice(0, 30).trim();
@@ -127,21 +185,108 @@ export async function POST(req: NextRequest) {
       orderData.customerName = rawCustomerName || 'Guest';
     }
 
-    const result = await placeOrderCore(orderData, idempotencyKey, isAdmin, deviceId);
-
-    if (!result.success) {
-      return NextResponse.json(result, { status: 400 });
+    let result: Awaited<ReturnType<typeof placeOrderCore>>;
+    if (!isAdmin) {
+      if (!qrCapacityDb || !qrOutletId) {
+        return NextResponse.json(
+          { success: false, error: 'Customer QR ordering is unavailable.' },
+          { status: 503 },
+        );
+      }
+      const pendingCount = await qrCapacityDb.collection('orders_active').countDocuments({
+        outletId: qrOutletId,
+        status: { $in: ['New', 'Preparing', 'Ready'] },
+      });
+      await qrCapacityDb.collection('_qr_capacity').updateOne(
+        { outletId: qrOutletId },
+        {
+          $setOnInsert: {
+            outletId: qrOutletId,
+            pendingReservations: 0,
+            reservations: [],
+            updatedAt: Date.now(),
+          },
+        },
+        { upsert: true },
+      );
+      const now = Date.now();
+      await qrCapacityDb.collection('_qr_capacity').updateOne(
+        { outletId: qrOutletId },
+        [
+          {
+            $set: {
+              reservations: {
+                $filter: {
+                  input: { $ifNull: ['$reservations', []] },
+                  as: 'reservation',
+                  cond: { $gt: ['$$reservation.expiresAt', now] },
+                },
+              },
+            },
+          },
+          { $set: { pendingReservations: { $size: '$reservations' }, updatedAt: now } },
+        ],
+      );
+      const reservationId = randomUUID();
+      const reservation = await qrCapacityDb.collection('_qr_capacity').findOneAndUpdate(
+        { outletId: qrOutletId, pendingReservations: { $lt: Math.max(0, 100 - pendingCount) } },
+        ({
+          $push: { reservations: { id: reservationId, expiresAt: now + 30000 } },
+          $inc: { pendingReservations: 1 },
+          $set: { updatedAt: now },
+        } as any),
+        { upsert: false, returnDocument: 'after' },
+      );
+      if (!reservation) {
+        return NextResponse.json(
+          { success: false, error: 'The restaurant is currently busy. Please contact restaurant staff.' },
+          { status: 503 },
+        );
+      }
+      try {
+        result = await placeOrderCore(orderData, idempotencyKey, false, deviceId);
+      } finally {
+        await qrCapacityDb.collection('_qr_capacity').updateOne(
+          { outletId: qrOutletId },
+          ({
+            $pull: { reservations: { id: reservationId } },
+            $inc: { pendingReservations: -1 },
+            $set: { updatedAt: Date.now() },
+          } as any),
+        );
+      }
+    } else {
+      result = await placeOrderCore(orderData, idempotencyKey, true, deviceId);
     }
 
-    const res = NextResponse.json(result, {
-      status: 200,
-      headers: {
-        'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
-        'Pragma': 'no-cache',
-        'Expires': '0',
-        'X-Content-Type-Options': 'nosniff',
-      },
-    });
+    if (!result.success) {
+      return NextResponse.json({ ...result, dbPersisted: false }, { status: 400 });
+    }
+
+    if ((result as any).dbPersisted === false) {
+      return NextResponse.json(
+        {
+          success: false,
+          dbPersisted: false,
+          retryable: true,
+          error: 'Order could not be confirmed by database. Please retry.',
+        },
+        { status: 503 }
+      );
+    }
+
+    const res = NextResponse.json(
+      { ...result, dbPersisted: true },
+      {
+        status: 200,
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          'Pragma': 'no-cache',
+          'Expires': '0',
+          'X-Content-Type-Options': 'nosniff',
+        },
+      }
+    );
 
     // Ensure device token cookie is persisted for seamless same-device verification
     if (deviceId && !cookieDeviceId) {
@@ -155,9 +300,22 @@ export async function POST(req: NextRequest) {
     return res;
   } catch (err: any) {
     console.error('API /api/orders error:', err);
+    const msg = String(err?.message || 'Failed to place order');
+    const isDbUnavailable =
+      msg.includes('[MongoDB]') ||
+      msg.includes('[Database]') ||
+      msg.toLowerCase().includes('database') ||
+      msg.toLowerCase().includes('timeout');
     return NextResponse.json(
-      { success: false, error: err?.message || 'Failed to place order' },
-      { status: 500 }
+      {
+        success: false,
+        dbPersisted: false,
+        retryable: isDbUnavailable,
+        error: isDbUnavailable
+          ? 'Kitchen database is temporarily unreachable. Your order is safely preserved locally and can be retried.'
+          : msg,
+      },
+      { status: isDbUnavailable ? 503 : 500 }
     );
   }
 }

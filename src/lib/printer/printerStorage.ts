@@ -87,12 +87,16 @@ export function syncStoredPrinterConfig(serverSettings: any): PrinterConfig {
 
     const merged: PrinterConfig = {
       ...current,
-      // If local is empty or server has valid value, sync it across devices
-      upiId: sPrinter.upiId || current.upiId || '',
+      // Authoritative server values must overwrite stale localStorage (including cleared fields)
+      upiId: sPrinter.upiId !== undefined ? String(sPrinter.upiId || '').trim() : (current.upiId || ''),
       paperWidth: sPrinter.paperWidth || current.paperWidth || '80mm',
-      footerMessage: sPrinter.footerMessage || current.footerMessage || 'Thank you for dining with us! Visit again.',
-      gstin: serverSettings.gstin || sPrinter.gstin || current.gstin || '',
-      fssai: serverSettings.fssai || sPrinter.fssai || current.fssai || '',
+      footerMessage: sPrinter.footerMessage !== undefined ? String(sPrinter.footerMessage || '') : (current.footerMessage || 'Thank you for dining with us! Visit again.'),
+      gstin: (serverSettings.gstin !== undefined || sPrinter.gstin !== undefined)
+        ? String(serverSettings.gstin ?? sPrinter.gstin ?? '').trim()
+        : (current.gstin || ''),
+      fssai: (serverSettings.fssai !== undefined || sPrinter.fssai !== undefined)
+        ? String(serverSettings.fssai ?? sPrinter.fssai ?? '').trim()
+        : (current.fssai || ''),
       autoPrintKot: sPrinter.autoPrintKot ?? current.autoPrintKot ?? false,
       autoPrintFrontDesk: sPrinter.autoPrintFrontDesk ?? current.autoPrintFrontDesk ?? false,
       frontDeskPrintMode: sPrinter.frontDeskPrintMode || current.frontDeskPrintMode || 'kot_and_bill',

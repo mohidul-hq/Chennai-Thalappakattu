@@ -1,0 +1,63 @@
+name: FlowPOS CI
+
+on:
+  workflow_dispatch:
+  pull_request:
+  push:
+    branches:
+      - dev-offline-sqlite-upgrade
+
+jobs:
+  validation:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit
+      - run: npm run lint
+      - run: npm run build
+      - run: npx electron ./website-desktop-app --test-mode
+
+  release-gate:
+    runs-on: windows-latest
+    needs: validation
+    environment: production-evidence
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Enforce production evidence
+        env:
+          HARDWARE_VALIDATED: ${{ vars.HARDWARE_VALIDATED }}
+          PRINTER_HARDWARE_VALIDATED: ${{ vars.PRINTER_HARDWARE_VALIDATED }}
+          GST_CA_APPROVED: ${{ vars.GST_CA_APPROVED }}
+          VERCEL_TIER_VERIFIED: ${{ vars.VERCEL_TIER_VERIFIED }}
+          STAGING_TESTING_PASSED: ${{ vars.STAGING_TESTING_PASSED }}
+          ROLLBACK_DRILL_PASSED: ${{ vars.ROLLBACK_DRILL_PASSED }}
+          OWNER_PRODUCTION_APPROVAL: ${{ vars.OWNER_PRODUCTION_APPROVAL }}
+        run: npm run gate:production
+
+  staging-counter-migration:
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: windows-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Reconcile staging counters
+        env:
+          STAGING_MONGODB_URI: ${{ secrets.STAGING_MONGODB_URI }}
+          STAGING_MONGODB_DB: ${{ secrets.STAGING_MONGODB_DB }}
+        run: npm run migrate:staging-counters

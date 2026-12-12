@@ -1,14 +1,24 @@
-import { OfflineOrder, OfflineStatusUpdate } from './types';
+import {
+  OfflineOrder,
+  OfflineStatusUpdate,
+  OfflineMutation,
+  OfflineMutationType,
+  CustomerPendingOrder,
+} from './types';
 
 const DB_NAME = 'hotel_pos_offline_db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_ORDERS = 'offline_orders';
 const STORE_STATUS_UPDATES = 'offline_status_updates';
+const STORE_MUTATIONS = 'offline_mutations';
+const STORE_CUSTOMER_ORDERS = 'customer_pending_orders';
 const STORE_CACHE = 'offline_cache';
 
 const LS_TERMINAL_KEY = 'hotel_pos_terminal_id';
 const LS_FALLBACK_ORDERS_KEY = 'hotel_pos_offline_orders_fallback';
 const LS_FALLBACK_STATUS_KEY = 'hotel_pos_offline_status_fallback';
+const LS_FALLBACK_MUTATIONS_KEY = 'hotel_pos_offline_mutations_fallback';
+const LS_FALLBACK_CUSTOMER_KEY = 'hotel_pos_customer_pending_fallback';
 const LS_INVOICE_SEQ_KEY = 'hotel_pos_offline_invoice_seq';
 
 /**
@@ -30,6 +40,12 @@ function openDatabase(): Promise<IDBDatabase> {
       }
       if (!db.objectStoreNames.contains(STORE_STATUS_UPDATES)) {
         db.createObjectStore(STORE_STATUS_UPDATES, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_MUTATIONS)) {
+        db.createObjectStore(STORE_MUTATIONS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_CUSTOMER_ORDERS)) {
+        db.createObjectStore(STORE_CUSTOMER_ORDERS, { keyPath: 'idempotencyKey' });
       }
       if (!db.objectStoreNames.contains(STORE_CACHE)) {
         db.createObjectStore(STORE_CACHE, { keyPath: 'key' });
@@ -195,11 +211,12 @@ export class OfflineStorage {
   /**
    * Queue a status mutation made while offline.
    */
-  static async queueOfflineStatusUpdate(orderId: string, status: string): Promise<void> {
+  static async queueOfflineStatusUpdate(orderId: string, status: string, reason?: string): Promise<void> {
     const update: OfflineStatusUpdate = {
       id: `STAT-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
       orderId,
       status,
+      reason,
       timestamp: Date.now(),
       syncAttempts: 0,
     };
@@ -229,6 +246,165 @@ export class OfflineStorage {
       });
     } catch (e) {
       console.warn('IndexedDB status delete failed:', e);
+    }
+  }
+
+  /**
+   * Get all queued state mutations in chronological FIFO order.
+   */
+  static async getOfflineMutationsQueue(): Promise<OfflineMutation[]> {
+    try {
+      const db = await openDatabase();
+      return new Promise((resolve) => {
+        const tx = db.transaction(STORE_MUTATIONS, 'readonly');
+        const store = tx.objectStore(STORE_MUTATIONS);
+        const req = store.getAll();
+        req.onsuccess = () => {
+          const list = (req.result || []) as OfflineMutation[];
+          list.sort((a, b) => a.timestamp - b.timestamp);
+          resolve(list);
+        };
+        req.onerror = () => {
+          resolve(OfflineStorage.getFallbackMutations());
+        };
+      });
+    } catch {
+      return OfflineStorage.getFallbackMutations();
+    }
+  }
+
+  static async saveOfflineMutation(mutation: OfflineMutation): Promise<void> {
+    try {
+      const existing = OfflineStorage.getFallbackMutations();
+      const filtered = existing.filter((m) => m.id !== mutation.id);
+      filtered.push(mutation);
+      localStorage.setItem(LS_FALLBACK_MUTATIONS_KEY, JSON.stringify(filtered));
+    } catch {
+      // ignore
+    }
+
+    try {
+      const db = await openDatabase();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_MUTATIONS, 'readwrite');
+        const store = tx.objectStore(STORE_MUTATIONS);
+        const req = store.put(mutation);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    } catch (e) {
+      console.warn('IndexedDB mutation save failed, preserved in localStorage fallback:', e);
+    }
+  }
+
+  static async queueOfflineMutation(
+    type: OfflineMutationType,
+    payload: Record<string, any>,
+    idempotencyKey?: string
+  ): Promise<OfflineMutation> {
+    const mut: OfflineMutation = {
+      id: `MUT-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      type,
+      payload,
+      timestamp: Date.now(),
+      idempotencyKey: idempotencyKey || `mut-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+      syncAttempts: 0,
+    };
+    await OfflineStorage.saveOfflineMutation(mut);
+    return mut;
+  }
+
+  static async removeOfflineMutation(id: string): Promise<void> {
+    try {
+      const existing = OfflineStorage.getFallbackMutations();
+      const filtered = existing.filter((m) => m.id !== id);
+      localStorage.setItem(LS_FALLBACK_MUTATIONS_KEY, JSON.stringify(filtered));
+    } catch {
+      // ignore
+    }
+
+    try {
+      const db = await openDatabase();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_MUTATIONS, 'readwrite');
+        const store = tx.objectStore(STORE_MUTATIONS);
+        const req = store.delete(id);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    } catch (e) {
+      console.warn('IndexedDB mutation delete failed:', e);
+    }
+  }
+
+  /**
+   * Customer mobile pending orders queue (protects QR orders during DB outages).
+   */
+  static async getCustomerPendingOrders(): Promise<CustomerPendingOrder[]> {
+    try {
+      const db = await openDatabase();
+      return new Promise((resolve) => {
+        const tx = db.transaction(STORE_CUSTOMER_ORDERS, 'readonly');
+        const store = tx.objectStore(STORE_CUSTOMER_ORDERS);
+        const req = store.getAll();
+        req.onsuccess = () => {
+          const list = (req.result || []) as CustomerPendingOrder[];
+          list.sort((a, b) => a.createdAt - b.createdAt);
+          resolve(list);
+        };
+        req.onerror = () => {
+          resolve(OfflineStorage.getFallbackCustomerOrders());
+        };
+      });
+    } catch {
+      return OfflineStorage.getFallbackCustomerOrders();
+    }
+  }
+
+  static async saveCustomerPendingOrder(order: CustomerPendingOrder): Promise<void> {
+    try {
+      const existing = OfflineStorage.getFallbackCustomerOrders();
+      const filtered = existing.filter((o) => o.idempotencyKey !== order.idempotencyKey);
+      filtered.push(order);
+      localStorage.setItem(LS_FALLBACK_CUSTOMER_KEY, JSON.stringify(filtered));
+    } catch {
+      // ignore
+    }
+
+    try {
+      const db = await openDatabase();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_CUSTOMER_ORDERS, 'readwrite');
+        const store = tx.objectStore(STORE_CUSTOMER_ORDERS);
+        const req = store.put(order);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    } catch (e) {
+      console.warn('IndexedDB customer pending order save failed:', e);
+    }
+  }
+
+  static async removeCustomerPendingOrder(idempotencyKey: string): Promise<void> {
+    try {
+      const existing = OfflineStorage.getFallbackCustomerOrders();
+      const filtered = existing.filter((o) => o.idempotencyKey !== idempotencyKey);
+      localStorage.setItem(LS_FALLBACK_CUSTOMER_KEY, JSON.stringify(filtered));
+    } catch {
+      // ignore
+    }
+
+    try {
+      const db = await openDatabase();
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_CUSTOMER_ORDERS, 'readwrite');
+        const store = tx.objectStore(STORE_CUSTOMER_ORDERS);
+        const req = store.delete(idempotencyKey);
+        req.onsuccess = () => resolve();
+        req.onerror = () => reject(req.error);
+      });
+    } catch (e) {
+      console.warn('IndexedDB customer pending order delete failed:', e);
     }
   }
 
@@ -345,6 +521,26 @@ export class OfflineStorage {
     if (typeof window === 'undefined') return [];
     try {
       const raw = localStorage.getItem(LS_FALLBACK_STATUS_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private static getFallbackMutations(): OfflineMutation[] {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(LS_FALLBACK_MUTATIONS_KEY);
+      return raw ? JSON.parse(raw) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private static getFallbackCustomerOrders(): CustomerPendingOrder[] {
+    if (typeof window === 'undefined') return [];
+    try {
+      const raw = localStorage.getItem(LS_FALLBACK_CUSTOMER_KEY);
       return raw ? JSON.parse(raw) : [];
     } catch {
       return [];
