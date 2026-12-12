@@ -27,6 +27,7 @@ import {
 } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
+import { calculateBill, paiseToRupees, rupeesToPaise } from '@/lib/financial';
 import {
   syncStoredPrinterConfig,
   getStoredPrinterConfig,
@@ -2324,42 +2325,23 @@ export default function POSClient({
     return Math.min(discountValue, menuTotal);
   }, [menuTotal, discountType, discountValue]);
 
-  const baseSubtotal = useMemo(() => {
-    return cart.reduce((acc, item) => {
-      const p = Number(item.price) || 0;
-      const baseRate = Math.round((p / 1.05) * 100) / 100;
-      return acc + Math.round((baseRate * (Number(item.quantity) || 1)) * 100) / 100;
-    }, 0);
-  }, [cart]);
+  const billCalculation = useMemo(() => {
+    return calculateBill({
+      menuTotalPaise: rupeesToPaise(menuTotal),
+      discountPaise: rupeesToPaise(discountAmount),
+      taxRatePercent: taxEnabled ? taxRatePercent : 0,
+      taxExempt: !taxEnabled || taxRatePercent <= 0,
+      isTakeaway: orderType === 'Takeaway',
+      packingFeeEnabled,
+    });
+  }, [menuTotal, discountAmount, taxEnabled, taxRatePercent, orderType, packingFeeEnabled]);
 
-  const subtotal = useMemo(() => {
-    if (!taxEnabled || taxRatePercent <= 0) {
-      return menuTotal;
-    }
-    return Math.round(baseSubtotal * 100) / 100;
-  }, [baseSubtotal, menuTotal, taxEnabled, taxRatePercent]);
-
-  // 5% Takeaway Packing / Parcel Fee (Applies only when order value > 500)
-  // If order value <= 500: ₹0 (No packing charge)
-  // If order value > 500: 5% packing charge on net order value after discount
-  const packingCharge = useMemo(() => {
-    if (orderType !== 'Takeaway' || !packingFeeEnabled) return 0;
-    const netOrderValue = Math.max(0, menuTotal - discountAmount);
-    if (netOrderValue <= 500) return 0;
-    return Math.round((netOrderValue * 0.05) * 100) / 100;
-  }, [orderType, packingFeeEnabled, menuTotal, discountAmount]);
-
-  const taxAmount = useMemo(() => {
-    if (!taxEnabled || taxRatePercent <= 0) return 0;
-    const taxable = Math.max(0, subtotal - discountAmount);
-    const finalTotal = Math.max(0, Math.round((menuTotal - discountAmount) * 100) / 100);
-    return Math.max(0, Math.round((finalTotal - taxable) * 100) / 100);
-  }, [subtotal, menuTotal, discountAmount, taxEnabled, taxRatePercent]);
-
-  const { exactTotal, grandTotal, roundOff } = useMemo(() => {
-    const finalTotal = Math.max(0, Math.round((menuTotal - discountAmount + packingCharge) * 100) / 100);
-    return { exactTotal: finalTotal, grandTotal: finalTotal, roundOff: 0 };
-  }, [menuTotal, discountAmount, packingCharge]);
+  const subtotal = paiseToRupees(billCalculation.taxableBasePaise);
+  const packingCharge = paiseToRupees(billCalculation.packingChargePaise);
+  const taxAmount = paiseToRupees(billCalculation.taxPaise);
+  const exactTotal = paiseToRupees(billCalculation.grandTotalPaise);
+  const grandTotal = exactTotal;
+  const roundOff = paiseToRupees(billCalculation.roundOffPaise);
 
   // Generate dynamic scannable UPI QR code whenever cart grandTotal, paymentMode, or split amounts update
   useEffect(() => {

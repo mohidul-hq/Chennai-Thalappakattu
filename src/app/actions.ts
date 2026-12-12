@@ -22,6 +22,7 @@ import {
 import type { PaymentMethod, KOTBatch } from '@/lib/printer/types';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { calculateOpeningOffer } from '@/lib/promotion';
+import { calculateBill, paiseToRupees, rupeesToPaise, validatePaymentSplit } from '@/lib/financial';
 
 import { isMongoConfigured, getDatabaseStorageMetrics, getMongoDb } from '@/lib/db/mongodb';
 import { createSessionToken, verifySessionToken } from '@/lib/session';
@@ -1173,8 +1174,12 @@ export async function loginAdmin(user: string, pass: string) {
     return { success: false, error: 'Username and password are required' };
   }
 
-  const envUser = (process.env.ADMIN_USER || 'admin').trim();
-  const envPass = (process.env.ADMIN_PASS || 'password123').trim();
+  const envUser = String(process.env.ADMIN_USER || '').trim();
+  const envPass = String(process.env.ADMIN_PASS || '').trim();
+
+  if (!envUser || !envPass) {
+    return { success: false, error: 'Server authentication is not configured' };
+  }
 
   const userBufA = Buffer.from(cleanInputUser);
   const userBufB = Buffer.from(envUser.toLowerCase());
@@ -1186,7 +1191,11 @@ export async function loginAdmin(user: string, pass: string) {
 
   if (isUserMatch && isPassMatch) {
     if (redis) {
-      await redis.del(loginKey(rateLimitKey));
+      try {
+        await redis.del(loginKey(rateLimitKey));
+      } catch {
+        failedAttempts.delete(rateLimitKey);
+      }
     } else {
       failedAttempts.delete(rateLimitKey);
     }
@@ -1204,9 +1213,19 @@ export async function loginAdmin(user: string, pass: string) {
 
   // Rate limiting for invalid attempts
   if (redis) {
-    const attempts = await redis.get(loginKey(rateLimitKey));
-    if (attempts && parseInt(attempts) >= MAX_ATTEMPTS) {
-      return { success: false, error: 'Too many login attempts. Please try again later.' };
+    try {
+      const attempts = await redis.get(loginKey(rateLimitKey));
+      if (attempts && parseInt(attempts) >= MAX_ATTEMPTS) {
+        return { success: false, error: 'Too many login attempts. Please try again later.' };
+      }
+    } catch {
+      const record = failedAttempts.get(rateLimitKey);
+      if (record) {
+        if (Date.now() - record.timestamp < LOCKOUT_MS && record.count >= MAX_ATTEMPTS) {
+          return { success: false, error: 'Too many login attempts. Please try again later.' };
+        }
+        if (Date.now() - record.timestamp >= LOCKOUT_MS) failedAttempts.delete(rateLimitKey);
+      }
     }
   } else {
     const record = failedAttempts.get(rateLimitKey);
@@ -1222,9 +1241,16 @@ export async function loginAdmin(user: string, pass: string) {
   }
 
   if (redis) {
-    const current = await redis.incr(loginKey(rateLimitKey));
-    if (current === 1) {
-      await redis.expire(loginKey(rateLimitKey), 15 * 60);
+    try {
+      const current = await redis.incr(loginKey(rateLimitKey));
+      if (current === 1) {
+        await redis.expire(loginKey(rateLimitKey), 15 * 60);
+      }
+    } catch {
+      const record = failedAttempts.get(rateLimitKey) || { count: 0, timestamp: Date.now() };
+      record.count += 1;
+      record.timestamp = Date.now();
+      failedAttempts.set(rateLimitKey, record);
     }
   } else {
     const record = failedAttempts.get(rateLimitKey) || { count: 0, timestamp: Date.now() };
@@ -1936,63 +1962,49 @@ export async function placeOrderCore(
     }
   }
 
-  // 1. Menu total is the sum of menu prices (which already include 5% GST)
-  const menuTotal = sanitizedItems.reduce((acc: number, it: any) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
-
-  // Security: Only authenticated POS users can grant discounts. Public customers can never inject discounts.
-  const discountAmount =
-    isAdmin && typeof orderData.discountAmount === 'number' && Number.isFinite(orderData.discountAmount) && orderData.discountAmount >= 0
-      ? Math.min(menuTotal, Math.round(orderData.discountAmount * 100) / 100)
-      : 0;
-
-  const menuTotalAfterDiscount = Math.max(0, Math.round((menuTotal - discountAmount) * 100) / 100);
-
-  // 2. Base price calculation: Menu price already includes 5% GST.
-  // Calculate base price by removing included 5% GST from menu price.
-  const isExplicitTaxExempt = isAdmin && orderData.taxAmount === 0 && (orderData.taxRatePercent === 0 || !orderData.taxRatePercent);
-
-  const baseSubtotal = sanitizedItems.reduce((acc: number, it: any) => {
-    const p = Number(it.price) || 0;
-    const baseRate = isExplicitTaxExempt ? p : Math.round((p / 1.05) * 100) / 100;
-    return acc + Math.round((baseRate * (Number(it.quantity) || 1)) * 100) / 100;
-  }, 0);
-
-  const subtotal = isExplicitTaxExempt
-    ? menuTotal
-    : Math.round(baseSubtotal * 100) / 100;
-
-  const taxableAmount = Math.max(0, subtotal - discountAmount);
-
-  // 3. Tax calculation: 5% GST added separately in bill summary, matching menu total after discount.
-  const taxAmount = isExplicitTaxExempt
-    ? 0
-    : (isAdmin && typeof orderData.taxAmount === 'number' && Number.isFinite(orderData.taxAmount) && orderData.taxAmount >= 0
-      ? Math.round(orderData.taxAmount * 100) / 100
-      : Math.max(0, Math.round((menuTotalAfterDiscount - taxableAmount) * 100) / 100));
-
-  // 4. Takeaway Packing / Parcel Charge (5% only if order value > 500):
-  // If order value <= 500, no packing charge is added (₹0).
-  // If order value > 500, 5% packing charge is added on net order value after discount.
+  const menuTotal = sanitizedItems.reduce(
+    (acc: number, it: any) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
+    0,
+  );
+  const menuTotalPaise = rupeesToPaise(menuTotal);
+  const isAdminDiscount = isAdmin
+    && typeof orderData.discountAmount === 'number'
+    && Number.isFinite(orderData.discountAmount)
+    && orderData.discountAmount >= 0;
+  const discountPaise = isAdminDiscount ? rupeesToPaise(orderData.discountAmount) : 0;
+  const isExplicitTaxExempt = isAdmin
+    && orderData.taxAmount === 0
+    && (orderData.taxRatePercent === 0 || !orderData.taxRatePercent);
   const isTakeawayOrder = String(orderData.orderType || orderData.tableNumber || '').toLowerCase().includes('takeaway');
-  let packingCharge = 0;
-  if (typeof orderData.packingCharge === 'number' && Number.isFinite(orderData.packingCharge) && orderData.packingCharge >= 0) {
-    packingCharge = menuTotalAfterDiscount > 500 ? Math.round(orderData.packingCharge * 100) / 100 : 0;
-  } else if (isTakeawayOrder) {
-    packingCharge = menuTotalAfterDiscount > 500 ? Math.round((menuTotalAfterDiscount * 0.05) * 100) / 100 : 0;
-  }
+  const packingFeeEnabled = isTakeawayOrder;
+  const suppliedPackingPaise = typeof orderData.packingCharge === 'number'
+    && Number.isFinite(orderData.packingCharge)
+    && orderData.packingCharge >= 0
+    ? rupeesToPaise(orderData.packingCharge)
+    : undefined;
+  const roundOffPaise = isAdmin
+    && typeof orderData.roundOff === 'number'
+    && Number.isFinite(orderData.roundOff)
+    ? rupeesToPaise(orderData.roundOff)
+    : 0;
 
-  // 5. Default Round Off: set to ₹0.00 by default!
-  const roundOff =
-    isAdmin && typeof orderData.roundOff === 'number' && Number.isFinite(orderData.roundOff)
-      ? orderData.roundOff
-      : 0;
+  const calculation = calculateBill({
+    menuTotalPaise,
+    discountPaise,
+    packingChargePaise: suppliedPackingPaise,
+    roundOffPaise,
+    taxRatePercent: isExplicitTaxExempt ? 0 : 5,
+    taxExempt: isExplicitTaxExempt,
+    isTakeaway: isTakeawayOrder,
+    packingFeeEnabled,
+  });
 
-  // 6. Total amount: matches menu price multiplied by respective quantities (less discount) + packing charge
-  const expectedTotalWithPacking = Math.max(0, Math.round((menuTotalAfterDiscount + packingCharge) * 100) / 100);
-  const totalAmount =
-    isAdmin && typeof orderData.totalAmount === 'number' && Number.isFinite(orderData.totalAmount) && orderData.totalAmount > 0
-      ? Math.round(orderData.totalAmount * 100) / 100
-      : expectedTotalWithPacking;
+  const subtotal = paiseToRupees(calculation.taxableBasePaise);
+  const discountAmount = paiseToRupees(calculation.discountPaise);
+  const taxAmount = paiseToRupees(calculation.taxPaise);
+  const packingCharge = paiseToRupees(calculation.packingChargePaise);
+  const roundOff = paiseToRupees(calculation.roundOffPaise);
+  const totalAmount = paiseToRupees(calculation.grandTotalPaise);
 
   // Security: only authenticated POS users can set status to 'Completed'. Public orders always start as 'New'.
   const initialStatus = isAdmin && orderData.status === 'Completed' ? 'Completed' : 'New';
@@ -2886,22 +2898,27 @@ export async function settleOrderPayment(
     }
 
     if (paymentMode === 'Split') {
-      const cash = Math.round(Number(splitPayment?.cashAmount || 0) * 100) / 100;
-      const upi = Math.round(Number(splitPayment?.upiAmount || 0) * 100) / 100;
-      const card = Math.round(Number(splitPayment?.cardAmount || 0) * 100) / 100;
-      const totalSplit = Math.round((cash + upi + card) * 100) / 100;
+      const cashPaise = rupeesToPaise(Number(splitPayment?.cashAmount || 0));
+      const upiPaise = rupeesToPaise(Number(splitPayment?.upiAmount || 0));
+      const cardPaise = rupeesToPaise(Number(splitPayment?.cardAmount || 0));
+      const totalSplitPaise = cashPaise + upiPaise + cardPaise;
+      const grandTotalPaise = rupeesToPaise(Number(order.totalAmount) || 0);
 
-      if (Math.abs(totalSplit - order.totalAmount) > 1) {
+      if (!validatePaymentSplit(grandTotalPaise, {
+        cashPaise,
+        upiPaise,
+        cardPaise,
+      })) {
         return {
           success: false,
-          error: `Split amounts (₹${totalSplit}) do not equal order total (₹${order.totalAmount})`,
+          error: `Split amounts (₹${paiseToRupees(totalSplitPaise)}) do not equal order total (₹${order.totalAmount})`,
         };
       }
 
       order.splitPayment = {
-        cashAmount: cash,
-        upiAmount: upi,
-        cardAmount: card,
+        cashAmount: paiseToRupees(cashPaise),
+        upiAmount: paiseToRupees(upiPaise),
+        cardAmount: paiseToRupees(cardPaise),
       };
     }
 
