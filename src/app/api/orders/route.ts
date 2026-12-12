@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { placeOrderCore } from '@/app/actions';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { verifySessionToken } from '@/lib/session';
+import { isMongoConfigured, getMongoDb } from '@/lib/db/mongodb';
+import { isQrCapacityAvailable, isQrReady, type QrReadinessRecord } from '@/lib/qr/readiness';
 
 export const dynamic = 'force-dynamic';
 
@@ -38,6 +40,49 @@ export async function POST(req: NextRequest) {
     }
 
     const isAdmin = await verifySessionToken(req.cookies.get('admin_session')?.value);
+    if (!isAdmin) {
+      if (!isMongoConfigured()) {
+        return NextResponse.json(
+          { success: false, error: 'Customer QR ordering is unavailable because cloud order storage is unavailable.' },
+          { status: 503 },
+        );
+      }
+
+      const outletId = process.env.RESTAURANT_ID || 'shifa-hotel';
+      const db = await getMongoDb();
+      if (!db) {
+        return NextResponse.json(
+          { success: false, error: 'Customer QR ordering is unavailable because cloud order storage is unavailable.' },
+          { status: 503 },
+        );
+      }
+      const readiness = await db.collection<QrReadinessRecord & { outletId: string }>(
+        '_qr_readiness',
+      ).findOne({ outletId });
+      if (!readiness || !isQrReady({
+        posReady: readiness.posReady,
+        sqliteHealthy: readiness.sqliteHealthy,
+        qrReceiverHealthy: readiness.qrReceiverHealthy,
+        relevantPrinterHealthy: readiness.relevantPrinterHealthy,
+        updatedAt: readiness.updatedAt,
+      })) {
+        return NextResponse.json(
+          { success: false, error: 'Customer QR ordering is paused. Please contact restaurant staff.' },
+          { status: 503 },
+        );
+      }
+
+      const pendingCount = await db.collection('orders_active').countDocuments({
+        outletId,
+        status: { $in: ['New', 'Preparing', 'Ready'] },
+      });
+      if (!isQrCapacityAvailable(pendingCount)) {
+        return NextResponse.json(
+          { success: false, error: 'The restaurant is currently busy. Please contact restaurant staff.' },
+          { status: 503 },
+        );
+      }
+    }
     const headerDeviceId = req.headers.get('x-device-id');
     const cookieDeviceId = req.cookies.get('shifa_customer_device_id')?.value;
     // Security: Prioritize server-verified cookie for non-admins to prevent device ID tampering

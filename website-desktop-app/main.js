@@ -54,6 +54,7 @@ let popoutWindows = {
 
 let serverProcess = null;
 let pollTimer = null;
+let qrHeartbeatTimer = null;
 
 let activeTab = 'pos'; // 'pos' | 'swiggy' | 'split'
 let serverStatus = { status: 'waiting', message: 'Initializing POS...' };
@@ -1167,6 +1168,35 @@ app.whenReady().then(() => {
     console.error('SQLite worker startup failed:', error);
   });
 
+  const sendQrHeartbeat = async () => {
+    if (!sqliteManager || !appConfig.url) return;
+    let sqliteHealthy = false;
+    try {
+      const health = await sqliteManager.request({ type: 'health' });
+      sqliteHealthy = health?.ok === true;
+    } catch {}
+    try {
+      const origin = new URL(appConfig.url).origin;
+      const headers = { 'Content-Type': 'application/json' };
+      if (process.env.FLOWPOS_HEARTBEAT_SECRET) {
+        headers['x-flowpos-heartbeat-secret'] = process.env.FLOWPOS_HEARTBEAT_SECRET;
+      }
+      headers['x-outlet-id'] = process.env.RESTAURANT_ID || 'shifa-hotel';
+      await fetch(`${origin}/api/qr/readiness`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          posReady: sqliteHealthy,
+          sqliteHealthy,
+          qrReceiverHealthy: true,
+          relevantPrinterHealthy: true,
+        }),
+      });
+    } catch {}
+  };
+  qrHeartbeatTimer = setInterval(sendQrHeartbeat, 30000);
+  setTimeout(sendQrHeartbeat, 1500);
+
   function isAllowedSqlSender(event) {
     return Boolean(posView && event.sender === posView.webContents);
   }
@@ -1256,6 +1286,10 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
+  if (qrHeartbeatTimer) {
+    clearInterval(qrHeartbeatTimer);
+    qrHeartbeatTimer = null;
+  }
   if (sqliteManager) {
     sqliteManager.stop();
     sqliteManager = null;
