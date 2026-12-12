@@ -1203,14 +1203,22 @@ export async function loginAdmin(user: string, pass: string) {
       failedAttempts.delete(rateLimitKey);
     }
 
-    const sessionToken = await createSessionToken();
-    (await cookies()).set('admin_session', sessionToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 8, // 8-hour shift
-      path: '/',
-    });
+    try {
+      const sessionToken = await createSessionToken();
+      (await cookies()).set('admin_session', sessionToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 60 * 60 * 8, // 8-hour shift
+        path: '/',
+      });
+    } catch (error) {
+      console.error('Unable to establish the admin login session:', error);
+      return {
+        success: false,
+        error: 'Secure login could not be established. Please contact the administrator to check the server authentication configuration.',
+      };
+    }
     return { success: true, expiresAt: Date.now() + 8 * 60 * 60 * 1000 };
   }
 
