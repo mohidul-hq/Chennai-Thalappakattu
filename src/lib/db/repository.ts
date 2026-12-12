@@ -225,7 +225,16 @@ export async function getMongoActiveOrders(
       };
     }
 
-    const docs = await db.collection('orders_active').find(query).sort({ createdAt: -1 }).toArray();
+    const docs = await db.collection('orders_active')
+      .find(query, {
+        projection: {
+          pendingKotBatch: 0,
+          kotBatches: 0,
+        },
+      })
+      .sort({ createdAt: -1 })
+      .limit(500)
+      .toArray();
     const rawOrders = docs.map(d => {
       const { _id, ...rest } = d;
       return rest;
