@@ -32,6 +32,7 @@ import {
 } from '@/lib/offline/offlineSync';
 import CancelOrderModal from '@/components/admin/CancelOrderModal';
 import { getBusinessDateKey } from '@/lib/reports';
+import { operationalStore, useOperationalOrdersBinder } from '@/lib/operational/operationalStore';
 import { KOTBatch, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
 
 interface ToastItem {
@@ -60,6 +61,13 @@ export default function OrdersClient({
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState<any[]>(initialOrders);
+
+  // Shared operational store subscription: delta-fetched, tombstone-aware,
+  // deduped polling shared with POS / Dashboard / Floor Plan.
+  useEffect(() => {
+    const unsubscribe = useOperationalOrdersBinder(setOrders);
+    return unsubscribe;
+  }, []);
   const [dailySummary, setDailySummary] = useState<any>(initialDailySummary || null);
   const [showAllCompleted, setShowAllCompleted] = useState(false);
   const [lastTimestamp, setLastTimestamp] = useState('0');
@@ -478,7 +486,7 @@ export default function OrdersClient({
           const freshOrders = await getOrders();
           const merged = await mergeWithOfflineOrders(freshOrders);
           if (!isMounted) return;
-          setOrders(merged);
+          operationalStore.reconcileRemoteSnapshot(merged);
 
           if (!isFirstPoll && currentTimestamp !== prevTimestamp) {
             playSound();
