@@ -2,6 +2,11 @@ const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
+  sqliteHealth: () => ipcRenderer.invoke('sqlite:health'),
+  sqliteQuery: (sql, params) => ipcRenderer.invoke('sqlite:query', { sql, params }),
+  sqliteRun: (sql, params) => ipcRenderer.invoke('sqlite:run', { sql, params }),
+  sqliteTransaction: (operations) => ipcRenderer.invoke('sqlite:transaction', { operations }),
+  sqliteBackup: () => ipcRenderer.invoke('sqlite:backup'),
   saveServerUrl: (url) => ipcRenderer.send('save-server-url', url),
   getServerUrl: () => ipcRenderer.invoke('get-server-url'),
   connectToServer: (url) => ipcRenderer.send('connect-to-server', url),

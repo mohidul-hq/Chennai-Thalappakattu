@@ -4,6 +4,7 @@ const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const { spawn, execSync } = require('child_process');
+const { SqliteManager } = require('./sqlite-manager');
 
 // 1. Fix Windows AppContainer sandbox ACL permissions for portable / temp directories
 if (process.platform === 'win32') {
@@ -44,6 +45,7 @@ let pollTimer = null;
 
 let activeTab = 'pos'; // 'pos' | 'swiggy' | 'split'
 let serverStatus = { status: 'waiting', message: 'Initializing POS...' };
+let sqliteManager = null;
 
 function formatAppUrl(inputUrl) {
   let u = (inputUrl || '').trim();
@@ -1113,6 +1115,58 @@ async function buildMenu() {
 // APP LIFECYCLE
 // -------------------------------------------------------------
 app.whenReady().then(() => {
+  sqliteManager = new SqliteManager(app, path.join(__dirname, 'sqlite-worker.js'));
+  sqliteManager.start().catch((error) => {
+    console.error('SQLite worker startup failed:', error);
+  });
+
+  function isAllowedSqlSender(event) {
+    return Boolean(posView && event.sender === posView.webContents);
+  }
+
+  function assertSqlKind(sql, allowedPrefixes) {
+    const firstWord = String(sql || '').trim().split(/\s+/)[0].toUpperCase();
+    if (!allowedPrefixes.includes(firstWord)) {
+      throw new Error(`Unsupported SQLite statement: ${firstWord || 'empty'}`);
+    }
+  }
+
+  ipcMain.handle('sqlite:health', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'health' });
+  });
+
+  ipcMain.handle('sqlite:query', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    assertSqlKind(payload?.sql, ['SELECT', 'WITH', 'PRAGMA']);
+    return sqliteManager.request({ type: 'query', sql: payload.sql, params: payload.params || {} });
+  });
+
+  ipcMain.handle('sqlite:run', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    assertSqlKind(payload?.sql, ['INSERT', 'UPDATE', 'DELETE']);
+    return sqliteManager.request({ type: 'run', sql: payload.sql, params: payload.params || {} });
+  });
+
+  ipcMain.handle('sqlite:transaction', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    const operations = Array.isArray(payload?.operations) ? payload.operations.slice(0, 100) : [];
+    if (operations.length === 0) throw new Error('SQLite transaction requires operations');
+    for (const operation of operations) {
+      if (operation.kind === 'query' || operation.kind === 'get') {
+        assertSqlKind(operation.sql, ['SELECT', 'WITH', 'PRAGMA']);
+      } else {
+        assertSqlKind(operation.sql, ['INSERT', 'UPDATE', 'DELETE']);
+      }
+    }
+    return sqliteManager.request({ type: 'transaction', operations });
+  });
+
+  ipcMain.handle('sqlite:backup', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.backup();
+  });
+
   // Ensure every WebContents across the app uses Chrome Desktop UA to prevent Google OAuth blocks
   app.on('web-contents-created', (event, contents) => {
     contents.setUserAgent(CHROME_DESKTOP_UA);
@@ -1155,6 +1209,10 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
+  if (sqliteManager) {
+    sqliteManager.stop();
+    sqliteManager = null;
+  }
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
