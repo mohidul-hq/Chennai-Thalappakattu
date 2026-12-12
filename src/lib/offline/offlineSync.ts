@@ -6,6 +6,7 @@ import {
   syncOfflineStatusUpdates,
   syncOfflineMutations,
 } from '@/app/actions';
+import { boundedFifoBatch, canRetrySync, SYNC_MAX_RETRIES } from './syncPolicy';
 
 export { withDbTimeout, assertDbPersisted };
 
@@ -297,7 +298,9 @@ class OfflineSyncEngine {
 
     try {
       // 1. Reconcile Queued New/Offline Orders FIRST
-      const pendingOrders = await OfflineStorage.getOfflineOrdersQueue();
+      const pendingOrders = boundedFifoBatch(
+        await OfflineStorage.getOfflineOrdersQueue(),
+      );
       if (pendingOrders.length > 0) {
         const syncResponse = await withDbTimeout(syncOfflineOrders(pendingOrders), 20000);
         if (syncResponse?.success && syncResponse?.dbPersisted === true) {
@@ -312,7 +315,7 @@ class OfflineSyncEngine {
               syncedOrdersCount++;
             } else {
               order.syncAttempts = (order.syncAttempts || 0) + 1;
-              if (order.syncAttempts >= 5) {
+              if (!canRetrySync(order.syncAttempts) || order.syncAttempts >= SYNC_MAX_RETRIES) {
                 order.syncFailed = true;
                 order.lastSyncError = syncResponse.errors?.join(', ') || 'Sync validation error';
               }
@@ -329,7 +332,9 @@ class OfflineSyncEngine {
       }
 
       // 2. Reconcile Queued Status Updates
-      const pendingStatus = await OfflineStorage.getOfflineStatusQueue();
+      const pendingStatus = boundedFifoBatch(
+        await OfflineStorage.getOfflineStatusQueue(),
+      );
       if (pendingStatus.length > 0) {
         const statusResponse = await withDbTimeout(syncOfflineStatusUpdates(pendingStatus), 20000);
         if (statusResponse?.success && statusResponse?.dbPersisted === true) {
@@ -340,7 +345,7 @@ class OfflineSyncEngine {
               syncedStatusCount++;
             } else {
               update.syncAttempts = (update.syncAttempts || 0) + 1;
-              if (update.syncAttempts >= 10) {
+              if (!canRetrySync(update.syncAttempts)) {
                 update.syncFailed = true;
               }
               await OfflineStorage.saveOfflineStatusUpdate(update);
@@ -352,7 +357,9 @@ class OfflineSyncEngine {
       }
 
       // 3. Reconcile Queued State Mutations (settlements, add-ons, cancellations, transfers, renames)
-      const pendingMutations = await OfflineStorage.getOfflineMutationsQueue();
+      const pendingMutations = boundedFifoBatch(
+        await OfflineStorage.getOfflineMutationsQueue(),
+      );
       if (pendingMutations.length > 0) {
         const mutResponse = await withDbTimeout(syncOfflineMutations(pendingMutations), 20000);
         if (mutResponse?.success && mutResponse?.dbPersisted === true) {
@@ -363,7 +370,7 @@ class OfflineSyncEngine {
               syncedMutationsCount++;
             } else {
               mut.syncAttempts = (mut.syncAttempts || 0) + 1;
-              if (mut.syncAttempts >= 10) {
+              if (!canRetrySync(mut.syncAttempts)) {
                 mut.syncFailed = true;
                 mut.lastSyncError = mutResponse.errors?.join(', ') || 'Mutation replay error';
               }

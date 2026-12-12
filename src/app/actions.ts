@@ -23,6 +23,7 @@ import type { PaymentMethod, KOTBatch } from '@/lib/printer/types';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { calculateOpeningOffer } from '@/lib/promotion';
 import { calculateBill, paiseToRupees, rupeesToPaise, validatePaymentSplit } from '@/lib/financial';
+import { detectPaymentConflict } from '@/lib/offline/syncPolicy';
 
 import { isMongoConfigured, getDatabaseStorageMetrics, getMongoDb } from '@/lib/db/mongodb';
 import { createSessionToken, verifySessionToken } from '@/lib/session';
@@ -3786,6 +3787,41 @@ export async function syncOfflineMutations(mutations: any[]) {
             continue;
           }
           if (Array.isArray(order.idempotencyKeys) && order.idempotencyKeys.includes(mutKey)) {
+            syncedIds.push(mut.id);
+            continue;
+          }
+          const incomingSettlement = {
+            paymentMode: payload.paymentMode,
+            totalAmount: Number(payload.updatedData?.totalAmount ?? order.totalAmount),
+            splitPayment: payload.splitPayment,
+          };
+          if (order.isSettled && detectPaymentConflict(order, incomingSettlement)) {
+            order.conflictStatus = 'Quarantined';
+            order.conflictEvents = Array.isArray(order.conflictEvents)
+              ? [...order.conflictEvents, {
+                source: 'offline-mutation',
+                mutationId: mut.id,
+                existing: {
+                  paymentMode: order.paymentMode,
+                  totalAmount: order.totalAmount,
+                  splitPayment: order.splitPayment,
+                },
+                incoming: incomingSettlement,
+                detectedAt: ts,
+              }]
+              : [{
+                source: 'offline-mutation',
+                mutationId: mut.id,
+                existing: {
+                  paymentMode: order.paymentMode,
+                  totalAmount: order.totalAmount,
+                  splitPayment: order.splitPayment,
+                },
+                incoming: incomingSettlement,
+                detectedAt: ts,
+              }];
+            modifiedOrderIds.add(order.id);
+            modified = true;
             syncedIds.push(mut.id);
             continue;
           }
