@@ -37,10 +37,46 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sqliteGetTableSeats: () => ipcRenderer.invoke('sqlite:get-table-seats'),
   sqliteSetTableSeat: (payload) => ipcRenderer.invoke('sqlite:set-table-seat', { payload }),
   sqliteReleaseTableSeat: (payload) => ipcRenderer.invoke('sqlite:release-table-seat', { payload }),
+  // Auto-update APIs
+  getElectronVersion: () => ipcRenderer.invoke('get-electron-version'),
+  checkForUpdate: () => ipcRenderer.invoke('updates:check'),
+  downloadUpdate: (skipBackup = false) => ipcRenderer.invoke('updates:download'),
+  installUpdate: (skipBackup = false) => ipcRenderer.invoke('updates:install', skipBackup),
   onServerStatus: (callback) => {
     const handler = (event, data) => callback(data);
     ipcRenderer.on('server-status', handler);
     return () => ipcRenderer.removeListener('server-status', handler);
+  },
+  // Auto-update event listeners (electron-updater v6 signature: info object)
+  onUpdateAvailable: (callback) => {
+    const handler = (event, version) => callback(version);
+    ipcRenderer.on('updates:update-available', handler);
+    return () => ipcRenderer.removeListener('updates:update-available', handler);
+  },
+  onUpdateDownloaded: (callback) => {
+    const handler = (event, releaseNotes, version) => callback(releaseNotes, version);
+    ipcRenderer.on('updates:update-downloaded', handler);
+    return () => ipcRenderer.removeListener('updates:update-downloaded', handler);
+  },
+  onDownloadProgress: (callback) => {
+    const handler = (event, progress) => callback(progress);
+    ipcRenderer.on('updates:download-progress', handler);
+    return () => ipcRenderer.removeListener('updates:download-progress', handler);
+  },
+  onUpdateChecking: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('updates:update-checking', handler);
+    return () => ipcRenderer.removeListener('updates:update-checking', handler);
+  },
+  onUpdateError: (callback) => {
+    const handler = (event, message) => callback(message);
+    ipcRenderer.on('updates:error', handler);
+    return () => ipcRenderer.removeListener('updates:error', handler);
+  },
+  onUpdateInstalled: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('updates:installed', handler);
+    return () => ipcRenderer.removeListener('updates:installed', handler);
   },
 });
 

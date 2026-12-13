@@ -87,6 +87,18 @@ type SqliteApi = {
   sqliteBackup: () => Promise<{ ok: boolean; path: string }>;
   prepareSafeUpdate: () => Promise<{ success: boolean; error?: string }>;
   printTcpRaw: (host: string, port: number, dataBase64: string) => Promise<{ success: boolean; message: string }>;
+  getElectronVersion: () => Promise<string | null>;
+  // Auto-update APIs
+  checkForUpdate: () => Promise<{ status: string; message?: string }>;
+  downloadUpdate: (skipBackup?: boolean) => Promise<{ status: string; message?: string }>;
+  installUpdate: (skipBackup?: boolean) => Promise<{ status: string; message?: string }>;
+  onUpdateAvailable: (callback: (version?: string) => void) => () => void;
+  onUpdateDownloaded: (callback: (releaseNotes: string, version?: string) => void) => () => void;
+  onDownloadProgress: (callback: (progress: { percent: number }) => void) => () => void;
+  onUpdateChecking: (callback: () => void) => () => void;
+  onUpdateNotAvailable: (callback: () => void) => () => void;
+  onUpdateError: (callback: (message: string) => void) => () => void;
+  onUpdateInstalled: (callback: () => void) => () => void;
   // New SQLite-first POS operations
   sqliteGetActiveOrders: (options?: { limit?: number; includeSettled?: boolean }) => Promise<SqliteActiveOrder[]>;
   sqliteSettleOrder: (payload: {
@@ -277,4 +289,98 @@ export async function releaseSqliteTableSeat(payload: { tableNumber: string; sea
   if (!sqlite) return false;
   const result = await sqlite.sqliteReleaseTableSeat(payload);
   return result?.ok === true;
+}
+
+// Auto-update helpers - using shared electronAPI from preload
+export async function getElectronAppVersion(): Promise<string | null> {
+  if (typeof window !== 'undefined' && window.electronAPI?.getElectronVersion) {
+    try {
+      return await window.electronAPI.getElectronVersion();
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export async function checkElectronForUpdate(): Promise<{ status: string; message?: string }> {
+  if (typeof window !== 'undefined' && window.electronAPI?.checkForUpdate) {
+    try {
+      return await window.electronAPI.checkForUpdate();
+    } catch (e: any) {
+      return { status: 'error', message: e.message || 'Update check failed' };
+    }
+  }
+  return { status: 'unavailable' };
+}
+
+export async function downloadElectronUpdate(skipBackup = false): Promise<{ status: string; message?: string }> {
+  if (typeof window !== 'undefined' && window.electronAPI?.downloadUpdate) {
+    try {
+      return await window.electronAPI.downloadUpdate(skipBackup);
+    } catch (e: any) {
+      return { status: 'error', message: e.message || 'Update download failed' };
+    }
+  }
+  return { status: 'unavailable' };
+}
+
+export async function installElectronUpdate(skipBackup = false): Promise<{ status: string; message?: string }> {
+  if (typeof window !== 'undefined' && window.electronAPI?.installUpdate) {
+    try {
+      return await window.electronAPI.installUpdate(skipBackup);
+    } catch (e: any) {
+      return { status: 'error', message: e.message || 'Update install failed' };
+    }
+  }
+  return { status: 'unavailable' };
+}
+
+export function onElectronUpdateAvailable(callback: (version?: string) => void): () => void {
+  if (typeof window !== 'undefined' && window.electronAPI?.onUpdateAvailable) {
+    return window.electronAPI.onUpdateAvailable(callback);
+  }
+  return () => {};
+}
+
+export function onElectronUpdateDownloaded(callback: (releaseNotes: string, version?: string) => void): () => void {
+  if (typeof window !== 'undefined' && window.electronAPI?.onUpdateDownloaded) {
+    return window.electronAPI.onUpdateDownloaded(callback);
+  }
+  return () => {};
+}
+
+export function onElectronDownloadProgress(callback: (progress: { percent: number }) => void): () => void {
+  if (typeof window !== 'undefined' && window.electronAPI?.onDownloadProgress) {
+    return window.electronAPI.onDownloadProgress(callback);
+  }
+  return () => {};
+}
+
+export function onElectronUpdateChecking(callback: () => void): () => void {
+  if (typeof window !== 'undefined' && window.electronAPI?.onUpdateChecking) {
+    return window.electronAPI.onUpdateChecking(callback);
+  }
+  return () => {};
+}
+
+export function onElectronUpdateError(callback: (message: string) => void): () => void {
+  if (typeof window !== 'undefined' && window.electronAPI?.onUpdateError) {
+    return window.electronAPI.onUpdateError(callback);
+  }
+  return () => {};
+}
+
+export function onElectronUpdateInstalled(callback: () => void): () => void {
+  if (typeof window !== 'undefined' && window.electronAPI?.onUpdateInstalled) {
+    return window.electronAPI.onUpdateInstalled(callback);
+  }
+  return () => {};
+}
+
+export function onElectronUpdateNotAvailable(callback: () => void): () => void {
+  if (typeof window !== 'undefined' && window.electronAPI?.onUpdateNotAvailable) {
+    return window.electronAPI.onUpdateNotAvailable(callback);
+  }
+  return () => {};
 }

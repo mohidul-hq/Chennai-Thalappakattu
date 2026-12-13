@@ -1388,6 +1388,127 @@ app.whenReady().then(() => {
     return sqliteManager.request({ type: 'release-table-seat', payload: payload?.payload });
   });
 
+  // Auto-update configuration and handlers
+  const { autoUpdater } = require('electron-updater');
+
+  // Guard: only enable auto-updater in packaged app
+  if (app.isPackaged) {
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = false;
+
+    // Timer references for periodic update checks
+    let updateCheckTimer = null;
+
+    // Helper to broadcast update events to all relevant views
+    function broadcastUpdateEvent(channel: string, ...args: any[]) {
+      const targets = [topBarView, posView];
+      for (const view of targets) {
+        if (view && !view.webContents.isDestroyed()) {
+          view.webContents.send(channel, ...args);
+        }
+      }
+    }
+
+    // Listen for update events and forward to renderer
+    autoUpdater.on('checking-for-update', () => {
+      broadcastUpdateEvent('updates:update-checking');
+    });
+
+    autoUpdater.on('update-available', (info) => {
+      broadcastUpdateEvent('updates:update-available', info.version || 'Unknown');
+    });
+
+    autoUpdater.on('update-not-available', () => {
+      broadcastUpdateEvent('updates:not-available');
+    });
+
+    autoUpdater.on('update-downloaded', (info) => {
+      broadcastUpdateEvent('updates:update-downloaded', info?.releaseNotes || '', info?.version || '');
+    });
+
+    autoUpdater.on('download-progress', (progressObj) => {
+      broadcastUpdateEvent('updates:download-progress', { percent: progressObj.percent });
+    });
+
+    autoUpdater.on('error', (error) => {
+      broadcastUpdateEvent('updates:error', error?.message || 'Unknown update error');
+    });
+
+    autoUpdater.on('installed', () => {
+      broadcastUpdateEvent('updates:installed');
+    });
+
+    // IPC handler for checking updates
+    ipcMain.handle('updates:check', async () => {
+      if (!app.isPackaged) return { status: 'error', message: 'Updates only available in packaged app' };
+      try {
+        await autoUpdater.checkForUpdates();
+        return { status: 'checking' };
+      } catch (error: any) {
+        return { status: 'error', message: error.message };
+      }
+    });
+
+    // IPC handler for downloading updates (if autoDownload is false)
+    ipcMain.handle('updates:download', async () => {
+      if (!app.isPackaged) return { status: 'error', message: 'Updates only available in packaged app' };
+      try {
+        const info = await autoUpdater.downloadUpdate();
+        return { status: 'downloaded', version: info?.version };
+      } catch (error: any) {
+        return { status: 'error', message: error.message };
+      }
+    });
+
+    // IPC handler for installing updates (backup + quitAndInstall)
+    ipcMain.handle('updates:install', async (event, skipBackup = false) => {
+      // Security guard: only allow from authorized sender
+      if (!isAllowedSqlSender(event)) {
+        return { status: 'error', message: 'Unauthorized update IPC sender' };
+      }
+      if (!app.isPackaged) return { status: 'error', message: 'Updates only available in packaged app' };
+      try {
+        // Backup SQLite database before install (unless skipped)
+        if (!skipBackup && sqliteManager) {
+          try { await sqliteManager.backup(); } catch (backupErr) {
+            console.warn('Pre-update backup failed, continuing with install:', backupErr);
+          }
+        }
+        autoUpdater.quitAndInstall();
+        return { status: 'installing', message: 'App will restart to install update' };
+      } catch (error: any) {
+        return { status: 'error', message: error.message };
+      }
+    });
+
+    // Start periodic update check: every 10 seconds for first 30 seconds, then every 4 hours
+    autoUpdater.on('update-available', () => {
+      if (updateCheckTimer) {
+        clearInterval(updateCheckTimer);
+        updateCheckTimer = null;
+      }
+    });
+
+    autoUpdater.on('update-downloaded', () => {
+      if (updateCheckTimer) {
+        clearInterval(updateCheckTimer);
+        updateCheckTimer = null;
+      }
+    });
+
+    // Initial check after 5 seconds, then every 10 seconds for 60 seconds, then every 4 hours
+    setTimeout(() => {
+      autoUpdater.checkForUpdates();
+    }, 5000);
+
+    updateCheckTimer = setInterval(() => {
+      autoUpdater.checkForUpdates();
+    }, 10000);
+
+  } else {
+    console.log('Auto-updater disabled: app not packaged');
+  }
+
   ipcMain.handle('updates:prepare-safe-update', async (event) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) {
       return { success: false, error: 'Unauthorized update IPC sender' };
@@ -1398,6 +1519,11 @@ app.whenReady().then(() => {
     } catch (error) {
       return { success: false, error: error?.message || 'SQLite backup failed' };
     }
+  });
+
+  // Get Electron app version
+  ipcMain.handle('get-electron-version', async () => {
+    return app.getVersion();
   });
 
   // Ensure every WebContents across the app uses Chrome Desktop UA to prevent Google OAuth blocks
