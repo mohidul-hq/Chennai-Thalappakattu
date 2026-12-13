@@ -1373,21 +1373,6 @@ app.whenReady().then(() => {
     return sqliteManager.request({ type: 'get-next-invoice' });
   });
 
-  ipcMain.handle('sqlite:settle-order', async (event, payload) => {
-    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
-    return sqliteManager.request({ type: 'settle-order', payload: payload?.payload });
-  });
-
-  ipcMain.handle('sqlite:update-order', async (event, payload) => {
-    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
-    return sqliteManager.request({ type: 'update-order', payload: payload?.payload });
-  });
-
-  ipcMain.handle('sqlite:cancel-order', async (event, payload) => {
-    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
-    return sqliteManager.request({ type: 'cancel-order', payload: payload?.payload });
-  });
-
   ipcMain.handle('sqlite:get-table-seats', async (event) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
     return sqliteManager.request({ type: 'get-table-seats' });
