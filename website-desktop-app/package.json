@@ -68,11 +68,14 @@
       "shortcutName": "FlowPOS",
       "uninstallDisplayName": "FlowPOS"
     },
-    "publish": [
-      {
-        "provider": "generic",
-        "url": "https://flowpos-update.vercel.app/update/"
-      }
-    ]
+    "publish": {
+      "provider": "github",
+      "owner": "mohidul-hq",
+      "repo": "MenuCodeBase"
+    }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mohidul-hq/MenuCodeBase.git"
   }
 }
