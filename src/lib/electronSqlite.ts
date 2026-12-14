@@ -212,6 +212,29 @@ export async function getSqliteActiveOrders(options?: { limit?: number; includeS
   return sqlite.sqliteGetActiveOrders(options);
 }
 
+export async function updateOrderInSqlite(payload: {
+  orderId: string;
+  updatedData: {
+    items?: any[];
+    subtotal?: number;
+    discountAmount?: number;
+    packingCharge?: number;
+    taxAmount?: number;
+    roundOff?: number;
+    totalAmount?: number;
+    waiterName?: string;
+    customerName?: string;
+  };
+}): Promise<SqliteUpdateResult | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) return null;
+  if (typeof sqlite.sqliteUpdateOrder !== 'function') {
+    console.error('CRITICAL: sqliteUpdateOrder is missing in preload. App update failed.');
+    return { ok: false };
+  }
+  return sqlite.sqliteUpdateOrder(payload);
+}
+
 export async function settleOrderInSqlite(payload: {
   orderId: string;
   paymentMode: string;
@@ -231,31 +254,20 @@ export async function settleOrderInSqlite(payload: {
 }): Promise<SqliteSettleResult | null> {
   const sqlite = getSqliteApi();
   if (!sqlite) return null;
+  if (typeof sqlite.sqliteSettleOrder !== 'function') {
+    console.error('CRITICAL: sqliteSettleOrder is missing in preload. App update failed.');
+    return { ok: false, eventId: '', invoiceNo: '', settledAt: 0 };
+  }
   return sqlite.sqliteSettleOrder(payload);
-}
-
-export async function updateOrderInSqlite(payload: {
-  orderId: string;
-  updatedData: {
-    items?: any[];
-    subtotal?: number;
-    discountAmount?: number;
-    packingCharge?: number;
-    taxAmount?: number;
-    roundOff?: number;
-    totalAmount?: number;
-    waiterName?: string;
-    customerName?: string;
-  };
-}): Promise<SqliteUpdateResult | null> {
-  const sqlite = getSqliteApi();
-  if (!sqlite) return null;
-  return sqlite.sqliteUpdateOrder(payload);
 }
 
 export async function cancelOrderInSqlite(payload: { orderId: string; reason?: string }): Promise<SqliteCancelResult | null> {
   const sqlite = getSqliteApi();
   if (!sqlite) return null;
+  if (typeof sqlite.sqliteCancelOrder !== 'function') {
+    console.error('CRITICAL: sqliteCancelOrder is missing in preload. App update failed.');
+    return { ok: false, eventId: '' };
+  }
   return sqlite.sqliteCancelOrder(payload);
 }
 

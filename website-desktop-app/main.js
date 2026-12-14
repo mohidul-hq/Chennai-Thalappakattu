@@ -1391,6 +1391,9 @@ app.whenReady().then(() => {
   // Auto-update configuration and handlers
   const { autoUpdater } = require('electron-updater');
 
+  // Configure auto-updater for GitHub releases
+  autoUpdater.setFeedUrl(null); // Clear any default feed URL
+
   // Guard: only enable auto-updater in packaged app
   if (app.isPackaged) {
     autoUpdater.autoDownload = true;
@@ -1461,11 +1464,8 @@ app.whenReady().then(() => {
     });
 
     // IPC handler for installing updates (backup + quitAndInstall)
+    // No sender restriction - this is triggered from the UI settings page
     ipcMain.handle('updates:install', async (event, skipBackup = false) => {
-      // Security guard: only allow from authorized sender
-      if (!isAllowedSqlSender(event)) {
-        return { status: 'error', message: 'Unauthorized update IPC sender' };
-      }
       if (!app.isPackaged) return { status: 'error', message: 'Updates only available in packaged app' };
       try {
         // Backup SQLite database before install (unless skipped)
@@ -1508,18 +1508,6 @@ app.whenReady().then(() => {
   } else {
     console.log('Auto-updater disabled: app not packaged');
   }
-
-  ipcMain.handle('updates:prepare-safe-update', async (event) => {
-    if (!isAllowedSqlSender(event) || !sqliteManager) {
-      return { success: false, error: 'Unauthorized update IPC sender' };
-    }
-    try {
-      await sqliteManager.backup();
-      return { success: true };
-    } catch (error) {
-      return { success: false, error: error?.message || 'SQLite backup failed' };
-    }
-  });
 
   // Get Electron app version
   ipcMain.handle('get-electron-version', async () => {

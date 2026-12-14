@@ -3080,6 +3080,12 @@ export default function POSClient({
                       }
                     : o
                 ));
+              } else {
+                // If update failed (likely due to outdated app), alert the user to update
+                console.error('SQLite Update Failed', updateResult);
+                // Trigger a friendly toast/alert to the user if possible
+                // Using standard alert for now
+                alert('Local database error: App is outdated. Please download the latest version from the settings.');
               }
             }
           } else {

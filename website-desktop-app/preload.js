@@ -22,7 +22,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sqliteMarkPrint: (jobId, state, error) => ipcRenderer.invoke('sqlite:mark-print', { jobId, state, error }),
   sqliteGetRecoverablePrint: (limit) => ipcRenderer.invoke('sqlite:get-recoverable-print', { limit }),
   sqliteBackup: () => ipcRenderer.invoke('sqlite:backup'),
-  prepareSafeUpdate: () => ipcRenderer.invoke('updates:prepare-safe-update'),
   printTcpRaw: (host, port, dataBase64) => ipcRenderer.invoke('print:tcp-raw', { host, port, dataBase64 }),
   // New SQLite-first POS operations
   sqliteGetActiveOrders: (options) => ipcRenderer.invoke('sqlite:get-active-orders', options),
@@ -77,6 +76,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     const handler = () => callback();
     ipcRenderer.on('updates:installed', handler);
     return () => ipcRenderer.removeListener('updates:installed', handler);
+  },
+  onUpdateNotAvailable: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('updates:not-available', handler);
+    return () => ipcRenderer.removeListener('updates:not-available', handler);
   },
 });
 
