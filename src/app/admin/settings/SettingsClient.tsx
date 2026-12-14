@@ -502,21 +502,22 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const handleDownloadExe = async () => {
     setIsDownloading(true);
     setDownloadError('');
-    setDownloadSuccess('Redirecting to the latest FlowPOS installer (v1.1.0)...');
+    setDownloadSuccess('Downloading the latest FlowPOS installer (v1.1.0)...');
 
     try {
-      // Direct download from GitHub Releases to ensure latest version with SQLite support
-      const githubReleaseUrl = 'https://github.com/mohidul-hq/MenuCodeBase/releases/download/v1.1.0/FlowPOS%20Setup%201.1.0.exe';
+      // Same-origin download API that resolves the latest GitHub Release asset
+      // to a signed CDN URL (objects.githubusercontent.com) and 302-redirects —
+      // the browser downloads the file directly with no GitHub page visit.
+      const installerUrl = '/api/download-app';
 
       const a = document.createElement('a');
-      a.href = githubReleaseUrl;
-      a.target = '_blank';
+      a.href = installerUrl;
       a.download = 'FlowPOS_Setup_1.1.0.exe';
       document.body.appendChild(a);
       a.click();
       a.remove();
 
-      setDownloadSuccess('Download started from GitHub! This version (v1.1.0) includes full Offline SQLite support.');
+      setDownloadSuccess('Download started! This version (v1.1.0) includes full Offline SQLite support.');
       setTimeout(() => setDownloadSuccess(''), 8000);
     } catch (err: any) {
       setDownloadSuccess('');

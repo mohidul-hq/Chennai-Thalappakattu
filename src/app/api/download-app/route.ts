@@ -51,31 +51,54 @@ function findMultiPartFiles(): string[] | null {
 async function getRemoteSignedUrl(): Promise<string | null> {
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
 
-  try {
-    const headers: Record<string, string> = {
-      Accept: 'application/octet-stream',
-      'User-Agent': 'FlowPOS-Download',
-    };
-    if (token) {
-      headers['Authorization'] = `token ${token}`;
-    }
-
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/assets/${ASSET_ID}`, {
-      method: 'GET',
-      headers,
-      redirect: 'manual',
-      cache: 'no-store',
-    });
-
-    if (res.status === 302 || res.status === 307) {
-      const location = res.headers.get('location');
-      if (location) return location;
-    }
-  } catch (err) {
-    console.warn('[download-app] Failed to resolve remote GitHub asset redirect:', err);
+  const headers: Record<string, string> = {
+    Accept: 'application/octet-stream',
+    'User-Agent': 'FlowPOS-Download',
+  };
+  if (token) {
+    headers['Authorization'] = `token ${token}`;
   }
 
-  return null;
+  const resolveAsset = async (assetId: number | string): Promise<string | null> => {
+    try {
+      const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/assets/${assetId}`, {
+        method: 'GET',
+        headers,
+        redirect: 'manual',
+        cache: 'no-store',
+      });
+      if (res.status === 302 || res.status === 307) {
+        const location = res.headers.get('location');
+        if (location) return location;
+      }
+    } catch (err) {
+      console.warn('[download-app] Failed to resolve remote GitHub asset redirect:', err);
+    }
+    return null;
+  };
+
+  // 1. Preferred: resolve the installer from the latest published GitHub Release
+  //    (matches "FlowPOS Setup x.y.z.exe" / "FlowPOS-Setup-x.y.z.exe")
+  try {
+    const rel = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: { ...headers, Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+    });
+    if (rel.ok) {
+      const data = await rel.json();
+      const assets: Array<{ id: number; name: string }> = Array.isArray(data?.assets) ? data.assets : [];
+      const installer = assets.find((a) => /^flowpos[- ]setup[- ].*\.exe$/i.test(a.name));
+      if (installer) {
+        const signed = await resolveAsset(installer.id);
+        if (signed) return signed;
+      }
+    }
+  } catch (err) {
+    console.warn('[download-app] Failed to resolve latest release:', err);
+  }
+
+  // 2. Fallback: pinned v1.0.0 asset
+  return resolveAsset(ASSET_ID);
 }
 
 async function handleDownload(request: NextRequest, isHead = false) {
