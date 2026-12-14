@@ -87,7 +87,11 @@ async function getRemoteSignedUrl(): Promise<string | null> {
     if (rel.ok) {
       const data = await rel.json();
       const assets: Array<{ id: number; name: string }> = Array.isArray(data?.assets) ? data.assets : [];
-      const installer = assets.find((a) => /^flowpos[- ]setup[- ].*\.exe$/i.test(a.name));
+      // Flexible match: "FlowPOS Setup 1.1.0.exe", "FlowPOS-Setup.exe", or just "FlowPOS.exe"
+      const installer = assets.find((a) =>
+        /^flowpos[- ]setup[- ].*\.exe$/i.test(a.name) ||
+        /^flowpos.*\.exe$/i.test(a.name)
+      );
       if (installer) {
         const signed = await resolveAsset(installer.id);
         if (signed) return signed;
