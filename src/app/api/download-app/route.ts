@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { Readable } from 'stream';
+import { Readable, PassThrough } from 'stream';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 // GitHub Release Assets fallback
@@ -135,19 +135,8 @@ async function handleDownload(request: NextRequest, isHead = false) {
 
   const downloadFileName = 'FlowPOS.exe';
 
-  // 1. Check for single local heavy binary in source root or downloads (for local/VPS run)
-  const localFilePath = findLocalExecutable();
-  if (localFilePath && fs.existsSync(/*turbopackIgnore: true*/ localFilePath)) {
-    return serveLocalFile(localFilePath, downloadFileName, isHead);
-  }
-
-  // 2. Check for multi-part bundle files in public/downloads/
-  const multiParts = findMultiPartFiles();
-  if (multiParts) {
-    return serveMultiPartFiles(multiParts, downloadFileName, isHead);
-  }
-
-  // 3. Running on Vercel / Cloud: Fetch pre-signed high-speed CDN URL from GitHub Releases
+  // 1. Preferred for Cloud/Vercel: Fetch pre-signed high-speed CDN URL from GitHub Releases
+  // This avoids Vercel Lambda timeout (10s/60s) for large (100MB+) binary streaming
   const remoteSignedUrl = await getRemoteSignedUrl();
   if (remoteSignedUrl) {
     if (isHead) {
@@ -166,6 +155,18 @@ async function handleDownload(request: NextRequest, isHead = false) {
         'Cache-Control': 'no-store, no-cache, must-revalidate',
       },
     });
+  }
+
+  // 2. Check for single local heavy binary in source root or downloads (for local/VPS run)
+  const localFilePath = findLocalExecutable();
+  if (localFilePath && fs.existsSync(/*turbopackIgnore: true*/ localFilePath)) {
+    return serveLocalFile(localFilePath, downloadFileName, isHead);
+  }
+
+  // 3. Check for multi-part bundle files in public/downloads/ (Legacy fallback)
+  const multiParts = findMultiPartFiles();
+  if (multiParts) {
+    return serveMultiPartFiles(multiParts, downloadFileName, isHead);
   }
 
   // 4. Fallback to bundled native launcher
@@ -199,37 +200,30 @@ function serveMultiPartFiles(partPaths: string[], downloadFileName: string, isHe
       return new NextResponse(null, { status: 200, headers });
     }
 
-    let currentPartIndex = 0;
-    let currentStream: fs.ReadStream | null = null;
+    // Robust multi-part streaming using PassThrough and Readable.toWeb
+    const pass = new PassThrough();
+    let currentPart = 0;
 
-    const stream = new ReadableStream({
-      async pull(controller) {
-        if (!currentStream) {
-          if (currentPartIndex >= partPaths.length) {
-            controller.close();
-            return;
-          }
-          currentStream = fs.createReadStream(partPaths[currentPartIndex]);
-          currentPartIndex++;
-        }
+    const streamNext = () => {
+      if (currentPart >= partPaths.length) {
+        pass.end();
+        return;
+      }
+      const partStream = fs.createReadStream(partPaths[currentPart++]);
+      partStream.pipe(pass, { end: false });
+      partStream.on('end', streamNext);
+      partStream.on('error', (err) => {
+        console.error(`[download-app] Error streaming part ${currentPart}:`, err);
+        pass.emit('error', err);
+      });
+    };
 
-        return new Promise<void>((resolve, reject) => {
-          currentStream!.once('data', (chunk) => {
-            controller.enqueue(new Uint8Array(chunk as Buffer));
-            resolve();
-          });
-          currentStream!.once('end', () => {
-            currentStream = null;
-            resolve();
-          });
-          currentStream!.once('error', (err) => {
-            reject(err);
-          });
-        });
-      },
+    streamNext();
+
+    return new NextResponse(Readable.toWeb(pass) as any, {
+      status: 200,
+      headers,
     });
-
-    return new NextResponse(stream, { status: 200, headers });
   } catch (error: any) {
     console.error('[download-app] Error serving multi-part files:', error);
     return new NextResponse('Internal server error while streaming FlowPOS desktop app', {
