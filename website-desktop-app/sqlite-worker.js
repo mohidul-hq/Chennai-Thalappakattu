@@ -5,6 +5,28 @@ let database = null;
 let databasePath = '';
 
 const MIGRATIONS = new Map([
+  [2, `
+    ALTER TABLE orders ADD COLUMN business_date_key TEXT;
+
+    CREATE TABLE IF NOT EXISTS sync_outbox_server (
+      outlet_id TEXT NOT NULL,
+      event_id TEXT NOT NULL,
+      sequence_no INTEGER NOT NULL,
+      entity_type TEXT NOT NULL,
+      entity_id TEXT NOT NULL,
+      operation TEXT NOT NULL,
+      payload_json TEXT NOT NULL,
+      state TEXT NOT NULL DEFAULT 'Pending',
+      retry_count INTEGER NOT NULL DEFAULT 0,
+      last_error TEXT,
+      created_at INTEGER NOT NULL,
+      PRIMARY KEY (outlet_id, event_id),
+      FOREIGN KEY (outlet_id) REFERENCES outlets(outlet_id) ON UPDATE CASCADE ON DELETE RESTRICT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_orders_outlet_businesskey ON orders(outlet_id, business_date_key);
+    CREATE INDEX IF NOT EXISTS idx_sync_outbox_server_fifo ON sync_outbox_server(outlet_id, state, next_attempt_at, sequence_no);
+  `],
   [1, `
     CREATE TABLE IF NOT EXISTS outlets (
       outlet_id TEXT PRIMARY KEY,
@@ -294,6 +316,8 @@ function ensureSchema() {
       ON orders(outlet_id, business_date, created_at, order_id);
     CREATE INDEX IF NOT EXISTS idx_orders_outlet_status_updated
       ON orders(outlet_id, status, updated_at);
+    CREATE INDEX IF NOT EXISTS idx_orders_outlet_businesskey
+      ON orders(outlet_id, business_date_key);
     CREATE INDEX IF NOT EXISTS idx_order_items_outlet_order
       ON order_items(outlet_id, order_id);
     CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_outlet_issued
@@ -308,6 +332,8 @@ function ensureSchema() {
       ON sync_outbox(outlet_id, state, next_attempt_at, sequence_no);
     CREATE INDEX IF NOT EXISTS idx_sync_outbox_dependency
       ON sync_outbox(outlet_id, depends_on_event_id, sequence_no);
+    CREATE INDEX IF NOT EXISTS idx_sync_outbox_server_fifo
+      ON sync_outbox_server(outlet_id, state, next_attempt_at, sequence_no);
   `);
 }
 

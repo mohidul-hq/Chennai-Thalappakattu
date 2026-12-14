@@ -3518,6 +3518,7 @@ export async function clearTableOrders(
         order.settledAt = timestamp;
         order.status = 'Completed';
         order.paymentMode = paymentMode;
+        order.businessDateKey = getBusinessDateKey(timestamp);
         if (paymentMode === 'Split' && splitPayment) {
           order.splitPayment = splitPayment;
         }
@@ -3582,6 +3583,7 @@ export async function clearClientOrder(
     order.settledAt = timestamp;
     order.status = 'Completed';
     order.paymentMode = paymentMode;
+    order.businessDateKey = getBusinessDateKey(timestamp);
     if (paymentMode === 'Split' && splitPayment) {
       order.splitPayment = splitPayment;
     }
