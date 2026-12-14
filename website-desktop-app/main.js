@@ -1388,6 +1388,11 @@ app.whenReady().then(() => {
     return sqliteManager.request({ type: 'release-table-seat', payload: payload?.payload });
   });
 
+  ipcMain.handle('sqlite:update-order-status', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'update-order-status', payload: payload?.payload });
+  });
+
   // Auto-update configuration and handlers
   const { autoUpdater } = require('electron-updater');
 

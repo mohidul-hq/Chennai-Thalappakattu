@@ -222,13 +222,30 @@ class OfflineSyncEngine {
 
   /**
    * Schedules a debounced auto-sync attempt when back online and DB is connected.
+   * In Electron mode, also triggers sync if SQLite has pending outbox events regardless of MongoDB connectivity.
    */
-  private scheduleAutoSync(delayMs = 600) {
+  private async scheduleAutoSync(delayMs = 600) {
     if (this.autoSyncDebounceTimer) {
       clearTimeout(this.autoSyncDebounceTimer);
     }
-    this.autoSyncDebounceTimer = setTimeout(() => {
-      if (this.status === 'online' && this.dbConnected && !this.isSyncing) {
+    this.autoSyncDebounceTimer = setTimeout(async () => {
+      const isElectron = isElectronDesktop();
+      let hasSqlitePending = false;
+
+      if (isElectron) {
+        try {
+          const sqlitePending = await getElectronSqlitePendingSync(20);
+          hasSqlitePending = sqlitePending.length > 0;
+        } catch {}
+      }
+
+      // In Electron mode, sync if either MongoDB is connected OR SQLite has pending outbox
+      // In browser mode, only sync if MongoDB is connected
+      const shouldSync = isElectron
+        ? (this.status === 'online' && (this.dbConnected || hasSqlitePending) && !this.isSyncing)
+        : (this.status === 'online' && this.dbConnected && !this.isSyncing);
+
+      if (shouldSync) {
         this.triggerSync();
       }
     }, delayMs);
@@ -239,8 +256,23 @@ class OfflineSyncEngine {
    */
   broadcastQueueChange() {
     this.refreshPendingCount().then((count) => {
-      if (count > 0 && this.status === 'online' && this.dbConnected && !this.isSyncing) {
-        this.scheduleAutoSync();
+      const isElectron = isElectronDesktop();
+      if (isElectron) {
+        // In Electron mode, also check SQLite pending
+        getElectronSqlitePendingSync(20).then(sqlitePending => {
+          const hasSqlitePending = sqlitePending.length > 0;
+          if ((count > 0 || hasSqlitePending) && this.status === 'online' && !this.isSyncing) {
+            this.scheduleAutoSync();
+          }
+        }).catch(() => {
+          if (count > 0 && this.status === 'online' && this.dbConnected && !this.isSyncing) {
+            this.scheduleAutoSync();
+          }
+        });
+      } else {
+        if (count > 0 && this.status === 'online' && this.dbConnected && !this.isSyncing) {
+          this.scheduleAutoSync();
+        }
       }
     });
 
@@ -268,7 +300,20 @@ class OfflineSyncEngine {
     }
 
     const currentCount = await this.refreshPendingCount();
-    if (currentCount === 0) {
+    const isElectron = isElectronDesktop();
+
+    // In Electron mode, also check SQLite pending outbox
+    let sqlitePendingCount = 0;
+    if (isElectron) {
+      try {
+        const sqlitePending = await getElectronSqlitePendingSync(20);
+        sqlitePendingCount = sqlitePending.length;
+      } catch {}
+    }
+
+    const totalPending = currentCount + sqlitePendingCount;
+
+    if (totalPending === 0) {
       this.status = navigator.onLine ? 'online' : 'offline';
       this.notify();
       return {
@@ -283,7 +328,14 @@ class OfflineSyncEngine {
 
     // Probe DB health before attempting batch replay so outages don't burn syncAttempts
     const reachable = await this.checkHeartbeat(true);
-    if (!reachable || !this.dbConnected) {
+
+    // In Electron mode, allow sync to proceed if SQLite has pending events even if MongoDB is down
+    // This ensures local SQLite outbox events get synced when MongoDB becomes available
+    const canSync = isElectron
+      ? (reachable || sqlitePendingCount > 0)  // Allow if MongoDB reachable OR SQLite has pending
+      : reachable;  // Browser mode requires MongoDB connectivity
+
+    if (!canSync) {
       return {
         success: false,
         syncedOrdersCount: 0,
@@ -528,12 +580,21 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
   try {
     const isElectron = isElectronDesktop();
 
-    // For Electron, SQLite is the primary source - don't merge offline queues for financial transactions
-    // Offline queues (IndexedDB) are only for browser-based QR ordering
+    // For Electron, SQLite is the primary source for order data
+    // But we still need to merge IndexedDB-queued status/mutation updates that haven't synced to SQLite yet
     if (isElectron) {
-      // Electron POS reads authoritative state from SQLite via getSqliteActiveOrders()
-      // or the centralized operationalStore - never from stale cloud/IndexedDB merges.
-      return serverOrders || [];
+      const [statusQueue, mutationQueue] = await Promise.all([
+        OfflineStorage.getOfflineStatusQueue(),
+        OfflineStorage.getOfflineMutationsQueue(),
+      ]);
+
+      if ((statusQueue?.length || 0) === 0 && (mutationQueue?.length || 0) === 0) {
+        // No pending local mutations - return server orders as-is
+        return serverOrders || [];
+      }
+
+      // There are pending local mutations - merge them with server orders
+      // This handles the case where status updates were queued in IndexedDB before SQLite was updated
     }
 
     const [offlineQueue, statusQueue, mutationQueue, sqlitePending] = await Promise.all([

@@ -1147,6 +1147,68 @@ function handleMessage(message) {
     }
   }
 
+  if (message.type === 'update-order-status') {
+    const { orderId, status, reason } = message.payload || {};
+    if (!orderId || !status) throw new Error('orderId and status are required');
+
+    const outletId = 'desktop-pos';
+    const now = Date.now();
+    const cleanStatus = String(status).trim();
+    const isCancelled = cleanStatus.toLowerCase() === 'cancelled' || cleanStatus.toLowerCase() === 'canceled';
+
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const existingOrder = database.prepare(
+        `SELECT order_id, idempotency_key, is_settled FROM orders WHERE outlet_id = ? AND order_id = ?`
+      ).get(outletId, orderId);
+
+      if (!existingOrder) throw new Error('Order not found');
+      if (existingOrder.is_settled && !isCancelled) throw new Error('Cannot update status of settled order');
+
+      const idempotencyKey = existingOrder.idempotency_key;
+
+      if (isCancelled) {
+        database.prepare(
+          `UPDATE orders SET
+            status = 'Cancelled',
+            is_settled = 1,
+            cancelled_at = ?,
+            updated_at = ?
+          WHERE outlet_id = ? AND order_id = ?`
+        ).run(now, now, outletId, orderId);
+
+        // Void all items
+        database.prepare(
+          `UPDATE order_items SET is_voided = 1 WHERE outlet_id = ? AND order_id = ?`
+        ).run(outletId, orderId);
+      } else {
+        database.prepare(
+          `UPDATE orders SET
+            status = ?,
+            updated_at = ?
+          WHERE outlet_id = ? AND order_id = ?`
+        ).run(cleanStatus, now, outletId, orderId);
+      }
+
+      // Add to sync outbox
+      const sequenceRow = database.prepare(
+        `SELECT COALESCE(MAX(sequence_no),0)+1 AS next_sequence FROM sync_outbox WHERE outlet_id = ?`
+      ).get(outletId);
+      const eventId = `sync-status-${idempotencyKey}-${now}`;
+      const payloadJson = JSON.stringify({ orderId, status: isCancelled ? 'Cancelled' : cleanStatus, reason, updatedAt: now });
+      database.prepare(
+        `INSERT INTO sync_outbox(outlet_id, event_id, sequence_no, entity_type, entity_id, operation, payload_json, state, retry_count, next_attempt_at, created_at, updated_at)
+         VALUES (?, ?, ?, 'order', ?, 'status_update', ?, 'Pending', 0, 0, ?, ?)`
+      ).run(outletId, eventId, Number(sequenceRow.next_sequence), orderId, payloadJson, now, now);
+
+      database.exec('COMMIT');
+      return { ok: true, eventId };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   if (message.type === 'get-next-token') {
     const outletId = 'desktop-pos';
     const now = Date.now();
@@ -1183,23 +1245,33 @@ function handleMessage(message) {
   if (message.type === 'get-next-invoice') {
     const outletId = 'desktop-pos';
     const now = Date.now();
-    const businessDate = new Date().toISOString().slice(0, 10);
+
+    // Use IST business date calculation (2 AM cutoff) - same as get-next-token
+    const currentDate = new Date();
+    const istOffset = 5.5 * 60 * 60 * 1000; // IST is UTC+5:30
+    const istNow = new Date(currentDate.getTime() + istOffset);
+    const businessDayStart = new Date(istNow);
+    businessDayStart.setHours(2, 0, 0, 0);
+    if (istNow < businessDayStart) {
+      businessDayStart.setDate(businessDayStart.getDate() - 1);
+    }
+    const businessDateKey = businessDayStart.toISOString().slice(0, 10);
 
     const counterRow = database.prepare(
       `SELECT last_value FROM invoice_counters
        WHERE outlet_id = ? AND series = 'POS' AND business_date = ?`
-    ).get(outletId, businessDate);
+    ).get(outletId, businessDateKey);
 
     const nextVal = (counterRow?.last_value || 0) + 1;
-    const invoiceNo = `POS-${businessDate}-${String(nextVal).padStart(4, '0')}`;
+    const invoiceNo = `POS-${businessDateKey}-${String(nextVal).padStart(4, '0')}`;
 
     database.prepare(
       `INSERT INTO invoice_counters(outlet_id, series, business_date, last_value, updated_at)
        VALUES (?, 'POS', ?, ?, ?)
        ON CONFLICT(outlet_id, series, business_date) DO UPDATE SET last_value = excluded.last_value, updated_at = excluded.updated_at`
-    ).run(outletId, businessDate, nextVal, now);
+    ).run(outletId, businessDateKey, nextVal, now);
 
-    return { ok: true, invoiceNo, businessDate };
+    return { ok: true, invoiceNo, businessDate: businessDateKey };
   }
 
   if (message.type === 'get-table-seats') {

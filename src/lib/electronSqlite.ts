@@ -52,6 +52,11 @@ interface SqliteCancelResult {
   eventId: string;
 }
 
+interface SqliteStatusUpdateResult {
+  ok: boolean;
+  eventId: string;
+}
+
 interface SqliteTokenResult {
   ok: boolean;
   token: string;
@@ -132,6 +137,7 @@ type SqliteApi = {
     };
   }) => Promise<SqliteUpdateResult>;
   sqliteCancelOrder: (payload: { orderId: string; reason?: string }) => Promise<SqliteCancelResult>;
+  sqliteUpdateOrderStatus: (payload: { orderId: string; status: string; reason?: string }) => Promise<SqliteStatusUpdateResult>;
   sqliteGetNextToken: () => Promise<SqliteTokenResult>;
   sqliteGetNextInvoice: () => Promise<SqliteInvoiceResult>;
   sqliteGetTableSeats: () => Promise<SqliteTableSeat[]>;
@@ -268,6 +274,16 @@ export async function cancelOrderInSqlite(payload: { orderId: string; reason?: s
     return { ok: false, eventId: '' };
   }
   return sqlite.sqliteCancelOrder(payload);
+}
+
+export async function updateOrderStatusInSqlite(payload: { orderId: string; status: string; reason?: string }): Promise<SqliteStatusUpdateResult | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) return null;
+  if (typeof sqlite.sqliteUpdateOrderStatus !== 'function') {
+    console.error('CRITICAL: sqliteUpdateOrderStatus is missing in preload. App update failed.');
+    return { ok: false, eventId: '' };
+  }
+  return sqlite.sqliteUpdateOrderStatus(payload);
 }
 
 export async function getNextTakeawayTokenFromSqlite(): Promise<SqliteTokenResult | null> {
