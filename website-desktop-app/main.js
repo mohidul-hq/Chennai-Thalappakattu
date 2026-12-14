@@ -1391,8 +1391,7 @@ app.whenReady().then(() => {
   // Auto-update configuration and handlers
   const { autoUpdater } = require('electron-updater');
 
-  // Configure auto-updater for GitHub releases
-  autoUpdater.setFeedUrl(null); // Clear any default feed URL
+  // Feed URL comes from app-update.yml (generated from package.json "publish" config)
 
   // Guard: only enable auto-updater in packaged app
   if (app.isPackaged) {
@@ -1403,7 +1402,7 @@ app.whenReady().then(() => {
     let updateCheckTimer = null;
 
     // Helper to broadcast update events to all relevant views
-    function broadcastUpdateEvent(channel: string, ...args: any[]) {
+    function broadcastUpdateEvent(channel, ...args) {
       const targets = [topBarView, posView];
       for (const view of targets) {
         if (view && !view.webContents.isDestroyed()) {
@@ -1447,7 +1446,7 @@ app.whenReady().then(() => {
       try {
         await autoUpdater.checkForUpdates();
         return { status: 'checking' };
-      } catch (error: any) {
+      } catch (error) {
         return { status: 'error', message: error.message };
       }
     });
@@ -1458,7 +1457,7 @@ app.whenReady().then(() => {
       try {
         const info = await autoUpdater.downloadUpdate();
         return { status: 'downloaded', version: info?.version };
-      } catch (error: any) {
+      } catch (error) {
         return { status: 'error', message: error.message };
       }
     });
@@ -1476,7 +1475,7 @@ app.whenReady().then(() => {
         }
         autoUpdater.quitAndInstall();
         return { status: 'installing', message: 'App will restart to install update' };
-      } catch (error: any) {
+      } catch (error) {
         return { status: 'error', message: error.message };
       }
     });

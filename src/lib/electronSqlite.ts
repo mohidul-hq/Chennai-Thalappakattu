@@ -85,7 +85,6 @@ type SqliteApi = {
   sqliteMarkPrint: (jobId: string, state: string, error?: string) => Promise<{ ok: boolean }>;
   sqliteGetRecoverablePrint: (limit?: number) => Promise<any[]>;
   sqliteBackup: () => Promise<{ ok: boolean; path: string }>;
-  prepareSafeUpdate: () => Promise<{ success: boolean; error?: string }>;
   printTcpRaw: (host: string, port: number, dataBase64: string) => Promise<{ success: boolean; message: string }>;
   getElectronVersion: () => Promise<string | null>;
   // Auto-update APIs
@@ -230,7 +229,7 @@ export async function updateOrderInSqlite(payload: {
   if (!sqlite) return null;
   if (typeof sqlite.sqliteUpdateOrder !== 'function') {
     console.error('CRITICAL: sqliteUpdateOrder is missing in preload. App update failed.');
-    return { ok: false };
+    return { ok: false, eventId: '' };
   }
   return sqlite.sqliteUpdateOrder(payload);
 }
