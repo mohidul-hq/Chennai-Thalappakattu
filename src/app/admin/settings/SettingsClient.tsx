@@ -508,17 +508,22 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
       // Same-origin download API that resolves the latest GitHub Release asset
       // to a signed CDN URL (objects.githubusercontent.com) and 302-redirects —
       // the browser downloads the file directly with no GitHub page visit.
-      const installerUrl = '/api/download-app';
+      // Pass the maintenance password as a token query param for authentication.
+      if (isAppUnlocked && downloadPassword.trim()) {
+        const installerUrl = `/api/download-app?token=${encodeURIComponent(downloadPassword)}`;
 
-      const a = document.createElement('a');
-      a.href = installerUrl;
-      a.download = 'FlowPOS_Setup_1.1.0.exe';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
+        const a = document.createElement('a');
+        a.href = installerUrl;
+        a.download = 'FlowPOS_Setup_1.1.0.exe';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
 
-      setDownloadSuccess('Download started! This version (v1.1.0) includes full Offline SQLite support.');
-      setTimeout(() => setDownloadSuccess(''), 8000);
+        setDownloadSuccess('Download started! This version (v1.1.0) includes full Offline SQLite support.');
+        setTimeout(() => setDownloadSuccess(''), 8000);
+      } else {
+        throw new Error('Please unlock downloads first with the maintenance password');
+      }
     } catch (err: any) {
       setDownloadSuccess('');
       setDownloadError(err.message || 'Download error');
