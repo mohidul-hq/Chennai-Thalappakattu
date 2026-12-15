@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Version to release (e.g., 1.2.0)'
+        description: 'Version to release (e.g., 1.2.1)'
         required: true
-        default: '1.2.0'
+        default: '1.2.1'
 
 permissions:
   contents: write
@@ -21,12 +21,12 @@ jobs:
     runs-on: windows-latest
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
-          node-version: '20'
+          node-version: '22'
           cache: 'npm'
           cache-dependency-path: website-desktop-app/package-lock.json
 
@@ -40,12 +40,25 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Determine release tag
+        id: reltag
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            APP_VERSION=$(node -p "require('./website-desktop-app/package.json').version")
+            echo "tag=v${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Upload release asset
         uses: softprops/action-gh-release@v2
         if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/main')
         with:
+          tag_name: ${{ steps.reltag.outputs.tag }}
           files: |
-            website-desktop-app/dist/FlowPOS Setup *.exe
+            website-desktop-app/dist/FlowPOS*Setup*.exe
+            website-desktop-app/dist/FlowPOS*Setup*.exe.blockmap
             website-desktop-app/dist/latest.yml
           generate_release_notes: true
           prerelease: ${{ contains(github.ref, '.beta.') || contains(github.event.inputs.version, '.beta.') }}
