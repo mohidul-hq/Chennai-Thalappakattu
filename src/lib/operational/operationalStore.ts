@@ -213,7 +213,7 @@ class OperationalStore {
 
 export const operationalStore = new OperationalStore();
 
-export function useOperationalOrdersBinder(
+export function bindOperationalOrders(
   setOrders: (orders: OperationalOrder[]) => void,
 ): () => void {
   return operationalStore.subscribe((snapshot) => {

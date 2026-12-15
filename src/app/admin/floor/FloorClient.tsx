@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import TableSeatingModal from '@/components/admin/TableSeatingModal';
 import {
   operationalStore,
-  useOperationalOrdersBinder,
+  bindOperationalOrders,
 } from '@/lib/operational/operationalStore';
 
 export default function FloorClient({
@@ -22,7 +22,7 @@ export default function FloorClient({
   const [liveOrders, setLiveOrders] = useState<any[]>(initialOrders || []);
 
   useEffect(() => {
-    const unsubscribe = useOperationalOrdersBinder(setLiveOrders);
+    const unsubscribe = bindOperationalOrders(setLiveOrders);
     return unsubscribe;
   }, []);
 

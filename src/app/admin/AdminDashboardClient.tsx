@@ -25,7 +25,7 @@ import {
   mergeTableOrders,
 } from '@/app/actions';
 import { PrinterService } from '@/lib/printer/PrinterService';
-import { operationalStore, tombstoneOrderIds, useOperationalOrdersBinder } from '@/lib/operational/operationalStore';
+import { operationalStore, tombstoneOrderIds, bindOperationalOrders } from '@/lib/operational/operationalStore';
 
 const normalizeTableNumber = (val: string | number | null | undefined): string => {
   if (val === null || val === undefined) return '';
@@ -215,7 +215,7 @@ export default function AdminDashboardClient({
   // Only the lightweight sales summary keeps a dedicated interval.
   // ============================================================
   useEffect(() => {
-    const unsubscribe = useOperationalOrdersBinder(setOrders);
+    const unsubscribe = bindOperationalOrders(setOrders);
     return unsubscribe;
   }, []);
 

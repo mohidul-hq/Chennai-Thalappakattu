@@ -32,7 +32,7 @@ import {
 } from '@/lib/offline/offlineSync';
 import CancelOrderModal from '@/components/admin/CancelOrderModal';
 import { getBusinessDateKey } from '@/lib/reports';
-import { operationalStore, useOperationalOrdersBinder } from '@/lib/operational/operationalStore';
+import { operationalStore, bindOperationalOrders } from '@/lib/operational/operationalStore';
 import { KOTBatch, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
 import { isElectronDesktop, updateOrderStatusInSqlite } from '@/lib/electronSqlite';
 
@@ -66,7 +66,7 @@ export default function OrdersClient({
   // Shared operational store subscription: delta-fetched, tombstone-aware,
   // deduped polling shared with POS / Dashboard / Floor Plan.
   useEffect(() => {
-    const unsubscribe = useOperationalOrdersBinder(setOrders);
+    const unsubscribe = bindOperationalOrders(setOrders);
     return unsubscribe;
   }, []);
   const [dailySummary, setDailySummary] = useState<any>(initialDailySummary || null);

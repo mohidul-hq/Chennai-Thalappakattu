@@ -58,7 +58,7 @@ import {
   withDbTimeout,
 } from '@/lib/offline/offlineSync';
 import { OfflineOrder } from '@/lib/offline/types';
-import { tombstoneOrderIds, useOperationalOrdersBinder } from '@/lib/operational/operationalStore';
+import { tombstoneOrderIds, bindOperationalOrders } from '@/lib/operational/operationalStore';
 import { calculateOpeningOffer, isPromoEligibleDish } from '@/lib/promotion';
 import { getBusinessDateKey } from '@/lib/reports';
 import PrintPreviewModal from '@/components/pos/PrintPreviewModal';
@@ -1139,7 +1139,7 @@ export default function POSClient({
     // - tombstones settled orders so stale polls cannot restore them
     // - reconciles SQLite (desktop) and cloud (browser) state
     // ============================================================
-    const unsubscribeStore = useOperationalOrdersBinder(setLiveOrders);
+    const unsubscribeStore = bindOperationalOrders(setLiveOrders);
 
     let bc: BroadcastChannel | null = null;
     try {
