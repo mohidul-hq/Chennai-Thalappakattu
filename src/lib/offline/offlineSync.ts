@@ -357,30 +357,93 @@ class OfflineSyncEngine {
 
     try {
       // 1. Reconcile Electron SQLite's durable local outbox. This outbox is independent
-      // of IndexedDB and is created in the same transaction as the order itself.
+      //of IndexedDB and is created in the same transaction as the order itself.
       const sqlitePending = await getElectronSqlitePendingSync(20);
       if (sqlitePending.length > 0) {
         for (const event of sqlitePending) {
-          const payload = event.payload as { id?: string; idempotencyKey?: string };
-          if (!payload || event.entity_type !== 'order') continue;
+          const rawPayload = event.payload as {
+            orderId?: string;
+            idempotencyKey?: string;
+            paymentMode?: string;
+            splitPayment?: any;
+            updatedData?: {
+              items?: any[];
+              subtotal?: number;
+              discountAmount?: number;
+              taxAmount?: number;
+              packingCharge?: number;
+              roundOff?: number;
+              totalAmount?: number;
+            };
+            operation?: string;
+            entity_type?: string;
+            settledAt?: number;
+            invoiceNo?: string;
+            [key: string]: unknown;
+          };
+          if (!rawPayload || event.entity_type !== 'order') continue;
+
+          const operation = rawPayload.operation || 'upsert';
+
+          // Transform different operation types into a unified format for syncOfflineOrders
+          // - 'upsert': Keep as-is (items at top level)
+          // - 'settle'/'update'/'cancel': Transform payload to include items from updatedData
+          //   and set appropriate status, then process via syncOfflineOrders
+          let normalizedPayload: any;
+          if (operation === 'upsert') {
+            normalizedPayload = rawPayload;
+          } else if (
+            operation === 'settle'
+            || operation === 'update'
+            || operation === 'cancel'
+          ) {
+            // Build normalized payload that syncOfflineOrders can process
+            // - For settle: set status to 'Completed', move items from updatedData.items to top-level
+            // - For update: keep status, move items from updatedData.items to top-level
+            // - For cancel: set status to 'Cancelled', move items from updatedData.items to top-level
+            const items = Array.isArray(rawPayload.updatedData?.items)
+              ? rawPayload.updatedData.items.slice(0, 100)
+              : [];
+
+            const status = operation === 'cancel' ? 'Cancelled'
+              : operation === 'update' ? (rawPayload.updatedData?.status || 'Preparing') : 'Completed';
+
+            normalizedPayload = {
+              ...rawPayload,
+              items,
+              status,
+              // Remove operation-specific fields that syncOfflineOrders doesn't need
+              operation: undefined,
+              ...(operation !== 'update' && { paymentMode: rawPayload.paymentMode }),
+              ...(operation !== 'update' && { splitPayment: rawPayload.splitPayment }),
+            };
+          } else {
+            // Unknown operation type, skip
+            continue;
+          }
+
           try {
-            const syncResponse = await withDbTimeout(syncOfflineOrders([payload]), 20000);
+            const syncResponse = await withDbTimeout(syncOfflineOrders([normalizedPayload]), 20000);
             if (syncResponse?.success && syncResponse?.dbPersisted === true) {
               const handled = [
                 ...(syncResponse.syncedIds || []),
                 ...(syncResponse.alreadyExistsIds || []),
               ];
               if (
-                handled.includes(String(payload.id || ''))
-                || handled.includes(String(payload.idempotencyKey || ''))
+                handled.includes(String(rawPayload.id || ''))
+                || handled.includes(String(rawPayload.idempotencyKey || ''))
                 || (syncResponse.syncedIds || []).length > 0
                 || (syncResponse.alreadyExistsIds || []).length > 0
               ) {
                 await acknowledgeElectronSqliteSync(
                   String(event.event_id),
-                  String(payload.idempotencyKey || payload.id || ''),
+                  String(rawPayload.idempotencyKey || rawPayload.id || ''),
                 );
-                syncedOrdersCount++;
+                if (operation === 'upsert') {
+                  syncedOrdersCount++;
+                } else {
+                  syncedStatusCount++;
+                }
               } else {
                 errors.push(
                   `SQLite outbox event ${String(event.event_id)} was not acknowledged`,
