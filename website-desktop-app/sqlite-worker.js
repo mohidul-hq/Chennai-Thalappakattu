@@ -384,6 +384,14 @@ function handleMessage(message) {
     }
     const now = Date.now();
     const outletId = 'desktop-pos';
+    // Ensure the outlet row exists before any FK-dependent operations
+    // This fixes FOREIGN KEY constraint failure for existing databases
+    // that were created before the outlet insertion was added
+    database.prepare(
+      `INSERT INTO outlets(outlet_id,name,created_at,updated_at)
+       VALUES(?,?,?,?)
+       ON CONFLICT(outlet_id) DO NOTHING`,
+    ).run(outletId, 'Desktop POS', now, now);
     const orderId = String(order.id).slice(0, 100);
     const idempotencyKey = String(order.idempotencyKey).slice(0, 200);
     const invoiceNo = String(order.invoiceNo || '').slice(0, 100);
