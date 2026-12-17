@@ -2952,9 +2952,13 @@ export default function POSClient({
         }
       } else {
         // Dine-In running order or pending print: order remains active on table
-        if (placedOrder?.id) {
-          setSettlingOrderId(placedOrder.id);
+        // For NEW orders: settlingOrderId stays null so saveOfflineOrderAtomically is called
+        // For existing orders being updated: settlingOrderId was already set when order was loaded
+        // Only update UI state for existing orders - new orders go through saveOfflineOrderAtomically
+        if (settlingOrderId) {
           setIsNewClientMode(false);
+        } else {
+          setIsNewClientMode(true);
         }
       }
 
