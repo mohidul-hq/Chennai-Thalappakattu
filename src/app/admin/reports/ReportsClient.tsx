@@ -306,10 +306,7 @@ export default function ReportsClient({
     if (Boolean(o.isSettled)) return true;
     if (s === 'completed') return true;
     const mode = String(o.paymentMode || '').toLowerCase().trim();
-    if (mode && mode !== 'pending' && mode !== 'unpaid' && mode !== 'due') {
-      return true;
-    }
-    return false;
+    return Boolean(o.isSettled) || s === 'completed';
   };
 
   // Completed & settled orders (strictly excluding cancelled and unpaid/running tables)

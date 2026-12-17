@@ -3745,8 +3745,8 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
       }
 
       const orderCreatedAt = Number(rawOrder.createdAt) || Date.now();
-      const isCompleted = (rawOrder.status || 'Completed') === 'Completed';
-      const isSettled = Boolean(rawOrder.isSettled || isCompleted || (rawOrder.paymentMode && String(rawOrder.paymentMode).toLowerCase() !== 'pending'));
+      const isCompleted = String(rawOrder.status || '').trim().toLowerCase() === 'completed';
+      const isSettled = Boolean(rawOrder.isSettled || isCompleted);
 
       const newOrder = {
         ...rawOrder,
@@ -3775,7 +3775,7 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
           : totalAmount,
         tableNumber: cleanTable,
         customerName: cleanCustomerName,
-        status: rawOrder.status || 'Completed',
+        status: rawOrder.status || 'New',
         isSettled,
         settledAt: isSettled ? (Number(rawOrder.settledAt) || orderCreatedAt) : undefined,
         businessDateKey: rawOrder.businessDateKey || getBusinessDateKey(orderCreatedAt),

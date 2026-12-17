@@ -295,7 +295,7 @@ export default function AdminDashboardClient({
       const s = String(o?.status || '').toLowerCase().trim();
       const isSettled =
         o?.isSettled === true ||
-        (s === 'completed' && (!o?.paymentMode || String(o?.paymentMode).toLowerCase() !== 'pending')) ||
+        s === 'completed' ||
         s === 'paid' ||
         String(o?.paymentStatus || '').toLowerCase() === 'paid';
       if (!isCancelledOrder(o) && !isSettled) {

@@ -152,7 +152,7 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
     }
 
     const mode = String(o.paymentMode || '').toLowerCase().trim();
-    const isSettled = Boolean(o.isSettled) || s === 'completed' || (mode !== '' && mode !== 'pending' && mode !== 'unpaid' && mode !== 'due');
+    const isSettled = Boolean(o.isSettled) || s === 'completed';
 
     // Financial integrity: Unsettled running orders MUST NOT inflate completed sales or collected revenue!
     if (!isSettled) {
