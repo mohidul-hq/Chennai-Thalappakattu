@@ -363,9 +363,13 @@ class OfflineSyncEngine {
         for (const event of sqlitePending) {
           const rawPayload = event.payload as {
             orderId?: string;
+            id?: string;
             idempotencyKey?: string;
             paymentMode?: string;
             splitPayment?: any;
+            status?: string;
+            reason?: string;
+            updatedAt?: number;
             updatedData?: {
               items?: any[];
               subtotal?: number;
@@ -374,6 +378,7 @@ class OfflineSyncEngine {
               packingCharge?: number;
               roundOff?: number;
               totalAmount?: number;
+              status?: string;
             };
             operation?: string;
             entity_type?: string;
@@ -383,12 +388,64 @@ class OfflineSyncEngine {
           };
           if (!rawPayload || event.entity_type !== 'order') continue;
 
-          const operation = rawPayload.operation || 'upsert';
+          // Read operation from event level (the operation column in sync_outbox table),
+        // not from the payload JSON. Fall back to rawPayload.operation for backward compat.
+          const operation = (event as any).operation || rawPayload.operation || 'upsert';
 
-          // Transform different operation types into a unified format for syncOfflineOrders
+          // Route operations differently based on type:
+          // - 'status_update': Has no items, route to syncOfflineStatusUpdates
+          // - 'upsert'/'settle'/'update'/'cancel': Route to syncOfflineOrders
+          if (operation === 'status_update') {
+            // status_update payloads contain {orderId, status, reason, updatedAt} - no items
+            // The syncOfflineStatusUpdates function expects: id, orderId, status, timestamp, reason
+            const statusUpdatePayload = {
+              id: String(event.event_id),
+              orderId: rawPayload.orderId || rawPayload.id,
+              status: rawPayload.status,
+              reason: rawPayload.reason,
+              timestamp: rawPayload.updatedAt,
+            };
+
+            try {
+              const syncResponse = await withDbTimeout(syncOfflineStatusUpdates([statusUpdatePayload]), 20000);
+              if (syncResponse?.success && syncResponse?.dbPersisted === true) {
+                // syncedIds contains the event_ids that were processed successfully
+                const wasHandled = (syncResponse.syncedIds || []).includes(String(event.event_id));
+
+                if (wasHandled) {
+                  await acknowledgeElectronSqliteSync(
+                    String(event.event_id),
+                    String(statusUpdatePayload.orderId || ''),
+                  );
+                  syncedStatusCount++;
+                } else {
+                  errors.push(
+                    `SQLite outbox status_update event ${String(event.event_id)} was not acknowledged`,
+                  );
+                  await retryElectronSqliteSync(
+                    String(event.event_id),
+                    syncResponse.errors?.join(', ') || 'Server did not acknowledge SQLite outbox event',
+                  );
+                }
+              } else {
+                throw new Error((syncResponse as any)?.error || 'SQLite status_update sync lacked database confirmation');
+              }
+            } catch (error) {
+              errors.push(
+                `SQLite outbox event ${String(event.event_id)} failed`,
+              );
+              await retryElectronSqliteSync(
+                String(event.event_id),
+                error instanceof Error ? error.message : 'SQLite outbox sync failed',
+              );
+            }
+            continue;  // Skip to next event - status_update handled above
+          }
+
+          // Transform upsert/settle/update/cancel operations for syncOfflineOrders
           // - 'upsert': Keep as-is (items at top level)
           // - 'settle'/'update'/'cancel': Transform payload to include items from updatedData
-          //   and set appropriate status, then process via syncOfflineOrders
+          //   and set appropriate status
           let normalizedPayload: any;
           if (operation === 'upsert') {
             normalizedPayload = rawPayload;
