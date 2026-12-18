@@ -3829,10 +3829,11 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
 export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
   await assertAdminSession();
   if (!Array.isArray(statusUpdates) || statusUpdates.length === 0) {
-    return { success: true, dbPersisted: true, syncedIds: [] };
+    return { success: true, dbPersisted: true, syncedIds: [], errors: [] };
   }
 
   const syncedIds: string[] = [];
+  const errors: string[] = [];
   const modifiedOrderIds = new Set<string>();
 
   await ordersLock.runExclusive(async () => {
@@ -3885,7 +3886,7 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
   revalidatePath('/admin/orders');
   revalidatePath('/admin/pos');
   revalidatePath('/order-status');
-  return { success: true, dbPersisted: true, syncedIds };
+  return { success: true, dbPersisted: true, syncedIds, errors };
 }
 
 /**
