@@ -43,7 +43,8 @@
       "shell-preload.js",
       "topbar.html",
       "loading.html",
-      "icon.png"
+      "icon.png",
+      "app-update.yml"
     ],
     "win": {
       "target": [
