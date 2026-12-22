@@ -1489,10 +1489,14 @@ export default function POSClient({
         setHighlightedIndex(prev => (prev - 1 + filteredItems.length) % filteredItems.length);
       }
     } else if (e.key === 'ArrowRight' || e.key === 'Tab') {
-      if (filteredItems.length > 1) {
+      if (e.key === 'Tab') {
+        // Navigate to WaiterCombobox on Tab key
+        e.preventDefault();
+        waiterComboboxRef.current?.focus();
+      } else if (filteredItems.length > 1) {
         const inputEl = searchInputRef.current;
         const isAtEnd = !inputEl || inputEl.selectionStart === inputEl.value.length;
-        if (e.key === 'Tab' || isAtEnd) {
+        if (isAtEnd) {
           e.preventDefault();
           setHighlightedIndex(prev => (prev + 1) % filteredItems.length);
         }
@@ -3518,7 +3522,7 @@ export default function POSClient({
 
           <button
             type="button"
-            onClick={() => setIsTableSeatingModalOpen(true)}
+            onClick={() => router.push('/admin/floor')}
             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-bold transition-all cursor-pointer shadow-2xs ${totalOccupiedTablesCount > 0
               ? 'bg-red-500/10 border-red-500/30 text-red-600 dark:text-red-400 hover:bg-red-500/20'
               : 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/20'
