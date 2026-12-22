@@ -3396,7 +3396,7 @@ export default function POSClient({
                       id={`table-btn-${t}`}
                       type="button"
                       onClick={() => handleSelectTable(t)}
-                      className={`relative min-w-[46px] h-9 px-3 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center justify-center border cursor-pointer select-none font-mono ${isOccupied
+                      className={`relative min-w-11.5 h-9 px-3 rounded-xl text-xs font-bold transition-all shrink-0 flex items-center justify-center border cursor-pointer select-none font-mono ${isOccupied
                         ? isSelected
                           ? 'bg-red-600 text-white border-red-700 ring-2 ring-red-500 ring-offset-2 dark:ring-offset-slate-900 shadow-md scale-105'
                           : 'bg-red-600 hover:bg-red-700 text-white border-red-700 shadow-xs'
@@ -3408,7 +3408,7 @@ export default function POSClient({
                     >
                       <span>T{t}</span>
                       {isOccupied && (
-                        <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 rounded-full bg-white text-red-700 font-bold text-[10px] flex items-center justify-center shadow-md border border-red-200">
+                        <span className="absolute -top-1.5 -right-1.5 min-w-4.5 h-4.5 px-1 rounded-full bg-white text-red-700 font-bold text-[10px] flex items-center justify-center shadow-md border border-red-200">
                           {ordersOnT.length}
                         </span>
                       )}
@@ -3451,20 +3451,6 @@ export default function POSClient({
                 placeholder="T#"
                 className="w-16 bg-background border border-border rounded-lg px-2 py-1 text-xs font-bold text-center text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground shrink-0 font-mono"
                 title="Custom Table Number (e.g. T1, T2 - Alt+T)"
-              />
-
-              {/* Dine-In Waiter Selector */}
-              <WaiterCombobox
-                ref={waiterComboboxRef}
-                value={waiterName}
-                onChange={handleWaiterChange}
-                waiters={configuredWaiters}
-                placeholder="Waiter (Alt+W)"
-                onCommit={() => {
-                  searchInputRef.current?.focus();
-                  searchInputRef.current?.select();
-                }}
-                showShortcutBadge={true}
               />
             </div>
           ) : (
@@ -3512,19 +3498,6 @@ export default function POSClient({
                 placeholder="Customer Name / Notes (Optional)"
                 className="w-48 sm:w-60 bg-background border border-border rounded-xl px-3 py-1.5 text-xs text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground font-medium"
               />
-
-              {/* Takeaway Waiter / Staff Selector */}
-              <WaiterCombobox
-                value={waiterName}
-                onChange={handleWaiterChange}
-                waiters={configuredWaiters}
-                placeholder="Staff / Waiter (Alt+W)"
-                onCommit={() => {
-                  searchInputRef.current?.focus();
-                  searchInputRef.current?.select();
-                }}
-                showShortcutBadge={true}
-              />
             </div>
           )}
         </div>
@@ -3538,7 +3511,7 @@ export default function POSClient({
             title="Configure Thermal Printer for this device"
           >
             <span className="text-muted-foreground text-[10px] font-semibold uppercase">Printer:</span>
-            <span className="max-w-[85px] truncate text-[11px] font-medium">
+            <span className="max-w-21.25 truncate text-[11px] font-medium">
               {currentDevicePrinter || 'Default'}
             </span>
           </button>
@@ -3644,7 +3617,7 @@ export default function POSClient({
                         key={seatName}
                         className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-all shrink-0 bg-red-600 text-white shadow-2xs ${
                           isCurrentActive
-                            ? 'border-2 border-amber-400 outline outline-1 outline-black font-black scale-105 shadow-md'
+                            ? 'border-2 border-amber-400 outline-1 outline-black font-black scale-105 shadow-md'
                             : 'border border-red-700 hover:bg-red-700'
                         }`}
                       >
@@ -3719,7 +3692,7 @@ export default function POSClient({
                       key={seatName}
                       className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs transition-all shrink-0 bg-emerald-600 text-white shadow-2xs ${
                         isCurrentActive
-                          ? 'border-2 border-amber-400 outline outline-1 outline-black font-black scale-105 shadow-md'
+                          ? 'border-2 border-amber-400 outline-1 outline-black font-black scale-105 shadow-md'
                           : 'border border-emerald-700 hover:bg-emerald-700'
                       }`}
                     >
@@ -3849,47 +3822,66 @@ export default function POSClient({
       {/* Main Container: Left Catalog (60%), Right Order & Settlement (40%) */}
       <div className="flex flex-col lg:flex-row gap-3 flex-1 min-h-0 overflow-hidden">
         {/* LEFT COLUMN: Catalog (60% width on desktop) */}
-        <div className={`flex-[3] min-w-0 flex-col h-full min-h-0 bg-card border border-border rounded-xl overflow-hidden shadow-2xs ${mobileTab === 'catalog' ? 'flex' : 'hidden'} lg:flex`}>
-          {/* Search & Category Filter */}
-          <div className="p-3 border-b border-border space-y-2.5 bg-muted/20 shrink-0">
-            {/* Search Input matching Screen 3 */}
-            <div className="relative">
-              <input
-                ref={searchInputRef}
-                type="text"
-                placeholder="Search by name, code (101), or initials (cb, c65)... [↵ to Add / KOT / Bill]"
-                value={searchQuery}
-                onChange={e => updateSearchQuery(e.target.value)}
-                onKeyDown={handleSearchKeyDown}
-                className="w-full bg-background border border-border rounded-lg pl-3.5 pr-20 h-10 text-sm text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground shadow-2xs font-medium"
-              />
-              <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
-                {searchQuery ? (
-                  <>
-                    <span className="hidden sm:inline-flex items-center text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
-                      ↵ Add
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        updateSearchQuery('', true);
-                        setHighlightedIndex(0);
-                        searchInputRef.current?.focus();
-                      }}
-                      className="w-5 h-5 flex items-center justify-center rounded-full hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer text-xs font-bold"
-                      title="Clear search"
-                    >
-                      ✕
-                    </button>
-                  </>
-                ) : (
-                  <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-medium text-muted-foreground bg-muted rounded border border-border">
-                    /
-                  </kbd>
-                )}
+        <div className={`flex-3 min-w-0 flex-col h-full min-h-0 bg-card border border-border rounded-xl overflow-hidden shadow-2xs ${mobileTab === 'catalog' ? 'flex' : 'hidden'} lg:flex`}>
+            {/* Search & Category Filter */}
+            <div className="flex items-center gap-3 p-3 border-b border-border bg-muted/20 shrink-0">
+              {/* Search Input (70%) */}
+              <div className="relative flex-7 min-w-0">
+                <input
+                  ref={searchInputRef}
+                  type="text"
+                  placeholder="Search by name, code (101), or initials (cb, c65)... [↵ to Add / KOT / Bill]"
+                  value={searchQuery}
+                  onChange={e => updateSearchQuery(e.target.value)}
+                  onKeyDown={handleSearchKeyDown}
+                  className="w-full bg-background border border-border rounded-lg pl-3.5 pr-20 h-10 text-sm text-foreground focus:outline-hidden focus:ring-1 focus:ring-primary placeholder:text-muted-foreground shadow-2xs font-medium"
+                />
+                <div className="absolute right-2.5 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
+                  {searchQuery ? (
+                    <>
+                      <span className="hidden sm:inline-flex items-center text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-primary/10 text-primary border border-primary/20">
+                        ↵ Add
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          updateSearchQuery('', true);
+                          setHighlightedIndex(0);
+                          searchInputRef.current?.focus();
+                        }}
+                        className="w-5 h-5 flex items-center justify-center rounded-full hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer text-xs font-bold"
+                        title="Clear search"
+                      >
+                        ✕
+                      </button>
+                    </>
+                  ) : (
+                    <kbd className="hidden sm:inline-flex items-center px-1.5 py-0.5 text-[10px] font-mono font-medium text-muted-foreground bg-muted rounded border border-border">
+                      /
+                    </kbd>
+                  )}
+                </div>
+              </div>
+
+              {/* Waiter Selection (30%) */}
+              <div className="flex-3 min-w-0">
+                <WaiterCombobox
+                  ref={waiterComboboxRef}
+                  value={waiterName}
+                  onChange={handleWaiterChange}
+                  waiters={configuredWaiters}
+                  placeholder="Waiter (Alt+W)"
+                  onCommit={() => {
+                    searchInputRef.current?.focus();
+                    searchInputRef.current?.select();
+                  }}
+                  showShortcutBadge={true}
+                  className="w-full"
+                />
               </div>
             </div>
 
+            <div className="px-3 pb-3 space-y-2.5">
             {/* Multi-Options Quick Helper Banner */}
             {searchQuery.trim().length > 0 && filteredItems.length > 1 && (
               <div className="flex items-center justify-between px-3 py-1.5 bg-primary/10 border border-primary/25 rounded-lg text-xs text-primary font-medium">
@@ -4043,10 +4035,10 @@ export default function POSClient({
                       key={item.id}
                       id={`pos-catalog-item-${idx}`}
                       onClick={() => addToCart(item)}
-                      className={`group border rounded-lg p-2 sm:p-2.5 bg-card flex flex-col justify-between cursor-pointer select-none transition-all shadow-2xs hover:border-primary hover:shadow-xs min-h-[82px] ${isHighlighted
+                      className={`group border rounded-lg p-2 sm:p-2.5 bg-card flex flex-col justify-between cursor-pointer select-none transition-all shadow-2xs hover:border-primary hover:shadow-xs min-h-20.5 ${isHighlighted
                         ? 'border-primary ring-2 ring-primary/20 bg-primary/5'
                         : cartItem
-                          ? 'border-primary/60 ring-1 ring-primary/20 bg-primary/[0.03]'
+                          ? 'border-primary/60 ring-1 ring-primary/20 bg-primary/3'
                           : 'border-border'
                         }`}
                     >
@@ -4094,7 +4086,7 @@ export default function POSClient({
                         </div>
 
                         {/* Dish Name - Clean Typography with Matched Letter Highlights */}
-                        <h4 className="text-xs font-semibold text-foreground mt-1 line-clamp-2 leading-tight group-hover:text-primary transition-colors min-h-[2rem] flex items-center">
+                        <h4 className="text-xs font-semibold text-foreground mt-1 line-clamp-2 leading-tight group-hover:text-primary transition-colors min-h-8 flex items-center">
                           {renderHighlightedText(item.name, parsedSearch.queryText || searchQuery)}
                         </h4>
 
@@ -4177,7 +4169,7 @@ export default function POSClient({
         </div>
 
         {/* RIGHT COLUMN: Order Card (Comfortable width with maximized vertical space) */}
-        <div className={`w-full lg:w-[400px] xl:w-[430px] 2xl:w-[460px] shrink-0 flex-col h-full min-h-0 bg-card border border-border rounded-xl overflow-hidden shadow-2xs ${mobileTab === 'cart' ? 'flex' : 'hidden'} lg:flex`}>
+        <div className={`w-full lg:w-100 xl:w-107.5 2xl:w-115 shrink-0 flex-col h-full min-h-0 bg-card border border-border rounded-xl overflow-hidden shadow-2xs ${mobileTab === 'cart' ? 'flex' : 'hidden'} lg:flex`}>
           {/* Card Header: Streamlined, High-Contrast & Clear Seat Identification */}
           <div className="px-3 py-2 border-b border-border bg-card shrink-0 space-y-1.5">
             {/* Top Row: Prominent Table & TT Seat + Actions */}
@@ -5270,7 +5262,7 @@ export default function POSClient({
                 <button
                   type="submit"
                   disabled={isSavingCustomItem || !customItemName.trim() || customItemPrice === ''}
-                  className="flex-[2] py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="flex-2 py-2.5 rounded-xl bg-primary hover:bg-primary/90 text-primary-foreground font-bold text-xs flex items-center justify-center gap-1.5 shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <span>{isSavingCustomItem ? 'Saving & Adding...' : 'Add to Order (↵ Enter)'}</span>
                 </button>
