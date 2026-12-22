@@ -1,6 +1,6 @@
 {
   "name": "flowpos-desktop",
-  "version": "1.0.0",
+  "version": "3.0.0",
   "description": "FlowPOS Desktop Client with Silent Thermal Printing Support",
   "main": "main.js",
   "scripts": {
@@ -8,7 +8,8 @@
     "dist": "electron-builder --win",
     "build:portable": "electron-builder --win portable",
     "build:installer": "electron-builder --win nsis",
-    "build": "electron-builder --win nsis"
+    "build": "electron-builder --win nsis",
+    "beforePublish": "echo 'Preparing release for version 3.0.0'"
   },
   "keywords": [
     "pos",
@@ -23,6 +24,9 @@
     "electron": "^44.7.0",
     "electron-builder": "^26.15.3"
   },
+  "dependencies": {
+    "electron-updater": "^6.1.9"
+  },
   "build": {
     "appId": "com.flowpos.posdesktop",
     "productName": "FlowPOS",
@@ -33,11 +37,14 @@
     },
     "files": [
       "main.js",
+      "sqlite-manager.js",
+      "sqlite-worker.js",
       "preload.js",
       "shell-preload.js",
       "topbar.html",
       "loading.html",
-      "icon.png"
+      "icon.png",
+      "app-update.yml"
     ],
     "win": {
       "target": [
@@ -48,11 +55,6 @@
           ]
         }
       ],
-      "signtoolOptions": {
-        "publisherName": [
-          "FlowPOS"
-        ]
-      },
       "requestedExecutionLevel": "asInvoker"
     },
     "nsis": {
@@ -62,6 +64,15 @@
       "createStartMenuShortcut": true,
       "shortcutName": "FlowPOS",
       "uninstallDisplayName": "FlowPOS"
+    },
+    "publish": {
+      "provider": "github",
+      "owner": "mohidul-hq",
+      "repo": "MenuCodeBase"
     }
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mohidul-hq/MenuCodeBase.git"
   }
 }

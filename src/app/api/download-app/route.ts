@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import fs from 'fs';
 import path from 'path';
 import crypto from 'crypto';
-import { Readable } from 'stream';
+import { Readable, PassThrough } from 'stream';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 // GitHub Release Assets fallback
@@ -51,31 +51,58 @@ function findMultiPartFiles(): string[] | null {
 async function getRemoteSignedUrl(): Promise<string | null> {
   const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
 
-  try {
-    const headers: Record<string, string> = {
-      Accept: 'application/octet-stream',
-      'User-Agent': 'FlowPOS-Download',
-    };
-    if (token) {
-      headers['Authorization'] = `token ${token}`;
-    }
-
-    const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/assets/${ASSET_ID}`, {
-      method: 'GET',
-      headers,
-      redirect: 'manual',
-      cache: 'no-store',
-    });
-
-    if (res.status === 302 || res.status === 307) {
-      const location = res.headers.get('location');
-      if (location) return location;
-    }
-  } catch (err) {
-    console.warn('[download-app] Failed to resolve remote GitHub asset redirect:', err);
+  const headers: Record<string, string> = {
+    Accept: 'application/octet-stream',
+    'User-Agent': 'FlowPOS-Download',
+  };
+  if (token) {
+    headers['Authorization'] = `token ${token}`;
   }
 
-  return null;
+  const resolveAsset = async (assetId: number | string): Promise<string | null> => {
+    try {
+      const res = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/assets/${assetId}`, {
+        method: 'GET',
+        headers,
+        redirect: 'manual',
+        cache: 'no-store',
+      });
+      if (res.status === 302 || res.status === 307) {
+        const location = res.headers.get('location');
+        if (location) return location;
+      }
+    } catch (err) {
+      console.warn('[download-app] Failed to resolve remote GitHub asset redirect:', err);
+    }
+    return null;
+  };
+
+  // 1. Preferred: resolve the installer from the latest published GitHub Release
+  //    (matches "FlowPOS Setup x.y.z.exe" / "FlowPOS-Setup-x.y.z.exe")
+  try {
+    const rel = await fetch(`https://api.github.com/repos/${GITHUB_REPO}/releases/latest`, {
+      headers: { ...headers, Accept: 'application/vnd.github+json' },
+      cache: 'no-store',
+    });
+    if (rel.ok) {
+      const data = await rel.json();
+      const assets: Array<{ id: number; name: string }> = Array.isArray(data?.assets) ? data.assets : [];
+      // Flexible match: "FlowPOS Setup 1.1.0.exe", "FlowPOS-Setup.exe", or just "FlowPOS.exe"
+      const installer = assets.find((a) =>
+        /^flowpos[- ]setup[- ].*\.exe$/i.test(a.name) ||
+        /^flowpos.*\.exe$/i.test(a.name)
+      );
+      if (installer) {
+        const signed = await resolveAsset(installer.id);
+        if (signed) return signed;
+      }
+    }
+  } catch (err) {
+    console.warn('[download-app] Failed to resolve latest release:', err);
+  }
+
+  // 2. Fallback: pinned v1.0.0 asset
+  return resolveAsset(ASSET_ID);
 }
 
 async function handleDownload(request: NextRequest, isHead = false) {
@@ -108,19 +135,8 @@ async function handleDownload(request: NextRequest, isHead = false) {
 
   const downloadFileName = 'FlowPOS.exe';
 
-  // 1. Check for single local heavy binary in source root or downloads (for local/VPS run)
-  const localFilePath = findLocalExecutable();
-  if (localFilePath && fs.existsSync(/*turbopackIgnore: true*/ localFilePath)) {
-    return serveLocalFile(localFilePath, downloadFileName, isHead);
-  }
-
-  // 2. Check for multi-part bundle files in public/downloads/
-  const multiParts = findMultiPartFiles();
-  if (multiParts) {
-    return serveMultiPartFiles(multiParts, downloadFileName, isHead);
-  }
-
-  // 3. Running on Vercel / Cloud: Fetch pre-signed high-speed CDN URL from GitHub Releases
+  // 1. Preferred for Cloud/Vercel: Fetch pre-signed high-speed CDN URL from GitHub Releases
+  // This avoids Vercel Lambda timeout (10s/60s) for large (100MB+) binary streaming
   const remoteSignedUrl = await getRemoteSignedUrl();
   if (remoteSignedUrl) {
     if (isHead) {
@@ -139,6 +155,18 @@ async function handleDownload(request: NextRequest, isHead = false) {
         'Cache-Control': 'no-store, no-cache, must-revalidate',
       },
     });
+  }
+
+  // 2. Check for single local heavy binary in source root or downloads (for local/VPS run)
+  const localFilePath = findLocalExecutable();
+  if (localFilePath && fs.existsSync(/*turbopackIgnore: true*/ localFilePath)) {
+    return serveLocalFile(localFilePath, downloadFileName, isHead);
+  }
+
+  // 3. Check for multi-part bundle files in public/downloads/ (Legacy fallback)
+  const multiParts = findMultiPartFiles();
+  if (multiParts) {
+    return serveMultiPartFiles(multiParts, downloadFileName, isHead);
   }
 
   // 4. Fallback to bundled native launcher
@@ -172,37 +200,30 @@ function serveMultiPartFiles(partPaths: string[], downloadFileName: string, isHe
       return new NextResponse(null, { status: 200, headers });
     }
 
-    let currentPartIndex = 0;
-    let currentStream: fs.ReadStream | null = null;
+    // Robust multi-part streaming using PassThrough and Readable.toWeb
+    const pass = new PassThrough();
+    let currentPart = 0;
 
-    const stream = new ReadableStream({
-      async pull(controller) {
-        if (!currentStream) {
-          if (currentPartIndex >= partPaths.length) {
-            controller.close();
-            return;
-          }
-          currentStream = fs.createReadStream(partPaths[currentPartIndex]);
-          currentPartIndex++;
-        }
+    const streamNext = () => {
+      if (currentPart >= partPaths.length) {
+        pass.end();
+        return;
+      }
+      const partStream = fs.createReadStream(partPaths[currentPart++]);
+      partStream.pipe(pass, { end: false });
+      partStream.on('end', streamNext);
+      partStream.on('error', (err) => {
+        console.error(`[download-app] Error streaming part ${currentPart}:`, err);
+        pass.emit('error', err);
+      });
+    };
 
-        return new Promise<void>((resolve, reject) => {
-          currentStream!.once('data', (chunk) => {
-            controller.enqueue(new Uint8Array(chunk as Buffer));
-            resolve();
-          });
-          currentStream!.once('end', () => {
-            currentStream = null;
-            resolve();
-          });
-          currentStream!.once('error', (err) => {
-            reject(err);
-          });
-        });
-      },
+    streamNext();
+
+    return new NextResponse(Readable.toWeb(pass) as any, {
+      status: 200,
+      headers,
     });
-
-    return new NextResponse(stream, { status: 200, headers });
   } catch (error: any) {
     console.error('[download-app] Error serving multi-part files:', error);
     return new NextResponse('Internal server error while streaming FlowPOS desktop app', {

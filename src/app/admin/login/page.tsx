@@ -106,14 +106,14 @@ function LoginForm() {
     } catch (err: any) {
       console.warn('Network call failed, attempting offline verification:', err);
       try {
-        await tryOfflineLogin(cleanUser, password);
+        await tryOfflineLogin(cleanUser, password, true);
       } finally {
         setLoading(false);
       }
     }
   };
 
-  const tryOfflineLogin = async (cleanUser: string, rawPass: string) => {
+  const tryOfflineLogin = async (cleanUser: string, rawPass: string, onlineRequestFailed = false) => {
     try {
       if (!rawPass) {
         setError('Password is required for offline login.');
@@ -123,7 +123,9 @@ function LoginForm() {
 
       const cached = localStorage.getItem('hotel_pos_offline_auth');
       if (!cached) {
-        setError('No verified offline session found for this device. Please connect to the network for first-time login.');
+        setError(onlineRequestFailed
+          ? 'Could not reach the login server. Check your connection and server configuration, then try again.'
+          : 'No verified offline session found for this device. Please connect to the network for first-time login.');
         setLoading(false);
         return;
       }

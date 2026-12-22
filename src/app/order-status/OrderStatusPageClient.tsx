@@ -92,8 +92,9 @@ export default function OrderStatusPageClient({
   // Dynamic live status poller: Polls every 8s while order is active (New/Preparing/Ready)
   useEffect(() => {
     if (!activeOrderId) return;
-    const isTerminalStatus = orderData?.status === 'Completed' || orderData?.status === 'Cancelled';
-    if (isTerminalStatus) return;
+    // Only Completed with isSettled=true is terminal - Cancelled orders may have refunds
+    const isCompleted = orderData?.status === 'Completed' && Boolean(orderData?.isSettled);
+    if (isCompleted) return;
 
     let isMounted = true;
     let interval: NodeJS.Timeout | null = null;
@@ -111,6 +112,10 @@ export default function OrderStatusPageClient({
           }
         } else if ((res.status === 404 || res.status === 403) && isMounted) {
           if (interval) clearInterval(interval);
+          setOrderData(null);
+          setSearchError(res.status === 404
+            ? 'This order has been completed or cancelled. Please check your order ID or contact the restaurant for assistance.'
+            : 'Unable to retrieve order details. Please try again.');
         }
       } catch {
         // silent background polling retry

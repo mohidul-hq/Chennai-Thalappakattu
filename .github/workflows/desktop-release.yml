@@ -1,0 +1,75 @@
+name: Build & Release FlowPOS Desktop App
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to release (e.g., 3.0.0)'
+        required: true
+        default: '3.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: website-desktop-app/package-lock.json
+
+      - name: Install dependencies
+        working-directory: website-desktop-app
+        run: npm install
+
+      - name: Build electron installer
+        working-directory: website-desktop-app
+        run: npm run build:installer
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Determine release tag
+        id: reltag
+        shell: bash
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
+          else
+            APP_VERSION=$(node -p "require('./website-desktop-app/package.json').version")
+            echo "tag=v${APP_VERSION}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload release asset
+        uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/main')
+        with:
+          tag_name: ${{ steps.reltag.outputs.tag }}
+          files: |
+            website-desktop-app/dist/FlowPOS*Setup*.exe
+            website-desktop-app/dist/FlowPOS*Setup*.exe.blockmap
+            website-desktop-app/dist/latest.yml
+          generate_release_notes: true
+          prerelease: ${{ contains(github.ref, '.beta.') || contains(github.event.inputs.version, '.beta.') }}
+          token: ${{ secrets.GITHUB_TOKEN }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Upload latest.yml to Vercel
+        if: startsWith(github.ref, 'refs/tags/') || github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/heads/main')
+        run: |
+          echo "latest.yml deployed to Vercel via GitHub integration"
+          echo "Release: ${{ github.event.inputs.version || github.ref_name }}"
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN || '' }}

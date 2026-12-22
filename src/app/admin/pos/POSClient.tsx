@@ -6,7 +6,7 @@ import QRCode from 'qrcode';
 import {
   placeOrder,
   getNextInvoiceNumber,
-  getNextTakeawayTokenNumber,
+  // getNextTakeawayTokenNumber,  // REMOVED: Use SQLite-first instead
   recordOrderPrint,
   getOrders,
   getLatestOrderTimestamp,
@@ -27,6 +27,22 @@ import {
 } from '@/app/actions';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
+import { calculateBill, paiseToRupees, rupeesToPaise } from '@/lib/financial';
+import { getCartDraftKey } from '@/lib/cartDraft';
+import {
+  saveOfflineOrderAtomically,
+  getSqliteActiveOrders,
+  settleOrderInSqlite,
+  updateOrderInSqlite,
+  cancelOrderInSqlite,
+  getNextTakeawayTokenFromSqlite,
+  getNextInvoiceFromSqlite,
+  getSqliteTableSeats,
+  setSqliteTableSeat,
+  releaseSqliteTableSeat,
+  isElectronDesktop,
+} from '@/lib/electronSqlite';
+import { migrateLegacyPendingOrders } from '@/lib/offline/legacyMigration';
 import {
   syncStoredPrinterConfig,
   getStoredPrinterConfig,
@@ -42,13 +58,13 @@ import {
   withDbTimeout,
 } from '@/lib/offline/offlineSync';
 import { OfflineOrder } from '@/lib/offline/types';
+import { tombstoneOrderIds, bindOperationalOrders } from '@/lib/operational/operationalStore';
 import { calculateOpeningOffer, isPromoEligibleDish } from '@/lib/promotion';
 import { getBusinessDateKey } from '@/lib/reports';
 import PrintPreviewModal from '@/components/pos/PrintPreviewModal';
 import { WaiterCombobox, WaiterComboboxHandle } from '@/components/pos/WaiterCombobox';
 import PrinterSelectionModal from '@/components/pos/PrinterSelectionModal';
 import TableQrModal from '@/components/admin/TableQrModal';
-import TableSeatingModal from '@/components/admin/TableSeatingModal';
 import { quickLogout } from '@/lib/authClient';
 import MultiClientActionModal, { ActionModalType } from '@/components/admin/MultiClientActionModal';
 import CancelOrderModal from '@/components/admin/CancelOrderModal';
@@ -730,10 +746,8 @@ export default function POSClient({
   }
   const tableDraftsRef = useRef<Map<string, TableDraft>>(new Map());
 
-  const getDraftKey = useCallback((type: 'Dine-In' | 'Takeaway', tbl: string) => {
-    if (type === 'Takeaway') return 'Takeaway';
-    const clean = String(tbl || '').toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
-    return `T${clean || '1'}`;
+  const getDraftKey = useCallback((type: 'Dine-In' | 'Takeaway', tbl: string, seat?: string) => {
+    return getCartDraftKey(type, tbl, seat);
   }, []);
 
   // Cart state
@@ -761,7 +775,6 @@ export default function POSClient({
   const [successToast, setSuccessToast] = useState<string>('');
   const [showShortcutsModal, setShowShortcutsModal] = useState<boolean>(false);
   const [isTableQrModalOpen, setIsTableQrModalOpen] = useState<boolean>(false);
-  const [isTableSeatingModalOpen, setIsTableSeatingModalOpen] = useState<boolean>(false);
   const [cancellingOrder, setCancellingOrder] = useState<any | null>(null);
   const [isNewClientMode, setIsNewClientMode] = useState<boolean>(false);
   const [actionModalConfig, setActionModalConfig] = useState<{
@@ -906,42 +919,145 @@ export default function POSClient({
     return true;
   };
 
-  // Poll live active orders with timestamp check to avoid heavy unneeded queries
+  // Poll live active orders - SQLITE IS PRIMARY SOURCE for Electron
+  // Server polling is only for sync reconciliation, not for primary UI state
   const lastLiveTimestampRef = useRef<string>('0');
+  const lastSqliteFetchRef = useRef<number>(0);
   useEffect(() => {
     let isMounted = true;
     const fetchLive = async (force = false) => {
       try {
         const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-        if (!isOnline) {
-          const merged = await mergeWithOfflineOrders([]);
-          if (isMounted && merged.length > 0) {
-            setLiveOrders((prev) => {
-              const mergedMap = new Map<string, any>();
-              prev.forEach((o) => o?.id && mergedMap.set(o.id, o));
-              merged.forEach((o) => o?.id && mergedMap.set(o.id, o));
-              return Array.from(mergedMap.values());
-            });
+        const isElectron = typeof window !== 'undefined' && window.electronAPI?.isElectron;
+
+        // For Electron: ALWAYS fetch from SQLite first (instant, authoritative)
+        if (isElectron) {
+          const sqliteOrders = await getSqliteActiveOrders({ limit: 200, includeSettled: false });
+          if (isMounted && sqliteOrders.length > 0) {
+            // Convert SQLite orders to POS format
+            const posOrders = sqliteOrders.map(o => ({
+              id: o.id,
+              idempotencyKey: o.idempotencyKey,
+              tableNumber: o.tableNumber,
+              seatNumber: o.seatNumber,
+              orderType: o.orderType,
+              status: o.status,
+              source: o.source,
+              businessDateKey: o.businessDateKey,
+              subtotal: o.subtotal,
+              discountAmount: o.discountAmount,
+              taxAmount: o.taxAmount,
+              packingCharge: o.packingCharge,
+              roundOff: o.roundOff,
+              totalAmount: o.totalAmount,
+              paymentMode: o.paymentMode,
+              isSettled: o.isSettled,
+              createdAt: o.createdAt,
+              updatedAt: o.updatedAt,
+              settledAt: o.settledAt,
+              cancelledAt: o.cancelledAt,
+              invoiceNo: o.invoiceId?.replace('INV-', ''),
+              items: o.items,
+            }));
+            setLiveOrders(posOrders);
           }
+        }
+
+        if (!isOnline) {
+          // Offline: SQLite is the only source
           return;
         }
 
+        // Online: Fetch server timestamp for delta sync check
         const currentTimestamp = await getLatestOrderTimestamp();
         const prevTimestamp = lastLiveTimestampRef.current;
         const isFirst = prevTimestamp === '0';
 
+        // Only fetch from server if timestamp changed or forced (for sync reconciliation)
         if (force || isFirst || currentTimestamp !== prevTimestamp) {
           const serverOrders = await getOrders();
-          const orders = await mergeWithOfflineOrders(serverOrders);
+
+          // Merge server orders with SQLite orders (SQLite is authoritative for local state)
+          let mergedOrders: any[] = [];
+          if (isElectron) {
+            // Get fresh SQLite orders
+            const sqliteOrders = await getSqliteActiveOrders({ limit: 200, includeSettled: true });
+            const sqliteMap = new Map(sqliteOrders.map(o => [o.id, o]));
+
+            // Start with server orders, but prioritize SQLite for locally modified orders
+            for (const serverOrder of serverOrders || []) {
+              const sqliteOrder = sqliteMap.get(serverOrder.id);
+              if (sqliteOrder && (sqliteOrder.updatedAt > (serverOrder.updatedAt || 0))) {
+                // SQLite has newer version - use it
+                mergedOrders.push({
+                  ...serverOrder,
+                  ...sqliteOrder,
+                  subtotal: sqliteOrder.subtotal,
+                  discountAmount: sqliteOrder.discountAmount,
+                  taxAmount: sqliteOrder.taxAmount,
+                  packingCharge: sqliteOrder.packingCharge,
+                  roundOff: sqliteOrder.roundOff,
+                  totalAmount: sqliteOrder.totalAmount,
+                  paymentMode: sqliteOrder.paymentMode,
+                  isSettled: sqliteOrder.isSettled,
+                  status: sqliteOrder.status,
+                  updatedAt: sqliteOrder.updatedAt,
+                  settledAt: sqliteOrder.settledAt,
+                  cancelledAt: sqliteOrder.cancelledAt,
+                  invoiceNo: sqliteOrder.invoiceId?.replace('INV-', ''),
+                  items: sqliteOrder.items,
+                  _sqliteAuthoritative: true,
+                });
+              } else {
+                mergedOrders.push(serverOrder);
+              }
+            }
+
+            // Add SQLite-only orders (new local orders not yet synced)
+            for (const sqliteOrder of sqliteOrders) {
+              if (!mergedOrders.find(o => o.id === sqliteOrder.id)) {
+                mergedOrders.push({
+                  id: sqliteOrder.id,
+                  idempotencyKey: sqliteOrder.idempotencyKey,
+                  tableNumber: sqliteOrder.tableNumber,
+                  seatNumber: sqliteOrder.seatNumber,
+                  orderType: sqliteOrder.orderType,
+                  status: sqliteOrder.status,
+                  source: sqliteOrder.source,
+                  businessDateKey: sqliteOrder.businessDateKey,
+                  subtotal: sqliteOrder.subtotal,
+                  discountAmount: sqliteOrder.discountAmount,
+                  taxAmount: sqliteOrder.taxAmount,
+                  packingCharge: sqliteOrder.packingCharge,
+                  roundOff: sqliteOrder.roundOff,
+                  totalAmount: sqliteOrder.totalAmount,
+                  paymentMode: sqliteOrder.paymentMode,
+                  isSettled: sqliteOrder.isSettled,
+                  createdAt: sqliteOrder.createdAt,
+                  updatedAt: sqliteOrder.updatedAt,
+                  settledAt: sqliteOrder.settledAt,
+                  cancelledAt: sqliteOrder.cancelledAt,
+                  invoiceNo: sqliteOrder.invoiceId?.replace('INV-', ''),
+                  items: sqliteOrder.items,
+                  isOffline: true,
+                  synced: false,
+                });
+              }
+            }
+          } else {
+            // Browser: use existing mergeWithOfflineOrders
+            mergedOrders = await mergeWithOfflineOrders(serverOrders);
+          }
+
           if (isMounted) {
-            setLiveOrders(orders);
+            setLiveOrders(mergedOrders);
             lastLiveTimestampRef.current = currentTimestamp;
 
             // Prune stale drafts whose orders have already been settled
             let draftsPruned = false;
             tableDraftsRef.current.forEach((draft, key) => {
               if (draft.settlingOrderId) {
-                const stillActive = orders.some((o: any) =>
+                const stillActive = mergedOrders.some((o: any) =>
                   isSameOrder(o.id, draft.settlingOrderId) && isOrderActiveAndUnsettled(o)
                 );
                 if (!stillActive) {
@@ -962,7 +1078,7 @@ export default function POSClient({
 
             // If the currently loaded order in POS was settled elsewhere, clear cart immediately
             if (settlingOrderIdRef.current) {
-              const currentActive = orders.find((o: any) =>
+              const currentActive = mergedOrders.find((o: any) =>
                 isSameOrder(o.id, settlingOrderIdRef.current) && isOrderActiveAndUnsettled(o)
               );
               if (!currentActive) {
@@ -974,16 +1090,56 @@ export default function POSClient({
             }
           }
         }
-      } catch {
-        // ignore
+      } catch (err) {
+        console.warn('Live orders fetch error:', err);
+        // On error, try to get from SQLite as fallback
+        const isElectron = typeof window !== 'undefined' && window.electronAPI?.isElectron;
+        if (isElectron) {
+          try {
+            const sqliteOrders = await getSqliteActiveOrders({ limit: 200, includeSettled: false });
+            if (isMounted && sqliteOrders.length > 0) {
+              const posOrders = sqliteOrders.map(o => ({
+                id: o.id,
+                idempotencyKey: o.idempotencyKey,
+                tableNumber: o.tableNumber,
+                seatNumber: o.seatNumber,
+                orderType: o.orderType,
+                status: o.status,
+                source: o.source,
+                businessDateKey: o.businessDateKey,
+                subtotal: o.subtotal,
+                discountAmount: o.discountAmount,
+                taxAmount: o.taxAmount,
+                packingCharge: o.packingCharge,
+                roundOff: o.roundOff,
+                totalAmount: o.totalAmount,
+                paymentMode: o.paymentMode,
+                isSettled: o.isSettled,
+                createdAt: o.createdAt,
+                updatedAt: o.updatedAt,
+                settledAt: o.settledAt,
+                cancelledAt: o.cancelledAt,
+                invoiceNo: o.invoiceId?.replace('INV-', ''),
+                items: o.items,
+              }));
+              setLiveOrders(posOrders);
+            }
+          } catch {}
+        }
       }
     };
 
     fetchLive(true);
-    const interval = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
-      fetchLive(false);
-    }, 8000);
+
+    // ============================================================
+    // SHARED OPERATIONAL STORE SUBSCRIPTION (centralized data architecture)
+    // Replaces the POS's own independent polling loop. The store:
+    // - deduplicates polling across POS/Floor/Orders/Dashboard
+    // - delta-fetches via timestamp (skips unchanged data)
+    // - tombstones settled orders so stale polls cannot restore them
+    // - reconciles SQLite (desktop) and cloud (browser) state
+    // ============================================================
+    const unsubscribeStore = bindOperationalOrders(setLiveOrders);
 
     let bc: BroadcastChannel | null = null;
     try {
@@ -1031,7 +1187,7 @@ export default function POSClient({
 
     return () => {
       isMounted = false;
-      clearInterval(interval);
+      unsubscribeStore();
       document.removeEventListener('visibilitychange', handleVisibility);
       if (bc) bc.close();
     };
@@ -1188,15 +1344,20 @@ export default function POSClient({
 
   const handleRegenerateToken = async () => {
     try {
-      const { getNextTakeawayTokenNumber } = await import('@/app/actions');
-      const next = await getNextTakeawayTokenNumber();
-      if (next) {
-        setTakeawayToken(next);
-        setSuccessToast(`Takeaway Token #${next} ready`);
+      const result = await getNextTakeawayTokenFromSqlite();
+      if (result?.ok) {
+        setTakeawayToken(result.token);
+        setSuccessToast(`Takeaway Token #${result.token} ready`);
         setTimeout(() => setSuccessToast(''), 3000);
       }
     } catch { }
   };
+
+  useEffect(() => {
+    migrateLegacyPendingOrders().catch((error) => {
+      console.warn('Legacy IndexedDB migration remains pending:', error);
+    });
+  }, []);
 
   // Restore draft carts from localStorage on mount and set dynamic page title
   useEffect(() => {
@@ -1221,7 +1382,7 @@ export default function POSClient({
               tableDraftsRef.current.set(k, v);
             }
           });
-          const initialKey = getDraftKey(orderType, tableNumber);
+          const initialKey = getDraftKey(orderType, tableNumber, customerName);
           const initialDraft = tableDraftsRef.current.get(initialKey);
           if (initialDraft && initialDraft.cart.length > 0) {
             setCart(initialDraft.cart);
@@ -1238,7 +1399,7 @@ export default function POSClient({
 
   // Save isolated draft carts per table/takeaway
   useEffect(() => {
-    const currentKey = getDraftKey(orderType, tableNumber);
+    const currentKey = getDraftKey(orderType, tableNumber, customerName);
     if (cart.length > 0 || customerName || customerPhone) {
       tableDraftsRef.current.set(currentKey, {
         cart,
@@ -1268,7 +1429,7 @@ export default function POSClient({
   // Sync Takeaway table number and preserve isolated carts
   const handleOrderTypeChange = async (type: 'Dine-In' | 'Takeaway') => {
     // 1. Preserve active cart draft before switching
-    const currentKey = getDraftKey(orderType, tableNumber);
+    const currentKey = getDraftKey(orderType, tableNumber, customerName);
     if (cart.length > 0 || customerName || customerPhone) {
       tableDraftsRef.current.set(currentKey, {
         cart,
@@ -1309,11 +1470,11 @@ export default function POSClient({
         setSuccessToast('Switched to Takeaway — Clean cart ready');
         setTimeout(() => setSuccessToast(''), 1500);
       }
+      // Get next Takeaway token from SQLite (local, instant)
       try {
-        const { getNextTakeawayTokenNumber } = await import('@/app/actions');
-        const next = await getNextTakeawayTokenNumber();
-        if (next) {
-          setTakeawayToken(next);
+        const result = await getNextTakeawayTokenFromSqlite();
+        if (result?.ok) {
+          setTakeawayToken(result.token);
         }
       } catch { }
     } else {
@@ -1618,7 +1779,7 @@ export default function POSClient({
     setCustomerName('');
     setCustomerPhone('');
     setWaiterName('');
-    const currentKey = getDraftKey(orderType, tableNumber);
+    const currentKey = getDraftKey(orderType, tableNumber, customerName);
     tableDraftsRef.current.delete(currentKey);
     try {
       localStorage.removeItem('hotel_pos_draft_cart');
@@ -1784,7 +1945,7 @@ export default function POSClient({
     }
 
     // 1. Preserve active draft for current table before switching
-    const currentKey = getDraftKey(orderType, tableNumber);
+    const currentKey = getDraftKey(orderType, tableNumber, customerName);
     if (cart.length > 0 || customerName || customerPhone) {
       tableDraftsRef.current.set(currentKey, {
         cart,
@@ -1959,12 +2120,47 @@ export default function POSClient({
     splitData?: { cashAmount?: number; upiAmount?: number; cardAmount?: number },
     shouldPrint?: boolean
   ) => {
+    // ============================================================
+    // APPROVED FLOW: Validate -> SQLite Commit -> Print Dispatch ->
+    // UI Update -> Background Sync. Printing is fully independent
+    // of settlement; printer failure NEVER reverses a paid order.
+    // ============================================================
+    if (!orderIds || orderIds.length === 0) return;
     setIsSubmitting(true);
     try {
+      const isElectron = isElectronDesktop();
+
+      // STEP 1: Durable local commit BEFORE any UI success state.
+      // Financial success must never be displayed before durable persistence.
+      let sqliteCommitted = false;
+      if (isElectron) {
+        for (const oid of orderIds) {
+          const existing = liveOrders.find((o: any) => isSameOrder(o.id, oid));
+          if (!existing || existing.isSettled) continue;
+          try {
+            const result = await settleOrderInSqlite({
+              orderId: existing.id,
+              paymentMode: selectedMode,
+              splitPayment: splitData as any,
+              updatedData: {
+                totalAmount: Number(existing.totalAmount) || 0,
+              },
+            });
+            if (result?.ok) sqliteCommitted = true;
+            else throw new Error('SQLite settle rejected the transaction');
+          } catch (sqliteErr: any) {
+            console.error('CRITICAL: SQLite settlement commit failed:', sqliteErr);
+            setSuccessToast(`❌ Local database error: ${sqliteErr?.message || 'settlement failed'}. Order NOT marked as paid.`);
+            setTimeout(() => setSuccessToast(''), 10000);
+            return;
+          }
+        }
+      }
+
+      // STEP 2: Print dispatch (independent of payment success). Printer
+      // failure is reported but does NOT revert the committed settlement.
       let anyPrintFailed = false;
       let printErrMsg = '';
-
-      // 1. P0 IMMEDIATE LOCAL PRINT DISPATCH (<50ms): Dispatch to local printer
       if (shouldPrint) {
         const restaurantDetails = {
           name: settings?.restaurantName || 'Hotel',
@@ -1980,7 +2176,7 @@ export default function POSClient({
           : liveOrders.filter((x: any) => orderIds.includes(x.id));
 
         for (const o of targetOrders) {
-          const optimisticBillOrder = {
+          const billOrder = {
             ...o,
             paymentMode: selectedMode,
             splitPayment: splitData,
@@ -1988,7 +2184,7 @@ export default function POSClient({
             settledAt: Date.now(),
           };
           try {
-            const pRes = await PrinterService.printCustomerBill(optimisticBillOrder, restaurantDetails, false, {
+            const pRes = await PrinterService.printCustomerBill(billOrder, restaurantDetails, false, {
               ...settings?.printer,
               windowsPrinterName: frontDeskPrinter,
             });
@@ -2006,34 +2202,11 @@ export default function POSClient({
         }
       }
 
-      // 2. LOGICAL STATUS COUPLING:
-      // If print was requested but failed -> Mark as Pending (status: 'New', isSettled: false, paymentMode: 'Pending')
-      // If print completed (or print not requested) -> Mark as Paid (status: 'Completed', isSettled: true)
-      const isPaid = shouldPrint ? !anyPrintFailed : true;
+      const settledAtTs = Date.now();
 
-      if (!isPaid) {
-        // Warning: printer failed to print bill
-        setLiveOrders((prev) =>
-          prev.map((o) =>
-            orderIds.some(id => isSameOrder(id, o.id))
-              ? {
-                  ...o,
-                  status: 'New',
-                  isSettled: false,
-                  settledAt: undefined,
-                  paymentMode: 'Pending',
-                }
-              : o
-          )
-        );
-        setSuccessToast(`⚠️ Bill could not be printed (${printErrMsg || 'Printer error'}). Order marked as Pending!`);
-        setTimeout(() => setSuccessToast(''), 5000);
-        return;
-      }
-
-      // 3. 0ms INSTANT OPTIMISTIC REACT STATE UPDATE:
-      // Instantly mark orders as settled in React state. activeOrdersByTable recalculates in 0ms,
-      // and TableSeatingModal & POS table bar immediately flip to GREEN!
+      // STEP 3: Update shared application state from the committed transaction.
+      // Tombstones guarantee later stale polls cannot restore these orders.
+      tombstoneOrderIds(orderIds, settledAtTs);
       setLiveOrders((prev) =>
         prev.map((o) =>
           orderIds.some(id => isSameOrder(id, o.id))
@@ -2041,7 +2214,7 @@ export default function POSClient({
                 ...o,
                 status: 'Completed',
                 isSettled: true,
-                settledAt: Date.now(),
+                settledAt: settledAtTs,
                 paymentMode: selectedMode,
                 splitPayment: splitData,
               }
@@ -2054,6 +2227,16 @@ export default function POSClient({
       const modalTableNum = actionModalConfig?.tableNumber || tableNumber;
       const cleanModalT = normalizeTableNumber(modalTableNum);
       const isCurrentTable = normalizeTableNumber(tableNumber) === cleanModalT;
+
+      // Release table/seat occupancy immediately in SQLite so Floor Plan updates
+      if (isElectron) {
+        for (const oid of orderIds) {
+          getSqliteTableSeats().then(seats => {
+            seats.filter(s => s.orderId && orderIds.some(id => isSameOrder(id, s.orderId)))
+              .forEach(s => releaseSqliteTableSeat({ tableNumber: s.tableNumber, seatNumber: s.seatNumber }).catch(() => {}));
+          }).catch(() => {});
+        }
+      }
 
       // Always clear drafts for the settled table so old items can never reappear
       tableDraftsRef.current.delete(`T${cleanModalT}`);
@@ -2084,6 +2267,9 @@ export default function POSClient({
       } else {
         setSuccessToast(`Bill printed! Table ${modalTableNum} is settled.`);
       }
+      if (anyPrintFailed) {
+        setSuccessToast(`⚠️ Settled, but bill could not be printed (${printErrMsg}). Use reprint — payment is safe.`);
+      }
       setTimeout(() => setSuccessToast(''), 4000);
 
       try {
@@ -2099,39 +2285,8 @@ export default function POSClient({
         }
       } catch { }
 
-      // 4. ASYNCHRONOUS BACKGROUND SERVER SYNC & LOCALDB CLEANUP:
-      // Requires explicit database acknowledgment; routes to IndexedDB on failure/timeout
-      (async () => {
-        let isPersisted = false;
-        try {
-          if (orderIds.length === 1) {
-            const res = await withDbTimeout(clearClientOrder(orderIds[0], selectedMode, splitData), 12000);
-            assertDbPersisted(res);
-          } else {
-            const res = await withDbTimeout(settleMultipleOrders(orderIds, selectedMode, splitData), 12000);
-            assertDbPersisted(res);
-          }
-          isPersisted = true;
-          for (const oid of orderIds) {
-            await OfflineStorage.removeOfflineOrder(oid);
-          }
-        } catch (serverErr: any) {
-          console.warn('Database unavailable during settlement, routing to IndexedDB queue:', serverErr);
-          offlineSyncEngine.reportDbFailure(serverErr?.message);
-          await OfflineStorage.queueOfflineMutation(
-            orderIds.length === 1 ? 'settle_order' : 'settle_multiple',
-            orderIds.length === 1
-              ? { orderId: orderIds[0], paymentMode: selectedMode, splitPayment: splitData }
-              : { orderIds, paymentMode: selectedMode, splitPayment: splitData }
-          );
-          offlineSyncEngine.broadcastQueueChange();
-          setSuccessToast('⚠️ DB unavailable — Settlement saved locally in IndexedDB & queued for sync');
-          setTimeout(() => setSuccessToast(''), 5000);
-        }
-        if (isPersisted) {
-          getOrders().then(mergeWithOfflineOrders).then(setLiveOrders).catch(() => { });
-        }
-      })();
+      // STEP 4: Background cloud sync via the durable outbox (never blocks the cashier).
+      offlineSyncEngine.broadcastQueueChange();
     } finally {
       setIsSubmitting(false);
     }
@@ -2328,42 +2483,23 @@ export default function POSClient({
     return Math.min(discountValue, menuTotal);
   }, [menuTotal, discountType, discountValue]);
 
-  const baseSubtotal = useMemo(() => {
-    return cart.reduce((acc, item) => {
-      const p = Number(item.price) || 0;
-      const baseRate = Math.round((p / 1.05) * 100) / 100;
-      return acc + Math.round((baseRate * (Number(item.quantity) || 1)) * 100) / 100;
-    }, 0);
-  }, [cart]);
+  const billCalculation = useMemo(() => {
+    return calculateBill({
+      menuTotalPaise: rupeesToPaise(menuTotal),
+      discountPaise: rupeesToPaise(discountAmount),
+      taxRatePercent: taxEnabled ? taxRatePercent : 0,
+      taxExempt: !taxEnabled || taxRatePercent <= 0,
+      isTakeaway: orderType === 'Takeaway',
+      packingFeeEnabled,
+    });
+  }, [menuTotal, discountAmount, taxEnabled, taxRatePercent, orderType, packingFeeEnabled]);
 
-  const subtotal = useMemo(() => {
-    if (!taxEnabled || taxRatePercent <= 0) {
-      return menuTotal;
-    }
-    return Math.round(baseSubtotal * 100) / 100;
-  }, [baseSubtotal, menuTotal, taxEnabled, taxRatePercent]);
-
-  // 5% Takeaway Packing / Parcel Fee (Applies only when order value > 500)
-  // If order value <= 500: ₹0 (No packing charge)
-  // If order value > 500: 5% packing charge on net order value after discount
-  const packingCharge = useMemo(() => {
-    if (orderType !== 'Takeaway' || !packingFeeEnabled) return 0;
-    const netOrderValue = Math.max(0, menuTotal - discountAmount);
-    if (netOrderValue <= 500) return 0;
-    return Math.round((netOrderValue * 0.05) * 100) / 100;
-  }, [orderType, packingFeeEnabled, menuTotal, discountAmount]);
-
-  const taxAmount = useMemo(() => {
-    if (!taxEnabled || taxRatePercent <= 0) return 0;
-    const taxable = Math.max(0, subtotal - discountAmount);
-    const finalTotal = Math.max(0, Math.round((menuTotal - discountAmount) * 100) / 100);
-    return Math.max(0, Math.round((finalTotal - taxable) * 100) / 100);
-  }, [subtotal, menuTotal, discountAmount, taxEnabled, taxRatePercent]);
-
-  const { exactTotal, grandTotal, roundOff } = useMemo(() => {
-    const finalTotal = Math.max(0, Math.round((menuTotal - discountAmount + packingCharge) * 100) / 100);
-    return { exactTotal: finalTotal, grandTotal: finalTotal, roundOff: 0 };
-  }, [menuTotal, discountAmount, packingCharge]);
+  const subtotal = paiseToRupees(billCalculation.taxableBasePaise);
+  const packingCharge = paiseToRupees(billCalculation.packingChargePaise);
+  const taxAmount = paiseToRupees(billCalculation.taxPaise);
+  const exactTotal = paiseToRupees(billCalculation.grandTotalPaise);
+  const grandTotal = exactTotal;
+  const roundOff = paiseToRupees(billCalculation.roundOffPaise);
 
   // Generate dynamic scannable UPI QR code whenever cart grandTotal, paymentMode, or split amounts update
   useEffect(() => {
@@ -2718,6 +2854,14 @@ export default function POSClient({
         return [placedOrder, ...prevOrders];
       });
 
+      // 4b. TOMBSTONE settled orders in the shared operational store so stale
+      // server polling responses can NEVER restore them to active views
+      // (fixes settled Dine-In orders reappearing after settlement).
+      if (isMarkedPaid) {
+        const tombIds = [placedOrder.id, ...(settlingOrderId ? [settlingOrderId] : [])];
+        tombstoneOrderIds(tombIds, Date.now());
+      }
+
       // Local UI feedback and state release happens immediately!
       playAudioFeedback('settle');
       setLastPlacedOrder(placedOrder);
@@ -2755,7 +2899,7 @@ export default function POSClient({
 
       // Clear table drafts so old cart items never leak or reappear
       const cleanT = normalizeTableNumber(tableNumber);
-      const currentDraftKey = getDraftKey(orderType, tableNumber);
+      const currentDraftKey = getDraftKey(orderType, tableNumber, customerName);
       tableDraftsRef.current.delete(currentDraftKey);
       tableDraftsRef.current.delete(`T${cleanT}`);
       tableDraftsRef.current.delete(cleanT);
@@ -2771,8 +2915,11 @@ export default function POSClient({
         clearCart();
         setSettlingOrderId(null);
         setIsNewClientMode(false);
-        getNextTakeawayTokenNumber().then((next: string) => {
-          if (next) setTakeawayToken(next);
+        // SQLite-first: advance token instantly from local database (no cloud polling)
+        getNextTakeawayTokenFromSqlite().then((result: any) => {
+          if (result?.ok && result.token) {
+            setTakeawayToken(result.token);
+          }
         }).catch(() => { });
       } else if (isMarkedPaid) {
         const justSettledId = settlingOrderId || placedOrder.id;
@@ -2794,20 +2941,44 @@ export default function POSClient({
         } else {
           setSuccessToast(`Table ${tableNumber} is now fully vacant!`);
         }
+        // CRITICAL: Immediately release table/seat in SQLite so Floor Plan updates instantly
+        if (orderType === 'Dine-In') {
+          const cleanT = normalizeTableNumber(tableNumber);
+          const seatMatch = customerName.match(/^TT(\d+)$/i);
+          if (cleanT && seatMatch) {
+            releaseSqliteTableSeat({ tableNumber: cleanT, seatNumber: seatMatch[0].toUpperCase() }).catch(() => {});
+          } else if (cleanT) {
+            getSqliteTableSeats().then(seats => {
+              seats.filter(s => s.tableNumber === cleanT && s.orderId === justSettledId)
+                .forEach(s => releaseSqliteTableSeat({ tableNumber: cleanT, seatNumber: s.seatNumber }).catch(() => {}));
+            }).catch(() => {});
+          }
+        }
       } else {
         // Dine-In running order or pending print: order remains active on table
-        if (placedOrder?.id) {
-          setSettlingOrderId(placedOrder.id);
+        // For NEW orders: settlingOrderId stays null so saveOfflineOrderAtomically is called
+        // For existing orders being updated: settlingOrderId was already set when order was loaded
+        // Only update UI state for existing orders - new orders go through saveOfflineOrderAtomically
+        if (settlingOrderId) {
           setIsNewClientMode(false);
+        } else {
+          setIsNewClientMode(true);
         }
       }
 
       // Pre-fetch next invoice number for next transaction
-      getNextInvoiceNumber()
-        .then(setInvoiceNo)
-        .catch(() => {
-          setInvoiceNo(OfflineStorage.getNextOfflineInvoiceNo());
-        });
+      // SQLite-first for Electron (instant, atomic, local); cloud fallback for browser
+      if (isElectronDesktop()) {
+        getNextInvoiceFromSqlite().then((res: any) => {
+          if (res?.ok && res.invoiceNo) setInvoiceNo(res.invoiceNo);
+        }).catch(() => { });
+      } else {
+        getNextInvoiceNumber()
+          .then(setInvoiceNo)
+          .catch(() => {
+            setInvoiceNo(OfflineStorage.getNextOfflineInvoiceNo());
+          });
+      }
 
       // Release submitting lock immediately so cashier can process next customer
       setIsSubmitting(false);
@@ -2815,90 +2986,21 @@ export default function POSClient({
         searchInputRef.current?.focus();
       }, 50);
 
-      // =========================================================================
-      // BACKGROUND PERSISTENCE & REMOTE RECONCILIATION
-      // Relies strictly on explicit database acknowledgments (dbPersisted === true)
-      // Any DB error or timeout immediately routes to IndexedDB offline queue
-      // =========================================================================
+      // ============================================================
+      // SQLITE-FIRST BACKGROUND PERSISTENCE & REMOTE RECONCILIATION
+      // Electron POS uses SQLite as primary operational database
+      // Server sync happens asynchronously in background via sync outbox
+      // ============================================================
       (async () => {
-        let isSavedOnline = false;
-        let dbErrorMessage = '';
+        let sqliteSuccess = false;
+        let sqliteErrorMessage = '';
 
         try {
           if (settlingOrderId) {
-            // Check if this running order is currently an unsynced offline order in IndexedDB
-            const queuedOrders = await OfflineStorage.getOfflineOrdersQueue();
-            const isLocallyQueuedOrder = queuedOrders.some((o) => isSameOrder(o.id, settlingOrderId));
-
-            if (isLocallyQueuedOrder) {
-              const updatedOffline: OfflineOrder = {
-                ...(orderPayload as any),
-                id: settlingOrderId,
-                invoiceNo: placedOrder.invoiceNo,
-                idempotencyKey,
-                terminalId: OfflineStorage.getTerminalId(),
-                isOffline: true,
-                synced: false,
-                updatedAt: Date.now(),
-              };
-              await OfflineStorage.saveOfflineOrder(updatedOffline);
-              offlineSyncEngine.broadcastQueueChange();
-              setSuccessToast('Order updated locally in IndexedDB & queued for sync');
-              setTimeout(() => setSuccessToast(''), 4500);
-              return;
-            }
-
+            // SETTLE or UPDATE existing order in SQLite
             if (isMarkedPaid) {
-              const settleRes = await withDbTimeout(
-                settleOrderPayment(settlingOrderId, selectedPayMode, splitData, placedOrder.invoiceNo, {
-                  items: posItems,
-                  subtotal,
-                  discountAmount,
-                  packingCharge,
-                  taxAmount,
-                  roundOff,
-                  totalAmount: grandTotal,
-                  waiterName: waiterName.trim() || undefined,
-                  customerName: customerName.trim() || undefined,
-                }),
-                12000
-              );
-              assertDbPersisted(settleRes);
-              isSavedOnline = true;
-            } else {
-              const updateRes = await withDbTimeout(
-                updateRunningOrder(settlingOrderId, {
-                  items: posItems,
-                  subtotal,
-                  discountAmount,
-                  packingCharge,
-                  taxAmount,
-                  roundOff,
-                  totalAmount: grandTotal,
-                  waiterName: waiterName.trim() || undefined,
-                  customerName: customerName.trim() || undefined,
-                }),
-                12000
-              );
-              assertDbPersisted(updateRes);
-              isSavedOnline = true;
-            }
-          } else {
-            const res = await withDbTimeout(placeOrder(orderPayload, idempotencyKey), 12000);
-            assertDbPersisted(res);
-            isSavedOnline = true;
-          }
-        } catch (serverErr: any) {
-          dbErrorMessage = serverErr?.message || 'Database unreachable';
-          console.warn('Database write failed or timed out, routing transaction to IndexedDB:', serverErr);
-          offlineSyncEngine.reportDbFailure(dbErrorMessage);
-        }
-
-        if (!isSavedOnline) {
-          if (settlingOrderId) {
-            await OfflineStorage.queueOfflineMutation(
-              isMarkedPaid ? 'settle_order' : 'update_running',
-              {
+              // Settle payment in SQLite
+              const settleResult = await settleOrderInSqlite({
                 orderId: settlingOrderId,
                 paymentMode: selectedPayMode,
                 splitPayment: splitData,
@@ -2914,10 +3016,88 @@ export default function POSClient({
                   waiterName: waiterName.trim() || undefined,
                   customerName: customerName.trim() || undefined,
                 },
-              },
-              idempotencyKey
-            );
+              });
+
+              if (settleResult?.ok) {
+                sqliteSuccess = true;
+                // Immediately update local liveOrders state with settled order
+                setLiveOrders(prev => prev.map(o =>
+                  isSameOrder(o.id, settlingOrderId)
+                    ? {
+                        ...o,
+                        isSettled: true,
+                        status: 'Completed',
+                        paymentMode: selectedPayMode,
+                        invoiceNo: settleResult.invoiceNo,
+                        settledAt: settleResult.settledAt,
+                        updatedAt: settleResult.settledAt,
+                        splitPayment: splitData,
+                      }
+                    : o
+                ));
+
+                // Release table/seat if Dine-In
+                if (orderType === 'Dine-In') {
+                  const cleanT = normalizeTableNumber(tableNumber);
+                  const seatMatch = customerName.match(/^TT(\d+)$/i);
+                  if (cleanT && seatMatch) {
+                    releaseSqliteTableSeat({ tableNumber: cleanT, seatNumber: seatMatch[0].toUpperCase() }).catch(() => {});
+                  } else if (cleanT) {
+                    // Release all seats for this table if no specific seat
+                    getSqliteTableSeats().then(seats => {
+                      seats.filter(s => s.tableNumber === cleanT && s.orderId === settlingOrderId)
+                        .forEach(s => releaseSqliteTableSeat({ tableNumber: cleanT, seatNumber: s.seatNumber }).catch(() => {}));
+                    }).catch(() => {});
+                  }
+                }
+              }
+            } else {
+              // Update running order in SQLite
+              const updateResult = await updateOrderInSqlite({
+                orderId: settlingOrderId,
+                updatedData: {
+                  items: posItems,
+                  subtotal,
+                  discountAmount,
+                  packingCharge,
+                  taxAmount,
+                  roundOff,
+                  totalAmount: grandTotal,
+                  waiterName: waiterName.trim() || undefined,
+                  customerName: customerName.trim() || undefined,
+                },
+              });
+
+              if (updateResult?.ok) {
+                sqliteSuccess = true;
+                // Immediately update local liveOrders state
+                setLiveOrders(prev => prev.map(o =>
+                  isSameOrder(o.id, settlingOrderId)
+                    ? {
+                        ...o,
+                        items: posItems,
+                        subtotal,
+                        discountAmount,
+                        packingCharge,
+                        taxAmount,
+                        roundOff,
+                        totalAmount: grandTotal,
+                        waiterName: waiterName.trim() || undefined,
+                        customerName: customerName.trim() || undefined,
+                        updatedAt: Date.now(),
+                      }
+                    : o
+                ));
+              } else {
+                // If update failed (likely due to outdated app), alert the user to update
+                console.error('SQLite Update Failed', updateResult);
+                // Trigger a friendly toast/alert to the user if possible
+                // Using standard alert for now
+                alert('Local database error: App is outdated. Please download the latest version from the settings.');
+              }
+            }
           } else {
+            // PLACE NEW ORDER in SQLite
             const termId = OfflineStorage.getTerminalId();
             const offlineOrder = {
               ...orderPayload,
@@ -2927,16 +3107,73 @@ export default function POSClient({
               terminalId: termId,
               isOffline: true,
               synced: false,
-            };
-            await OfflineStorage.saveOfflineOrder(offlineOrder as OfflineOrder);
+              createdAt: Date.now(),
+              updatedAt: Date.now(),
+            } as OfflineOrder;
+
+            const savedInSqlite = await saveOfflineOrderAtomically(offlineOrder);
+
+            if (savedInSqlite) {
+              sqliteSuccess = true;
+              // Immediately add to local liveOrders state
+              const newOrder = {
+                ...orderPayload,
+                id: placedOrder.id,
+                invoiceNo: placedOrder.invoiceNo,
+                idempotencyKey,
+                terminalId: termId,
+                isOffline: true,
+                synced: false,
+                createdAt: Date.now(),
+                updatedAt: Date.now(),
+                items: posItems,
+                isSettled: isMarkedPaid,
+                status: isMarkedPaid ? 'Completed' : 'New',
+                paymentMode: isMarkedPaid ? selectedPayMode : 'Pending',
+              };
+              setLiveOrders(prev => [newOrder, ...prev]);
+
+              // Set table/seat for Dine-In
+              if (orderType === 'Dine-In') {
+                const cleanT = normalizeTableNumber(tableNumber);
+                const seatMatch = customerName.match(/^TT(\d+)$/i);
+                if (cleanT && seatMatch) {
+                  setSqliteTableSeat({
+                    tableNumber: cleanT,
+                    seatNumber: seatMatch[0].toUpperCase(),
+                    orderId: placedOrder.id,
+                    status: 'Occupied'
+                  }).catch(() => {});
+                }
+              }
+            }
           }
-          offlineSyncEngine.broadcastQueueChange();
-          setSuccessToast('⚠️ DB unavailable — Saved locally in IndexedDB & queued for sync');
-          setTimeout(() => setSuccessToast(''), 5000);
-        } else {
-          await OfflineStorage.removeOfflineOrder(placedOrder.id);
-          // Refresh live orders merged with any other queued mutations
-          getOrders().then(mergeWithOfflineOrders).then(setLiveOrders).catch(() => { });
+        } catch (sqliteErr: any) {
+          sqliteErrorMessage = sqliteErr?.message || 'SQLite error';
+          console.error('SQLite persistence failed:', sqliteErr);
+        }
+
+        if (!sqliteSuccess) {
+          // CRITICAL: SQLite is the PRIMARY database for Electron
+          // If SQLite fails, this is a genuine persistence failure
+          // We must preserve cart and show accurate error
+          console.error('CRITICAL: SQLite persistence failed -', sqliteErrorMessage);
+          setSuccessToast(`❌ Local database error: ${sqliteErrorMessage}. Order preserved in cart.`);
+          setTimeout(() => setSuccessToast(''), 10000);
+
+          // DO NOT fall back to IndexedDB for Electron financial transactions
+          // IndexedDB is only for browser-based QR ordering
+          return;
+        }
+
+        // SQLite succeeded - trigger background sync
+        offlineSyncEngine.broadcastQueueChange();
+
+        // For new orders, fetch next invoice number locally
+        if (!settlingOrderId) {
+          getNextInvoiceFromSqlite().then(res => {
+            if (res?.ok) setInvoiceNo(res.invoiceNo);
+          }).catch(() => {});
         }
       })();
 
@@ -3022,7 +3259,7 @@ export default function POSClient({
         const isTextarea = target?.tagName === 'TEXTAREA';
         const isSearchWithQuery = isSearchFocused && searchQuery.trim().length > 0;
 
-        if (!isTextarea && !isSearchWithQuery && !isCustomItemModalOpen && !showShortcutsModal && !isTableSeatingModalOpen) {
+        if (!isTextarea && !isSearchWithQuery && !isCustomItemModalOpen && !showShortcutsModal) {
           if (cartRef.current.length > 0) {
             e.preventDefault();
 
@@ -3230,10 +3467,11 @@ export default function POSClient({
         return;
       }
 
-      // 10b. Open Table Seating & Multi-Client Manager (Alt+M)
+      // 10b. Open canonical Floor Plan page (Alt+M) — POS redirects to the
+      // single Floor Plan implementation; unsaved drafts persist via cartDraft
       if (e.altKey && (e.key === 'm' || e.key === 'M')) {
         e.preventDefault();
-        setIsTableSeatingModalOpen(prev => !prev);
+        router.push('/admin/floor');
         return;
       }
 
@@ -3300,7 +3538,6 @@ export default function POSClient({
           !isSearchWithQuery &&
           !isCustomItemModalOpen &&
           !showShortcutsModal &&
-          !isTableSeatingModalOpen &&
           cartRef.current.length > 0 &&
           !isSubmittingRef.current
         ) {
@@ -3327,7 +3564,7 @@ export default function POSClient({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('keyup', handleKeyUp);
     };
-  }, [cart, isSubmitting, searchQuery, showShortcutsModal, tableNumber, orderType, tableList, isCustomItemModalOpen, isTableSeatingModalOpen]);
+  }, [cart, isSubmitting, searchQuery, showShortcutsModal, tableNumber, orderType, tableList, isCustomItemModalOpen]);
 
   // Manual Sync trigger
   const handleManualSync = async () => {
@@ -5317,47 +5554,6 @@ export default function POSClient({
         />
       )}
 
-      {/* Table Seating & Multi-Client Manager Modal */}
-      {isTableSeatingModalOpen && (
-        <TableSeatingModal
-          isOpen={isTableSeatingModalOpen}
-          onClose={() => setIsTableSeatingModalOpen(false)}
-          tableCount={configuredTableCount}
-          liveOrders={liveOrders}
-          settings={settings}
-          onRefreshOrders={async () => {
-            try {
-              const fresh = await getOrders();
-              setLiveOrders(fresh);
-              if (settlingOrderId) {
-                const currentActive = fresh.find(o => o.id === settlingOrderId);
-                if (!currentActive || !isOrderActiveAndUnsettled(currentActive)) {
-                  clearCart();
-                  setSettlingOrderId(null);
-                  setCustomerName('');
-                }
-              }
-            } catch { }
-          }}
-          onSelectTableAndClient={(tbl, orderId, isNew, newName) => {
-            setOrderType('Dine-In');
-            const cleanT = normalizeTableNumber(tbl) || tbl;
-            setTableNumber(cleanT);
-            if (isNew) {
-              handleStartNewClientOnTable(cleanT, newName);
-            } else if (orderId) {
-              const matched = liveOrders.find((o) => isSameOrder(o.id, orderId));
-              if (matched) {
-                handleLoadClientOrder(matched);
-              } else {
-                handleSelectTable(cleanT);
-              }
-            } else {
-              handleSelectTable(cleanT);
-            }
-          }}
-        />
-      )}
 
       {/* Multi-Client Actions Modal (Settle / Transfer / Rename) */}
       {actionModalConfig && (

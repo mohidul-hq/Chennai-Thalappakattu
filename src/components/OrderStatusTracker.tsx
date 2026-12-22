@@ -47,6 +47,7 @@ export interface OrderStatusData {
     isPromoFree?: boolean;
   }>;
   totalAmount: number;
+  isSettled?: boolean;
   kotPrintCount?: number;
   printCount?: number;
 }

@@ -1,0 +1,6 @@
+version: 3.0.0
+files:
+  - url: FlowPOS-Setup-3.0.0.exe
+    sha512: c72c7b2f3e9d0a2316d11e3304be161aeb0fab7d18210bc685a722c3e33e95319e6de04788e8cc5b6f9bcb8dd0fa944afa7e22c6661af55f126f3f8d11382844
+    size: 111829070
+releaseDate: '2026-12-18T12:30:00.000Z'

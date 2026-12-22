@@ -1,5 +1,6 @@
 import { PaperWidth } from './types';
 import { getStoredPrinterConfig } from './printerStorage';
+import { enqueueAndDispatchPrint } from './durablePrintQueue';
 
 export class UniversalPrinter {
   /**
@@ -7,7 +8,7 @@ export class UniversalPrinter {
    * Guarantees all dynamic QR code images are fully decoded before print begins.
    * Handles cleanup and avoids memory/DOM leaks or concurrent print blocks.
    */
-  static printHtml(htmlContent: string, paperWidth: PaperWidth = '80mm', targetPrinterName?: string): Promise<boolean> {
+  static printHtml(htmlContent: string, paperWidth: PaperWidth = '80mm', targetPrinterName?: string, station = 'FrontDesk'): Promise<boolean> {
     return new Promise(async (resolve) => {
       if (typeof window === 'undefined') {
         resolve(false);
@@ -156,11 +157,15 @@ export class UniversalPrinter {
           const finalDevice = (targetPrinterName !== undefined && targetPrinterName.trim())
             ? targetPrinterName.trim()
             : (cfg.windowsPrinterName || '');
-          const printRes = await (window as any).electronAPI.printHtml(fullDocument, {
-            paperWidth,
-            deviceName: finalDevice,
-          });
-          resolve(Boolean(printRes?.success));
+          const result = await enqueueAndDispatchPrint(
+            station,
+            fullDocument,
+            () => (window as any).electronAPI.printHtml(fullDocument, {
+              paperWidth,
+              deviceName: finalDevice,
+            }),
+          );
+          resolve(Boolean(result.success));
           return;
         } catch (e) {
           console.warn('Electron native silent print error, falling back to browser print:', e);

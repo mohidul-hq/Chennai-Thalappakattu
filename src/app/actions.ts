@@ -22,6 +22,10 @@ import {
 import type { PaymentMethod, KOTBatch } from '@/lib/printer/types';
 import { checkRateLimit } from '@/lib/rateLimit';
 import { calculateOpeningOffer } from '@/lib/promotion';
+import { calculateBill, paiseToRupees, rupeesToPaise, validatePaymentSplit } from '@/lib/financial';
+import { detectPaymentConflict } from '@/lib/offline/syncPolicy';
+import { verifyTableQrToken } from '@/lib/qr/tableToken';
+import { isQrReady, type QrReadinessRecord } from '@/lib/qr/readiness';
 
 import { isMongoConfigured, getDatabaseStorageMetrics, getMongoDb } from '@/lib/db/mongodb';
 import { createSessionToken, verifySessionToken } from '@/lib/session';
@@ -1173,8 +1177,12 @@ export async function loginAdmin(user: string, pass: string) {
     return { success: false, error: 'Username and password are required' };
   }
 
-  const envUser = (process.env.ADMIN_USER || 'admin').trim();
-  const envPass = (process.env.ADMIN_PASS || 'password123').trim();
+  const envUser = String(process.env.ADMIN_USER || '').trim();
+  const envPass = String(process.env.ADMIN_PASS || '').trim();
+
+  if (!envUser || !envPass) {
+    return { success: false, error: 'Server authentication is not configured' };
+  }
 
   const userBufA = Buffer.from(cleanInputUser);
   const userBufB = Buffer.from(envUser.toLowerCase());
@@ -1186,27 +1194,49 @@ export async function loginAdmin(user: string, pass: string) {
 
   if (isUserMatch && isPassMatch) {
     if (redis) {
-      await redis.del(loginKey(rateLimitKey));
+      try {
+        await redis.del(loginKey(rateLimitKey));
+      } catch {
+        failedAttempts.delete(rateLimitKey);
+      }
     } else {
       failedAttempts.delete(rateLimitKey);
     }
 
-    const sessionToken = await createSessionToken();
-    (await cookies()).set('admin_session', sessionToken, {
-      httpOnly: true,
-      secure: process.env.NODE_ENV === 'production',
-      sameSite: 'lax',
-      maxAge: 60 * 60 * 8, // 8-hour shift
-      path: '/',
-    });
+    try {
+      const sessionToken = await createSessionToken();
+      (await cookies()).set('admin_session', sessionToken, {
+        httpOnly: true,
+        secure: process.env.NODE_ENV === 'production',
+        sameSite: 'lax',
+        maxAge: 60 * 60 * 8, // 8-hour shift
+        path: '/',
+      });
+    } catch (error) {
+      console.error('Unable to establish the admin login session:', error);
+      return {
+        success: false,
+        error: 'Secure login could not be established. Please contact the administrator to check the server authentication configuration.',
+      };
+    }
     return { success: true, expiresAt: Date.now() + 8 * 60 * 60 * 1000 };
   }
 
   // Rate limiting for invalid attempts
   if (redis) {
-    const attempts = await redis.get(loginKey(rateLimitKey));
-    if (attempts && parseInt(attempts) >= MAX_ATTEMPTS) {
-      return { success: false, error: 'Too many login attempts. Please try again later.' };
+    try {
+      const attempts = await redis.get(loginKey(rateLimitKey));
+      if (attempts && parseInt(attempts) >= MAX_ATTEMPTS) {
+        return { success: false, error: 'Too many login attempts. Please try again later.' };
+      }
+    } catch {
+      const record = failedAttempts.get(rateLimitKey);
+      if (record) {
+        if (Date.now() - record.timestamp < LOCKOUT_MS && record.count >= MAX_ATTEMPTS) {
+          return { success: false, error: 'Too many login attempts. Please try again later.' };
+        }
+        if (Date.now() - record.timestamp >= LOCKOUT_MS) failedAttempts.delete(rateLimitKey);
+      }
     }
   } else {
     const record = failedAttempts.get(rateLimitKey);
@@ -1222,9 +1252,16 @@ export async function loginAdmin(user: string, pass: string) {
   }
 
   if (redis) {
-    const current = await redis.incr(loginKey(rateLimitKey));
-    if (current === 1) {
-      await redis.expire(loginKey(rateLimitKey), 15 * 60);
+    try {
+      const current = await redis.incr(loginKey(rateLimitKey));
+      if (current === 1) {
+        await redis.expire(loginKey(rateLimitKey), 15 * 60);
+      }
+    } catch {
+      const record = failedAttempts.get(rateLimitKey) || { count: 0, timestamp: Date.now() };
+      record.count += 1;
+      record.timestamp = Date.now();
+      failedAttempts.set(rateLimitKey, record);
     }
   } else {
     const record = failedAttempts.get(rateLimitKey) || { count: 0, timestamp: Date.now() };
@@ -1822,9 +1859,11 @@ export async function placeOrderCore(
   isAdmin: boolean = false,
   incomingDeviceId?: string
 ) {
+  isAdmin = isAdmin === true && await isCurrentUserAdmin();
   if (!orderData || typeof orderData !== 'object') {
     return { success: false, error: 'Invalid order data provided' };
   }
+  orderData.source = isAdmin ? 'pos' : 'customer';
 
   // Rate limiting for customer orders: max 10 requests per 60s
   if (!isAdmin) {
@@ -1919,6 +1958,9 @@ export async function placeOrderCore(
   // Grand Opening Promotion: Server-side validation and atomic calculation
   const settings = await getSettings();
   const isOfferActive = Boolean(settings?.openingOfferEnabled);
+  const configuredTaxRate = Number(
+    settings?.taxRatePercent ?? settings?.gstRatePercent ?? settings?.gstRate ?? 5
+  );
 
   // Clean out any client-tampered free promo items
   const cleanLegitimateItems = sanitizedItems.filter(
@@ -1936,63 +1978,54 @@ export async function placeOrderCore(
     }
   }
 
-  // 1. Menu total is the sum of menu prices (which already include 5% GST)
-  const menuTotal = sanitizedItems.reduce((acc: number, it: any) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1), 0);
-
-  // Security: Only authenticated POS users can grant discounts. Public customers can never inject discounts.
-  const discountAmount =
-    isAdmin && typeof orderData.discountAmount === 'number' && Number.isFinite(orderData.discountAmount) && orderData.discountAmount >= 0
-      ? Math.min(menuTotal, Math.round(orderData.discountAmount * 100) / 100)
-      : 0;
-
-  const menuTotalAfterDiscount = Math.max(0, Math.round((menuTotal - discountAmount) * 100) / 100);
-
-  // 2. Base price calculation: Menu price already includes 5% GST.
-  // Calculate base price by removing included 5% GST from menu price.
-  const isExplicitTaxExempt = isAdmin && orderData.taxAmount === 0 && (orderData.taxRatePercent === 0 || !orderData.taxRatePercent);
-
-  const baseSubtotal = sanitizedItems.reduce((acc: number, it: any) => {
-    const p = Number(it.price) || 0;
-    const baseRate = isExplicitTaxExempt ? p : Math.round((p / 1.05) * 100) / 100;
-    return acc + Math.round((baseRate * (Number(it.quantity) || 1)) * 100) / 100;
-  }, 0);
-
-  const subtotal = isExplicitTaxExempt
-    ? menuTotal
-    : Math.round(baseSubtotal * 100) / 100;
-
-  const taxableAmount = Math.max(0, subtotal - discountAmount);
-
-  // 3. Tax calculation: 5% GST added separately in bill summary, matching menu total after discount.
-  const taxAmount = isExplicitTaxExempt
-    ? 0
-    : (isAdmin && typeof orderData.taxAmount === 'number' && Number.isFinite(orderData.taxAmount) && orderData.taxAmount >= 0
-      ? Math.round(orderData.taxAmount * 100) / 100
-      : Math.max(0, Math.round((menuTotalAfterDiscount - taxableAmount) * 100) / 100));
-
-  // 4. Takeaway Packing / Parcel Charge (5% only if order value > 500):
-  // If order value <= 500, no packing charge is added (₹0).
-  // If order value > 500, 5% packing charge is added on net order value after discount.
+  const menuTotal = sanitizedItems.reduce(
+    (acc: number, it: any) => acc + (Number(it.price) || 0) * (Number(it.quantity) || 1),
+    0,
+  );
+  const menuTotalPaise = rupeesToPaise(menuTotal);
+  const isAdminDiscount = isAdmin
+    && typeof orderData.discountAmount === 'number'
+    && Number.isFinite(orderData.discountAmount)
+    && orderData.discountAmount >= 0;
+  const discountPaise = isAdminDiscount ? rupeesToPaise(orderData.discountAmount) : 0;
+  const isExplicitTaxExempt = isAdmin
+    && orderData.taxAmount === 0
+    && (orderData.taxRatePercent === 0 || !orderData.taxRatePercent);
   const isTakeawayOrder = String(orderData.orderType || orderData.tableNumber || '').toLowerCase().includes('takeaway');
-  let packingCharge = 0;
-  if (typeof orderData.packingCharge === 'number' && Number.isFinite(orderData.packingCharge) && orderData.packingCharge >= 0) {
-    packingCharge = menuTotalAfterDiscount > 500 ? Math.round(orderData.packingCharge * 100) / 100 : 0;
-  } else if (isTakeawayOrder) {
-    packingCharge = menuTotalAfterDiscount > 500 ? Math.round((menuTotalAfterDiscount * 0.05) * 100) / 100 : 0;
-  }
+  const packingFeeEnabled = isTakeawayOrder;
+  const suppliedPackingPaise = typeof orderData.packingCharge === 'number'
+    && Number.isFinite(orderData.packingCharge)
+    && orderData.packingCharge >= 0
+    ? rupeesToPaise(orderData.packingCharge)
+    : undefined;
+  const roundOffPaise = isAdmin
+    && typeof orderData.roundOff === 'number'
+    && Number.isFinite(orderData.roundOff)
+    ? rupeesToPaise(orderData.roundOff)
+    : 0;
+  const safeConfiguredTaxRate = Number.isFinite(configuredTaxRate)
+    && configuredTaxRate >= 0
+    && configuredTaxRate <= 100
+    ? configuredTaxRate
+    : 5;
 
-  // 5. Default Round Off: set to ₹0.00 by default!
-  const roundOff =
-    isAdmin && typeof orderData.roundOff === 'number' && Number.isFinite(orderData.roundOff)
-      ? orderData.roundOff
-      : 0;
+  const calculation = calculateBill({
+    menuTotalPaise,
+    discountPaise,
+    packingChargePaise: suppliedPackingPaise,
+    roundOffPaise,
+    taxRatePercent: isExplicitTaxExempt ? 0 : safeConfiguredTaxRate,
+    taxExempt: isExplicitTaxExempt,
+    isTakeaway: isTakeawayOrder,
+    packingFeeEnabled,
+  });
 
-  // 6. Total amount: matches menu price multiplied by respective quantities (less discount) + packing charge
-  const expectedTotalWithPacking = Math.max(0, Math.round((menuTotalAfterDiscount + packingCharge) * 100) / 100);
-  const totalAmount =
-    isAdmin && typeof orderData.totalAmount === 'number' && Number.isFinite(orderData.totalAmount) && orderData.totalAmount > 0
-      ? Math.round(orderData.totalAmount * 100) / 100
-      : expectedTotalWithPacking;
+  const subtotal = paiseToRupees(calculation.taxableBasePaise);
+  const discountAmount = paiseToRupees(calculation.discountPaise);
+  const taxAmount = paiseToRupees(calculation.taxPaise);
+  const packingCharge = paiseToRupees(calculation.packingChargePaise);
+  const roundOff = paiseToRupees(calculation.roundOffPaise);
+  const totalAmount = paiseToRupees(calculation.grandTotalPaise);
 
   // Security: only authenticated POS users can set status to 'Completed'. Public orders always start as 'New'.
   const initialStatus = isAdmin && orderData.status === 'Completed' ? 'Completed' : 'New';
@@ -2535,6 +2568,94 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
   const cookieDeviceId = cookieStore.get('shifa_customer_device_id')?.value;
   // Security: For customer orders, prioritize verified server cookie to prevent device ID impersonation
   const deviceId = (!isAdmin && cookieDeviceId) ? cookieDeviceId : (orderData?.deviceId || cookieDeviceId || '');
+  if (!isAdmin) {
+    if (String(orderData?.orderType || '').trim() !== 'Takeaway') {
+      const tableMatch = String(orderData?.tableNumber || '').match(/(\d+)/);
+      if (!tableMatch || typeof orderData?.qrToken !== 'string'
+        || !verifyTableQrToken(tableMatch[1], orderData.qrToken)) {
+        return { success: false, error: 'Invalid or missing table QR token.' };
+      }
+    }
+    if (!isMongoConfigured()) {
+      return { success: false, error: 'Customer QR ordering is unavailable.' };
+    }
+    const db = await getMongoDb();
+    if (!db) {
+      return { success: false, error: 'Customer QR ordering is unavailable.' };
+    }
+    const outletId = getActiveOutletId();
+    const readiness = await db.collection<QrReadinessRecord & { outletId: string }>(
+      '_qr_readiness',
+    ).findOne({ outletId });
+    if (!readiness || !isQrReady({
+      posReady: readiness.posReady,
+      sqliteHealthy: readiness.sqliteHealthy,
+      qrReceiverHealthy: readiness.qrReceiverHealthy,
+      relevantPrinterHealthy: readiness.relevantPrinterHealthy,
+      updatedAt: readiness.updatedAt,
+    })) {
+      return { success: false, error: 'Customer QR ordering is paused. Please contact restaurant staff.' };
+    }
+    const pendingCount = await db.collection('orders_active').countDocuments({
+      outletId,
+      status: { $in: ['New', 'Preparing', 'Ready'] },
+    });
+    await db.collection('_qr_capacity').updateOne(
+      { outletId },
+      {
+        $setOnInsert: {
+          outletId,
+          pendingReservations: 0,
+          reservations: [],
+          updatedAt: Date.now(),
+        },
+      },
+      { upsert: true },
+    );
+    const now = Date.now();
+    await db.collection('_qr_capacity').updateOne(
+      { outletId },
+      [
+        {
+          $set: {
+            reservations: {
+              $filter: {
+                input: { $ifNull: ['$reservations', []] },
+                as: 'reservation',
+                cond: { $gt: ['$$reservation.expiresAt', now] },
+              },
+            },
+          },
+        },
+        { $set: { pendingReservations: { $size: '$reservations' }, updatedAt: now } },
+      ],
+    );
+    const reservationId = crypto.randomUUID();
+    const reservation = await db.collection('_qr_capacity').findOneAndUpdate(
+      { outletId, pendingReservations: { $lt: Math.max(0, 100 - pendingCount) } },
+      ({
+        $push: { reservations: { id: reservationId, expiresAt: now + 30000 } },
+        $inc: { pendingReservations: 1 },
+        $set: { updatedAt: now },
+      } as any),
+      { upsert: false, returnDocument: 'after' },
+    );
+    if (!reservation) {
+      return { success: false, error: 'The restaurant is currently busy. Please contact restaurant staff.' };
+    }
+    try {
+      return await placeOrderCore(orderData, idempotencyKey, false, deviceId);
+    } finally {
+      await db.collection('_qr_capacity').updateOne(
+        { outletId },
+        ({
+          $pull: { reservations: { id: reservationId } },
+          $inc: { pendingReservations: -1 },
+          $set: { updatedAt: Date.now() },
+        } as any),
+      );
+    }
+  }
   return placeOrderCore(orderData, idempotencyKey, isAdmin, deviceId);
 }
 
@@ -2995,22 +3116,27 @@ export async function settleOrderPayment(
     }
 
     if (paymentMode === 'Split') {
-      const cash = Math.round(Number(splitPayment?.cashAmount || 0) * 100) / 100;
-      const upi = Math.round(Number(splitPayment?.upiAmount || 0) * 100) / 100;
-      const card = Math.round(Number(splitPayment?.cardAmount || 0) * 100) / 100;
-      const totalSplit = Math.round((cash + upi + card) * 100) / 100;
+      const cashPaise = rupeesToPaise(Number(splitPayment?.cashAmount || 0));
+      const upiPaise = rupeesToPaise(Number(splitPayment?.upiAmount || 0));
+      const cardPaise = rupeesToPaise(Number(splitPayment?.cardAmount || 0));
+      const totalSplitPaise = cashPaise + upiPaise + cardPaise;
+      const grandTotalPaise = rupeesToPaise(Number(order.totalAmount) || 0);
 
-      if (Math.abs(totalSplit - order.totalAmount) > 1) {
+      if (!validatePaymentSplit(grandTotalPaise, {
+        cashPaise,
+        upiPaise,
+        cardPaise,
+      })) {
         return {
           success: false,
-          error: `Split amounts (₹${totalSplit}) do not equal order total (₹${order.totalAmount})`,
+          error: `Split amounts (₹${paiseToRupees(totalSplitPaise)}) do not equal order total (₹${order.totalAmount})`,
         };
       }
 
       order.splitPayment = {
-        cashAmount: cash,
-        upiAmount: upi,
-        cardAmount: card,
+        cashAmount: paiseToRupees(cashPaise),
+        upiAmount: paiseToRupees(upiPaise),
+        cardAmount: paiseToRupees(cardPaise),
       };
     }
 
@@ -3584,6 +3710,7 @@ export async function clearTableOrders(
         order.settledAt = timestamp;
         order.status = 'Completed';
         order.paymentMode = paymentMode;
+        order.businessDateKey = getBusinessDateKey(timestamp);
         if (paymentMode === 'Split' && splitPayment) {
           order.splitPayment = splitPayment;
         }
@@ -3648,6 +3775,7 @@ export async function clearClientOrder(
     order.settledAt = timestamp;
     order.status = 'Completed';
     order.paymentMode = paymentMode;
+    order.businessDateKey = getBusinessDateKey(timestamp);
     if (paymentMode === 'Split' && splitPayment) {
       order.splitPayment = splitPayment;
     }
@@ -3766,10 +3894,31 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
         continue;
       }
 
-      const totalAmount =
-        typeof rawOrder.totalAmount === 'number' && Number.isFinite(rawOrder.totalAmount) && rawOrder.totalAmount >= 0
-          ? Math.round(rawOrder.totalAmount * 100) / 100
-          : sanitizedItems.reduce((acc: number, it: any) => acc + it.price * it.quantity, 0);
+      const replaySettings = await getSettings();
+      const replayTaxRate = Number(
+        rawOrder.taxRatePercent
+        ?? replaySettings?.taxRatePercent
+        ?? replaySettings?.gstRatePercent
+        ?? replaySettings?.gstRate
+        ?? 5
+      );
+      const replayMenuTotalPaise = sanitizedItems.reduce(
+        (acc: number, item: any) => acc + Math.round(item.price * 100) * item.quantity,
+        0,
+      );
+      const replayDiscountPaise = Math.round(
+        Math.min(replayMenuTotalPaise, Math.max(0, Number(rawOrder.discountAmount) || 0) * 100),
+      );
+      const replayCalculation = calculateBill({
+        menuTotalPaise: replayMenuTotalPaise,
+        discountPaise: replayDiscountPaise,
+        taxRatePercent: Number.isFinite(replayTaxRate) ? replayTaxRate : 5,
+        taxExempt: Number(replayTaxRate) <= 0,
+        isTakeaway: String(rawOrder.orderType || '').toLowerCase() === 'takeaway',
+        packingFeeEnabled: String(rawOrder.orderType || '').toLowerCase() === 'takeaway',
+      });
+      const replayPackingPaise = replayCalculation.packingChargePaise;
+      const totalAmount = paiseToRupees(replayCalculation.grandTotalPaise);
 
       const cleanTable = String(rawOrder.tableNumber || 'Takeaway').trim().slice(0, 50);
       const cleanCustomerName = String(rawOrder.customerName || 'Guest').trim().slice(0, 60);
@@ -3863,8 +4012,8 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
       }
 
       const orderCreatedAt = Number(rawOrder.createdAt) || Date.now();
-      const isCompleted = (rawOrder.status || 'Completed') === 'Completed';
-      const isSettled = Boolean(rawOrder.isSettled || isCompleted || (rawOrder.paymentMode && String(rawOrder.paymentMode).toLowerCase() !== 'pending'));
+      const isCompleted = String(rawOrder.status || '').trim().toLowerCase() === 'completed';
+      const isSettled = Boolean(rawOrder.isSettled || isCompleted);
 
       const newOrder = {
         ...rawOrder,
@@ -3872,10 +4021,28 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
         invoiceNo: finalInvoiceNo,
         offlineInvoiceNo: rawOrder.invoiceNo || undefined,
         items: sanitizedItems,
-        totalAmount,
+        subtotal: typeof rawOrder.subtotal === 'number'
+          ? rawOrder.subtotal
+          : paiseToRupees(replayCalculation.taxableBasePaise),
+        discountAmount: typeof rawOrder.discountAmount === 'number'
+          ? rawOrder.discountAmount
+          : paiseToRupees(replayDiscountPaise),
+        taxRatePercent: replayCalculation.taxPaise > 0 ? replayTaxRate : 0,
+        taxAmount: typeof rawOrder.taxAmount === 'number'
+          ? rawOrder.taxAmount
+          : paiseToRupees(replayCalculation.taxPaise),
+        packingCharge: typeof rawOrder.packingCharge === 'number'
+          ? rawOrder.packingCharge
+          : paiseToRupees(replayPackingPaise),
+        roundOff: typeof rawOrder.roundOff === 'number'
+          ? rawOrder.roundOff
+          : paiseToRupees(replayCalculation.roundOffPaise),
+        totalAmount: typeof rawOrder.totalAmount === 'number'
+          ? rawOrder.totalAmount
+          : totalAmount,
         tableNumber: cleanTable,
         customerName: cleanCustomerName,
-        status: rawOrder.status || 'Completed',
+        status: rawOrder.status || 'New',
         isSettled,
         settledAt: isSettled ? (Number(rawOrder.settledAt) || orderCreatedAt) : undefined,
         businessDateKey: rawOrder.businessDateKey || getBusinessDateKey(orderCreatedAt),
@@ -3929,10 +4096,11 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
 export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
   await assertAdminSession();
   if (!Array.isArray(statusUpdates) || statusUpdates.length === 0) {
-    return { success: true, dbPersisted: true, syncedIds: [] };
+    return { success: true, dbPersisted: true, syncedIds: [], errors: [] };
   }
 
   const syncedIds: string[] = [];
+  const errors: string[] = [];
   const modifiedOrderIds = new Set<string>();
 
   await ordersLock.runExclusive(async () => {
@@ -3985,7 +4153,7 @@ export async function syncOfflineStatusUpdates(statusUpdates: any[]) {
   revalidatePath('/admin/orders');
   revalidatePath('/admin/pos');
   revalidatePath('/order-status');
-  return { success: true, dbPersisted: true, syncedIds };
+  return { success: true, dbPersisted: true, syncedIds, errors };
 }
 
 /**
@@ -4036,6 +4204,41 @@ export async function syncOfflineMutations(mutations: any[]) {
             continue;
           }
           if (Array.isArray(order.idempotencyKeys) && order.idempotencyKeys.includes(mutKey)) {
+            syncedIds.push(mut.id);
+            continue;
+          }
+          const incomingSettlement = {
+            paymentMode: payload.paymentMode,
+            totalAmount: Number(payload.updatedData?.totalAmount ?? order.totalAmount),
+            splitPayment: payload.splitPayment,
+          };
+          if (order.isSettled && detectPaymentConflict(order, incomingSettlement)) {
+            order.conflictStatus = 'Quarantined';
+            order.conflictEvents = Array.isArray(order.conflictEvents)
+              ? [...order.conflictEvents, {
+                source: 'offline-mutation',
+                mutationId: mut.id,
+                existing: {
+                  paymentMode: order.paymentMode,
+                  totalAmount: order.totalAmount,
+                  splitPayment: order.splitPayment,
+                },
+                incoming: incomingSettlement,
+                detectedAt: ts,
+              }]
+              : [{
+                source: 'offline-mutation',
+                mutationId: mut.id,
+                existing: {
+                  paymentMode: order.paymentMode,
+                  totalAmount: order.totalAmount,
+                  splitPayment: order.splitPayment,
+                },
+                incoming: incomingSettlement,
+                detectedAt: ts,
+              }];
+            modifiedOrderIds.add(order.id);
+            modified = true;
             syncedIds.push(mut.id);
             continue;
           }
@@ -4905,10 +5108,7 @@ let dailySummaryMemoryCache: {
 } | null = null;
 const DAILY_SUMMARY_CACHE_TTL_MS = 20000; // 20-second in-memory cache for instant dashboard polling
 
-export async function getDailyReportsStore(skipAdminCheck = false): Promise<DailyReportsStore> {
-  if (!skipAdminCheck) {
-    await assertAdminSession();
-  }
+async function getDailyReportsStoreInternal(): Promise<DailyReportsStore> {
   const outletId = getActiveOutletId();
 
   if (cachedReportsStore && cachedReportsStore.outletId === outletId && (Date.now() - cachedReportsStore.timestamp < REPORTS_CACHE_TTL_MS)) {
@@ -4966,6 +5166,11 @@ export async function getDailyReportsStore(skipAdminCheck = false): Promise<Dail
   return defaultStore;
 }
 
+export async function getDailyReportsStore(): Promise<DailyReportsStore> {
+  await assertAdminSession();
+  return getDailyReportsStoreInternal();
+}
+
 async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
   const outletId = getActiveOutletId();
   if (isMongoConfigured()) {
@@ -5007,7 +5212,7 @@ async function checkAndAutoResetShiftCore(): Promise<boolean> {
   }
   lastShiftCheckTimeMs = now;
   const currentBusinessDate = getBusinessDateKey();
-  const store = await getDailyReportsStore(true);
+  const store = await getDailyReportsStoreInternal();
 
   if (store.lastResetBusinessDate !== currentBusinessDate) {
     const previousDateKey = store.lastResetBusinessDate;
@@ -5104,6 +5309,7 @@ async function checkAndAutoResetShiftCore(): Promise<boolean> {
 export async function executeDailyShiftResetCron(options?: {
   targetDateKey?: string;
   force?: boolean;
+  authorizationProof?: string;
 }): Promise<{
   success: boolean;
   message: string;
@@ -5113,9 +5319,17 @@ export async function executeDailyShiftResetCron(options?: {
   ordersArchivedCount: number;
   timestamp: number;
 }> {
+  const proof = String(options?.authorizationProof || '');
+  const isServerSecret =
+    Boolean(process.env.CRON_SECRET && proof === process.env.CRON_SECRET)
+    || Boolean(process.env.ADMIN_PASSWORD && proof === process.env.ADMIN_PASSWORD);
+  const isAdminProof = await verifySessionToken(proof);
+  if (!isServerSecret && !isAdminProof) {
+    throw new Error('Unauthorized: Daily shift reset requires verified authorization');
+  }
   return await ordersLock.runExclusive(async () => {
     const currentBusinessDate = getBusinessDateKey();
-    const store = await getDailyReportsStore(true);
+    const store = await getDailyReportsStoreInternal();
     const targetShift = options?.targetDateKey || store.lastResetBusinessDate || currentBusinessDate;
 
     // Fetch all orders across active and history for the shift
@@ -5153,10 +5367,8 @@ export async function executeDailyShiftResetCron(options?: {
     }
 
     // Keep only genuinely unsettled active dining tables for the new shift and prune active orders storage
-    const remainingActive = allActive.filter((o) => {
-      const s = String(o.status || '').toLowerCase().trim();
-      return !o.isSettled && s !== 'cancelled' && s !== 'canceled' && s !== 'completed';
-    });
+    const archivedIds = new Set(completedOrSettled.map((o) => String(o.id)));
+    const remainingActive = allActive.filter((o) => !archivedIds.has(String(o.id)));
     await saveOrders(remainingActive);
 
     // Invalidate Next.js cache paths
@@ -5276,7 +5488,7 @@ export async function getHistoricalZReports(options?: GetZReportsOptions): Promi
     ordersMemoryCache = null;
   }
 
-  const store = await getDailyReportsStore(true);
+  const store = await getDailyReportsStoreInternal();
   const currentBusinessDate = getBusinessDateKey();
   // Use today-filtered orders cache so Z-report queries never evict live ordersMemoryCache
   const todayOrders = await getOrdersInternal(true, true);
@@ -5362,7 +5574,7 @@ export async function syncAndVerifyAllReportsAction(): Promise<{
   const currentKey = getBusinessDateKey();
   const reports = await getHistoricalZReports({ range: 'all', forceRefresh: true });
   const meaningfulReports = reports.filter(r => r.totalOrders > 0 || r.dateKey === currentKey);
-  const store = await getDailyReportsStore(true);
+  const store = await getDailyReportsStoreInternal();
   store.reports = meaningfulReports;
   store.lastResetBusinessDate = currentKey;
   await saveDailyReportsStore(store);
@@ -5402,7 +5614,7 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
       : isMongoConfigured()
         ? getMongoOrdersByDateFilter(outletId, { dateRange: 'custom', startDate: dateKey, endDate: dateKey })
         : getOrdersInternal(true, false),
-    getDailyReportsStore(true),
+    getDailyReportsStoreInternal(),
   ]);
   const archivedToday = store.reports.find(r => r.dateKey === dateKey);
   const liveShiftReport = computeZReportFromOrders(orders, dateKey);

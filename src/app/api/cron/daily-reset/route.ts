@@ -42,18 +42,27 @@ async function handleReset(req: NextRequest) {
     // Check admin session cookie for manual trigger from dashboard
     const adminSessionCookie = req.cookies.get('admin_session')?.value;
     const isAdmin = await verifySessionToken(adminSessionCookie);
+    if (isAdmin) {
+      const origin = req.headers.get('origin');
+      if (origin) {
+        try {
+          const originUrl = new URL(origin);
+          const host = req.headers.get('host');
+          if (!host || originUrl.host !== host) {
+            return NextResponse.json({ success: false, error: 'CSRF origin validation failed' }, { status: 403 });
+          }
+        } catch {
+          return NextResponse.json({ success: false, error: 'Invalid Origin header' }, { status: 403 });
+        }
+      }
+    }
 
     const isSecretValid = Boolean(
       (cronSecret && providedSecret === cronSecret) ||
       (adminPassword && providedSecret === adminPassword)
     );
 
-    // Development fallback: allow localhost when no secret is configured yet
-    const host = req.headers.get('host') || '';
-    const isLoopback = host.includes('localhost') || host.includes('127.0.0.1');
-    const isDevAllowed = !cronSecret && !adminPassword && isLoopback;
-
-    if (!isSecretValid && !isAdmin && !isDevAllowed) {
+    if (!isSecretValid && !isAdmin) {
       return NextResponse.json(
         {
           success: false,
@@ -69,6 +78,7 @@ async function handleReset(req: NextRequest) {
     const result = await executeDailyShiftResetCron({
       targetDateKey,
       force,
+      authorizationProof: isAdmin ? adminSessionCookie : providedSecret,
     });
 
     return NextResponse.json(result, {
@@ -87,10 +97,6 @@ async function handleReset(req: NextRequest) {
       { status: 500 }
     );
   }
-}
-
-export async function GET(req: NextRequest) {
-  return handleReset(req);
 }
 
 export async function POST(req: NextRequest) {

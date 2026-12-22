@@ -8,6 +8,20 @@ import { AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import TableQrModal from '@/components/admin/TableQrModal';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
+import {
+  checkElectronForUpdate,
+  downloadElectronUpdate,
+  installElectronUpdate,
+  onElectronUpdateAvailable,
+  onElectronUpdateDownloaded,
+  onElectronDownloadProgress,
+  onElectronUpdateChecking,
+  onElectronUpdateError,
+  onElectronUpdateInstalled,
+  onElectronUpdateNotAvailable,
+  getElectronAppVersion,
+  isElectronDesktop,
+} from '@/lib/electronSqlite';
 
 export default function SettingsClient({ initialSettings }: { initialSettings: any }) {
   const [settings, setSettings] = useState(() => {
@@ -286,12 +300,111 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [downloadError, setDownloadError] = useState<string>('');
   const [downloadSuccess, setDownloadSuccess] = useState<string>('');
 
+  // Auto-update (Electron shell) state
+  const [isElectronEnv, setIsElectronEnv] = useState<boolean>(false);
+  const [appVersion, setAppVersion] = useState<string>('');
+  const [updateStatus, setUpdateStatus] = useState<'idle' | 'checking' | 'available' | 'downloading' | 'downloaded' | 'error' | 'uptodate'>('idle');
+  const [updateInfo, setUpdateInfo] = useState<{ version?: string; releaseNotes?: string }>({});
+  const [updateMessage, setUpdateMessage] = useState<string>('');
+  const [updateProgress, setUpdateProgress] = useState<number>(0);
+
   useEffect(() => {
     refreshPrinters();
     if (typeof window !== 'undefined') {
       setAppUrl(window.location.origin);
+      if (isElectronDesktop()) {
+        setIsElectronEnv(true);
+        getElectronAppVersion().then((version) => {
+          setAppVersion(version || 'unknown');
+        });
+      }
     }
   }, []);
+
+  // Auto-update wiring (Electron only)
+  useEffect(() => {
+    if (!isElectronEnv) return;
+    const unsubAvailable = onElectronUpdateAvailable(() => {
+      setUpdateStatus('available');
+      setUpdateMessage('A new version is available');
+    });
+    const unsubDownloaded = onElectronUpdateDownloaded((releaseNotes, releaseName) => {
+      setUpdateStatus('downloaded');
+      setUpdateInfo((prev) => ({ ...prev, releaseNotes, releaseName: releaseName ?? undefined }));
+      setUpdateMessage(`Update ready to install: ${releaseName ?? ''}`.trim());
+    });
+    const unsubProgress = onElectronDownloadProgress((progress) => {
+      setUpdateProgress(progress.percent);
+    });
+    const unsubChecking = onElectronUpdateChecking(() => {
+      setUpdateStatus('checking');
+      setUpdateProgress(0);
+    });
+    const unsubNotAvailable = onElectronUpdateNotAvailable(() => {
+      setUpdateStatus('uptodate');
+      setUpdateMessage('You are running the latest version');
+    });
+    const unsubError = onElectronUpdateError((message) => {
+      setUpdateStatus('error');
+      setUpdateMessage(message || 'Update check failed');
+    });
+    const unsubInstalled = onElectronUpdateInstalled(() => {
+      setUpdateStatus('uptodate');
+      setUpdateMessage('You are running the latest version');
+    });
+    return () => {
+      unsubAvailable();
+      unsubDownloaded();
+      unsubProgress();
+      unsubChecking();
+      unsubNotAvailable();
+      unsubError();
+      unsubInstalled();
+    };
+  }, [isElectronEnv]);
+
+  const handleCheckForUpdate = async () => {
+    if (isElectronEnv) {
+      setUpdateStatus('checking');
+      const res = await checkElectronForUpdate();
+      if (res.status === 'error') {
+        setUpdateStatus('error');
+        setUpdateMessage(res.message || 'Update check failed');
+      } else if (res.status === 'checking') {
+        setUpdateStatus('idle');
+        setUpdateMessage('Checking for updates...');
+      } else if (res.status === 'up-to-date' || res.status === 'uptodate') {
+        setUpdateStatus('uptodate');
+        setUpdateMessage('You are running the latest version');
+      }
+    }
+  };
+
+  const handleDownloadUpdate = async () => {
+    if (isElectronEnv) {
+      const res = await downloadElectronUpdate();
+      if (res.status === 'error') {
+        setUpdateStatus('error');
+        setUpdateMessage(res.message || 'Update download failed');
+      } else {
+        setUpdateStatus('downloading');
+        setUpdateMessage('Downloading update...');
+      }
+    }
+  };
+
+  const handleInstallUpdate = async () => {
+    if (isElectronEnv) {
+      const res = await installElectronUpdate();
+      if (res.status === 'error') {
+        setUpdateStatus('error');
+        setUpdateMessage(res.message || 'Update install failed');
+      } else {
+        setUpdateStatus('uptodate');
+        setUpdateMessage('Update installed. The app will restart automatically.');
+      }
+    }
+  };
 
   const handleUnlockDownload = async () => {
     if (!downloadPassword.trim()) {
@@ -389,61 +502,30 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const handleDownloadExe = async () => {
     setIsDownloading(true);
     setDownloadError('');
-    setDownloadSuccess('Preparing FlowPOS.exe download...');
+    setDownloadSuccess('Downloading the latest FlowPOS installer (v1.1.0)...');
 
     try {
-      // 1. Check for multi-part binary in public/downloads (100% reliable across all CDNs)
-      const metaRes = await fetch('/downloads/flowpos-meta.json?v=' + Date.now()).catch(() => null);
-      if (metaRes && metaRes.ok) {
-        const meta = await metaRes.json().catch(() => null);
-        const parts: string[] = meta?.parts || [];
-        if (parts.length > 0) {
-          const buffers: Uint8Array[] = [];
-          for (let i = 0; i < parts.length; i++) {
-            setDownloadSuccess(`Downloading FlowPOS.exe (Part ${i + 1}/${parts.length})...`);
-            const partRes = await fetch(`/downloads/${parts[i]}`);
-            if (!partRes.ok) {
-              throw new Error(`Failed to load ${parts[i]}`);
-            }
-            const buf = await partRes.arrayBuffer();
-            buffers.push(new Uint8Array(buf));
-          }
+      // Same-origin download API that resolves the latest GitHub Release asset
+      // to a signed CDN URL (objects.githubusercontent.com) and 302-redirects —
+      // the browser downloads the file directly with no GitHub page visit.
+      // Pass the maintenance password as a token query param for authentication.
+      if (isAppUnlocked && downloadPassword.trim()) {
+        const installerUrl = `/api/download-app?token=${encodeURIComponent(downloadPassword)}`;
 
-          setDownloadSuccess('Assembling FlowPOS.exe installer...');
-          const combinedBlob = new Blob(buffers as any, { type: 'application/vnd.microsoft.portable-executable' });
-          const url = window.URL.createObjectURL(combinedBlob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = 'FlowPOS.exe';
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          window.URL.revokeObjectURL(url);
-          setDownloadSuccess('FlowPOS.exe downloaded successfully! Run to install on Windows 10 & 11.');
-          setTimeout(() => setDownloadSuccess(''), 8000);
-          return;
-        }
-      }
+        const a = document.createElement('a');
+        a.href = installerUrl;
+        a.download = 'FlowPOS_Setup_1.1.0.exe';
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
 
-      // 2. Direct streaming fallback via API
-      const downloadUrl = `/api/download-app?token=${encodeURIComponent(downloadPassword.trim())}&v=${Date.now()}`;
-      const res = await fetch(downloadUrl);
-      if (!res.ok) {
-        const errText = await res.text().catch(() => 'Download failed');
-        throw new Error(errText);
+        setDownloadSuccess('Download started! This version (v1.1.0) includes full Offline SQLite support.');
+        setTimeout(() => setDownloadSuccess(''), 8000);
+      } else {
+        throw new Error('Please unlock downloads first with the maintenance password');
       }
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'FlowPOS.exe';
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      window.URL.revokeObjectURL(url);
-      setDownloadSuccess('FlowPOS.exe download started! Ready for Windows 10 & 11.');
-      setTimeout(() => setDownloadSuccess(''), 7000);
     } catch (err: any) {
+      setDownloadSuccess('');
       setDownloadError(err.message || 'Download error');
     } finally {
       setIsDownloading(false);
@@ -1832,6 +1914,118 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                         <Download className="w-3.5 h-3.5" />
                         <span>Download .zip bundle</span>
                       </button>
+
+                      {/* Auto-update card (Electron shell only) */}
+                      <div className="flex items-center justify-between flex-wrap gap-2 pt-4 border-t border-border/60">
+                        <div className="flex flex-col gap-1">
+                          <span className="text-sm font-medium text-foreground flex items-center gap-1.5">
+                            <ArrowRight className="w-3.5 h-3.5 text-muted-foreground" strokeWidth={1.75} />
+                            <span>App Auto-Update</span>
+                          </span>
+                          <span className="text-xs text-muted-foreground">
+                            {isElectronEnv
+                              ? `Version ${appVersion || 'unknown'}`
+                              : 'Desktop auto-update is available only in the Electron desktop app.'}
+                          </span>
+                          {updateMessage && (
+                            <span className="text-xs text-muted-foreground">{updateMessage}</span>
+                          )}
+                          {updateProgress > 0 && updateStatus === 'downloading' && (
+                            <div className="w-48 h-1.5 bg-border rounded overflow-hidden">
+                              <div className="h-full bg-foreground" style={{ width: `${updateProgress}%` }}></div>
+                            </div>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {isElectronEnv && (
+                            <>
+                              {updateStatus === 'checking' && (
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                  <span>Checking for updates...</span>
+                                </div>
+                              )}
+                              {updateStatus === 'downloading' && (
+                                <div className="flex items-center gap-2 text-xs text-muted-foreground">
+                                  <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                                  <span>Downloading update... {Math.round(updateProgress)}%</span>
+                                </div>
+                              )}
+                              {updateStatus === 'available' && !isDownloading && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={handleDownloadUpdate}
+                                    disabled={isDownloading}
+                                    className="h-9 inline-flex items-center gap-1.5 bg-foreground hover:bg-foreground/90 text-background px-3 rounded-lg font-medium text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    <Download className="w-3.5 h-3.5" />
+                                    <span>Update Now</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setUpdateStatus('uptodate');
+                                      setUpdateMessage('Update dismissed. Will check again later.');
+                                    }}
+                                    className="h-9 inline-flex items-center gap-1.5 bg-background hover:bg-muted border border-border text-foreground px-3 rounded-lg font-medium text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    <span>Later</span>
+                                  </button>
+                                </>
+                              )}
+                              {updateStatus === 'downloaded' && (
+                                <>
+                                  <button
+                                    type="button"
+                                    onClick={handleInstallUpdate}
+                                    disabled={isDownloading}
+                                    className="h-9 inline-flex items-center gap-1.5 bg-foreground hover:bg-foreground/90 text-background px-3 rounded-lg font-medium text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    <ArrowRight className="w-3.5 h-3.5" />
+                                    <span>Install Update</span>
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setUpdateStatus('idle');
+                                      setUpdateMessage('Update pending installation.');
+                                    }}
+                                    className="h-9 inline-flex items-center gap-1.5 bg-background hover:bg-muted border border-border text-foreground px-3 rounded-lg font-medium text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                  >
+                                    <span>Later</span>
+                                  </button>
+                                </>
+                              )}
+                              {updateStatus === 'uptodate' && (
+                                <button
+                                  type="button"
+                                  onClick={handleCheckForUpdate}
+                                  disabled={isDownloading}
+                                  className="h-9 inline-flex items-center gap-1.5 bg-background hover:bg-muted border border-border text-foreground px-3 rounded-lg font-medium text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                  <span>Check for Updates</span>
+                                </button>
+                              )}
+                              {updateStatus === 'error' && (
+                                <button
+                                  type="button"
+                                  onClick={handleCheckForUpdate}
+                                  disabled={isDownloading}
+                                  className="h-9 inline-flex items-center gap-1.5 bg-foreground hover:bg-foreground/90 text-background px-3 rounded-lg font-medium text-xs transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                                >
+                                  <RefreshCw className="w-3.5 h-3.5" />
+                                  <span>Retry</span>
+                                </button>
+                              )}
+                            </>
+                          )}
+                          {!isElectronEnv && (
+                            <span className="text-xs text-muted-foreground">Not in Electron</span>
+                          )}
+                        </div>
+                      </div>
                     </div>
 
                     <span className="text-xs text-muted-foreground">

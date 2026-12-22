@@ -1021,6 +1021,7 @@ export default function MenuClient({
     const orderData = {
       orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
       tableNumber: finalTable,
+      qrToken: isTakeawayOrder ? undefined : (searchParams.get('qr')?.trim() || undefined),
       linkedTable: linkedDineInTable,
       customerName: cleanCustomerName,
       existingOrderId: effectiveOrderId,

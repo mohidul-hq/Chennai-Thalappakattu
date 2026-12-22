@@ -25,6 +25,7 @@ import {
   mergeTableOrders,
 } from '@/app/actions';
 import { PrinterService } from '@/lib/printer/PrinterService';
+import { operationalStore, tombstoneOrderIds, bindOperationalOrders } from '@/lib/operational/operationalStore';
 
 const normalizeTableNumber = (val: string | number | null | undefined): string => {
   if (val === null || val === undefined) return '';
@@ -192,7 +193,10 @@ export default function AdminDashboardClient({
       ]);
       if (Array.isArray(freshOrders)) {
         const merged = await mergeWithOfflineOrders(freshOrders);
-        setOrders(merged);
+        // Route through the shared operational store so the merge respects
+        // tombstones (settled/cancelled orders can never reappear) and
+        // stays consistent with POS, Floor Plan, and Order Status views.
+        operationalStore.reconcileRemoteSnapshot(merged);
       }
       if (freshSummary) {
         setSalesSummary(freshSummary);
@@ -205,15 +209,32 @@ export default function AdminDashboardClient({
     }
   }, [showDashboardToast]);
 
+  // ============================================================
+  // CENTRALIZED OPERATIONAL STORE SUBSCRIPTION
+  // Orders now flow from the shared store (deduped polling, delta fetch,
+  // tombstone merge) instead of the dashboard's own independent 20s poll.
+  // Only the lightweight sales summary keeps a dedicated interval.
+  // ============================================================
   useEffect(() => {
-    fetchFreshData(false);
+    const unsubscribe = bindOperationalOrders(setOrders);
+    return unsubscribe;
+  }, []);
+
+  useEffect(() => {
+    const fetchSummary = async () => {
+      try {
+        const freshSummary = await getDailySalesSummary().catch(() => null);
+        if (freshSummary) setSalesSummary(freshSummary);
+      } catch {}
+    };
+    fetchSummary();
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      fetchFreshData(false);
+      fetchSummary();
     }, 20000);
 
     const handleVisibility = () => {
-      if (!document.hidden) fetchFreshData(false);
+      if (!document.hidden) fetchSummary();
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
@@ -222,7 +243,7 @@ export default function AdminDashboardClient({
       if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
         bc = new BroadcastChannel('hotel_pos_auto_print');
         bc.onmessage = () => {
-          fetchFreshData(false);
+          fetchSummary();
         };
       }
     } catch {}
@@ -232,7 +253,7 @@ export default function AdminDashboardClient({
       document.removeEventListener('visibilitychange', handleVisibility);
       if (bc) bc.close();
     };
-  }, [fetchFreshData]);
+  }, []);
 
   // Global F2 and Escape Key listeners
   useEffect(() => {
@@ -275,7 +296,7 @@ export default function AdminDashboardClient({
       const s = String(o?.status || '').toLowerCase().trim();
       const isSettled =
         o?.isSettled === true ||
-        (s === 'completed' && (!o?.paymentMode || String(o?.paymentMode).toLowerCase() !== 'pending')) ||
+        s === 'completed' ||
         s === 'paid' ||
         String(o?.paymentStatus || '').toLowerCase() === 'paid';
       if (!isCancelledOrder(o) && !isSettled) {
@@ -804,6 +825,10 @@ export default function AdminDashboardClient({
           return o;
         })
       );
+
+      // Tombstone settled orders in the shared store so stale polls cannot
+      // restore the table to occupied before persistence confirms.
+      tombstoneOrderIds(targetOrderIds, Date.now());
 
       // Remaining orders on this table after settlement
       const remainingOrdersCount = activeOrdersOnT.filter((o) => !targetOrderIds.includes(o.id)).length;

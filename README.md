@@ -59,6 +59,7 @@ Configure your environment variables in `.env` (or in your hosting provider's se
 ADMIN_USER=admin
 ADMIN_PASS=password123
 MAINTENANCE_PASSWORD=YourMaintenancePassword
+SESSION_SECRET=replace_with_a_random_secret_at_least_32_characters
 
 # Multi-Outlet Branch ID (Unique slug per branch)
 RESTAURANT_ID=chennai-thalappakattu
@@ -67,6 +68,8 @@ RESTAURANT_ID=chennai-thalappakattu
 MONGODB_URI=mongodb+srv://<username>:<password>@cluster0.xxxxx.mongodb.net/?retryWrites=true&w=majority
 MONGODB_DB_NAME=flowpos_db
 ```
+
+`SESSION_SECRET` must be set in production and must be identical across all running app instances. Generate a unique random value and configure it in the hosting provider; do not commit a real secret.
 
 > **Note on Offline Resilience:** If `MONGODB_URI` is omitted or temporarily unreachable, FlowPOS automatically falls back to local data stores (`data.json`, `orders.json`, `daily_reports.json`) so counter billing never stops.
 

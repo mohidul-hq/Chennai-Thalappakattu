@@ -32,7 +32,9 @@ import {
 } from '@/lib/offline/offlineSync';
 import CancelOrderModal from '@/components/admin/CancelOrderModal';
 import { getBusinessDateKey } from '@/lib/reports';
+import { operationalStore, bindOperationalOrders } from '@/lib/operational/operationalStore';
 import { KOTBatch, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
+import { isElectronDesktop, updateOrderStatusInSqlite } from '@/lib/electronSqlite';
 
 interface ToastItem {
   id: string;
@@ -60,6 +62,13 @@ export default function OrdersClient({
 }) {
   const router = useRouter();
   const [orders, setOrders] = useState<any[]>(initialOrders);
+
+  // Shared operational store subscription: delta-fetched, tombstone-aware,
+  // deduped polling shared with POS / Dashboard / Floor Plan.
+  useEffect(() => {
+    const unsubscribe = bindOperationalOrders(setOrders);
+    return unsubscribe;
+  }, []);
   const [dailySummary, setDailySummary] = useState<any>(initialDailySummary || null);
   const [showAllCompleted, setShowAllCompleted] = useState(false);
   const [lastTimestamp, setLastTimestamp] = useState('0');
@@ -478,7 +487,7 @@ export default function OrdersClient({
           const freshOrders = await getOrders();
           const merged = await mergeWithOfflineOrders(freshOrders);
           if (!isMounted) return;
-          setOrders(merged);
+          operationalStore.reconcileRemoteSnapshot(merged);
 
           if (!isFirstPoll && currentTimestamp !== prevTimestamp) {
             playSound();
@@ -566,6 +575,8 @@ export default function OrdersClient({
   const handleUpdateStatus = async (id: string, newStatus: string, reason?: string) => {
     const now = Date.now();
     const cleanReason = String(reason || 'Cancelled by staff').trim();
+    const isElectron = isElectronDesktop();
+
     // 1. Optimistic UI update
     setOrders(prev =>
       prev.map(o => {
@@ -603,17 +614,35 @@ export default function OrdersClient({
       // ignore
     }
 
-    // 3. Persist status update to DB with strict acknowledgment; route to IndexedDB on failure/timeout
-    try {
-      const res = await withDbTimeout(updateOrderStatus(id, newStatus, cleanReason), 12000);
-      assertDbPersisted(res);
-      addToast('info', `Order status updated to ${newStatus}`);
-    } catch (err: any) {
-      console.warn('Database unavailable during status update, queueing in IndexedDB:', err);
-      offlineSyncEngine.reportDbFailure(err?.message);
-      await OfflineStorage.queueOfflineStatusUpdate(id, newStatus, cleanReason);
-      offlineSyncEngine.broadcastQueueChange();
-      addToast('info', `⚠️ DB unavailable — Status (${newStatus}) saved in IndexedDB & queued for sync`);
+    // 3. Persist status update - use SQLite-native in Electron mode, server action in browser mode
+    if (isElectron) {
+      try {
+        const res = await updateOrderStatusInSqlite({ orderId: id, status: newStatus, reason: cleanReason });
+        if (res?.ok) {
+          addToast('info', `Order status updated to ${newStatus}`);
+        } else {
+          throw new Error('SQLite status update failed');
+        }
+      } catch (err: any) {
+        console.warn('SQLite status update failed, queueing in IndexedDB:', err);
+        offlineSyncEngine.reportDbFailure(err?.message);
+        await OfflineStorage.queueOfflineStatusUpdate(id, newStatus, cleanReason);
+        offlineSyncEngine.broadcastQueueChange();
+        addToast('info', `⚠️ SQLite unavailable — Status (${newStatus}) saved in IndexedDB & queued for sync`);
+      }
+    } else {
+      // Browser mode: use server action
+      try {
+        const res = await withDbTimeout(updateOrderStatus(id, newStatus, cleanReason), 12000);
+        assertDbPersisted(res);
+        addToast('info', `Order status updated to ${newStatus}`);
+      } catch (err: any) {
+        console.warn('Database unavailable during status update, queueing in IndexedDB:', err);
+        offlineSyncEngine.reportDbFailure(err?.message);
+        await OfflineStorage.queueOfflineStatusUpdate(id, newStatus, cleanReason);
+        offlineSyncEngine.broadcastQueueChange();
+        addToast('info', `⚠️ DB unavailable — Status (${newStatus}) saved in IndexedDB & queued for sync`);
+      }
     }
   };
 

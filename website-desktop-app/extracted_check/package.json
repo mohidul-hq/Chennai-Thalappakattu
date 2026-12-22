@@ -1,0 +1,8 @@
+{
+  "name": "flowpos-desktop",
+  "version": "1.0.0",
+  "description": "FlowPOS Desktop Client with Silent Thermal Printing Support",
+  "main": "main.js",
+  "author": "FlowPOS",
+  "license": "MIT"
+}

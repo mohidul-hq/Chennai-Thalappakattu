@@ -6,6 +6,13 @@ import {
   syncOfflineStatusUpdates,
   syncOfflineMutations,
 } from '@/app/actions';
+import { boundedFifoBatch, canRetrySync, SYNC_MAX_RETRIES } from './syncPolicy';
+import {
+  acknowledgeElectronSqliteSync,
+  getElectronSqlitePendingSync,
+  retryElectronSqliteSync,
+  isElectronDesktop,
+} from '@/lib/electronSqlite';
 
 export { withDbTimeout, assertDbPersisted };
 
@@ -199,12 +206,13 @@ class OfflineSyncEngine {
    */
   async refreshPendingCount(): Promise<number> {
     try {
-      const [orders, statusUpdates, mutations] = await Promise.all([
+      const [orders, statusUpdates, mutations, sqlitePending] = await Promise.all([
         OfflineStorage.getOfflineOrdersQueue(),
         OfflineStorage.getOfflineStatusQueue(),
         OfflineStorage.getOfflineMutationsQueue(),
+        getElectronSqlitePendingSync(20),
       ]);
-      this.pendingCount = orders.length + statusUpdates.length + mutations.length;
+      this.pendingCount = orders.length + statusUpdates.length + mutations.length + sqlitePending.length;
       this.notify();
       return this.pendingCount;
     } catch {
@@ -214,13 +222,30 @@ class OfflineSyncEngine {
 
   /**
    * Schedules a debounced auto-sync attempt when back online and DB is connected.
+   * In Electron mode, also triggers sync if SQLite has pending outbox events regardless of MongoDB connectivity.
    */
-  private scheduleAutoSync(delayMs = 600) {
+  private async scheduleAutoSync(delayMs = 600) {
     if (this.autoSyncDebounceTimer) {
       clearTimeout(this.autoSyncDebounceTimer);
     }
-    this.autoSyncDebounceTimer = setTimeout(() => {
-      if (this.status === 'online' && this.dbConnected && !this.isSyncing) {
+    this.autoSyncDebounceTimer = setTimeout(async () => {
+      const isElectron = isElectronDesktop();
+      let hasSqlitePending = false;
+
+      if (isElectron) {
+        try {
+          const sqlitePending = await getElectronSqlitePendingSync(20);
+          hasSqlitePending = sqlitePending.length > 0;
+        } catch {}
+      }
+
+      // In Electron mode, sync if either MongoDB is connected OR SQLite has pending outbox
+      // In browser mode, only sync if MongoDB is connected
+      const shouldSync = isElectron
+        ? (this.status === 'online' && (this.dbConnected || hasSqlitePending) && !this.isSyncing)
+        : (this.status === 'online' && this.dbConnected && !this.isSyncing);
+
+      if (shouldSync) {
         this.triggerSync();
       }
     }, delayMs);
@@ -231,8 +256,23 @@ class OfflineSyncEngine {
    */
   broadcastQueueChange() {
     this.refreshPendingCount().then((count) => {
-      if (count > 0 && this.status === 'online' && this.dbConnected && !this.isSyncing) {
-        this.scheduleAutoSync();
+      const isElectron = isElectronDesktop();
+      if (isElectron) {
+        // In Electron mode, also check SQLite pending
+        getElectronSqlitePendingSync(20).then(sqlitePending => {
+          const hasSqlitePending = sqlitePending.length > 0;
+          if ((count > 0 || hasSqlitePending) && this.status === 'online' && !this.isSyncing) {
+            this.scheduleAutoSync();
+          }
+        }).catch(() => {
+          if (count > 0 && this.status === 'online' && this.dbConnected && !this.isSyncing) {
+            this.scheduleAutoSync();
+          }
+        });
+      } else {
+        if (count > 0 && this.status === 'online' && this.dbConnected && !this.isSyncing) {
+          this.scheduleAutoSync();
+        }
       }
     });
 
@@ -260,7 +300,20 @@ class OfflineSyncEngine {
     }
 
     const currentCount = await this.refreshPendingCount();
-    if (currentCount === 0) {
+    const isElectron = isElectronDesktop();
+
+    // In Electron mode, also check SQLite pending outbox
+    let sqlitePendingCount = 0;
+    if (isElectron) {
+      try {
+        const sqlitePending = await getElectronSqlitePendingSync(20);
+        sqlitePendingCount = sqlitePending.length;
+      } catch {}
+    }
+
+    const totalPending = currentCount + sqlitePendingCount;
+
+    if (totalPending === 0) {
       this.status = navigator.onLine ? 'online' : 'offline';
       this.notify();
       return {
@@ -275,7 +328,14 @@ class OfflineSyncEngine {
 
     // Probe DB health before attempting batch replay so outages don't burn syncAttempts
     const reachable = await this.checkHeartbeat(true);
-    if (!reachable || !this.dbConnected) {
+
+    // In Electron mode, allow sync to proceed if SQLite has pending events even if MongoDB is down
+    // This ensures local SQLite outbox events get synced when MongoDB becomes available
+    const canSync = isElectron
+      ? (reachable || sqlitePendingCount > 0)  // Allow if MongoDB reachable OR SQLite has pending
+      : reachable;  // Browser mode requires MongoDB connectivity
+
+    if (!canSync) {
       return {
         success: false,
         syncedOrdersCount: 0,
@@ -296,8 +356,179 @@ class OfflineSyncEngine {
     const errors: string[] = [];
 
     try {
+      // 1. Reconcile Electron SQLite's durable local outbox. This outbox is independent
+      //of IndexedDB and is created in the same transaction as the order itself.
+      const sqlitePending = await getElectronSqlitePendingSync(20);
+      if (sqlitePending.length > 0) {
+        for (const event of sqlitePending) {
+          const rawPayload = event.payload as {
+            orderId?: string;
+            id?: string;
+            idempotencyKey?: string;
+            paymentMode?: string;
+            splitPayment?: any;
+            status?: string;
+            reason?: string;
+            updatedAt?: number;
+            updatedData?: {
+              items?: any[];
+              subtotal?: number;
+              discountAmount?: number;
+              taxAmount?: number;
+              packingCharge?: number;
+              roundOff?: number;
+              totalAmount?: number;
+              status?: string;
+            };
+            operation?: string;
+            entity_type?: string;
+            settledAt?: number;
+            invoiceNo?: string;
+            [key: string]: unknown;
+          };
+          if (!rawPayload || event.entity_type !== 'order') continue;
+
+          // Read operation from event level (the operation column in sync_outbox table),
+        // not from the payload JSON. Fall back to rawPayload.operation for backward compat.
+          const operation = (event as any).operation || rawPayload.operation || 'upsert';
+
+          // Route operations differently based on type:
+          // - 'status_update': Has no items, route to syncOfflineStatusUpdates
+          // - 'upsert'/'settle'/'update'/'cancel': Route to syncOfflineOrders
+          if (operation === 'status_update') {
+            // status_update payloads contain {orderId, status, reason, updatedAt} - no items
+            // The syncOfflineStatusUpdates function expects: id, orderId, status, timestamp, reason
+            const statusUpdatePayload = {
+              id: String(event.event_id),
+              orderId: rawPayload.orderId || rawPayload.id,
+              status: rawPayload.status,
+              reason: rawPayload.reason,
+              timestamp: rawPayload.updatedAt,
+            };
+
+            try {
+              const syncResponse = await withDbTimeout(syncOfflineStatusUpdates([statusUpdatePayload]), 20000);
+              if (syncResponse?.success && syncResponse?.dbPersisted === true) {
+                // syncedIds contains the event_ids that were processed successfully
+                const wasHandled = (syncResponse.syncedIds || []).includes(String(event.event_id));
+
+                if (wasHandled) {
+                  await acknowledgeElectronSqliteSync(
+                    String(event.event_id),
+                    String(statusUpdatePayload.orderId || ''),
+                  );
+                  syncedStatusCount++;
+                } else {
+                  errors.push(
+                    `SQLite outbox status_update event ${String(event.event_id)} was not acknowledged`,
+                  );
+                  await retryElectronSqliteSync(
+                    String(event.event_id),
+                    syncResponse.errors?.join(', ') || 'Server did not acknowledge SQLite outbox event',
+                  );
+                }
+              } else {
+                throw new Error((syncResponse as any)?.error || 'SQLite status_update sync lacked database confirmation');
+              }
+            } catch (error) {
+              errors.push(
+                `SQLite outbox event ${String(event.event_id)} failed`,
+              );
+              await retryElectronSqliteSync(
+                String(event.event_id),
+                error instanceof Error ? error.message : 'SQLite outbox sync failed',
+              );
+            }
+            continue;  // Skip to next event - status_update handled above
+          }
+
+          // Transform upsert/settle/update/cancel operations for syncOfflineOrders
+          // - 'upsert': Keep as-is (items at top level)
+          // - 'settle'/'update'/'cancel': Transform payload to include items from updatedData
+          //   and set appropriate status
+          let normalizedPayload: any;
+          if (operation === 'upsert') {
+            normalizedPayload = rawPayload;
+          } else if (
+            operation === 'settle'
+            || operation === 'update'
+            || operation === 'cancel'
+          ) {
+            // Build normalized payload that syncOfflineOrders can process
+            // - For settle: set status to 'Completed', move items from updatedData.items to top-level
+            // - For update: keep status, move items from updatedData.items to top-level
+            // - For cancel: set status to 'Cancelled', move items from updatedData.items to top-level
+            const items = Array.isArray(rawPayload.updatedData?.items)
+              ? rawPayload.updatedData.items.slice(0, 100)
+              : [];
+
+            const status = operation === 'cancel' ? 'Cancelled'
+              : operation === 'update' ? (rawPayload.updatedData?.status || 'Preparing') : 'Completed';
+
+            normalizedPayload = {
+              ...rawPayload,
+              items,
+              status,
+              // Remove operation-specific fields that syncOfflineOrders doesn't need
+              operation: undefined,
+              ...(operation !== 'update' && { paymentMode: rawPayload.paymentMode }),
+              ...(operation !== 'update' && { splitPayment: rawPayload.splitPayment }),
+            };
+          } else {
+            // Unknown operation type, skip
+            continue;
+          }
+
+          try {
+            const syncResponse = await withDbTimeout(syncOfflineOrders([normalizedPayload]), 20000);
+            if (syncResponse?.success && syncResponse?.dbPersisted === true) {
+              const handled = [
+                ...(syncResponse.syncedIds || []),
+                ...(syncResponse.alreadyExistsIds || []),
+              ];
+              if (
+                handled.includes(String(rawPayload.id || ''))
+                || handled.includes(String(rawPayload.idempotencyKey || ''))
+                || (syncResponse.syncedIds || []).length > 0
+                || (syncResponse.alreadyExistsIds || []).length > 0
+              ) {
+                await acknowledgeElectronSqliteSync(
+                  String(event.event_id),
+                  String(rawPayload.idempotencyKey || rawPayload.id || ''),
+                );
+                if (operation === 'upsert') {
+                  syncedOrdersCount++;
+                } else {
+                  syncedStatusCount++;
+                }
+              } else {
+                errors.push(
+                  `SQLite outbox event ${String(event.event_id)} was not acknowledged`,
+                );
+                await retryElectronSqliteSync(
+                  String(event.event_id),
+                  syncResponse.errors?.join(', ') || 'Server did not acknowledge SQLite outbox event',
+                );
+              }
+            } else {
+              throw new Error((syncResponse as any)?.error || 'SQLite outbox sync lacked database confirmation');
+            }
+          } catch (error) {
+            errors.push(
+              `SQLite outbox event ${String(event.event_id)} failed`,
+            );
+            await retryElectronSqliteSync(
+              String(event.event_id),
+              error instanceof Error ? error.message : 'SQLite outbox sync failed',
+            );
+          }
+        }
+      }
+
       // 1. Reconcile Queued New/Offline Orders FIRST
-      const pendingOrders = await OfflineStorage.getOfflineOrdersQueue();
+      const pendingOrders = boundedFifoBatch(
+        await OfflineStorage.getOfflineOrdersQueue(),
+      );
       if (pendingOrders.length > 0) {
         const syncResponse = await withDbTimeout(syncOfflineOrders(pendingOrders), 20000);
         if (syncResponse?.success && syncResponse?.dbPersisted === true) {
@@ -312,7 +543,7 @@ class OfflineSyncEngine {
               syncedOrdersCount++;
             } else {
               order.syncAttempts = (order.syncAttempts || 0) + 1;
-              if (order.syncAttempts >= 5) {
+              if (!canRetrySync(order.syncAttempts) || order.syncAttempts >= SYNC_MAX_RETRIES) {
                 order.syncFailed = true;
                 order.lastSyncError = syncResponse.errors?.join(', ') || 'Sync validation error';
               }
@@ -329,7 +560,9 @@ class OfflineSyncEngine {
       }
 
       // 2. Reconcile Queued Status Updates
-      const pendingStatus = await OfflineStorage.getOfflineStatusQueue();
+      const pendingStatus = boundedFifoBatch(
+        await OfflineStorage.getOfflineStatusQueue(),
+      );
       if (pendingStatus.length > 0) {
         const statusResponse = await withDbTimeout(syncOfflineStatusUpdates(pendingStatus), 20000);
         if (statusResponse?.success && statusResponse?.dbPersisted === true) {
@@ -340,7 +573,7 @@ class OfflineSyncEngine {
               syncedStatusCount++;
             } else {
               update.syncAttempts = (update.syncAttempts || 0) + 1;
-              if (update.syncAttempts >= 10) {
+              if (!canRetrySync(update.syncAttempts)) {
                 update.syncFailed = true;
               }
               await OfflineStorage.saveOfflineStatusUpdate(update);
@@ -352,7 +585,9 @@ class OfflineSyncEngine {
       }
 
       // 3. Reconcile Queued State Mutations (settlements, add-ons, cancellations, transfers, renames)
-      const pendingMutations = await OfflineStorage.getOfflineMutationsQueue();
+      const pendingMutations = boundedFifoBatch(
+        await OfflineStorage.getOfflineMutationsQueue(),
+      );
       if (pendingMutations.length > 0) {
         const mutResponse = await withDbTimeout(syncOfflineMutations(pendingMutations), 20000);
         if (mutResponse?.success && mutResponse?.dbPersisted === true) {
@@ -363,7 +598,7 @@ class OfflineSyncEngine {
               syncedMutationsCount++;
             } else {
               mut.syncAttempts = (mut.syncAttempts || 0) + 1;
-              if (mut.syncAttempts >= 10) {
+              if (!canRetrySync(mut.syncAttempts)) {
                 mut.syncFailed = true;
                 mut.lastSyncError = mutResponse.errors?.join(', ') || 'Mutation replay error';
               }
@@ -456,15 +691,37 @@ class OfflineSyncEngine {
 export const offlineSyncEngine = new OfflineSyncEngine();
 
 /**
- * Merges server orders with ALL pending offline orders, status updates, and state mutations
- * so staff see consistent local state across polls until the database confirms sync.
+ * Merges server orders with pending offline orders and mutations.
+ * CRITICAL: Does NOT restore settled/cancelled orders to active views.
+ * SQLite is the authoritative source for Electron; offline queues are for browser QR ordering only.
+ * The function actively filters out settled/cancelled orders to prevent them from reappearing.
  */
 export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]> {
   try {
-    const [offlineQueue, statusQueue, mutationQueue] = await Promise.all([
+    const isElectron = isElectronDesktop();
+
+    // For Electron, SQLite is the primary source for order data
+    // But we still need to merge IndexedDB-queued status/mutation updates that haven't synced to SQLite yet
+    if (isElectron) {
+      const [statusQueue, mutationQueue] = await Promise.all([
+        OfflineStorage.getOfflineStatusQueue(),
+        OfflineStorage.getOfflineMutationsQueue(),
+      ]);
+
+      if ((statusQueue?.length || 0) === 0 && (mutationQueue?.length || 0) === 0) {
+        // No pending local mutations - return server orders as-is
+        return serverOrders || [];
+      }
+
+      // There are pending local mutations - merge them with server orders
+      // This handles the case where status updates were queued in IndexedDB before SQLite was updated
+    }
+
+    const [offlineQueue, statusQueue, mutationQueue, sqlitePending] = await Promise.all([
       OfflineStorage.getOfflineOrdersQueue(),
       OfflineStorage.getOfflineStatusQueue(),
       OfflineStorage.getOfflineMutationsQueue(),
+      getElectronSqlitePendingSync(100),
     ]);
 
     const mergedMap = new Map<string, any>();
@@ -477,10 +734,28 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
       list.push(copy);
     }
 
-    // 1. Prepend/overlay unsynced offline orders
+    // Electron SQLite is the primary local source. Merge its durable pending orders
+    // until the Mongo acknowledgement removes the outbox event.
+    for (const event of sqlitePending || []) {
+      const off = (event as { payload?: any }).payload;
+      if (!off?.id) continue;
+      const key = String(off.id).toUpperCase();
+      const existing = mergedMap.get(key);
+      if (existing) {
+        Object.assign(existing, off, { isOffline: true, synced: false });
+      } else {
+        const copy = { ...off, isOffline: true, synced: false };
+        mergedMap.set(key, copy);
+        list.unshift(copy);
+      }
+    }
+
+    // 1. Prepend/overlay unsynced offline orders (only active/unsettled)
     if (offlineQueue && offlineQueue.length > 0) {
       for (let i = offlineQueue.length - 1; i >= 0; i--) {
         const off = offlineQueue[i];
+        // Skip settled/cancelled orders from offline queue
+        if (off.isSettled || off.status === 'Cancelled' || off.status === 'Completed') continue;
         const key = String(off.id || '').toUpperCase();
         if (!key) continue;
         const existing = mergedMap.get(key);
@@ -503,10 +778,10 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
       );
     };
 
-    // 2. Apply pending status updates
+    // 2. Apply pending status updates (only if not already settled)
     for (const upd of statusQueue || []) {
       const match = findInList(upd.orderId);
-      if (match) {
+      if (match && !match.isSettled) {
         const curTs = Number(match.updatedAt || match.createdAt || 0);
         if (!upd.timestamp || upd.timestamp >= curTs) {
           match.status = upd.status;
@@ -520,12 +795,12 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
       }
     }
 
-    // 3. Apply pending state mutations
+    // 3. Apply pending state mutations (only if not already settled)
     for (const mut of mutationQueue || []) {
       const p = mut.payload || {};
       if (mut.type === 'settle_order') {
         const match = findInList(p.orderId);
-        if (match) {
+        if (match && !match.isSettled) {
           if (p.updatedData) Object.assign(match, p.updatedData);
           match.isSettled = true;
           match.status = 'Completed';
@@ -537,7 +812,7 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
       } else if (mut.type === 'settle_multiple') {
         const targetSet = new Set((p.orderIds || []).map((id: string) => String(id).toUpperCase().replace(/^ORD-/, '')));
         for (const o of list) {
-          if (targetSet.has(String(o.id || '').toUpperCase().replace(/^ORD-/, ''))) {
+          if (targetSet.has(String(o.id || '').toUpperCase().replace(/^ORD-/, '')) && !o.isSettled) {
             o.isSettled = true;
             o.status = 'Completed';
             o.paymentMode = p.paymentMode || 'Cash';
@@ -555,7 +830,7 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
         }
       } else if (mut.type === 'status_update') {
         const match = findInList(p.orderId);
-        if (match) {
+        if (match && !match.isSettled) {
           match.status = p.status;
           match.updatedAt = mut.timestamp;
           if (String(p.status).toLowerCase() === 'cancelled') {
@@ -581,7 +856,10 @@ export async function mergeWithOfflineOrders(serverOrders: any[]): Promise<any[]
       }
     }
 
-    return list;
+    // Filter out settled/cancelled orders from active list
+    const activeList = list.filter(o => !o.isSettled && o.status !== 'Cancelled' && o.status !== 'Completed');
+
+    return activeList;
   } catch {
     return serverOrders || [];
   }

@@ -12,7 +12,6 @@ scripts/
 *.ps1
 *.sh
 *.cer
-*.part*
 
 # Test media and artifacts
 *.mp4

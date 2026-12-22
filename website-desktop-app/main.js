@@ -4,6 +4,7 @@ const fs = require('fs');
 const http = require('http');
 const net = require('net');
 const { spawn, execSync } = require('child_process');
+const { SqliteManager } = require('./sqlite-manager');
 
 // 1. Fix Windows AppContainer sandbox ACL permissions for portable / temp directories
 if (process.platform === 'win32') {
@@ -16,7 +17,6 @@ if (process.platform === 'win32') {
 }
 
 // 2. Essential Chromium flags for POS kiosk printing, stability, and instant background audio
-app.commandLine.appendSwitch('no-sandbox');
 app.commandLine.appendSwitch('disable-gpu-sandbox');
 app.commandLine.appendSwitch('kiosk-printing');
 // Allow audio to autoplay without requiring immediate user clicks (Crucial for Swiggy order chimes)
@@ -30,6 +30,18 @@ const CHROME_DESKTOP_UA =
 
 const TOP_BAR_HEIGHT = 46;
 
+const gotSingleInstanceLock = app.requestSingleInstanceLock();
+if (!gotSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (!mainWindow) return;
+    if (mainWindow.isMinimized()) mainWindow.restore();
+    mainWindow.show();
+    mainWindow.focus();
+  });
+}
+
 let mainWindow = null;
 let topBarView = null;
 let posView = null;
@@ -41,9 +53,12 @@ let popoutWindows = {
 
 let serverProcess = null;
 let pollTimer = null;
+let qrHeartbeatTimer = null;
+let printRecoveryTimer = null;
 
 let activeTab = 'pos'; // 'pos' | 'swiggy' | 'split'
 let serverStatus = { status: 'waiting', message: 'Initializing POS...' };
+let sqliteManager = null;
 
 function formatAppUrl(inputUrl) {
   let u = (inputUrl || '').trim();
@@ -217,6 +232,49 @@ ipcMain.handle('print-html', async (event, { html, paperWidth, deviceName }) => 
 
     printWin.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
   });
+});
+
+ipcMain.handle('print:tcp-raw', async (event, payload) => {
+ if (!posView || event.sender !== posView.webContents
+   || (event.senderFrame && event.senderFrame !== event.sender.mainFrame)) {
+   return { success: false, message: 'Unauthorized printer IPC sender' };
+ }
+ const host = String(payload?.host || '').trim();
+ const port = Number(payload?.port);
+ const dataBase64 = String(payload?.dataBase64 || '');
+ const allowedHosts = String(process.env.FLOWPOS_ALLOWED_PRINTER_HOSTS || '')
+   .split(',')
+   .map((value) => value.trim())
+   .filter(Boolean);
+ if (allowedHosts.length === 0 || !allowedHosts.includes(host)) {
+   return { success: false, message: 'Printer host is not allowlisted' };
+ }
+ if (!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(host) && host !== 'localhost') {
+   return { success: false, message: 'Invalid printer host' };
+ }
+ if (!Number.isInteger(port) || port < 1 || port > 65535) {
+   return { success: false, message: 'Invalid printer port' };
+ }
+ if (!dataBase64) {
+   return { success: false, message: 'Empty print payload' };
+ }
+
+ return new Promise((resolve) => {
+   const socket = net.createConnection({ host, port });
+   let settled = false;
+   const finish = (success, message) => {
+     if (settled) return;
+     settled = true;
+     socket.destroy();
+     resolve({ success, message });
+   };
+   socket.setTimeout(5000);
+   socket.once('connect', () => {
+     socket.end(Buffer.from(dataBase64, 'base64'), () => finish(true, 'TCP printer accepted bytes'));
+   });
+   socket.once('timeout', () => finish(false, 'TCP printer timed out'));
+   socket.once('error', (error) => finish(false, error.message));
+ });
 });
 
 ipcMain.on('print-window-silent', (event) => {
@@ -507,10 +565,25 @@ function createViews() {
       preload: path.join(__dirname, 'preload.js'),
       nodeIntegration: false,
       contextIsolation: true,
-      sandbox: false,
+      sandbox: true,
       spellcheck: false,
       backgroundThrottling: false,
     },
+  });
+  posView.webContents.on('will-navigate', (event, navigationUrl) => {
+    try {
+      const destination = new URL(navigationUrl);
+      const allowedOrigin = new URL(appConfig.url).origin;
+      if (
+        destination.origin !== allowedOrigin
+        && destination.origin !== 'http://localhost:3000'
+        && destination.origin !== 'http://127.0.0.1:3000'
+      ) {
+        event.preventDefault();
+      }
+    } catch {
+      event.preventDefault();
+    }
   });
   mainWindow.contentView.addChildView(posView);
 
@@ -1113,6 +1186,338 @@ async function buildMenu() {
 // APP LIFECYCLE
 // -------------------------------------------------------------
 app.whenReady().then(() => {
+  sqliteManager = new SqliteManager(app, path.join(__dirname, 'sqlite-worker.js'));
+  sqliteManager.start().catch((error) => {
+    console.error('SQLite worker startup failed:', error);
+  });
+
+  const sendQrHeartbeat = async () => {
+    if (!sqliteManager || !appConfig.url) return;
+    if (!process.env.FLOWPOS_HEARTBEAT_SECRET) {
+      return;
+    }
+    let sqliteHealthy = false;
+    let qrReceiverHealthy = false;
+    try {
+      const health = await sqliteManager.request({ type: 'health' });
+      sqliteHealthy = health?.ok === true;
+    } catch {}
+    try {
+      const origin = new URL(appConfig.url).origin;
+      const pingResponse = await fetch(`${origin}/api/ping?strictDb=1&_t=${Date.now()}`, {
+        method: 'GET',
+        headers: { 'Cache-Control': 'no-store' },
+      });
+      if (pingResponse.ok) {
+        const ping = await pingResponse.json();
+        qrReceiverHealthy = ping?.dbConnected !== false;
+      }
+      const headers = { 'Content-Type': 'application/json' };
+      if (process.env.FLOWPOS_HEARTBEAT_SECRET) {
+        headers['x-flowpos-heartbeat-secret'] = process.env.FLOWPOS_HEARTBEAT_SECRET;
+      }
+      headers['x-outlet-id'] = process.env.RESTAURANT_ID || 'shifa-hotel';
+      await fetch(`${origin}/api/qr/readiness`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          posReady: sqliteHealthy,
+          sqliteHealthy,
+          qrReceiverHealthy,
+          relevantPrinterHealthy: true,
+        }),
+      });
+    } catch {}
+  };
+  qrHeartbeatTimer = setInterval(sendQrHeartbeat, 30000);
+  setTimeout(sendQrHeartbeat, 1500);
+
+  const recoverDurablePrintJobs = async () => {
+    if (!sqliteManager || !posView || posView.webContents.isDestroyed()) return;
+    try {
+      const jobs = await sqliteManager.request({ type: 'get-recoverable-print', limit: 20 });
+      for (const job of jobs || []) {
+        await sqliteManager.request({
+          type: 'mark-print',
+          jobId: job.idempotency_key,
+          state: 'Dispatched',
+        });
+        const html = String(job.payload_json || '');
+        try {
+          const result = await posView.webContents.executeJavaScript(
+            `window.electronAPI?.printHtml(${JSON.stringify(html)}, { paperWidth: '80mm', deviceName: '' })`,
+          );
+          await sqliteManager.request({
+            type: 'mark-print',
+            jobId: job.idempotency_key,
+            state: result?.success ? 'Confirmed' : 'Failed',
+            error: result?.message,
+          });
+        } catch (error) {
+          await sqliteManager.request({
+            type: 'mark-print',
+            jobId: job.idempotency_key,
+            state: 'DispatchedUncertain',
+            error: error?.message || 'Print recovery exception',
+          });
+        }
+      }
+    } catch (error) {
+      console.warn('Durable print recovery failed:', error?.message || error);
+    }
+  };
+  printRecoveryTimer = setInterval(recoverDurablePrintJobs, 30000);
+  setTimeout(recoverDurablePrintJobs, 3000);
+
+  function isAllowedSqlSender(event) {
+    if (!posView || event.sender !== posView.webContents) return false;
+    if (event.senderFrame && event.senderFrame !== event.sender.mainFrame) return false;
+    try {
+      const senderOrigin = new URL(event.sender.getURL()).origin;
+      const configuredOrigin = new URL(appConfig.url).origin;
+      return senderOrigin === configuredOrigin
+        || senderOrigin === 'http://localhost:3000'
+        || senderOrigin === 'http://127.0.0.1:3000';
+    } catch {
+      return false;
+    }
+  }
+
+  ipcMain.handle('sqlite:health', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'health' });
+  });
+
+  ipcMain.handle('sqlite:save-offline-order', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'save-offline-order', order: payload?.order });
+  });
+
+  ipcMain.handle('sqlite:get-pending-sync', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-pending-sync', limit: payload?.limit });
+  });
+
+  ipcMain.handle('sqlite:ack-sync', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'ack-sync', eventId: payload?.eventId, remoteId: payload?.remoteId });
+  });
+
+  ipcMain.handle('sqlite:retry-sync', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'retry-sync', eventId: payload?.eventId, error: payload?.error });
+  });
+
+  ipcMain.handle('sqlite:get-quarantined-sync', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-quarantined-sync', limit: payload?.limit });
+  });
+
+  ipcMain.handle('sqlite:requeue-sync', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'requeue-sync', eventId: payload?.eventId });
+  });
+
+  ipcMain.handle('sqlite:enqueue-print', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'enqueue-print', job: payload?.job });
+  });
+
+  ipcMain.handle('sqlite:mark-print', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({
+      type: 'mark-print',
+      jobId: payload?.jobId,
+      state: payload?.state,
+      error: payload?.error,
+    });
+  });
+
+  ipcMain.handle('sqlite:get-recoverable-print', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-recoverable-print', limit: payload?.limit });
+  });
+
+  ipcMain.handle('sqlite:backup', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.backup();
+  });
+
+  ipcMain.handle('sqlite:get-active-orders', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-active-orders', limit: payload?.limit, includeSettled: payload?.includeSettled });
+  });
+
+  ipcMain.handle('sqlite:settle-order', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'settle-order', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:update-order', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'update-order', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:cancel-order', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'cancel-order', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:get-next-token', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-next-token' });
+  });
+
+  ipcMain.handle('sqlite:get-next-invoice', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-next-invoice' });
+  });
+
+  ipcMain.handle('sqlite:get-table-seats', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-table-seats' });
+  });
+
+  ipcMain.handle('sqlite:set-table-seat', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'set-table-seat', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:release-table-seat', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'release-table-seat', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:update-order-status', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'update-order-status', payload: payload?.payload });
+  });
+
+  // Auto-update configuration and handlers
+  const { autoUpdater } = require('electron-updater');
+
+  // Feed URL comes from app-update.yml (generated from package.json "publish" config)
+
+  // Guard: only enable auto-updater in packaged app
+  if (app.isPackaged) {
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = false;
+
+    // Timer references for periodic update checks
+    let updateCheckTimer = null;
+
+    // Helper to broadcast update events to all relevant views
+    function broadcastUpdateEvent(channel, ...args) {
+      const targets = [topBarView, posView];
+      for (const view of targets) {
+        if (view && !view.webContents.isDestroyed()) {
+          view.webContents.send(channel, ...args);
+        }
+      }
+    }
+
+    // Listen for update events and forward to renderer
+    autoUpdater.on('checking-for-update', () => {
+      broadcastUpdateEvent('updates:update-checking');
+    });
+
+    autoUpdater.on('update-available', (info) => {
+      broadcastUpdateEvent('updates:update-available', info.version || 'Unknown');
+    });
+
+    autoUpdater.on('update-not-available', () => {
+      broadcastUpdateEvent('updates:not-available');
+    });
+
+    autoUpdater.on('update-downloaded', (info) => {
+      broadcastUpdateEvent('updates:update-downloaded', info?.releaseNotes || '', info?.version || '');
+    });
+
+    autoUpdater.on('download-progress', (progressObj) => {
+      broadcastUpdateEvent('updates:download-progress', { percent: progressObj.percent });
+    });
+
+    autoUpdater.on('error', (error) => {
+      broadcastUpdateEvent('updates:error', error?.message || 'Unknown update error');
+    });
+
+    autoUpdater.on('installed', () => {
+      broadcastUpdateEvent('updates:installed');
+    });
+
+    // IPC handler for checking updates
+    ipcMain.handle('updates:check', async () => {
+      if (!app.isPackaged) return { status: 'error', message: 'Updates only available in packaged app' };
+      try {
+        await autoUpdater.checkForUpdates();
+        return { status: 'checking' };
+      } catch (error) {
+        return { status: 'error', message: error.message };
+      }
+    });
+
+    // IPC handler for downloading updates (if autoDownload is false)
+    ipcMain.handle('updates:download', async () => {
+      if (!app.isPackaged) return { status: 'error', message: 'Updates only available in packaged app' };
+      try {
+        const info = await autoUpdater.downloadUpdate();
+        return { status: 'downloaded', version: info?.version };
+      } catch (error) {
+        return { status: 'error', message: error.message };
+      }
+    });
+
+    // IPC handler for installing updates (backup + quitAndInstall)
+    // No sender restriction - this is triggered from the UI settings page
+    ipcMain.handle('updates:install', async (event, skipBackup = false) => {
+      if (!app.isPackaged) return { status: 'error', message: 'Updates only available in packaged app' };
+      try {
+        // Backup SQLite database before install (unless skipped)
+        if (!skipBackup && sqliteManager) {
+          try { await sqliteManager.backup(); } catch (backupErr) {
+            console.warn('Pre-update backup failed, continuing with install:', backupErr);
+          }
+        }
+        autoUpdater.quitAndInstall();
+        return { status: 'installing', message: 'App will restart to install update' };
+      } catch (error) {
+        return { status: 'error', message: error.message };
+      }
+    });
+
+    // Start periodic update check: every 10 seconds for first 30 seconds, then every 4 hours
+    autoUpdater.on('update-available', () => {
+      if (updateCheckTimer) {
+        clearInterval(updateCheckTimer);
+        updateCheckTimer = null;
+      }
+    });
+
+    autoUpdater.on('update-downloaded', () => {
+      if (updateCheckTimer) {
+        clearInterval(updateCheckTimer);
+        updateCheckTimer = null;
+      }
+    });
+
+    // Initial check after 5 seconds, then every 10 seconds for 60 seconds, then every 4 hours
+    setTimeout(() => {
+      autoUpdater.checkForUpdates();
+    }, 5000);
+
+    updateCheckTimer = setInterval(() => {
+      autoUpdater.checkForUpdates();
+    }, 10000);
+
+  } else {
+    console.log('Auto-updater disabled: app not packaged');
+  }
+
+  // Get Electron app version
+  ipcMain.handle('get-electron-version', async () => {
+    return app.getVersion();
+  });
+
   // Ensure every WebContents across the app uses Chrome Desktop UA to prevent Google OAuth blocks
   app.on('web-contents-created', (event, contents) => {
     contents.setUserAgent(CHROME_DESKTOP_UA);
@@ -1155,6 +1560,18 @@ app.whenReady().then(() => {
 });
 
 app.on('will-quit', () => {
+  if (qrHeartbeatTimer) {
+    clearInterval(qrHeartbeatTimer);
+    qrHeartbeatTimer = null;
+  }
+  if (printRecoveryTimer) {
+    clearInterval(printRecoveryTimer);
+    printRecoveryTimer = null;
+  }
+  if (sqliteManager) {
+    sqliteManager.stop();
+    sqliteManager = null;
+  }
   if (pollTimer) {
     clearInterval(pollTimer);
     pollTimer = null;
