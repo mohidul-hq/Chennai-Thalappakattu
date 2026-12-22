@@ -1273,7 +1273,7 @@ export default function AdminDashboardClient({
                       type="button"
                       key={clean}
                       onClick={() => setSelectedDashboardTable(clean)}
-                      className={`flex flex-col justify-between p-2 sm:p-2.5 rounded-lg border text-left transition-colors cursor-pointer min-h-[72px] sm:min-h-[76px] ${cardColors} ${selectedRing}`}
+                      className={`flex flex-col justify-between p-2 sm:p-2.5 rounded-lg border text-left transition-colors cursor-pointer min-h-18 sm:min-h-19 ${cardColors} ${selectedRing}`}
                     >
                       <div className="flex items-center justify-between w-full gap-1">
                         <div className="flex items-center gap-1 min-w-0">
@@ -1504,7 +1504,7 @@ export default function AdminDashboardClient({
                     >
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5">
-                          <span className="truncate max-w-[130px]">{guestName}</span>
+                          <span className="truncate max-w-32.5">{guestName}</span>
                           <span className={`text-[10px] px-1 py-0.2 rounded font-mono ${
                             isTakeaway
                               ? (isThisSelected ? 'bg-amber-400 text-slate-950 font-bold' : 'bg-amber-100 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 font-bold')

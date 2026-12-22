@@ -2291,11 +2291,120 @@ export async function placeOrderCore(
     // Assign official persistent Invoice ID immediately to every order!
     // Format: YY/MM/DD/XXXX (e.g. 26/11/25/0001)
     let assignedInvoice = '';
-    const hasValidCustom = orderData.invoiceNo &&
-      !String(orderData.invoiceNo).startsWith('INV-OFF-') &&
-      !orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(orderData.invoiceNo).toUpperCase());
+    const businessDateKey = getBusinessDateKey();
+    const customInvoiceUpper = orderData.invoiceNo ? String(orderData.invoiceNo).toUpperCase().trim() : '';
+    const isTempOfflineInvoice = String(orderData.invoiceNo || '').startsWith('INV-OFF-');
+
+    // Check if custom invoice is valid for this business date
+    // Must: exist, not be offline temp, match current business date, not already allocated
+    let hasValidCustom = false;
+    // Parse the invoice to verify it matches current business date
+    // parsedSeq is used later for counter seeding after mutex check
+    const parsedSeq = parseInvoiceSequenceCore(customInvoiceUpper, businessDateKey);
+
+    if (customInvoiceUpper && !isTempOfflineInvoice && parsedSeq > 0) {
+      // Verify against in-memory orders (already within ordersLock)
+      const isNotInMemory = !orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === customInvoiceUpper);
+
+      if (isNotInMemory) {
+        // Distributed stores need atomic validation with invoiceMutex to prevent race conditions
+        // The mutex ensures no other process allocates between our check and assignment
+        const hasDistributedStore = Boolean(redis) || isMongoConfigured();
+
+        if (hasDistributedStore) {
+          // Use invoiceMutex for distributed-safe validation
+          hasValidCustom = await invoiceMutex.runExclusive(async () => {
+            // Double-check in-memory within mutex
+            if (orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === customInvoiceUpper)) {
+              return false;
+            }
+
+            // Check Redis counter
+            if (redis) {
+              try {
+                const counterKey = `${getRedisPrefix()}:invoice_sequence:${businessDateKey}`;
+                const currentSeq = await redis.get(counterKey);
+                const currentSeqNum = parseInt(currentSeq || '0', 10);
+                // If counter is at or past our sequence, it's already allocated
+                if (currentSeqNum >= parsedSeq) {
+                  return false;
+                }
+                // Ensure counter is seeded to at least the parsed sequence
+                if (currentSeqNum < parsedSeq) {
+                  await redis.set(counterKey, parsedSeq.toString());
+                }
+                return true;
+              } catch {
+                return true; // Fall back to allowing it
+              }
+            }
+
+            // Check MongoDB counter
+            if (isMongoConfigured()) {
+              try {
+                const db = await getMongoDb();
+                if (db) {
+                  const counterDoc = await db.collection('counters').findOne(
+                    { outletId: getActiveOutletId(), name: `invoice_sequence_${businessDateKey}` },
+                    { projection: { seq: 1 } }
+                  );
+                  const currentSeqNum = counterDoc?.seq || 0;
+                  if (currentSeqNum >= parsedSeq) {
+                    return false;
+                  }
+                  // Ensure counter is seeded to at least the parsed sequence
+                  if (currentSeqNum < parsedSeq) {
+                    await db.collection('counters').updateOne(
+                      { outletId: getActiveOutletId(), name: `invoice_sequence_${businessDateKey}` },
+                      { $max: { seq: parsedSeq } },
+                      { upsert: true }
+                    );
+                  }
+                  return true;
+                }
+                return true;
+              } catch {
+                return true; // Fall back to allowing it
+              }
+            }
+
+            return true;
+          });
+        } else {
+          // No distributed store - local mode, in-memory check is sufficient
+          hasValidCustom = true;
+        }
+      }
+    }
 
     if (hasValidCustom) {
+      // Update the counter to ensure it's at least at this sequence
+      if (redis) {
+        try {
+          const counterKey = `${getRedisPrefix()}:invoice_sequence:${businessDateKey}`;
+          const currentSeq = await redis.get(counterKey);
+          const currentSeqNum = parseInt(currentSeq || '0', 10);
+          if (currentSeqNum < parsedSeq) {
+            await redis.set(counterKey, parsedSeq.toString());
+          }
+        } catch {
+          // Ignore Redis errors
+        }
+      } else if (isMongoConfigured()) {
+        try {
+          const db = await getMongoDb();
+          if (db) {
+            await db.collection('counters').updateOne(
+              { outletId: getActiveOutletId(), name: `invoice_sequence_${businessDateKey}` },
+              { $max: { seq: parsedSeq } },
+              { upsert: true }
+            );
+          }
+        } catch {
+          // Ignore MongoDB errors
+        }
+      }
+
       assignedInvoice = String(orderData.invoiceNo).trim();
     } else {
       assignedInvoice = await allocateNextInvoiceNumberInternal();
@@ -2919,12 +3028,95 @@ export async function settleOrderPayment(
     order.status = 'Completed';
     order.updatedAt = timestamp;
 
-    const isTempOrDuplicate = !order.invoiceNo ||
-      String(order.invoiceNo).startsWith('INV-OFF-') ||
-      orders.some((o: any) => o.id !== order.id && o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(order.invoiceNo).toUpperCase());
+    const businessDateKey = getBusinessDateKey();
+    const orderInvoiceUpper = order.invoiceNo ? String(order.invoiceNo).toUpperCase() : '';
+    const isTempInvoice = String(order.invoiceNo || '').startsWith('INV-OFF-');
+
+    // Check if invoice needs re-allocation: missing, temporary, or duplicate
+    const isInvoiceDuplicate = Boolean(
+      orderInvoiceUpper && !isTempInvoice &&
+      orders.some((o: any) => o.id !== order.id && o.invoiceNo && String(o.invoiceNo).toUpperCase() === orderInvoiceUpper)
+    );
+    const isTempOrDuplicate = !order.invoiceNo || isTempInvoice || isInvoiceDuplicate;
 
     if (isTempOrDuplicate) {
-      const isCustomValid = customInvoiceNo && !orders.some((o: any) => o.id !== order.id && o.invoiceNo && String(o.invoiceNo).toUpperCase() === String(customInvoiceNo).toUpperCase());
+      // Validate custom invoice number if provided
+      const customInvoiceUpper = customInvoiceNo ? String(customInvoiceNo).toUpperCase().trim() : '';
+      let isCustomValid = false;
+
+      if (customInvoiceUpper && !customInvoiceUpper.startsWith('INV-OFF-')) {
+        const parsedSeq = parseInvoiceSequenceCore(customInvoiceUpper, businessDateKey);
+        if (parsedSeq > 0) {
+          const isNotInCache = !orders.some((o: any) => o.id !== order.id && o.invoiceNo && String(o.invoiceNo).toUpperCase() === customInvoiceUpper);
+          if (isNotInCache) {
+            const hasDistributedStore = Boolean(redis) || isMongoConfigured();
+
+            if (hasDistributedStore) {
+              // Use invoiceMutex for distributed-safe validation
+              isCustomValid = await invoiceMutex.runExclusive(async () => {
+                // Double-check in-memory within mutex
+                if (orders.some((o: any) => o.id !== order.id && o.invoiceNo && String(o.invoiceNo).toUpperCase() === customInvoiceUpper)) {
+                  return false;
+                }
+
+                // Check Redis counter
+                if (redis) {
+                  try {
+                    const counterKey = `${getRedisPrefix()}:invoice_sequence:${businessDateKey}`;
+                    const currentSeq = await redis.get(counterKey);
+                    const currentSeqNum = parseInt(currentSeq || '0', 10);
+                    if (currentSeqNum >= parsedSeq) {
+                      return false;
+                    }
+                    // Ensure counter is seeded to at least the parsed sequence
+                    if (currentSeqNum < parsedSeq) {
+                      await redis.set(counterKey, parsedSeq.toString());
+                    }
+                    return true;
+                  } catch {
+                    return true;
+                  }
+                }
+
+                // Check MongoDB counter
+                if (isMongoConfigured()) {
+                  try {
+                    const db = await getMongoDb();
+                    if (db) {
+                      const counterDoc = await db.collection('counters').findOne(
+                        { outletId: getActiveOutletId(), name: `invoice_sequence_${businessDateKey}` },
+                        { projection: { seq: 1 } }
+                      );
+                      const currentSeqNum = counterDoc?.seq || 0;
+                      if (currentSeqNum >= parsedSeq) {
+                        return false;
+                      }
+                      // Ensure counter is seeded to at least the parsed sequence
+                      if (currentSeqNum < parsedSeq) {
+                        await db.collection('counters').updateOne(
+                          { outletId: getActiveOutletId(), name: `invoice_sequence_${businessDateKey}` },
+                          { $max: { seq: parsedSeq } },
+                          { upsert: true }
+                        );
+                      }
+                      return true;
+                    }
+                    return true;
+                  } catch {
+                    return true;
+                  }
+                }
+
+                return true;
+              });
+            } else {
+              // No distributed store - local mode, in-memory check is sufficient
+              isCustomValid = true;
+            }
+          }
+        }
+      }
+
       order.invoiceNo = isCustomValid ? customInvoiceNo : await getNextInvoiceNumber();
     }
 
@@ -3584,9 +3776,84 @@ export async function syncOfflineOrders(offlineOrders: any[]) {
 
       let finalInvoiceNo = rawOrder.invoiceNo ? String(rawOrder.invoiceNo).trim() : '';
       const isTemporaryOffline = finalInvoiceNo.startsWith('INV-OFF-');
-      const isDuplicateOnServer = Boolean(
-        finalInvoiceNo && orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === finalInvoiceNo.toUpperCase())
+      const finalInvoiceUpper = finalInvoiceNo ? String(finalInvoiceNo).toUpperCase() : '';
+
+      // Check for duplicate invoice against in-memory orders
+      const isDuplicateInMemory = Boolean(
+        finalInvoiceUpper && !isTemporaryOffline &&
+        orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === finalInvoiceUpper)
       );
+
+      // For robustness, also verify against distributed counter if available
+      // This ensures no other process allocated an invoice for this sequence number
+      let isDuplicateOnServer = isDuplicateInMemory;
+      const hasDistributedStore = Boolean(redis) || isMongoConfigured();
+
+      if (!isDuplicateInMemory && finalInvoiceUpper && !isTemporaryOffline) {
+        if (hasDistributedStore) {
+          // Use invoiceMutex for distributed-safe validation
+          isDuplicateOnServer = await invoiceMutex.runExclusive(async () => {
+            // Double-check in-memory within mutex
+            if (orders.some((o: any) => o.invoiceNo && String(o.invoiceNo).toUpperCase() === finalInvoiceUpper)) {
+              return true;
+            }
+
+            // Parse the invoice sequence and check if it's already been allocated
+            const businessDateKey = getBusinessDateKey();
+            const parsedSeq = parseInvoiceSequenceCore(finalInvoiceUpper, businessDateKey);
+            if (parsedSeq > 0) {
+              // Check Redis counter
+              if (redis) {
+                try {
+                  const counterKey = `${getRedisPrefix()}:invoice_sequence:${businessDateKey}`;
+                  const counterVal = await redis.get(counterKey);
+                  const counterNum = parseInt(counterVal || '0', 10);
+                  // If counter is at or past this sequence, it was already allocated
+                  if (counterNum >= parsedSeq) {
+                    return true;
+                  }
+                  // Ensure counter is seeded to at least the parsed sequence
+                  if (counterNum < parsedSeq) {
+                    await redis.set(counterKey, parsedSeq.toString());
+                  }
+                } catch {
+                  // Redis error - fall back to in-memory check
+                }
+              }
+
+              // Check MongoDB counter
+              if (isMongoConfigured()) {
+                try {
+                  const db = await getMongoDb();
+                  if (db) {
+                    const counterDoc = await db.collection('counters').findOne(
+                      { outletId: getActiveOutletId(), name: `invoice_sequence_${businessDateKey}` },
+                      { projection: { seq: 1 } }
+                    );
+                    const counterNum = counterDoc?.seq || 0;
+                    if (counterNum >= parsedSeq) {
+                      return true;
+                    }
+                    // Ensure counter is seeded to at least the parsed sequence
+                    if (counterNum < parsedSeq) {
+                      await db.collection('counters').updateOne(
+                        { outletId: getActiveOutletId(), name: `invoice_sequence_${businessDateKey}` },
+                        { $max: { seq: parsedSeq } },
+                        { upsert: true }
+                      );
+                    }
+                  }
+                } catch {
+                  // MongoDB error - fall back to in-memory check
+                }
+              }
+            }
+
+            return false;
+          });
+        }
+        // If no distributed store, just use in-memory check (already set as isDuplicateInMemory)
+      }
 
       // Reconcile GST invoice number:
       // If missing, temporary offline, or colliding with an existing server invoice:
