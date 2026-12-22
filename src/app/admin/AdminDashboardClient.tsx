@@ -142,6 +142,7 @@ export default function AdminDashboardClient({
   const [posPayment, setPosPayment] = useState<'upi' | 'cash' | 'card'>('upi');
   const [posDish, setPosDish] = useState<string>('Butter Chicken & Naan');
   const [posAmount, setPosAmount] = useState<number>(640);
+  const [posWater, setPosWater] = useState<string>('');
 
   // Hourly chart tooltip state
   const [chartTooltip, setChartTooltip] = useState<{
@@ -2118,47 +2119,64 @@ export default function AdminDashboardClient({
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
-                <div className="col-span-2">
-                  <label htmlFor="pos-dish" className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Dish
-                  </label>
-                  <input
-                    id="pos-dish"
-                    type="text"
-                    list="pos-dish-suggestions"
-                    value={posDish}
-                    onChange={(e) => {
-                      const val = e.target.value;
-                      setPosDish(val);
-                      const found = items.find((it) => it.name?.toLowerCase() === val.toLowerCase());
-                      if (found && Number(found.price) > 0) {
-                        setPosAmount(Number(found.price));
-                      }
-                    }}
-                    placeholder="Enter dish name..."
-                    className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
-                  />
-                  <datalist id="pos-dish-suggestions">
-                    {items.slice(0, 30).map((it, idx) => (
-                      <option key={it.id || idx} value={it.name} />
-                    ))}
-                  </datalist>
-                </div>
-                <div>
-                  <label htmlFor="pos-amount" className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
-                    Amount (₹)
-                  </label>
-                  <input
-                    id="pos-amount"
-                    type="number"
-                    min="10"
-                    step="10"
-                    value={posAmount}
-                    onChange={(e) => setPosAmount(Number(e.target.value))}
-                    className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-slate-400"
-                  />
-                </div>
+              {/* Dishes section - 70% width */}
+              <div className="w-7/10">
+                <label htmlFor="pos-dish" className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Dish
+                </label>
+                <input
+                  id="pos-dish"
+                  type="text"
+                  list="pos-dish-suggestions"
+                  value={posDish}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setPosDish(val);
+                    const found = items.find((it) => it.name?.toLowerCase() === val.toLowerCase());
+                    if (found && Number(found.price) > 0) {
+                      setPosAmount(Number(found.price));
+                    }
+                  }}
+                  placeholder="Enter dish name..."
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-slate-400"
+                />
+                <datalist id="pos-dish-suggestions">
+                  {items.slice(0, 30).map((it, idx) => (
+                    <option key={it.id || idx} value={it.name} />
+                  ))}
+                </datalist>
+              </div>
+              {/* Water selection section - 30% width */}
+              <div className="w-3/10">
+                <label htmlFor="pos-water" className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Water
+                  <select
+                    id="pos-water"
+                    value={posWater}
+                    onChange={(e) => setPosWater(e.target.value)}
+                    className="w-full h-9 px-2.5 mt-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white focus:bg-white dark:focus:bg-slate-800 focus:outline-none focus:border-slate-400 text-xs"
+                  >
+                    <option value="">No Water</option>
+                    <option value="Hot Water">Hot Water</option>
+                    <option value="Cold Water">Cold Water</option>
+                    <option value="Mineral Water">Mineral Water</option>
+                  </select>
+                </label>
+              </div>
+              {/* Amount section - remaining width */}
+              <div>
+                <label htmlFor="pos-amount" className="block font-medium text-slate-700 dark:text-slate-300 mb-1">
+                  Amount (₹)
+                </label>
+                <input
+                  id="pos-amount"
+                  type="number"
+                  min="10"
+                  step="10"
+                  value={posAmount}
+                  onChange={(e) => setPosAmount(Number(e.target.value))}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white tabular-nums focus:outline-none focus:border-slate-400"
+                />
               </div>
             </div>
 
