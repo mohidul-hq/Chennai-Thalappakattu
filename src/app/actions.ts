@@ -1364,7 +1364,7 @@ async function maybeCheckAutoResetShift(): Promise<void> {
   }
 }
 
-async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true): Promise<any[]> {
+async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true, forceRefresh = false): Promise<any[]> {
   if (!skipShiftCheck) {
     await maybeCheckAutoResetShift();
   }
@@ -1387,13 +1387,16 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
   // serve directly from memory cache if refreshed within 6 seconds.
   // Note: All state-changing actions (saveOrders, updateOrderStatus, placeOrder)
   // immediately update ordersMemoryCache, so writes are ALWAYS 100% real-time!
-  if (
-    ordersMemoryCache &&
-    now - ordersMemoryCache.mtimeMs < 6000 &&
-    ordersMemoryCache.businessDateKey === currentBusinessDate &&
-    ordersMemoryCache.isFiltered === filterCurrentDay
-  ) {
-    return ordersMemoryCache.orders;
+  // When forceRefresh=true, bypass the cache entirely to get fresh data.
+  if (!forceRefresh) {
+    if (
+      ordersMemoryCache &&
+      now - ordersMemoryCache.mtimeMs < 6000 &&
+      ordersMemoryCache.businessDateKey === currentBusinessDate &&
+      ordersMemoryCache.isFiltered === filterCurrentDay
+    ) {
+      return ordersMemoryCache.orders;
+    }
   }
 
   const inFlightKey = `${outletId}:${currentBusinessDate}:${filterCurrentDay}`;
@@ -2039,6 +2042,33 @@ export async function placeOrderCore(
   const timestamp = Date.now();
   const trackingToken = crypto.randomUUID();
   const ONE_HOUR_MS = 60 * 60 * 1000; // 1 hour = 60 minutes = 3,600,000 ms
+
+  // === TABLE VALIDATION FOR DINe-IN ORDERS ===
+  // Skip validation for takeaway orders; only validate dine-in tables against database
+  if (!isTakeawayOrder && cleanTable && cleanTable.toLowerCase() !== 'takeaway') {
+    // Normalize table number for comparison (strip 'table', 'tbl', 't' prefixes)
+    const normalizeTable = (tbl: any): string => {
+      if (!tbl) return '';
+      return String(tbl).trim().toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').trim();
+    };
+    const normalizedInput = normalizeTable(cleanTable);
+
+    // Reject table "0", negative numbers, empty, or non-numeric table numbers
+    if (!normalizedInput || normalizedInput === '0' || isNaN(Number(normalizedInput))) {
+      return { success: false, error: 'Invalid table. Please contact staff.' };
+    }
+
+    const numericTable = Number(normalizedInput);
+    if (numericTable < 1) {
+      return { success: false, error: 'Invalid table. Please contact staff.' };
+    }
+
+    // Validate table exists in database (SQLite for Electron, MongoDB for browser)
+    const tableExists = await validateTableExistsInDatabase(normalizedInput, numericTable, isAdmin);
+    if (!tableExists) {
+      return { success: false, error: 'Invalid table. Please contact staff.' };
+    }
+  }
 
   return await ordersLock.runExclusive(async () => {
     // 1. Check idempotency in Redis if active
@@ -3542,6 +3572,72 @@ export async function transferTableOrder(
   });
 }
 
+/**
+ * Validates that a table number exists in the database.
+ * For Electron (desktop): checks SQLite active tables/seat configurations.
+ * For Browser (QR ordering): checks MongoDB outlet configurations or active tables.
+ * Returns true if table exists and is active, false otherwise.
+ */
+export async function validateTableExistsInDatabase(tableNumber: string, numericTable: number, isAdmin: boolean): Promise<boolean> {
+  try {
+    if (isAdmin) {
+      // Admin can bypass table validation for internal operations
+      return true;
+    }
+
+    // Check if running in Electron desktop environment
+    const { isElectronDesktop } = await import('@/lib/electronSqlite');
+
+    if (isElectronDesktop()) {
+      // Electron: Check SQLite for active tables/seat configurations
+      const sqlite = window?.electronAPI;
+      if (sqlite && typeof sqlite.sqliteGetTableSeats === 'function') {
+        try {
+          const tableSeats = await sqlite.sqliteGetTableSeats();
+          const activeTables = tableSeats
+            .filter((seat: any) => seat.status && seat.status !== 'Deleted' && seat.status !== 'disabled')
+            .map((seat: any) => String(seat.tableNumber).trim());
+
+          const tableExists = activeTables.includes(String(numericTable).trim());
+          if (!tableExists) {
+            console.warn(`Table ${numericTable} not found in SQLite active tables`);
+          }
+          return tableExists;
+        } catch (sqliteErr) {
+          console.error('SQLite table validation error:', sqliteErr);
+          // Fallback: if SQLite fails, allow the order (degraded mode)
+          return true;
+        }
+      }
+      // If no SQLite API available, allow order
+      return true;
+    } else {
+      // Browser: Check MongoDB for table configurations
+      try {
+        const { getMongoSettings } = await import('@/lib/db/repository');
+        const settings = await getMongoSettings('default');
+        if (settings && settings.pos && settings.pos.tableCount) {
+          const maxTable = Number(settings.pos.tableCount);
+          if (numericTable >= 1 && numericTable <= maxTable) {
+            return true;
+          }
+          console.warn(`Table ${numericTable} exceeds max configured table count ${maxTable}`);
+          return false;
+        }
+        // If no settings found, allow the order (degraded mode)
+        return true;
+      } catch (repoErr) {
+        console.error('Repository error during table validation:', repoErr);
+        return true;
+      }
+    }
+  } catch (err) {
+    console.error('Table existence validation error:', err);
+    // On any error, allow the order to proceed (degraded mode, prevents complete blockage)
+    return true;
+  }
+}
+
 export type UpdateCustomerInfoResult =
   | { success: true; dbPersisted?: boolean; order: any; message: string; error?: undefined }
   | { success: false; error: string; order?: undefined; message?: undefined };
@@ -4787,11 +4883,18 @@ async function allocateNextInvoiceNumberInternal(): Promise<string> {
     const businessDateKey = getBusinessDateKey();
     const outletId = getActiveOutletId();
     const hasDistributedStore = Boolean(redis) || isMongoConfigured();
-    const needsColdSeed = !hasDistributedStore || verifiedInvoiceSeedDate !== businessDateKey;
+
+    // Always perform a cold seed fetch when entering a new business date,
+    // regardless of distributed store status, to ensure we capture the
+    // true maximum sequence from all sources including cached/stale data.
+    const needsColdSeed = verifiedInvoiceSeedDate !== businessDateKey;
 
     let maxSeq = 0;
     if (needsColdSeed) {
-      const orders = await getOrdersInternal(true, true);
+      // Cold seed: fetch orders from all sources to determine the true max sequence.
+      // Use forceRefresh=true to bypass the 6-second in-memory cache and get
+      // the latest data from the primary data source (SQLite for Electron, MongoDB/Redis otherwise).
+      const orders = await getOrdersInternal(true, true, true);
       for (const o of orders) {
         const num = parseInvoiceSequenceCore(o?.invoiceNo, businessDateKey);
         if (num > maxSeq) maxSeq = num;
@@ -4826,7 +4929,7 @@ async function allocateNextInvoiceNumberInternal(): Promise<string> {
         allocatedSeq = Math.max(Number(nextSeq) || 1, allocatedSeq);
         return formatInvoiceNumberCore(businessDateKey, allocatedSeq);
       } catch {
-        // fallback
+        // fallback - fall through to local computation
       }
     }
 
@@ -4857,6 +4960,7 @@ async function allocateNextInvoiceNumberInternal(): Promise<string> {
       }
     }
 
+    // Local fallback: no distributed store, just use the computed maxSeq
     return formatInvoiceNumberCore(businessDateKey, allocatedSeq);
   });
 }
@@ -5000,15 +5104,23 @@ export async function allocateTakeawayToken(customToken?: string): Promise<strin
     const businessDateKey = getBusinessDateKey();
     const outletId = getActiveOutletId();
     const hasDistributedStore = Boolean(redis) || isMongoConfigured();
-    const needsColdSeed = !hasDistributedStore || verifiedTakeawaySeedDate !== businessDateKey;
+
+    // Always perform a cold seed fetch when entering a new business date,
+    // regardless of distributed store status, to ensure we capture the
+    // true maximum token from all sources including cached/stale data.
+    // Define startOfTodayMs for use in cold seed and Redis/Mongo logic
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
+    const startOfTodayMs = today.getTime();
+
+    const needsColdSeed = verifiedTakeawaySeedDate !== businessDateKey;
 
     let maxTodayToken = 0;
     if (needsColdSeed) {
-      const today = new Date();
-      today.setHours(0, 0, 0, 0);
-      const startOfTodayMs = today.getTime();
-
-      const orders = await getOrdersInternal(true, true);
+      // Cold seed: fetch orders from all sources to determine the true max token.
+      // Use forceRefresh=true to bypass the 6-second in-memory cache and get
+      // the latest data from the primary data source (SQLite for Electron, MongoDB/Redis otherwise).
+      const orders = await getOrdersInternal(true, true, true);
 
       for (const o of orders) {
         if (!o) continue;

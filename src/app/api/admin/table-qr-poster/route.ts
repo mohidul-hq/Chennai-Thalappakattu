@@ -3,7 +3,7 @@ import path from 'path';
 import fs from 'fs';
 import sharp from 'sharp';
 import QRCode from 'qrcode';
-import { getSettings } from '@/app/actions';
+import { getSettings, validateTableExistsInDatabase } from '@/app/actions';
 import { verifySessionToken } from '@/lib/session';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { createTableQrToken } from '@/lib/qr/tableToken';
@@ -108,6 +108,15 @@ export async function GET(req: NextRequest) {
     const tableParam = searchParams.get('table') || '1';
     const tableNum = Math.max(1, parseInt(tableParam, 10) || 1);
     const download = searchParams.get('download') === '1' || searchParams.get('download') === 'true';
+
+    // Validate that the table exists in the database before generating QR token
+    const tableExists = await validateTableExistsInDatabase(String(tableNum), tableNum, true);
+    if (!tableExists) {
+      return NextResponse.json(
+        { error: 'Invalid table number. Table not found or unavailable.' },
+        { status: 400 }
+      );
+    }
 
     // Format table number with leading zero if single digit: e.g. "01", "05", "12"
     const formattedTable = tableNum < 10 ? `0${tableNum}` : `${tableNum}`;

@@ -55,6 +55,8 @@ class OperationalStore {
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private subscriberCount = 0;
   private channel: BroadcastChannel | null = null;
+  private readonly POLL_INTERVAL = 10000; // 10 seconds (reduced from 15s for faster updates)
+  private readonly CACHE_TTL = 6000; // 6 seconds in-memory cache TTL
 
   getSnapshot(): OperationalSnapshot {
     return {
@@ -135,7 +137,7 @@ class OperationalStore {
     this.pollTimer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       void this.reconcile(false);
-    }, 15000);
+    }, this.POLL_INTERVAL);
 
     if ('BroadcastChannel' in window && !this.channel) {
       this.channel = new BroadcastChannel('hotel_pos_operational');
