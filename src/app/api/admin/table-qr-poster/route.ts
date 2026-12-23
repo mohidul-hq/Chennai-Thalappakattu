@@ -110,7 +110,7 @@ export async function GET(req: NextRequest) {
     const download = searchParams.get('download') === '1' || searchParams.get('download') === 'true';
 
     // Validate that the table exists in the database before generating QR token
-    const tableExists = await validateTableExistsInDatabase(String(tableNum), tableNum, true);
+    const tableExists = await validateTableExistsInDatabase(String(tableNum), tableNum);
     if (!tableExists) {
       return NextResponse.json(
         { error: 'Invalid table number. Table not found or unavailable.' },

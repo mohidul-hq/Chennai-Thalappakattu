@@ -2064,7 +2064,7 @@ export async function placeOrderCore(
     }
 
     // Validate table exists in database (SQLite for Electron, MongoDB for browser)
-    const tableExists = await validateTableExistsInDatabase(normalizedInput, numericTable, isAdmin);
+    const tableExists = await validateTableExistsInDatabase(normalizedInput, numericTable, { allowBypass: isAdmin });
     if (!tableExists) {
       return { success: false, error: 'Invalid table. Please contact staff.' };
     }
@@ -3576,12 +3576,16 @@ export async function transferTableOrder(
  * Validates that a table number exists in the database.
  * For Electron (desktop): checks SQLite active tables/seat configurations.
  * For Browser (QR ordering): checks MongoDB outlet configurations or active tables.
- * Returns true if table exists and is active, false otherwise.
+ * @param tableNumber - The table number as a string (will be normalized)
+ * @param numericTable - The table number as a number
+ * @param options - Options object
+ * @param options.allowBypass - If true, allows bypassing validation (for admin floor plan selection)
+ * @returns true if table exists and is active, false otherwise
  */
-export async function validateTableExistsInDatabase(tableNumber: string, numericTable: number, isAdmin: boolean): Promise<boolean> {
+export async function validateTableExistsInDatabase(tableNumber: string, numericTable: number, options?: { allowBypass?: boolean }): Promise<boolean> {
   try {
-    if (isAdmin) {
-      // Admin can bypass table validation for internal operations
+    // Allow bypass only when explicitly requested (for admin floor plan selection)
+    if (options?.allowBypass) {
       return true;
     }
 
