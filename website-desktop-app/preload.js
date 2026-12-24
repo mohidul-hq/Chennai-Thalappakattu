@@ -14,10 +14,16 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sqliteHealth: () => ipcRenderer.invoke('sqlite:health'),
   sqliteSaveOfflineOrder: (order) => ipcRenderer.invoke('sqlite:save-offline-order', { order }),
   sqliteGetPendingSync: (limit) => ipcRenderer.invoke('sqlite:get-pending-sync', { limit }),
+  sqliteGetPendingServerSync: (limit) => ipcRenderer.invoke('sqlite:get-pending-server-sync', { limit }),
   sqliteAcknowledgeSync: (eventId, remoteId) => ipcRenderer.invoke('sqlite:ack-sync', { eventId, remoteId }),
   sqliteMarkSyncRetry: (eventId, error) => ipcRenderer.invoke('sqlite:retry-sync', { eventId, error }),
   sqliteGetQuarantinedSync: (limit) => ipcRenderer.invoke('sqlite:get-quarantined-sync', { limit }),
   sqliteRequeueSync: (eventId) => ipcRenderer.invoke('sqlite:requeue-sync', { eventId }),
+  // Server-specific sync handlers (sync_outbox_server table)
+  sqliteAcknowledgeServerSync: (eventId) => ipcRenderer.invoke('sqlite:ack-sync-server', { eventId }),
+  sqliteMarkServerSyncRetry: (eventId, error) => ipcRenderer.invoke('sqlite:retry-sync-server', { eventId, error }),
+  sqliteGetQuarantinedServerSync: (limit) => ipcRenderer.invoke('sqlite:get-quarantined-sync-server', { limit }),
+  sqliteRequeueServerSync: (eventId) => ipcRenderer.invoke('sqlite:requeue-sync-server', { eventId }),
   sqliteEnqueuePrint: (job) => ipcRenderer.invoke('sqlite:enqueue-print', { job }),
   sqliteMarkPrint: (jobId, state, error) => ipcRenderer.invoke('sqlite:mark-print', { jobId, state, error }),
   sqliteGetRecoverablePrint: (limit) => ipcRenderer.invoke('sqlite:get-recoverable-print', { limit }),
@@ -37,6 +43,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sqliteGetTableSeats: () => ipcRenderer.invoke('sqlite:get-table-seats'),
   sqliteSetTableSeat: (payload) => ipcRenderer.invoke('sqlite:set-table-seat', { payload }),
   sqliteReleaseTableSeat: (payload) => ipcRenderer.invoke('sqlite:release-table-seat', { payload }),
+  // Sync outbox server to MongoDB
+  sqliteSyncOutboxServer: (events, outletId) => ipcRenderer.invoke('sqlite:sync-outbox-server', { events, outletId }),
   // Auto-update APIs
   getElectronVersion: () => ipcRenderer.invoke('get-electron-version'),
   checkForUpdate: () => ipcRenderer.invoke('updates:check'),

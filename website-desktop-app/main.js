@@ -1298,6 +1298,11 @@ app.whenReady().then(() => {
     return sqliteManager.request({ type: 'get-pending-sync', limit: payload?.limit });
   });
 
+  ipcMain.handle('sqlite:get-pending-server-sync', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-pending-server-sync', limit: payload?.limit });
+  });
+
   ipcMain.handle('sqlite:ack-sync', async (event, payload) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
     return sqliteManager.request({ type: 'ack-sync', eventId: payload?.eventId, remoteId: payload?.remoteId });
@@ -1386,6 +1391,68 @@ app.whenReady().then(() => {
   ipcMain.handle('sqlite:release-table-seat', async (event, payload) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
     return sqliteManager.request({ type: 'release-table-seat', payload: payload?.payload });
+  });
+
+  // ============================================================
+  // SYNC_OUTBOX_SERVER HANDLERS (Migration v2)
+  // These handlers operate on the sync_outbox_server table
+  // ============================================================
+
+  ipcMain.handle('sqlite:ack-sync-server', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'ack-sync-server', eventId: payload?.eventId });
+  });
+
+  ipcMain.handle('sqlite:retry-sync-server', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'retry-sync-server', eventId: payload?.eventId, error: payload?.error });
+  });
+
+  ipcMain.handle('sqlite:get-quarantined-sync-server', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-quarantined-sync-server', limit: payload?.limit });
+  });
+
+  ipcMain.handle('sqlite:requeue-sync-server', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'requeue-sync-server', eventId: payload?.eventId });
+  });
+
+  // Sync SQLite outbox to MongoDB via Next.js API endpoint
+  // This is called by the renderer (offlineSync.ts) to sync pending events from sync_outbox_server table
+  ipcMain.handle('sqlite:sync-outbox-server', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+
+    const { events, outletId } = payload || {};
+    if (!Array.isArray(events) || events.length === 0) {
+      return { success: true, processed: 0, errors: [], dbPersisted: true, syncedIds: [] };
+    }
+
+    try {
+      const baseUrl = appConfig.url || 'http://localhost:3000';
+      const apiUrl = new URL('/api/sync/outbox', baseUrl).toString();
+
+      const response = await fetch(apiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-outlet-id': outletId || 'desktop-pos',
+        },
+        body: JSON.stringify({ events, source: 'electron-main' }),
+      });
+
+      const result = await response.json();
+      return result;
+    } catch (error) {
+      console.error('sqlite:sync-outbox-server error:', error);
+      return {
+        success: false,
+        processed: 0,
+        errors: [error.message || 'Sync failed'],
+        dbPersisted: false,
+        syncedIds: [],
+      };
+    }
   });
 
   ipcMain.handle('sqlite:update-order-status', async (event, payload) => {

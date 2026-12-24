@@ -86,6 +86,12 @@ type SqliteApi = {
   sqliteMarkSyncRetry: (eventId: string, error: string) => Promise<unknown>;
   sqliteGetQuarantinedSync: (limit?: number) => Promise<Array<Record<string, unknown>>>;
   sqliteRequeueSync: (eventId: string) => Promise<{ ok: boolean }>;
+  sqliteGetPendingServerSync: (limit?: number) => Promise<Array<Record<string, unknown>>>;
+  // Server-specific sync handlers (sync_outbox_server table)
+  sqliteAcknowledgeServerSync: (eventId: string) => Promise<{ ok: boolean }>;
+  sqliteMarkServerSyncRetry: (eventId: string, error: string) => Promise<{ ok: boolean; retryCount?: number }>;
+  sqliteGetQuarantinedServerSync: (limit?: number) => Promise<Array<Record<string, unknown>>>;
+  sqliteRequeueServerSync: (eventId: string) => Promise<{ ok: boolean }>;
   sqliteEnqueuePrint: (job: any) => Promise<{ ok: boolean }>;
   sqliteMarkPrint: (jobId: string, state: string, error?: string) => Promise<{ ok: boolean }>;
   sqliteGetRecoverablePrint: (limit?: number) => Promise<any[]>;
@@ -143,6 +149,8 @@ type SqliteApi = {
   sqliteGetTableSeats: () => Promise<SqliteTableSeat[]>;
   sqliteSetTableSeat: (payload: { tableNumber: string; seatNumber: string; orderId?: string; status?: string }) => Promise<{ ok: boolean }>;
   sqliteReleaseTableSeat: (payload: { tableNumber: string; seatNumber: string }) => Promise<{ ok: boolean }>;
+  // Sync outbox server to MongoDB
+  sqliteSyncOutboxServer: (events: any[], outletId?: string) => Promise<{ success: boolean; processed: number; errors: string[]; dbPersisted: boolean; syncedIds: string[] }>;
 };
 
 declare global {
@@ -183,6 +191,16 @@ export async function getElectronSqlitePendingSync(limit = 20): Promise<Array<Re
   return sqlite.sqliteGetPendingSync(limit);
 }
 
+export async function getElectronSqlitePendingServerSync(limit = 20): Promise<Array<Record<string, unknown>>> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) return [];
+  if (typeof sqlite.sqliteGetPendingServerSync !== 'function') {
+    console.error('CRITICAL: sqliteGetPendingServerSync is missing in preload. App update failed.');
+    return [];
+  }
+  return sqlite.sqliteGetPendingServerSync(limit);
+}
+
 export async function acknowledgeElectronSqliteSync(eventId: string, remoteId?: string): Promise<boolean> {
   const sqlite = getSqliteApi();
   if (!sqlite) return false;
@@ -207,6 +225,50 @@ export async function requeueElectronSqliteSync(eventId: string): Promise<boolea
   const sqlite = getSqliteApi();
   if (!sqlite) return false;
   const result = await sqlite.sqliteRequeueSync(eventId);
+  return result?.ok === true;
+}
+
+// Server-specific sync handlers (sync_outbox_server table)
+export async function acknowledgeElectronSqliteServerSync(eventId: string): Promise<boolean> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) return false;
+  if (typeof sqlite.sqliteAcknowledgeServerSync !== 'function') {
+    console.error('CRITICAL: sqliteAcknowledgeServerSync is missing in preload. App update failed.');
+    return false;
+  }
+  const result = await sqlite.sqliteAcknowledgeServerSync(eventId);
+  return Boolean((result as { ok?: boolean })?.ok);
+}
+
+export async function retryElectronSqliteServerSync(eventId: string, error: string): Promise<boolean> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) return false;
+  if (typeof sqlite.sqliteMarkServerSyncRetry !== 'function') {
+    console.error('CRITICAL: sqliteMarkServerSyncRetry is missing in preload. App update failed.');
+    return false;
+  }
+  const result = await sqlite.sqliteMarkServerSyncRetry(eventId, error);
+  return Boolean((result as { ok?: boolean })?.ok);
+}
+
+export async function getElectronSqliteQuarantineServer(limit = 100): Promise<Array<Record<string, unknown>>> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) return [];
+  if (typeof sqlite.sqliteGetQuarantinedServerSync !== 'function') {
+    console.error('CRITICAL: sqliteGetQuarantinedServerSync is missing in preload. App update failed.');
+    return [];
+  }
+  return sqlite.sqliteGetQuarantinedServerSync(limit);
+}
+
+export async function requeueElectronSqliteServerSync(eventId: string): Promise<boolean> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) return false;
+  if (typeof sqlite.sqliteRequeueServerSync !== 'function') {
+    console.error('CRITICAL: sqliteRequeueServerSync is missing in preload. App update failed.');
+    return false;
+  }
+  const result = await sqlite.sqliteRequeueServerSync(eventId);
   return result?.ok === true;
 }
 
@@ -316,6 +378,18 @@ export async function releaseSqliteTableSeat(payload: { tableNumber: string; sea
   if (!sqlite) return false;
   const result = await sqlite.sqliteReleaseTableSeat(payload);
   return result?.ok === true;
+}
+
+// Sync outbox server to MongoDB via Next.js API
+export async function syncElectronSqliteOutboxServer(
+  events: any[],
+  outletId?: string
+): Promise<{ success: boolean; processed: number; errors: string[]; dbPersisted: boolean; syncedIds: string[] }> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) {
+    return { success: false, processed: 0, errors: ['SQLite API not available'], dbPersisted: false, syncedIds: [] };
+  }
+  return sqlite.sqliteSyncOutboxServer(events, outletId);
 }
 
 // Auto-update helpers - using shared electronAPI from preload

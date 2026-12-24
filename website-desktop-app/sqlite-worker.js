@@ -18,6 +18,7 @@ const MIGRATIONS = new Map([
       payload_json TEXT NOT NULL,
       state TEXT NOT NULL DEFAULT 'Pending',
       retry_count INTEGER NOT NULL DEFAULT 0,
+      next_attempt_at INTEGER,
       last_error TEXT,
       created_at INTEGER NOT NULL,
       PRIMARY KEY (outlet_id, event_id),
@@ -569,6 +570,23 @@ function handleMessage(message) {
     }));
   }
 
+  if (message.type === 'get-pending-server-sync') {
+    const limit = Math.max(1, Math.min(20, Number(message.limit) || 20));
+    return database.prepare(
+      `SELECT event_id, sequence_no, entity_type, entity_id, operation, payload_json,
+              retry_count, next_attempt_at, last_error, created_at
+       FROM sync_outbox_server
+       WHERE outlet_id='desktop-pos'
+         AND state IN ('Pending','Retry')
+         AND next_attempt_at <= ?
+       ORDER BY sequence_no ASC
+       LIMIT ?`,
+    ).all(Date.now(), limit).map((row) => ({
+      ...row,
+      payload: JSON.parse(row.payload_json),
+    }));
+  }
+
   if (message.type === 'ack-sync') {
     const eventId = String(message.eventId || '').slice(0, 200);
     if (!eventId) throw new Error('eventId is required');
@@ -640,6 +658,82 @@ function handleMessage(message) {
     const result = database.prepare(
       `UPDATE sync_outbox
        SET state='Pending', retry_count=0, next_attempt_at=0,
+           last_error=NULL, updated_at=?
+       WHERE outlet_id='desktop-pos' AND event_id=? AND state='Quarantined'`,
+    ).run(Date.now(), eventId);
+    return { ok: result.changes === 1 };
+  }
+
+  // ============================================================
+  // SYNC_OUTBOX_SERVER HANDLERS (Migration v2 - SQLite-server sync)
+  // These handlers operate on the sync_outbox_server table which
+  // is used for server-side sync reconciliation events
+  // ============================================================
+
+  if (message.type === 'ack-sync-server') {
+    const eventId = String(message.eventId || '').slice(0, 200);
+    if (!eventId) throw new Error('eventId is required');
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      database.prepare(
+        `UPDATE sync_outbox_server SET state='Acknowledged', updated_at=?
+         WHERE outlet_id='desktop-pos' AND event_id=?`,
+      ).run(Date.now(), eventId);
+      database.exec('COMMIT');
+      return { ok: true };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  if (message.type === 'retry-sync-server') {
+    const eventId = String(message.eventId || '').slice(0, 200);
+    if (!eventId) throw new Error('eventId is required');
+    const retryRow = database.prepare(
+      `SELECT retry_count FROM sync_outbox_server
+       WHERE outlet_id='desktop-pos' AND event_id=?`,
+    ).get(eventId);
+    if (!retryRow) throw new Error('Sync event not found');
+    const retryCount = Number(retryRow.retry_count) + 1;
+    if (retryCount >= 10) {
+      database.prepare(
+        `UPDATE sync_outbox_server SET state='Quarantined', retry_count=?, last_error=?, updated_at=?
+         WHERE outlet_id='desktop-pos' AND event_id=?`,
+      ).run(retryCount, String(message.error || '').slice(0, 500), Date.now(), eventId);
+    } else {
+      const baseDelay = Math.min(300000, 1000 * (2 ** Math.min(retryCount - 1, 8)));
+      const nextAttemptAt = Date.now() + baseDelay;
+      database.prepare(
+        `UPDATE sync_outbox_server SET state='Retry', retry_count=?, next_attempt_at=?,
+                last_error=?, updated_at=?
+         WHERE outlet_id='desktop-pos' AND event_id=?`,
+      ).run(retryCount, nextAttemptAt, String(message.error || '').slice(0, 500), Date.now(), eventId);
+    }
+    return { ok: true, retryCount };
+  }
+
+  if (message.type === 'get-quarantined-sync-server') {
+    const limit = Math.max(1, Math.min(100, Number(message.limit) || 100));
+    return database.prepare(
+      `SELECT event_id, sequence_no, entity_type, entity_id, payload_json,
+              retry_count, last_error, created_at, updated_at
+       FROM sync_outbox_server
+       WHERE outlet_id='desktop-pos' AND state='Quarantined'
+       ORDER BY sequence_no ASC
+       LIMIT ?`,
+    ).all(limit).map((row) => ({
+      ...row,
+      payload: JSON.parse(row.payload_json),
+    }));
+  }
+
+  if (message.type === 'requeue-sync-server') {
+    const eventId = String(message.eventId || '').slice(0, 200);
+    if (!eventId) throw new Error('eventId is required');
+    const result = database.prepare(
+      `UPDATE sync_outbox_server
+       SET state='Pending', retry_count=0, next_attempt_at=NULL,
            last_error=NULL, updated_at=?
        WHERE outlet_id='desktop-pos' AND event_id=? AND state='Quarantined'`,
     ).run(Date.now(), eventId);
