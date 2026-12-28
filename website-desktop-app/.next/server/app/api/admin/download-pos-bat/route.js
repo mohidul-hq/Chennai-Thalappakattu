@@ -1,0 +1,10 @@
+var R=require("../../../../chunks/[turbopack]_runtime.js")("server/app/api/admin/download-pos-bat/route.js")
+R.c("server/chunks/[root-of-the-server]__0jysbym._.js")
+R.c("server/chunks/node_modules_0nxw16a._.js")
+R.c("server/chunks/_0fzlzpq._.js")
+R.c("server/chunks/[root-of-the-server]__0l3yhx4._.js")
+R.c("server/chunks/_14hssga._.js")
+R.c("server/chunks/src_lib_1ipme93._.js")
+R.c("server/chunks/_next-internal_server_app_api_admin_download-pos-bat_route_actions_0k5i1a1.js")
+R.m(28513)
+module.exports=R.m(28513).exports

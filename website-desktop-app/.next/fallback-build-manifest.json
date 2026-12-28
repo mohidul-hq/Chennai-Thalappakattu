@@ -1,0 +1,15 @@
+{
+  "pages": {
+    "/_app": []
+  },
+  "devFiles": [],
+  "polyfillFiles": [],
+  "lowPriorityFiles": [
+    "static/QoyGcvq_Pm2-k-hk4cb7R/_buildManifest.js",
+    "static/QoyGcvq_Pm2-k-hk4cb7R/_ssgManifest.js",
+    "static/QoyGcvq_Pm2-k-hk4cb7R/_clientMiddlewareManifest.js"
+  ],
+  "rootMainFiles": [],
+  "rootMainFilesTree": {},
+  "pagesChunkGroupBootstrapParams": {}
+}

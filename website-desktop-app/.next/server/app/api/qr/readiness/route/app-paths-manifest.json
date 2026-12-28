@@ -1,0 +1,3 @@
+{
+  "/api/qr/readiness/route": "app/api/qr/readiness/route.js"
+}

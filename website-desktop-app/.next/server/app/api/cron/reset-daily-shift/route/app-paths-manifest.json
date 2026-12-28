@@ -1,0 +1,3 @@
+{
+  "/api/cron/reset-daily-shift/route": "app/api/cron/reset-daily-shift/route.js"
+}

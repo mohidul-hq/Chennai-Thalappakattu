@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "functions": {
+    "/api/cron/daily-reset": {
+      "maxDuration": 60
+    },
+    "/api/sync/outbox": {}
+  }
+}
