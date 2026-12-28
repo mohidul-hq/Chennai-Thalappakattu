@@ -55,6 +55,7 @@ let serverProcess = null;
 let pollTimer = null;
 let qrHeartbeatTimer = null;
 let printRecoveryTimer = null;
+let triedInternalServer = false; // Track if we've tried the internal bundled server
 
 let activeTab = 'pos'; // 'pos' | 'swiggy' | 'split'
 let serverStatus = { status: 'waiting', message: 'Initializing POS...' };
@@ -447,6 +448,67 @@ function isServerListening(urlStr) {
 
 function tryStartLocalServer() {
   if (serverProcess) return;
+
+  // In packaged mode, start the internal bundled server (only once)
+  if (app.isPackaged && !triedInternalServer) {
+    triedInternalServer = true;
+    console.log('[tryStartLocalServer] Packaged mode: starting internal bundled server...');
+
+    const internalServerPath = path.join(__dirname, 'internal-server.js');
+    if (fs.existsSync(internalServerPath)) {
+      try {
+        // Spawn the internal server as a child process
+        serverProcess = spawn(process.execPath, [internalServerPath], {
+          cwd: __dirname,
+          shell: false,
+          stdio: ['pipe', 'pipe', 'pipe'],
+          detached: false,
+        });
+
+        serverProcess.stdout?.on('data', (data) => {
+          console.log('[InternalServer]', data.toString().trim());
+        });
+
+        serverProcess.stderr?.on('data', (data) => {
+          console.warn('[InternalServer]', data.toString().trim());
+        });
+
+        serverProcess.on('error', (err) => {
+          console.warn('[InternalServer] Process error:', err);
+          serverProcess = null;
+        });
+
+        serverProcess.on('exit', (code, signal) => {
+          console.warn(`[InternalServer] Process exited with code=${code}, signal=${signal}`);
+          // If internal server fails (non-zero exit), trigger a new server search attempt
+          if (code !== 0) {
+            console.warn('[InternalServer] Process exited with error, resetting for retry...');
+            setTimeout(() => {
+              serverProcess = null;
+              // Clear the poll timer if it exists
+              if (pollTimer) {
+                clearInterval(pollTimer);
+                pollTimer = null;
+              }
+            }, 100);
+          }
+        });
+
+        // Give the server a moment to start before returning
+        setTimeout(() => {
+          if (serverProcess && serverProcess.exitCode === null) {
+            console.log('[tryStartLocalServer] Internal server started successfully');
+          }
+        }, 1000);
+
+        return;
+      } catch (err) {
+        console.warn('Failed to spawn internal server:', err);
+      }
+    } else {
+      console.warn('[tryStartLocalServer] internal-server.js not found, falling back to external server search...');
+    }
+  }
 
   const possiblePaths = [
     'B:\\Projects\\Manus\\Shifa Hotel',

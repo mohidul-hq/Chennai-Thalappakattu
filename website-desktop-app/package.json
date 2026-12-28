@@ -1,40 +1,31 @@
 {
   "name": "flowpos-desktop",
   "version": "3.0.0",
-  "description": "FlowPOS Desktop Client with Silent Thermal Printing Support",
+  "private": true,
+  "description": "FlowPOS Desktop Application",
+  "author": "FlowPOS",
   "main": "main.js",
   "scripts": {
-    "start": "electron .",
-    "dist": "electron-builder --win",
-    "build:portable": "electron-builder --win portable",
-    "build:installer": "electron-builder --win nsis",
-    "build": "electron-builder --win nsis",
-    "beforePublish": "echo 'Preparing release for version 3.0.0'"
-  },
-  "keywords": [
-    "pos",
-    "desktop",
-    "electron",
-    "thermal-printer",
-    "flowpos"
-  ],
-  "author": "FlowPOS",
-  "license": "MIT",
-  "devDependencies": {
-    "electron": "^44.7.0",
-    "electron-builder": "^26.15.3"
+    "build:installer": "node scripts/copy-nextjs-build.js && npx electron-builder",
+    "build:dir": "node scripts/copy-nextjs-build.js && npx electron-builder --dir"
   },
   "dependencies": {
-    "electron-updater": "^6.1.9"
+    "next": "16.5.3"
   },
   "build": {
     "appId": "com.flowpos.posdesktop",
     "productName": "FlowPOS",
     "copyright": "Copyright © 2026 FlowPOS",
     "compression": "maximum",
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/**",
+      "!**/node_modules/.bin/**"
+    ],
     "directories": {
       "output": "dist"
     },
+    "npmRebuild": false,
     "files": [
       "main.js",
       "sqlite-manager.js",
@@ -44,7 +35,17 @@
       "topbar.html",
       "loading.html",
       "icon.png",
-      "app-update.yml"
+      "app-update.yml",
+      "internal-server.js",
+      "next.config.ts",
+      "package.json",
+      "scripts/**",
+      "public/**",
+      ".next/**",
+      "node_modules/**",
+      "!**/.git/**",
+      "!**/*.md",
+      "!**/*.log"
     ],
     "win": {
       "target": [
@@ -70,9 +71,5 @@
       "owner": "mohidul-hq",
       "repo": "MenuCodeBase"
     }
-  },
-  "repository": {
-    "type": "git",
-    "url": "https://github.com/mohidul-hq/MenuCodeBase.git"
   }
 }

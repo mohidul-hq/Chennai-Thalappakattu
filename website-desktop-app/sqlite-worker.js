@@ -554,7 +554,7 @@ function handleMessage(message) {
   }
 
   if (message.type === 'get-pending-sync') {
-    const limit = Math.max(1, Math.min(20, Number(message.limit) || 20));
+    const limit = Math.max(1, Math.min(200, Number(message.limit) || 200));
     return database.prepare(
       `SELECT event_id, sequence_no, entity_type, entity_id, operation, payload_json,
               retry_count, next_attempt_at, last_error, created_at
@@ -571,7 +571,7 @@ function handleMessage(message) {
   }
 
   if (message.type === 'get-pending-server-sync') {
-    const limit = Math.max(1, Math.min(20, Number(message.limit) || 20));
+    const limit = Math.max(1, Math.min(200, Number(message.limit) || 200));
     return database.prepare(
       `SELECT event_id, sequence_no, entity_type, entity_id, operation, payload_json,
               retry_count, next_attempt_at, last_error, created_at
@@ -979,17 +979,18 @@ function handleMessage(message) {
 
       let finalInvoiceNo = customInvoiceNo;
       if (!finalInvoiceNo) {
-        const counterRow = database.prepare(
-          `SELECT last_value FROM invoice_counters
-           WHERE outlet_id = ? AND series = 'POS' AND business_date = ?`
-        ).get(outletId, businessDate);
-        const nextVal = (counterRow?.last_value || 0) + 1;
-        finalInvoiceNo = `POS-${businessDate}-${String(nextVal).padStart(4, '0')}`;
-        database.prepare(
+        // ATOMIC increment using INSERT ... ON CONFLICT with RETURNING
+        // Thread-safe: prevents duplicate invoice numbers under concurrent settlement
+        const result = database.prepare(
           `INSERT INTO invoice_counters(outlet_id, series, business_date, last_value, updated_at)
-           VALUES (?, 'POS', ?, ?, ?)
-           ON CONFLICT(outlet_id, series, business_date) DO UPDATE SET last_value = excluded.last_value, updated_at = excluded.updated_at`
-        ).run(outletId, businessDate, nextVal, now);
+           VALUES (?, 'POS', ?, 1, ?)
+           ON CONFLICT(outlet_id, series, business_date)
+           DO UPDATE SET last_value = (invoice_counters.last_value + 1), updated_at = excluded.updated_at
+           RETURNING last_value`
+        ).all(outletId, businessDate, now);
+
+        const nextVal = result.length > 0 ? result[0].last_value : 1;
+        finalInvoiceNo = `POS-${businessDate}-${String(nextVal).padStart(4, '0')}`;
       }
       const finalInvoiceId = `INV-${finalInvoiceNo}`;
 
@@ -1327,19 +1328,19 @@ function handleMessage(message) {
     }
     const businessDateKey = businessDayStart.toISOString().slice(0, 10);
 
-    const counterRow = database.prepare(
-      `SELECT last_value FROM invoice_counters
-       WHERE outlet_id = ? AND series = 'TOKEN' AND business_date = ?`
-    ).get(outletId, businessDateKey);
-
-    const nextVal = (counterRow?.last_value || 0) + 1;
-    const tokenNumber = String(nextVal).padStart(3, '0');
-
-    database.prepare(
+    // ATOMIC increment using INSERT ... ON CONFLICT with RETURNING
+    // This is thread-safe and prevents race conditions
+    // If counter exists, increment last_value; if not, insert with value 1
+    const result = database.prepare(
       `INSERT INTO invoice_counters(outlet_id, series, business_date, last_value, updated_at)
-       VALUES (?, 'TOKEN', ?, ?, ?)
-       ON CONFLICT(outlet_id, series, business_date) DO UPDATE SET last_value = excluded.last_value, updated_at = excluded.updated_at`
-    ).run(outletId, businessDateKey, nextVal, now);
+       VALUES (?, 'TOKEN', ?, 1, ?)
+       ON CONFLICT(outlet_id, series, business_date)
+       DO UPDATE SET last_value = (invoice_counters.last_value + 1), updated_at = excluded.updated_at
+       RETURNING last_value`
+    ).all(outletId, businessDateKey, now);
+
+    const nextVal = result.length > 0 ? result[0].last_value : 1;
+    const tokenNumber = String(nextVal).padStart(3, '0');
 
     return { ok: true, token: tokenNumber, businessDate: businessDateKey };
   }
@@ -1359,19 +1360,19 @@ function handleMessage(message) {
     }
     const businessDateKey = businessDayStart.toISOString().slice(0, 10);
 
-    const counterRow = database.prepare(
-      `SELECT last_value FROM invoice_counters
-       WHERE outlet_id = ? AND series = 'POS' AND business_date = ?`
-    ).get(outletId, businessDateKey);
-
-    const nextVal = (counterRow?.last_value || 0) + 1;
-    const invoiceNo = `POS-${businessDateKey}-${String(nextVal).padStart(4, '0')}`;
-
-    database.prepare(
+    // ATOMIC increment using INSERT ... ON CONFLICT with RETURNING
+    // This is thread-safe and prevents race conditions
+    // If counter exists, increment last_value; if not, insert with value 1
+    const result = database.prepare(
       `INSERT INTO invoice_counters(outlet_id, series, business_date, last_value, updated_at)
-       VALUES (?, 'POS', ?, ?, ?)
-       ON CONFLICT(outlet_id, series, business_date) DO UPDATE SET last_value = excluded.last_value, updated_at = excluded.updated_at`
-    ).run(outletId, businessDateKey, nextVal, now);
+       VALUES (?, 'POS', ?, 1, ?)
+       ON CONFLICT(outlet_id, series, business_date)
+       DO UPDATE SET last_value = (invoice_counters.last_value + 1), updated_at = excluded.updated_at
+       RETURNING last_value`
+    ).all(outletId, businessDateKey, now);
+
+    const nextVal = result.length > 0 ? result[0].last_value : 1;
+    const invoiceNo = `POS-${businessDateKey}-${String(nextVal).padStart(4, '0')}`;
 
     return { ok: true, invoiceNo, businessDate: businessDateKey };
   }
