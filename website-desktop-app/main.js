@@ -511,7 +511,6 @@ function tryStartLocalServer() {
   }
 
   const possiblePaths = [
-    'B:\\Projects\\Manus\\Shifa Hotel',
     path.join(__dirname, '..'),
     path.join(process.cwd()),
     path.join(app.getAppPath(), '..'),
