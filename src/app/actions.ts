@@ -45,6 +45,12 @@ import {
   runMongoRetentionCheck,
   getMongoOrdersByDateFilter,
 } from '@/lib/db/repository';
+import {
+  isElectronDesktop,
+  getSqliteActiveOrders,
+  getSqliteArchivedOrders,
+} from '@/lib/electronSqlite';
+import { getNextInvoiceFromSqlite, getNextTakeawayTokenFromSqlite, isServerSqliteAvailable } from '@/lib/serverSqlite';
 
 export type { DailyReportSummary, DailyReportsStore };
 
@@ -4886,6 +4892,33 @@ async function allocateNextInvoiceNumberInternal(): Promise<string> {
   return await invoiceMutex.runExclusive(async () => {
     const businessDateKey = getBusinessDateKey();
     const outletId = getActiveOutletId();
+
+    // For Electron desktop, SQLite is the authoritative operational source of truth
+    // and already handles atomic invoice allocation via the invoice_counters table.
+    // Skip the cold seed + MongoDB/Redis paths to avoid bypassing SQLite's atomic guarantees.
+    // Server Actions run in the main Electron process context, so we can use node:sqlite directly.
+    const electronDesktop = isElectronDesktop();
+
+    let dbPath = '';
+    if (electronDesktop) {
+      // Use app userData directory for the SQLite database in Electron desktop
+      dbPath = path.join(process.env.APPDATA || '', 'FlowPOS', 'pos.db');
+    }
+
+    if (electronDesktop && isServerSqliteAvailable(dbPath)) {
+      try {
+        const result = getNextInvoiceFromSqlite(dbPath);
+        if (result) {
+          return result;
+        }
+        console.warn('[Electron] Failed to get next invoice from SQLite, falling back to cold seed path');
+      } catch (sqliteErr) {
+        console.warn('[Electron] SQLite invoice allocation error:', sqliteErr);
+        // Fall through to cold seed path
+      }
+    }
+
+    // Fall through to the existing cold seed + distributed store logic
     const hasDistributedStore = Boolean(redis) || isMongoConfigured();
 
     // Always perform a cold seed fetch when entering a new business date,
@@ -5107,11 +5140,32 @@ export async function allocateTakeawayToken(customToken?: string): Promise<strin
 
     const businessDateKey = getBusinessDateKey();
     const outletId = getActiveOutletId();
-    const hasDistributedStore = Boolean(redis) || isMongoConfigured();
 
-    // Always perform a cold seed fetch when entering a new business date,
-    // regardless of distributed store status, to ensure we capture the
-    // true maximum token from all sources including cached/stale data.
+    // For Electron desktop, SQLite is the authoritative operational source of truth
+    // and already handles atomic takeaway token allocation. Skip the cold seed + MongoDB/Redis paths
+    // to avoid bypassing SQLite's atomic guarantees.
+    // Server Actions run in the main Electron process context, so we can use node:sqlite directly.
+    const electronDesktop = isElectronDesktop();
+
+    let dbPath = '';
+    if (electronDesktop) {
+      // Use app userData directory for the SQLite database in Electron desktop
+      dbPath = path.join(process.env.APPDATA || '', 'FlowPOS', 'pos.db');
+    }
+
+    if (electronDesktop && isServerSqliteAvailable(dbPath)) {
+      try {
+        const result = getNextTakeawayTokenFromSqlite(dbPath);
+        if (result) {
+          return result;
+        }
+        console.warn('[Electron] Failed to get next takeaway token from SQLite, falling back to cold seed path');
+      } catch (sqliteErr) {
+        console.warn('[Electron] Takeaway token allocation warning:', sqliteErr);
+        // Fall through to normal path
+      }
+    }
+
     // Define startOfTodayMs for use in cold seed and Redis/Mongo logic
     const today = new Date();
     today.setHours(0, 0, 0, 0);
