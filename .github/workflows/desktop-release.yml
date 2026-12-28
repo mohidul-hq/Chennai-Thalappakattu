@@ -45,27 +45,38 @@ jobs:
         working-directory: website-desktop-app
         shell: pwsh
         run: |
-          # Create a self-signed certificate for NSIS build
-          $certSubject = "CN=FlowPOS"
-          $certPw = "flowpos123"
-          $cert = Get-ChildItem -Path Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -eq $certSubject } | Select-Object -First 1
-
-          if (-not $cert) {
-              Write-Host "Creating new FlowPOS Code Signing Certificate..."
-              $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $certSubject -CertStoreLocation "Cert:\CurrentUser\My" -NotAfter (Get-Date).AddYears(10)
+          # Ensure temp directory exists
+          if (-not (Test-Path "C:\Temp")) {
+            New-Item -ItemType Directory -Path "C:\Temp" -Force | Out-Null
           }
+
+          # Remove existing certificate if it exists to avoid conflicts
+          $existingCert = Get-ChildItem -Path Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -eq "CN=FlowPOS" }
+          if ($existingCert) {
+            Write-Host "Removing existing certificate..."
+            $existingCert | Remove-Item
+          }
+
+          # Create a self-signed certificate for NSIS build
+          Write-Host "Creating new FlowPOS Code Signing Certificate..."
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject "CN=FlowPOS" -CertStoreLocation "Cert:\CurrentUser\My" -NotAfter (Get-Date).AddYears(10)
+
+          Write-Host "Found certificate: $($cert.Subject) ($($cert.Thumbprint))"
 
           # Export to PFX file for electron-builder
           $pfxPath = "C:\Temp\flowpos.pfx"
+          $certPw = "flowpos123"
           $pwd = ConvertTo-SecureString -String $certPw -Force -AsPlainText
           Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null
 
           # Read and encode as base64
           $certBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($pfxPath))
-          echo "CSC_LINK<<EOF" >> $Env:GITHUB_ENV
-          echo $certBase64 >> $Env:GITHUB_ENV
-          echo "EOF" >> $Env:GITHUB_ENV
-          echo "CSC_KEY_PASSWORD=$certPw" >> $Env:GITHUB_ENV
+
+          # Set environment variables for electron-builder using GITHUB_ENV
+          $envFile = $Env:GITHUB_ENV
+          Add-Content -Path $envFile -Value "CSC_LINK=$certBase64"
+          Add-Content -Path $envFile -Value "CSC_KEY_PASSWORD=$certPw"
+          Write-Host "Certificate environment variables set successfully"
 
       - name: Build electron installer
         working-directory: website-desktop-app
