@@ -41,11 +41,39 @@ jobs:
         working-directory: website-desktop-app
         run: npm install
 
+      - name: Create and export certificate
+        working-directory: website-desktop-app
+        shell: pwsh
+        run: |
+          # Create a self-signed certificate for NSIS build
+          $certSubject = "CN=FlowPOS"
+          $certPw = "flowpos123"
+          $cert = Get-ChildItem -Path Cert:\CurrentUser\My -CodeSigningCert | Where-Object { $_.Subject -eq $certSubject } | Select-Object -First 1
+
+          if (-not $cert) {
+              Write-Host "Creating new FlowPOS Code Signing Certificate..."
+              $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $certSubject -CertStoreLocation "Cert:\CurrentUser\My" -NotAfter (Get-Date).AddYears(10)
+          }
+
+          # Export to PFX file for electron-builder
+          $pfxPath = "C:\Temp\flowpos.pfx"
+          $pwd = ConvertTo-SecureString -String $certPw -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath $pfxPath -Password $pwd | Out-Null
+
+          # Read and encode as base64
+          $certBase64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes($pfxPath))
+          echo "CSC_LINK<<EOF" >> $Env:GITHUB_ENV
+          echo $certBase64 >> $Env:GITHUB_ENV
+          echo "EOF" >> $Env:GITHUB_ENV
+          echo "CSC_KEY_PASSWORD=$certPw" >> $Env:GITHUB_ENV
+
       - name: Build electron installer
         working-directory: website-desktop-app
         run: npm run build:installer
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_LINK: ${{ env.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ env.CSC_KEY_PASSWORD }}
 
       - name: Determine release tag
         id: reltag
