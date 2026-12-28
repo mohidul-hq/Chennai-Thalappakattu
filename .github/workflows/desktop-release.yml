@@ -28,9 +28,16 @@ jobs:
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: website-desktop-app/package-lock.json
 
-      - name: Install dependencies
+      - name: Install root dependencies
+        working-directory: .
+        run: npm install
+
+      - name: Build Next.js production output
+        working-directory: .
+        run: npm run build
+
+      - name: Install electron dependencies
         working-directory: website-desktop-app
         run: npm install
 
