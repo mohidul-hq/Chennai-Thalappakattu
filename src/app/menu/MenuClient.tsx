@@ -1042,7 +1042,7 @@ export default function MenuClient({
       }
     } catch (err: any) {
       const msg = String(err?.message || 'Failed to place order');
-      // Only queue to IndexedDB for server/DB outages or timeouts (do not mask 4xx validation errors)
+      // Only queue locally for server/DB outages or timeouts (do not mask 4xx validation errors)
       const isValidationError =
         msg.includes('Minimum') ||
         msg.includes('minimum') ||
@@ -1054,7 +1054,7 @@ export default function MenuClient({
       if (isValidationError) {
         alert(msg);
       } else {
-        // Persist in IndexedDB so cart/draft is never lost and auto-retries cleanly
+        // Persist locally so cart/draft is never lost and auto-retries cleanly
         const pendingRecord: CustomerPendingOrder = {
           idempotencyKey,
           orderData,
@@ -2755,7 +2755,7 @@ export default function MenuClient({
                     Order Saved Locally — Pending Confirmation
                   </h4>
                   <p className="text-xs text-amber-800 dark:text-amber-200/90 mt-0.5 leading-relaxed">
-                    Kitchen server is temporarily busy. Your order (₹{pendingOfflineOrder.orderData?.totalAmount || 0}) is safely stored in your device&apos;s IndexedDB queue and will auto-submit every 5s.
+                    Kitchen server is temporarily busy. Your order (₹{pendingOfflineOrder.orderData?.totalAmount || 0}) is safely stored in your device&apos;s local queue and will auto-submit every 5s.
                   </p>
                   {pendingRetryError && (
                     <p className="text-[10px] font-mono text-amber-700 dark:text-amber-300/80 mt-1 truncate">

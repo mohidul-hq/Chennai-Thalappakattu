@@ -843,7 +843,7 @@ export default function AdminDashboardClient({
         });
       }
 
-      // 3. Persist settlement to database with strict DB acknowledgment & IndexedDB fallback
+      // 3. Persist settlement to database with strict DB acknowledgment & local queue fallback
       if (targetOrderIds.length > 0) {
         const primaryPayment = (order.paymentMode && order.paymentMode !== 'Pending' ? order.paymentMode : 'Cash') as any;
         try {
@@ -862,7 +862,7 @@ export default function AdminDashboardClient({
             paymentMode: primaryPayment,
           });
           offlineSyncEngine.broadcastQueueChange();
-          showDashboardToast(`⚠️ DB unavailable — Table T${cleanT} settlement saved in IndexedDB & queued for sync`);
+          showDashboardToast(`⚠️ DB unavailable — Table T${cleanT} settlement saved locally & queued for sync`);
         }
       }
     } catch (err: any) {
@@ -928,7 +928,7 @@ export default function AdminDashboardClient({
     setIsPosModalOpen(false);
     showDashboardToast(`Recorded ${newOrderId} (${formatInr(amount)}) - ${isTakeaway ? 'Takeaway' : cleanTable ? `${guestLabel} (T${cleanTable})` : 'Dine-in'}`);
 
-    // Call server action with strict DB acknowledgment & IndexedDB fallback
+    // Call server action with strict DB acknowledgment & local queue fallback
     const idempKey = crypto.randomUUID();
     const payload = {
       id: newOrderId,
@@ -956,7 +956,7 @@ export default function AdminDashboardClient({
       assertDbPersisted(res);
       fetchFreshData(false);
     } catch (e: any) {
-      console.warn('POS order DB write failed, queuing to IndexedDB:', e);
+      console.warn('POS order DB write failed, queuing locally:', e);
       offlineSyncEngine.reportDbFailure(e?.message);
       const offlineOrder: OfflineOrder = {
         ...payload,
@@ -968,7 +968,7 @@ export default function AdminDashboardClient({
       };
       await OfflineStorage.saveOfflineOrder(offlineOrder);
       offlineSyncEngine.broadcastQueueChange();
-      showDashboardToast(`⚠️ DB unavailable — Order ${newOrderId} saved locally in IndexedDB & queued for sync`);
+      showDashboardToast(`⚠️ DB unavailable — Order ${newOrderId} saved locally & queued for sync`);
     }
   };
 

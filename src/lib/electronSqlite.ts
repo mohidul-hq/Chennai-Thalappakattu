@@ -5,6 +5,9 @@ interface SqliteActiveOrder {
   idempotencyKey: string;
   tableNumber: string | null;
   seatNumber: string | null;
+  customerName?: string | null;
+  customerPhone?: string | null;
+  waiterName?: string | null;
   orderType: 'Dine-In' | 'Takeaway' | 'Customer';
   status: string;
   source: string;
@@ -16,12 +19,20 @@ interface SqliteActiveOrder {
   roundOff: number;
   totalAmount: number;
   paymentMode: string;
+  splitPayment?: any;
+  notes?: string | null;
+  cancelReason?: string | null;
+  guestCount?: number | null;
+  tokenNumber?: string | null;
+  kotBatches?: any[];
   isSettled: boolean;
   createdAt: number;
   updatedAt: number;
   settledAt: number | null;
   cancelledAt: number | null;
   invoiceId: string | null;
+  invoiceNo?: string | null;
+  syncedAt?: number | null;
   items: Array<{
     id: number | null;
     lineId: string;
@@ -80,14 +91,13 @@ interface SqliteTableSeat {
 type SqliteApi = {
   isElectron: boolean;
   sqliteHealth: () => Promise<unknown>;
-  sqliteSaveOfflineOrder: (order: OfflineOrder) => Promise<{ ok: boolean; eventId?: string }>;
+  sqliteSaveOfflineOrder: (order: OfflineOrder) => Promise<{ ok: boolean; eventId?: string; invoiceNo?: string }>;
   sqliteGetPendingSync: (limit?: number) => Promise<Array<Record<string, unknown>>>;
   sqliteAcknowledgeSync: (eventId: string, remoteId?: string) => Promise<unknown>;
   sqliteMarkSyncRetry: (eventId: string, error: string) => Promise<unknown>;
   sqliteGetQuarantinedSync: (limit?: number) => Promise<Array<Record<string, unknown>>>;
   sqliteRequeueSync: (eventId: string) => Promise<{ ok: boolean }>;
   sqliteGetPendingServerSync: (limit?: number) => Promise<Array<Record<string, unknown>>>;
-  // Server-specific sync handlers (sync_outbox_server table)
   sqliteAcknowledgeServerSync: (eventId: string) => Promise<{ ok: boolean }>;
   sqliteMarkServerSyncRetry: (eventId: string, error: string) => Promise<{ ok: boolean; retryCount?: number }>;
   sqliteGetQuarantinedServerSync: (limit?: number) => Promise<Array<Record<string, unknown>>>;
@@ -98,7 +108,6 @@ type SqliteApi = {
   sqliteBackup: () => Promise<{ ok: boolean; path: string }>;
   printTcpRaw: (host: string, port: number, dataBase64: string) => Promise<{ success: boolean; message: string }>;
   getElectronVersion: () => Promise<string | null>;
-  // Auto-update APIs
   checkForUpdate: () => Promise<{ status: string; message?: string }>;
   downloadUpdate: (skipBackup?: boolean) => Promise<{ status: string; message?: string }>;
   installUpdate: (skipBackup?: boolean) => Promise<{ status: string; message?: string }>;
@@ -109,7 +118,6 @@ type SqliteApi = {
   onUpdateNotAvailable: (callback: () => void) => () => void;
   onUpdateError: (callback: (message: string) => void) => () => void;
   onUpdateInstalled: (callback: () => void) => () => void;
-  // New SQLite-first POS operations
   sqliteGetActiveOrders: (options?: { limit?: number; includeSettled?: boolean }) => Promise<SqliteActiveOrder[]>;
   sqliteSettleOrder: (payload: {
     orderId: string;
@@ -144,12 +152,19 @@ type SqliteApi = {
   }) => Promise<SqliteUpdateResult>;
   sqliteCancelOrder: (payload: { orderId: string; reason?: string }) => Promise<SqliteCancelResult>;
   sqliteUpdateOrderStatus: (payload: { orderId: string; status: string; reason?: string }) => Promise<SqliteStatusUpdateResult>;
+  sqlitePeekNextToken?: () => Promise<SqliteTokenResult>;
   sqliteGetNextToken: () => Promise<SqliteTokenResult>;
+  sqlitePeekNextInvoice?: () => Promise<SqliteInvoiceResult>;
   sqliteGetNextInvoice: () => Promise<SqliteInvoiceResult>;
+  sqliteGetDailySales?: (dateKey: string) => Promise<any>;
+  sqliteGetHistoricalZReports?: (limit?: number) => Promise<any[]>;
+  sqliteGetOrdersByDate?: (dateKey: string, limit?: number) => Promise<SqliteActiveOrder[]>;
+  sqliteUpsertRemoteOrders?: (orders: any[]) => Promise<{ ok: boolean; applied: number }>;
+  sqliteSyncCatalog?: (payload: { categories?: any[]; items?: any[]; settings?: Record<string, any> }) => Promise<{ ok: boolean }>;
   sqliteGetTableSeats: () => Promise<SqliteTableSeat[]>;
   sqliteSetTableSeat: (payload: { tableNumber: string; seatNumber: string; orderId?: string; status?: string }) => Promise<{ ok: boolean }>;
   sqliteReleaseTableSeat: (payload: { tableNumber: string; seatNumber: string }) => Promise<{ ok: boolean }>;
-  // Sync outbox server to MongoDB
+  sqliteGetArchivedInvoices: (limit?: number) => Promise<Array<Record<string, unknown>>>;
   sqliteSyncOutboxServer: (events: any[], outletId?: string) => Promise<{ success: boolean; processed: number; errors: string[]; dbPersisted: boolean; syncedIds: string[] }>;
 };
 
@@ -166,10 +181,22 @@ function getSqliteApi(): SqliteApi | null {
 
 /**
  * Detects the Electron desktop POS environment where SQLite is the primary
- * authoritative operational database (IndexedDB is browser-only).
+ * authoritative operational database.
  */
 export function isElectronDesktop(): boolean {
-  return Boolean(getSqliteApi()?.isElectron);
+  const clientApi = getSqliteApi();
+  if (clientApi?.isElectron) {
+    return true;
+  }
+
+  if (
+    typeof process !== 'undefined'
+    && (process.versions?.electron || process.env.FLOWPOS_DESKTOP === '1' || Boolean(process.env.FLOWPOS_SQLITE_PATH))
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 export async function saveOfflineOrderAtomically(order: OfflineOrder): Promise<boolean> {
@@ -177,6 +204,14 @@ export async function saveOfflineOrderAtomically(order: OfflineOrder): Promise<b
   if (!sqlite) return false;
   const result = await sqlite.sqliteSaveOfflineOrder(order);
   return result?.ok === true;
+}
+
+export async function saveOfflineOrderWithResult(
+  order: OfflineOrder,
+): Promise<{ ok: boolean; eventId?: string; invoiceNo?: string } | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) return null;
+  return sqlite.sqliteSaveOfflineOrder(order);
 }
 
 export async function getElectronSqliteHealth(): Promise<unknown | null> {
@@ -228,7 +263,6 @@ export async function requeueElectronSqliteSync(eventId: string): Promise<boolea
   return result?.ok === true;
 }
 
-// Server-specific sync handlers (sync_outbox_server table)
 export async function acknowledgeElectronSqliteServerSync(eventId: string): Promise<boolean> {
   const sqlite = getSqliteApi();
   if (!sqlite) return false;
@@ -272,7 +306,6 @@ export async function requeueElectronSqliteServerSync(eventId: string): Promise<
   return result?.ok === true;
 }
 
-// New SQLite-first POS operations
 export async function getSqliteActiveOrders(options?: { limit?: number; includeSettled?: boolean }): Promise<SqliteActiveOrder[]> {
   const sqlite = getSqliteApi();
   if (!sqlite) return [];
@@ -348,16 +381,71 @@ export async function updateOrderStatusInSqlite(payload: { orderId: string; stat
   return sqlite.sqliteUpdateOrderStatus(payload);
 }
 
+export async function peekNextTakeawayTokenFromSqlite(): Promise<SqliteTokenResult | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) return null;
+  if (typeof sqlite.sqlitePeekNextToken === 'function') {
+    return sqlite.sqlitePeekNextToken();
+  }
+  return sqlite.sqliteGetNextToken();
+}
+
 export async function getNextTakeawayTokenFromSqlite(): Promise<SqliteTokenResult | null> {
   const sqlite = getSqliteApi();
   if (!sqlite) return null;
   return sqlite.sqliteGetNextToken();
 }
 
+export async function peekNextInvoiceFromSqlite(): Promise<SqliteInvoiceResult | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) return null;
+  if (typeof sqlite.sqlitePeekNextInvoice === 'function') {
+    return sqlite.sqlitePeekNextInvoice();
+  }
+  return sqlite.sqliteGetNextInvoice();
+}
+
 export async function getNextInvoiceFromSqlite(): Promise<SqliteInvoiceResult | null> {
   const sqlite = getSqliteApi();
   if (!sqlite) return null;
   return sqlite.sqliteGetNextInvoice();
+}
+
+export async function upsertRemoteOrdersInSqlite(orders: any[]): Promise<{ ok: boolean; applied: number }> {
+  const sqlite = getSqliteApi();
+  if (!sqlite || typeof sqlite.sqliteUpsertRemoteOrders !== 'function') {
+    return { ok: false, applied: 0 };
+  }
+  return sqlite.sqliteUpsertRemoteOrders(orders);
+}
+
+export async function syncCatalogToSqlite(payload: {
+  categories?: any[];
+  items?: any[];
+  settings?: Record<string, any>;
+}): Promise<boolean> {
+  const sqlite = getSqliteApi();
+  if (!sqlite || typeof sqlite.sqliteSyncCatalog !== 'function') return false;
+  const res = await sqlite.sqliteSyncCatalog(payload);
+  return res?.ok === true;
+}
+
+export async function getSqliteDailySalesClient(dateKey: string): Promise<any | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite || typeof sqlite.sqliteGetDailySales !== 'function') return null;
+  return sqlite.sqliteGetDailySales(dateKey);
+}
+
+export async function getSqliteHistoricalZReportsClient(limit = 30): Promise<any[]> {
+  const sqlite = getSqliteApi();
+  if (!sqlite || typeof sqlite.sqliteGetHistoricalZReports !== 'function') return [];
+  return sqlite.sqliteGetHistoricalZReports(limit);
+}
+
+export async function getSqliteOrdersByDateClient(dateKey: string, limit = 500): Promise<SqliteActiveOrder[]> {
+  const sqlite = getSqliteApi();
+  if (!sqlite || typeof sqlite.sqliteGetOrdersByDate !== 'function') return [];
+  return sqlite.sqliteGetOrdersByDate(dateKey, limit);
 }
 
 export async function getSqliteTableSeats(): Promise<SqliteTableSeat[]> {
@@ -380,7 +468,12 @@ export async function releaseSqliteTableSeat(payload: { tableNumber: string; sea
   return result?.ok === true;
 }
 
-// Sync outbox server to MongoDB via Next.js API
+export async function getSqliteArchivedOrders(limit = 100): Promise<Array<Record<string, unknown>>> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) return [];
+  return sqlite.sqliteGetArchivedInvoices(limit);
+}
+
 export async function syncElectronSqliteOutboxServer(
   events: any[],
   outletId?: string
@@ -392,7 +485,6 @@ export async function syncElectronSqliteOutboxServer(
   return sqlite.sqliteSyncOutboxServer(events, outletId);
 }
 
-// Auto-update helpers - using shared electronAPI from preload
 export async function getElectronAppVersion(): Promise<string | null> {
   if (typeof window !== 'undefined' && window.electronAPI?.getElectronVersion) {
     try {

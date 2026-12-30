@@ -305,7 +305,7 @@ class OfflineSyncEngine {
 
   /**
    * Trigger FIFO auto-sync reconciliation workflow.
-   * Only removes items from IndexedDB after explicit server dbPersisted confirmation.
+   * Only removes items from local queue after explicit server dbPersisted confirmation.
    */
   async triggerSync(): Promise<SyncResult> {
     if (this.isSyncing) {
@@ -362,7 +362,7 @@ class OfflineSyncEngine {
         syncedStatusCount: 0,
         syncedMutationsCount: 0,
         dbConnected: this.dbConnected,
-        errors: ['Database unavailable — items preserved safely in IndexedDB'],
+        errors: ['Database unavailable — items preserved safely in local queue'],
       };
     }
 
@@ -380,7 +380,7 @@ class OfflineSyncEngine {
       const currentOutletId = await getOutletIdForSync();
 
       // 1. Reconcile Electron SQLite's durable local outbox (sync_outbox table).
-      // This outbox is independent of IndexedDB and is created in the same transaction as the order itself.
+      // This outbox is durable in SQLite and created in the same transaction as the order itself.
       const sqlitePending = await getElectronSqlitePendingSync(20);
       if (sqlitePending.length > 0) {
         for (const event of sqlitePending) {
@@ -638,7 +638,7 @@ class OfflineSyncEngine {
       }
 
       // 2. Reconcile Queued New/Offline Orders FIRST (browser-only QR ordering)
-      // Skip in Electron where SQLite is authoritative; these queues are for browser IndexedDB offline mode only
+      // Skip in Electron where SQLite is authoritative; these queues are for browser offline mode only
       if (!isElectronDesktop()) {
         const { syncOfflineOrders } = await getServerActions();
         const pendingOrders = boundedFifoBatch(
@@ -676,7 +676,7 @@ class OfflineSyncEngine {
       }
 
       // 3. Reconcile Queued Status Updates (browser-only QR ordering)
-      // Skip in Electron where SQLite is authoritative; these queues are for browser IndexedDB offline mode only
+      // Skip in Electron where SQLite is authoritative; these queues are for browser offline mode only
       if (!isElectronDesktop()) {
         const { syncOfflineStatusUpdates } = await getServerActions();
         const pendingStatus = boundedFifoBatch(
@@ -705,7 +705,7 @@ class OfflineSyncEngine {
       }
 
       // 4. Reconcile Queued State Mutations (settlements, add-ons, cancellations, transfers, renames)
-      // Skip in Electron where SQLite is authoritative; these queues are for browser IndexedDB offline mode only
+      // Skip in Electron where SQLite is authoritative; these queues are for browser offline mode only
       if (!isElectronDesktop()) {
         const { syncOfflineMutations } = await getServerActions();
         const pendingMutations = boundedFifoBatch(
@@ -742,7 +742,7 @@ class OfflineSyncEngine {
       this.dbConnected = true;
       this.status = 'online';
     } catch (err: any) {
-      console.warn('Database/Network sync attempt failed, items safely preserved in IndexedDB:', err);
+      console.warn('Database/Network sync attempt failed, items safely preserved locally:', err);
       const errMsg = err?.message || 'Database sync error';
       this.lastError = errMsg;
       if (

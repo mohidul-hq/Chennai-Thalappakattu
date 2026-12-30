@@ -114,6 +114,9 @@ export function mergeReportSummaries(base: DailyReportSummary, live: DailyReport
 
 /**
  * Computes Z-Report metrics from a list of orders for a specific business date key.
+ *
+ * Financial integrity: Unsettled running orders MUST NOT inflate completed sales or collected revenue.
+ * However, unsettled orders ARE displayed in kitchen for active order tracking.
  */
 export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto = false): DailyReportSummary {
   const matchingOrders = orders.filter((o: any) => {
@@ -132,6 +135,7 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
   let cancelledOrders = 0;
   let totalDiscount = 0;
   let totalTax = 0;
+  const unsettledOrders: any[] = [];
   const itemMap = new Map<string, { quantity: number; totalAmount: number }>();
 
   matchingOrders.forEach((o: any) => {
@@ -154,8 +158,10 @@ export function computeZReportFromOrders(orders: any[], dateKey: string, isAuto 
     const mode = String(o.paymentMode || '').toLowerCase().trim();
     const isSettled = Boolean(o.isSettled) || s === 'completed';
 
+    // Track unsettled orders for kitchen display (orders in progress)
     // Financial integrity: Unsettled running orders MUST NOT inflate completed sales or collected revenue!
     if (!isSettled) {
+      unsettledOrders.push(o);
       return;
     }
 

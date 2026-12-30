@@ -1,11 +1,15 @@
 'use client';
 
+import {
+  getSqliteActiveOrders,
+  isElectronDesktop,
+  syncCatalogToSqlite,
+  upsertRemoteOrdersInSqlite,
+} from '@/lib/electronSqlite';
 import { getLatestOrderTimestamp, getOrders } from '@/app/actions';
-import { getSqliteActiveOrders, isElectronDesktop } from '@/lib/electronSqlite';
 import { mergeWithOfflineOrders } from '@/lib/offline/offlineSync';
 import {
   mergeOperationalOrders,
-  orderKey,
   type OperationalOrder,
 } from './orderState';
 
@@ -17,12 +21,20 @@ export type OperationalSnapshot = {
 
 type Listener = (snapshot: OperationalSnapshot) => void;
 
+const LS_LAST_PULL_KEY = 'flowpos_last_remote_pull_ts';
+const LS_LAST_CATALOG_PULL_KEY = 'flowpos_last_catalog_pull_ts';
+
 function sqliteToPosOrder(order: Awaited<ReturnType<typeof getSqliteActiveOrders>>[number]): OperationalOrder {
+  const seatNumber = order.seatNumber || null;
+  const customerName = order.customerName || seatNumber || undefined;
   return {
     id: order.id,
     idempotencyKey: order.idempotencyKey,
     tableNumber: order.tableNumber || undefined,
-    seatNumber: order.seatNumber,
+    seatNumber,
+    customerName,
+    customerPhone: order.customerPhone || undefined,
+    waiterName: order.waiterName || undefined,
     orderType: order.orderType,
     status: order.status,
     source: order.source,
@@ -34,12 +46,18 @@ function sqliteToPosOrder(order: Awaited<ReturnType<typeof getSqliteActiveOrders
     roundOff: order.roundOff,
     totalAmount: order.totalAmount,
     paymentMode: order.paymentMode,
+    splitPayment: order.splitPayment || undefined,
+    notes: order.notes || undefined,
+    cancelReason: order.cancelReason || undefined,
+    guestCount: order.guestCount ?? undefined,
+    tokenNumber: order.tokenNumber || undefined,
+    kotBatches: order.kotBatches || undefined,
     isSettled: order.isSettled,
     createdAt: order.createdAt,
     updatedAt: order.updatedAt,
     settledAt: order.settledAt || undefined,
     cancelledAt: order.cancelledAt || undefined,
-    invoiceNo: order.invoiceId?.replace(/^INV-/, '') || undefined,
+    invoiceNo: order.invoiceNo || order.invoiceId?.replace(/^INV-/, '') || undefined,
     items: order.items,
   };
 }
@@ -55,8 +73,7 @@ class OperationalStore {
   private pollTimer: ReturnType<typeof setInterval> | null = null;
   private subscriberCount = 0;
   private channel: BroadcastChannel | null = null;
-  private readonly POLL_INTERVAL = 10000; // 10 seconds (reduced from 15s for faster updates)
-  private readonly CACHE_TTL = 6000; // 6 seconds in-memory cache TTL
+  private readonly POLL_INTERVAL = 10000;
 
   getSnapshot(): OperationalSnapshot {
     return {
@@ -80,11 +97,13 @@ class OperationalStore {
   }
 
   /**
-   * Ingests a full remote snapshot (e.g. from a manual refresh) through the
-   * tombstone-aware merge, so stale cloud data can never resurrect settled
-   * or cancelled orders into active views.
+   * Ingests a remote snapshot through tombstone-aware merge.
+   * On Electron desktop, remote orders are also persisted into SQLite without echoing back.
    */
   reconcileRemoteSnapshot(remote: OperationalOrder[]): void {
+    if (isElectronDesktop() && Array.isArray(remote) && remote.length > 0) {
+      void upsertRemoteOrdersInSqlite(remote).catch(() => {});
+    }
     const merged = mergeOperationalOrders({
       local: [],
       remote: remote || [],
@@ -169,31 +188,88 @@ class OperationalStore {
     return this.inflight;
   }
 
+  /**
+   * Pulls incoming online/QR orders (and periodic catalog snapshots) from MongoDB
+   * into local SQLite without re-queuing them into sync_outbox.
+   */
+  private async pullRemoteIntoSqlite(force: boolean): Promise<boolean> {
+    if (typeof window === 'undefined' || !isElectronDesktop()) return false;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) return false;
+
+    try {
+      const lastPullRaw = localStorage.getItem(LS_LAST_PULL_KEY);
+      const lastPull = force ? 0 : (Number(lastPullRaw) || 0);
+      const lastCatRaw = Number(localStorage.getItem(LS_LAST_CATALOG_PULL_KEY) || '0');
+      const shouldPullCatalog = force || (Date.now() - lastCatRaw > 5 * 60 * 1000);
+
+      const url = `/api/sync/pull?since=${lastPull}&includeCatalog=${shouldPullCatalog ? '1' : '0'}&_t=${Date.now()}`;
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: { 'Cache-Control': 'no-store' },
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      if (!data?.success || !data?.connected) return false;
+
+      if (Array.isArray(data.orders) && data.orders.length > 0) {
+        await upsertRemoteOrdersInSqlite(data.orders);
+      }
+
+      if (data.catalog && (Array.isArray(data.catalog.categories) || Array.isArray(data.catalog.items))) {
+        await syncCatalogToSqlite(data.catalog);
+        localStorage.setItem(LS_LAST_CATALOG_PULL_KEY, String(Date.now()));
+      }
+
+      if (Number(data.serverTime) > 0) {
+        localStorage.setItem(LS_LAST_PULL_KEY, String(data.serverTime));
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   private async reconcileInternal(force: boolean): Promise<void> {
     const electron = isElectronDesktop();
-    let local: OperationalOrder[] = this.orders;
+    const online = typeof navigator === 'undefined' ? true : navigator.onLine;
+
     if (electron) {
+      // 1. Pull any new/updated online orders from server (MongoDB) -> local SQLite
+      if (online) {
+        await this.pullRemoteIntoSqlite(force);
+      }
+
+      // 2. Read authoritative operational state strictly from local SQLite
+      let local: OperationalOrder[] = this.orders;
       try {
-        const sqliteOrders = await getSqliteActiveOrders({ limit: 200, includeSettled: false });
+        const sqliteOrders = await getSqliteActiveOrders({ limit: 500, includeSettled: false });
         local = sqliteOrders.map(sqliteToPosOrder);
       } catch (error) {
         console.warn('SQLite active-order read failed:', error);
       }
+
+      const merged = mergeOperationalOrders({
+        local,
+        remote: [],
+        tombstones: this.tombstones,
+      });
+      this.orders = merged.orders;
+      this.tombstones = merged.tombstones;
+      this.revision += 1;
+      this.lastReconciledAt = Date.now();
+      this.notify();
+      return;
     }
 
+    // Web/Browser mode: fetch from server actions
     let remote: OperationalOrder[] = [];
-    const online = typeof navigator === 'undefined' ? true : navigator.onLine;
     if (online) {
       try {
         const timestamp = await getLatestOrderTimestamp();
         if (force || this.lastRemoteTimestamp === '0' || timestamp !== this.lastRemoteTimestamp) {
           const serverOrders = await getOrders();
-          remote = electron
-            ? (serverOrders || [])
-            : await mergeWithOfflineOrders(serverOrders || []);
+          remote = await mergeWithOfflineOrders(serverOrders || []);
           this.lastRemoteTimestamp = timestamp;
-        } else {
-          remote = [];
         }
       } catch {
         remote = [];
@@ -201,7 +277,7 @@ class OperationalStore {
     }
 
     const merged = mergeOperationalOrders({
-      local,
+      local: this.orders,
       remote,
       tombstones: this.tombstones,
     });

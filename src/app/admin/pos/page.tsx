@@ -1,5 +1,5 @@
 import { Suspense } from 'react';
-import { getCategories, getItems, getSettings, getNextInvoiceNumber, getNextTakeawayTokenNumber } from '@/app/actions';
+import { getCategories, getItems, getSettings, peekNextInvoiceNumber, peekNextTakeawayTokenNumber } from '@/app/actions';
 import POSClient from '@/app/admin/pos/POSClient';
 
 export async function generateMetadata() {
@@ -16,8 +16,8 @@ export default async function POSPage() {
     getCategories(),
     getItems(),
     getSettings(),
-    getNextInvoiceNumber(),
-    getNextTakeawayTokenNumber(),
+    peekNextInvoiceNumber(),
+    peekNextTakeawayTokenNumber(),
   ]);
 
   return (

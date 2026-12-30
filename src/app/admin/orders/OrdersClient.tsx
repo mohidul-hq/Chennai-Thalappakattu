@@ -624,11 +624,11 @@ export default function OrdersClient({
           throw new Error('SQLite status update failed');
         }
       } catch (err: any) {
-        console.warn('SQLite status update failed, queueing in IndexedDB:', err);
+        console.warn('SQLite status update failed, queueing locally:', err);
         offlineSyncEngine.reportDbFailure(err?.message);
         await OfflineStorage.queueOfflineStatusUpdate(id, newStatus, cleanReason);
         offlineSyncEngine.broadcastQueueChange();
-        addToast('info', `⚠️ SQLite unavailable — Status (${newStatus}) saved in IndexedDB & queued for sync`);
+        addToast('info', `⚠️ SQLite unavailable — Status (${newStatus}) saved locally & queued for sync`);
       }
     } else {
       // Browser mode: use server action
@@ -637,11 +637,11 @@ export default function OrdersClient({
         assertDbPersisted(res);
         addToast('info', `Order status updated to ${newStatus}`);
       } catch (err: any) {
-        console.warn('Database unavailable during status update, queueing in IndexedDB:', err);
+        console.warn('Database unavailable during status update, queueing locally:', err);
         offlineSyncEngine.reportDbFailure(err?.message);
         await OfflineStorage.queueOfflineStatusUpdate(id, newStatus, cleanReason);
         offlineSyncEngine.broadcastQueueChange();
-        addToast('info', `⚠️ DB unavailable — Status (${newStatus}) saved in IndexedDB & queued for sync`);
+        addToast('info', `⚠️ DB unavailable — Status (${newStatus}) saved locally & queued for sync`);
       }
     }
   };

@@ -5,8 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import QRCode from 'qrcode';
 import {
   placeOrder,
-  getNextInvoiceNumber,
-  // getNextTakeawayTokenNumber,  // REMOVED: Use SQLite-first instead
+  peekNextInvoiceNumber,
   recordOrderPrint,
   getOrders,
   getLatestOrderTimestamp,
@@ -25,17 +24,21 @@ import {
   settleMultipleOrders,
   getSettings,
 } from '@/app/actions';
+import { buildTableSeatAllocation, extractExplicitSeatKey } from '@/lib/operational/tableSlots';
 import { POSOrderItem, PaymentMethod } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { calculateBill, paiseToRupees, rupeesToPaise } from '@/lib/financial';
 import { getCartDraftKey } from '@/lib/cartDraft';
 import {
   saveOfflineOrderAtomically,
+  saveOfflineOrderWithResult,
   getSqliteActiveOrders,
   settleOrderInSqlite,
   updateOrderInSqlite,
   cancelOrderInSqlite,
+  peekNextTakeawayTokenFromSqlite,
   getNextTakeawayTokenFromSqlite,
+  peekNextInvoiceFromSqlite,
   getNextInvoiceFromSqlite,
   getSqliteTableSeats,
   setSqliteTableSeat,
@@ -940,6 +943,9 @@ export default function POSClient({
               idempotencyKey: o.idempotencyKey,
               tableNumber: o.tableNumber,
               seatNumber: o.seatNumber,
+              customerName: o.customerName || o.seatNumber || undefined,
+              customerPhone: o.customerPhone || undefined,
+              waiterName: o.waiterName || undefined,
               orderType: o.orderType,
               status: o.status,
               source: o.source,
@@ -951,12 +957,14 @@ export default function POSClient({
               roundOff: o.roundOff,
               totalAmount: o.totalAmount,
               paymentMode: o.paymentMode,
+              splitPayment: o.splitPayment || undefined,
+              tokenNumber: o.tokenNumber || undefined,
               isSettled: o.isSettled,
               createdAt: o.createdAt,
               updatedAt: o.updatedAt,
               settledAt: o.settledAt,
               cancelledAt: o.cancelledAt,
-              invoiceNo: o.invoiceId?.replace('INV-', ''),
+              invoiceNo: o.invoiceNo || o.invoiceId?.replace('INV-', ''),
               items: o.items,
             }));
             setLiveOrders(posOrders);
@@ -1021,6 +1029,9 @@ export default function POSClient({
                   idempotencyKey: sqliteOrder.idempotencyKey,
                   tableNumber: sqliteOrder.tableNumber,
                   seatNumber: sqliteOrder.seatNumber,
+                  customerName: sqliteOrder.customerName || sqliteOrder.seatNumber || undefined,
+                  customerPhone: sqliteOrder.customerPhone || undefined,
+                  waiterName: sqliteOrder.waiterName || undefined,
                   orderType: sqliteOrder.orderType,
                   status: sqliteOrder.status,
                   source: sqliteOrder.source,
@@ -1032,12 +1043,14 @@ export default function POSClient({
                   roundOff: sqliteOrder.roundOff,
                   totalAmount: sqliteOrder.totalAmount,
                   paymentMode: sqliteOrder.paymentMode,
+                  splitPayment: sqliteOrder.splitPayment || undefined,
+                  tokenNumber: sqliteOrder.tokenNumber || undefined,
                   isSettled: sqliteOrder.isSettled,
                   createdAt: sqliteOrder.createdAt,
                   updatedAt: sqliteOrder.updatedAt,
                   settledAt: sqliteOrder.settledAt,
                   cancelledAt: sqliteOrder.cancelledAt,
-                  invoiceNo: sqliteOrder.invoiceId?.replace('INV-', ''),
+                  invoiceNo: sqliteOrder.invoiceNo || sqliteOrder.invoiceId?.replace('INV-', ''),
                   items: sqliteOrder.items,
                   isOffline: true,
                   synced: false,
@@ -1103,6 +1116,9 @@ export default function POSClient({
                 idempotencyKey: o.idempotencyKey,
                 tableNumber: o.tableNumber,
                 seatNumber: o.seatNumber,
+                customerName: o.customerName || o.seatNumber || undefined,
+                customerPhone: o.customerPhone || undefined,
+                waiterName: o.waiterName || undefined,
                 orderType: o.orderType,
                 status: o.status,
                 source: o.source,
@@ -1114,12 +1130,14 @@ export default function POSClient({
                 roundOff: o.roundOff,
                 totalAmount: o.totalAmount,
                 paymentMode: o.paymentMode,
+                splitPayment: o.splitPayment || undefined,
+                tokenNumber: o.tokenNumber || undefined,
                 isSettled: o.isSettled,
                 createdAt: o.createdAt,
                 updatedAt: o.updatedAt,
                 settledAt: o.settledAt,
                 cancelledAt: o.cancelledAt,
-                invoiceNo: o.invoiceId?.replace('INV-', ''),
+                invoiceNo: o.invoiceNo || o.invoiceId?.replace('INV-', ''),
                 items: o.items,
               }));
               setLiveOrders(posOrders);
@@ -1344,7 +1362,7 @@ export default function POSClient({
 
   const handleRegenerateToken = async () => {
     try {
-      const result = await getNextTakeawayTokenFromSqlite();
+      const result = await peekNextTakeawayTokenFromSqlite();
       if (result?.ok) {
         setTakeawayToken(result.token);
         setSuccessToast(`Takeaway Token #${result.token} ready`);
@@ -1355,7 +1373,7 @@ export default function POSClient({
 
   useEffect(() => {
     migrateLegacyPendingOrders().catch((error) => {
-      console.warn('Legacy IndexedDB migration remains pending:', error);
+      console.warn('Legacy offline migration remains pending:', error);
     });
   }, []);
 
@@ -1470,9 +1488,9 @@ export default function POSClient({
         setSuccessToast('Switched to Takeaway — Clean cart ready');
         setTimeout(() => setSuccessToast(''), 1500);
       }
-      // Get next Takeaway token from SQLite (local, instant)
+      // Preview next Takeaway token from SQLite (READ-ONLY: never increments counter!)
       try {
-        const result = await getNextTakeawayTokenFromSqlite();
+        const result = await peekNextTakeawayTokenFromSqlite();
         if (result?.ok) {
           setTakeawayToken(result.token);
         }
@@ -1923,13 +1941,14 @@ export default function POSClient({
       setTableNumber(cleanT || String(order.tableNumber));
     }
     setCart(consolidateOrderItems(order.items || []));
-    setCustomerName(order.customerName || '');
+    const stableSeatLabel = order.customerName || order.seatNumber || '';
+    setCustomerName(stableSeatLabel);
     setCustomerPhone(order.customerPhone || '');
     setWaiterName(order.waiterName || '');
     setSettlingOrderId(order.id);
     setIsNewClientMode(false);
     playAudioFeedback('add');
-    const label = order.customerName ? `${order.customerName} (Order: ${order.id})` : `Order ${order.id}`;
+    const label = stableSeatLabel ? `${stableSeatLabel} (Order: ${order.id})` : `Order ${order.id}`;
     setSuccessToast(`Loaded ${label}'s bill (₹${order.totalAmount}) into cart`);
     setTimeout(() => setSuccessToast(''), 3000);
   };
@@ -2317,7 +2336,7 @@ export default function POSClient({
           assertDbPersisted(res);
           savedToDb = true;
         } catch (dbErr: any) {
-          console.warn('Database unavailable during cancellation, queueing in IndexedDB:', dbErr);
+          console.warn('Database unavailable during cancellation, queueing locally:', dbErr);
           offlineSyncEngine.reportDbFailure(dbErr?.message);
           await OfflineStorage.queueOfflineMutation('status_update', {
             orderId: targetOrder.id,
@@ -2371,7 +2390,7 @@ export default function POSClient({
       const isCurrentLoaded = settlingOrderId === targetOrder.id;
       const isCurrentTable = normalizeTableNumber(tableNumber) === cleanT;
 
-      const syncSuffix = savedToDb ? '' : ' (DB offline — queued in IndexedDB)';
+      const syncSuffix = savedToDb ? '' : ' (DB offline — queued locally)';
       if (remaining.length > 0) {
         if (isCurrentLoaded) {
           handleLoadClientOrder(remaining[0]);
@@ -2412,7 +2431,7 @@ export default function POSClient({
         prev.map((o) => (isSameOrder(o.id, orderId) ? { ...o, tableNumber: targetTable, updatedAt: Date.now() } : o))
       );
       handleSelectTable(targetTable);
-      setSuccessToast(`⚠️ DB unavailable — Table transfer to ${targetTable} queued in IndexedDB`);
+      setSuccessToast(`⚠️ DB unavailable — Table transfer to ${targetTable} queued locally`);
       setTimeout(() => setSuccessToast(''), 4500);
     }
   };
@@ -2440,7 +2459,7 @@ export default function POSClient({
       if (settlingOrderId === orderId) {
         setCustomerName(newName);
       }
-      setSuccessToast(`⚠️ DB unavailable — Rename to ${newName} queued in IndexedDB`);
+      setSuccessToast(`⚠️ DB unavailable — Rename to ${newName} queued locally`);
       setTimeout(() => setSuccessToast(''), 4500);
     }
   };
@@ -2607,18 +2626,22 @@ export default function POSClient({
         ? liveOrders.find((o: any) => o.id === settlingOrderId)
         : null;
 
-      // Deterministic order ID and invoice number
+      // Deterministic order ID and invoice number (preserve existing order's invoice; preview next otherwise)
       const optimisticOrderId = settlingOrderId || `ORD-${Math.floor(100000 + Math.random() * 900000)}`;
       const resolvedInvoiceNo = (existingOrder?.invoiceNo) ||
-        (invoiceNo && !invoiceNo.startsWith('INV-OFF-') ? invoiceNo : OfflineStorage.getNextOfflineInvoiceNo());
+        (invoiceNo && !invoiceNo.startsWith('INV-OFF-') ? invoiceNo : '');
+      const resolvedSeatKey = orderType === 'Dine-In'
+        ? (extractExplicitSeatKey({ id: optimisticOrderId, seatNumber: existingOrder?.seatNumber, customerName }) || 'TT1')
+        : undefined;
 
       const orderPayload = {
         id: optimisticOrderId,
         invoiceNo: resolvedInvoiceNo,
         tableNumber: finalTableNumber,
+        seatNumber: resolvedSeatKey,
         tokenNumber: orderType === 'Takeaway' ? (takeawayToken.trim() || undefined) : undefined,
         orderType,
-        customerName: customerName.trim() || undefined,
+        customerName: customerName.trim() || resolvedSeatKey || undefined,
         customerPhone: customerPhone.trim() || undefined,
         waiterName: waiterName.trim() || undefined,
         items: posItems,
@@ -2915,8 +2938,8 @@ export default function POSClient({
         clearCart();
         setSettlingOrderId(null);
         setIsNewClientMode(false);
-        // SQLite-first: advance token instantly from local database (no cloud polling)
-        getNextTakeawayTokenFromSqlite().then((result: any) => {
+        // Preview next token after commit (READ-ONLY: actual allocation happens on order save!)
+        peekNextTakeawayTokenFromSqlite().then((result: any) => {
           if (result?.ok && result.token) {
             setTakeawayToken(result.token);
           }
@@ -2966,18 +2989,15 @@ export default function POSClient({
         }
       }
 
-      // Pre-fetch next invoice number for next transaction
-      // SQLite-first for Electron (instant, atomic, local); cloud fallback for browser
+      // Preview next invoice number for display ONLY (NEVER increments counter!)
       if (isElectronDesktop()) {
-        getNextInvoiceFromSqlite().then((res: any) => {
+        peekNextInvoiceFromSqlite().then((res: any) => {
           if (res?.ok && res.invoiceNo) setInvoiceNo(res.invoiceNo);
         }).catch(() => { });
       } else {
-        getNextInvoiceNumber()
+        peekNextInvoiceNumber()
           .then(setInvoiceNo)
-          .catch(() => {
-            setInvoiceNo(OfflineStorage.getNextOfflineInvoiceNo());
-          });
+          .catch(() => {});
       }
 
       // Release submitting lock immediately so cashier can process next customer
@@ -3111,15 +3131,16 @@ export default function POSClient({
               updatedAt: Date.now(),
             } as OfflineOrder;
 
-            const savedInSqlite = await saveOfflineOrderAtomically(offlineOrder);
+            const savedRes = await saveOfflineOrderWithResult(offlineOrder);
 
-            if (savedInSqlite) {
+            if (savedRes?.ok) {
               sqliteSuccess = true;
-              // Immediately add to local liveOrders state
+              const committedInvoiceNo = savedRes.invoiceNo || placedOrder.invoiceNo;
+              // Immediately add to local liveOrders state with authoritative invoice & seat identity
               const newOrder = {
                 ...orderPayload,
                 id: placedOrder.id,
-                invoiceNo: placedOrder.invoiceNo,
+                invoiceNo: committedInvoiceNo,
                 idempotencyKey,
                 terminalId: termId,
                 isOffline: true,
@@ -3131,16 +3152,16 @@ export default function POSClient({
                 status: isMarkedPaid ? 'Completed' : 'New',
                 paymentMode: isMarkedPaid ? selectedPayMode : 'Pending',
               };
-              setLiveOrders(prev => [newOrder, ...prev]);
+              setLiveOrders(prev => [newOrder, ...prev.filter(o => !isSameOrder(o.id, placedOrder.id))]);
 
               // Set table/seat for Dine-In
               if (orderType === 'Dine-In') {
                 const cleanT = normalizeTableNumber(tableNumber);
-                const seatMatch = customerName.match(/^TT(\d+)$/i);
-                if (cleanT && seatMatch) {
+                const seatKey = resolvedSeatKey || 'TT1';
+                if (cleanT) {
                   setSqliteTableSeat({
                     tableNumber: cleanT,
-                    seatNumber: seatMatch[0].toUpperCase(),
+                    seatNumber: seatKey,
                     orderId: placedOrder.id,
                     status: 'Occupied'
                   }).catch(() => {});
@@ -3161,18 +3182,18 @@ export default function POSClient({
           setSuccessToast(`❌ Local database error: ${sqliteErrorMessage}. Order preserved in cart.`);
           setTimeout(() => setSuccessToast(''), 10000);
 
-          // DO NOT fall back to IndexedDB for Electron financial transactions
-          // IndexedDB is only for browser-based QR ordering
+          // DO NOT fall back to browser storage for Electron financial transactions
+          // SQLite is the sole authoritative database on desktop POS
           return;
         }
 
         // SQLite succeeded - trigger background sync
         offlineSyncEngine.broadcastQueueChange();
 
-        // For new orders, fetch next invoice number locally
+        // Update displayed preview ONLY (read-only peek — NEVER double-increment!)
         if (!settlingOrderId) {
-          getNextInvoiceFromSqlite().then(res => {
-            if (res?.ok) setInvoiceNo(res.invoiceNo);
+          peekNextInvoiceFromSqlite().then(res => {
+            if (res?.ok && res.invoiceNo) setInvoiceNo(res.invoiceNo);
           }).catch(() => {});
         }
       })();
@@ -3783,51 +3804,12 @@ export default function POSClient({
         const combinedTotal = ordersOnTable.reduce((acc, o) => acc + (Number(o.totalAmount) || 0), 0);
         const configuredCount = Math.max(tableSeatsMap[cleanSelectedTable] || 2, 1);
 
-        // Map active orders by their normalized seat name (e.g. TT1, TT2)
-        const activeOrderBySeat = new Map<string, any>();
-        const unassignedOrders: any[] = [];
-        ordersOnTable.forEach((ord) => {
-          const rawName = ord.customerName || '';
-          const match = rawName.trim().match(/^(?:TT|Client\s*)(\d+)/i);
-          if (match) {
-            activeOrderBySeat.set(`TT${match[1]}`, ord);
-          } else if (rawName.trim()) {
-            activeOrderBySeat.set(rawName.trim(), ord);
-          } else {
-            unassignedOrders.push(ord);
-          }
-        });
+        // Stable seat allocation: orders keep their exact persisted seatNumber (TT2 NEVER jumps to TT1!)
+        const { activeOrderBySeat, seatList, maxSeatIdx } = buildTableSeatAllocation(ordersOnTable, configuredCount);
 
-        // Assign any unassigned orders to the next available TT seats
-        unassignedOrders.forEach(ord => {
-          let seatIdx = 1;
-          while (activeOrderBySeat.has(`TT${seatIdx}`)) {
-            seatIdx++;
-          }
-          activeOrderBySeat.set(`TT${seatIdx}`, ord);
-        });
-
-        // Determine the maximum seat index to display (at least configuredCount)
-        let maxSeatIdx = configuredCount;
-        activeOrderBySeat.forEach((_, seatKey) => {
-          const match = seatKey.match(/^TT(\d+)$/i);
-          if (match) {
-            maxSeatIdx = Math.max(maxSeatIdx, parseInt(match[1], 10));
-          }
-        });
-
-        const seatList: string[] = [];
-        for (let i = 1; i <= maxSeatIdx; i++) {
-          seatList.push(`TT${i}`);
-        }
-        activeOrderBySeat.forEach((_, seatKey) => {
-          if (!seatList.includes(seatKey)) {
-            seatList.push(seatKey);
-          }
-        });
-
-        const currentSeatKey = settlingOrderId
-          ? ((ordersOnTable.find(o => o.id === settlingOrderId)?.customerName || '').replace(/^Client\s*/i, 'TT') || customerName || 'TT1')
+        const activeOrd = settlingOrderId ? ordersOnTable.find(o => o.id === settlingOrderId) : null;
+        const currentSeatKey = activeOrd
+          ? (extractExplicitSeatKey(activeOrd) || customerName || 'TT1')
           : (customerName || 'TT1');
 
         return (

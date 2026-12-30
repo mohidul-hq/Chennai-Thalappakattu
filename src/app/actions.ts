@@ -16,6 +16,7 @@ import {
   type DailyReportSummary,
   type DailyReportsStore,
   getBusinessDateKey,
+  formatBusinessDateKey,
   computeZReportFromOrders,
   mergeReportSummaries,
 } from '@/lib/reports';
@@ -45,12 +46,26 @@ import {
   runMongoRetentionCheck,
   getMongoOrdersByDateFilter,
 } from '@/lib/db/repository';
+import { isElectronDesktop } from '@/lib/electronSqlite';
 import {
-  isElectronDesktop,
+  isServerSqliteAvailable,
+  resolveSqliteDbPath,
+  getSqliteTableSeats,
+  peekNextInvoiceFromSqlite,
+  getNextInvoiceFromSqlite,
+  peekNextTakeawayTokenFromSqlite,
+  getNextTakeawayTokenFromSqlite,
+  getSqliteDailySales,
+  saveSqliteDailySalesReport,
+  getSqliteHistoricalZReports,
+  getSqliteOrdersByDate,
+  getSqliteAdminOrders,
   getSqliteActiveOrders,
   getSqliteArchivedOrders,
-} from '@/lib/electronSqlite';
-import { getNextInvoiceFromSqlite, getNextTakeawayTokenFromSqlite, isServerSqliteAvailable } from '@/lib/serverSqlite';
+  getSqliteCatalog,
+  saveSqliteCatalog,
+  upsertRemoteOrdersIntoSqlite,
+} from '@/lib/serverSqlite';
 
 export type { DailyReportSummary, DailyReportsStore };
 
@@ -329,25 +344,34 @@ async function atomicWriteFile(filePath: string, data: string | Buffer): Promise
 }
 
 async function writeOutletFiles(baseName: string, dataStr: string): Promise<void> {
-  const primaryPath = getOutletScopedFilePath(baseName);
-  await atomicWriteFile(primaryPath, dataStr);
+  // Server JSON files are strictly append-only DATA LOGS (audit trail) — NEVER used for app read/write operations.
+  appendDataLog(baseName, dataStr);
+}
 
-  // If Chennai Thalappakattu outlet, sync both naming variants in background without blocking mutex sequentially
-  if (isChennaiThalaOutlet()) {
-    const p1 = path.join(process.cwd(), `${baseName}.Chennai-Thalappakattu.json`);
-    const p2 = path.join(process.cwd(), `${baseName}.chennai-thala.json`);
-    const extraSyncs: Promise<void>[] = [];
-    if (primaryPath !== p1) {
-      extraSyncs.push(atomicWriteFile(p1, dataStr));
+/**
+ * Append-only JSONL audit/data logger.
+ * Writes timestamped entries to logs/data-log-YYYY-MM-DD.jsonl for debugging and audit only.
+ * Never read back by any operational query.
+ */
+function appendDataLog(channel: string, data: unknown): void {
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) return;
+  try {
+    const dayKey = getBusinessDateKey();
+    const logDir = path.join(process.cwd(), 'logs');
+    if (!fsSync.existsSync(logDir)) {
+      fsSync.mkdirSync(logDir, { recursive: true });
     }
-    if (primaryPath !== p2) {
-      extraSyncs.push(atomicWriteFile(p2, dataStr));
-    }
-    if (extraSyncs.length > 0) {
-      Promise.all(extraSyncs).catch((err) => {
-        console.warn('[writeOutletFiles] Alias sync warning:', err?.message || err);
-      });
-    }
+    const logFile = path.join(logDir, `data-log-${dayKey}.jsonl`);
+    const entry = JSON.stringify({
+      ts: new Date().toISOString(),
+      outletId: getActiveOutletId(),
+      channel,
+      bytes: typeof data === 'string' ? data.length : 0,
+      payload: typeof data === 'string' ? undefined : data,
+    }) + '\n';
+    fs.appendFile(logFile, entry, 'utf-8').catch(() => {});
+  } catch {
+    // Audit logging must never block or fail POS operations
   }
 }
 
@@ -441,6 +465,16 @@ async function getDb(): Promise<any> {
 }
 
 async function getDbCore(outletId: string): Promise<any> {
+  const electronDbPath = getElectronSqliteDbPath();
+
+  // Desktop Electron: SQLite is the primary authoritative database for catalog & settings
+  if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+    const localCatalog = getSqliteCatalog(electronDbPath);
+    if (localCatalog && (localCatalog.categories.length > 0 || localCatalog.items.length > 0)) {
+      return localCatalog;
+    }
+  }
+
   if (isMongoConfigured()) {
     try {
       const [categories, items, settings] = await Promise.all([
@@ -459,128 +493,49 @@ async function getDbCore(outletId: string): Promise<any> {
           settings: cleanSettings,
         };
         mongoDbCache.set(outletId, { data: result, cachedAt: Date.now() });
+        // Seed local SQLite on desktop so future offline launches load instantaneously
+        if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+          try { saveSqliteCatalog(electronDbPath, result); } catch { /* non-fatal */ }
+        }
         return result;
       }
     } catch (mongoErr) {
-      console.warn('[MongoDB] getDb error, falling back to local/redis:', (mongoErr as Error)?.message);
+      console.warn('[MongoDB] getDb error:', (mongoErr as Error)?.message);
     }
   }
 
-  if (!redis) {
+  if (redis) {
     try {
-      const dbPath = getEffectiveFilePath(getDbPath());
-      if (fsSync.existsSync(/*turbopackIgnore: true*/ dbPath)) {
-        const stats = await fs.stat(/*turbopackIgnore: true*/ dbPath);
-        if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
-          return dbMemoryCache.data;
+      const rawData = await redis.get(dbKey());
+      if (rawData) {
+        const parsed = JSON.parse(rawData);
+        if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+          try { saveSqliteCatalog(electronDbPath, parsed); } catch { /* non-fatal */ }
         }
-        const localData = await fs.readFile(/*turbopackIgnore: true*/ dbPath, 'utf-8');
-        const parsed = JSON.parse(localData);
-        dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
         return parsed;
       }
-
-      // Fallback: base data.json
-      const fallbackPath = getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'data.json'));
-      if (fsSync.existsSync(/*turbopackIgnore: true*/ fallbackPath)) {
-        const stats = await fs.stat(/*turbopackIgnore: true*/ fallbackPath);
-        if (dbMemoryCache && dbMemoryCache.mtimeMs === stats.mtimeMs) {
-          return dbMemoryCache.data;
-        }
-        const localData = await fs.readFile(/*turbopackIgnore: true*/ fallbackPath, 'utf-8');
-        const parsed = JSON.parse(localData);
-        dbMemoryCache = { data: parsed, mtimeMs: stats.mtimeMs };
-        return parsed;
-      }
-    } catch (err) {
-      console.warn('[getDb] Error reading database file from disk:', err);
-      if (dbMemoryCache) return dbMemoryCache.data;
-    }
-
-    if (dbMemoryCache) return dbMemoryCache.data;
-
-    // Safety fallback: if no file could be read, return a default catalog so RSC doesn't crash with 500
-    const fallbackDb = {
-      categories: [
-        { id: 1, name: "BIRYANI", status: "Active" },
-        { id: 2, name: "NON-VEG STARTERS", status: "Active" },
-        { id: 3, name: "CHICKEN GRAVY", status: "Active" }
-      ],
-      items: [],
-      settings: {
-        restaurantName: outletId === 'Chennai-Thalappakattu' || outletId === 'chennai-thala' ? 'Chennai Thalappakattu' : 'Restaurant',
-        currency: '₹',
-        tablesCount: 20,
-        isOrderingEnabled: true,
-        enableGst: false,
-        enableServiceCharge: false
-      }
-    };
-    dbMemoryCache = { data: fallbackDb, mtimeMs: Date.now() };
-    return fallbackDb;
-  }
-
-  try {
-    const rawData = await redis.get(dbKey());
-    if (rawData) {
-      const parsed = JSON.parse(rawData);
-      if (parsed.settings?.restaurantName === 'Shifa Hotel' || parsed.settings?.restaurantName === 'SHIFA HOTEL') {
-        try {
-          const dbPath = getEffectiveFilePath(getDbPath());
-          const localData = fsSync.existsSync(/*turbopackIgnore: true*/ dbPath)
-            ? await fs.readFile(/*turbopackIgnore: true*/ dbPath, 'utf-8')
-            : await fs.readFile(/*turbopackIgnore: true*/ getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'data.json')), 'utf-8');
-          const localParsed = JSON.parse(localData);
-          parsed.settings.restaurantName = localParsed.settings?.restaurantName || 'Hotel Name';
-          await redis.set(dbKey(), JSON.stringify(parsed));
-        } catch { }
-      }
-      return parsed;
-    }
-
-    // If Redis has no data for this restaurant yet (first run), seed from file
-    try {
-      const dbPath = getEffectiveFilePath(getDbPath());
-      const localData = fsSync.existsSync(/*turbopackIgnore: true*/ dbPath)
-        ? await fs.readFile(/*turbopackIgnore: true*/ dbPath, 'utf-8')
-        : await fs.readFile(/*turbopackIgnore: true*/ getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'data.json')), 'utf-8');
-      const parsedData = JSON.parse(localData);
-      await redis.set(dbKey(), JSON.stringify(parsedData));
-      return parsedData;
-    } catch {
-      return {
-        categories: [],
-        items: [],
-        settings: {
-          restaurantName: 'Hotel Name',
-          currency: '₹',
-          tablesCount: 20,
-          isOrderingEnabled: true,
-        }
-      };
-    }
-  } catch (error) {
-    console.error("Redis Error in getDb, falling back to local file:", error);
-    try {
-      const dbPath = getEffectiveFilePath(getDbPath());
-      const localData = fsSync.existsSync(/*turbopackIgnore: true*/ dbPath)
-        ? await fs.readFile(/*turbopackIgnore: true*/ dbPath, 'utf-8')
-        : await fs.readFile(/*turbopackIgnore: true*/ getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'data.json')), 'utf-8');
-      return JSON.parse(localData);
-    } catch {
-      if (dbMemoryCache) return dbMemoryCache.data;
-      return {
-        categories: [],
-        items: [],
-        settings: {
-          restaurantName: 'Hotel Name',
-          currency: '₹',
-          tablesCount: 20,
-          isOrderingEnabled: true,
-        }
-      };
+    } catch (error) {
+      console.error('Redis Error in getDb:', error);
     }
   }
+
+  if (dbMemoryCache) return dbMemoryCache.data;
+
+  // Fresh install safe default (no JSON operational read)
+  const fallbackDb = {
+    categories: [],
+    items: [],
+    settings: {
+      restaurantName: 'FlowPOS',
+      currency: '₹',
+      tablesCount: 20,
+      isOrderingEnabled: true,
+      enableGst: false,
+      enableServiceCharge: false,
+    },
+  };
+  dbMemoryCache = { data: fallbackDb, mtimeMs: Date.now() };
+  return fallbackDb;
 }
 
 async function saveDb(data: any, changedSlice?: 'categories' | 'items' | 'settings'): Promise<void> {
@@ -605,19 +560,24 @@ async function saveDb(data: any, changedSlice?: 'categories' | 'items' | 'settin
     }
   }
 
+  const electronDbPath = getElectronSqliteDbPath();
+  if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+    try {
+      saveSqliteCatalog(electronDbPath, {
+        ...(changedSlice === 'categories' || !changedSlice ? { categories: data.categories } : {}),
+        ...(changedSlice === 'items' || !changedSlice ? { items: data.items } : {}),
+        ...(changedSlice === 'settings' || !changedSlice ? { settings: data.settings } : {}),
+      });
+    } catch (sqlErr) {
+      console.warn('[SQLite] saveDb error:', (sqlErr as Error)?.message);
+    }
+  }
+
   invalidateCatalogCache(outletId);
+  dbMemoryCache = { data, mtimeMs: Date.now() };
+  appendDataLog('catalog_save', { slice: changedSlice || 'all' });
 
   if (!redis) {
-    const jsonStr = JSON.stringify(data, null, 2);
-    try {
-      await writeOutletFiles('data', jsonStr);
-      dbMemoryCache = { data, mtimeMs: Date.now() };
-    } catch (err: any) {
-      if (err.code !== 'EROFS' && err.code !== 'EACCES') {
-        console.warn('saveDb disk write warning:', err?.message || err);
-      }
-      dbMemoryCache = { data, mtimeMs: Date.now() };
-    }
     catalogVersion = Date.now();
     return;
   }
@@ -1412,6 +1372,30 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
   }
 
   const loadPromise = (async (): Promise<any[]> => {
+    const electronDbPath = getElectronSqliteDbPath();
+    // Desktop Electron: SQLite is the authoritative operational source for orders & kitchen
+    if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+      try {
+        const sqliteOrders = getSqliteActiveOrders(electronDbPath, 500, !filterCurrentDay);
+        const filtered = filterCurrentDay ? sqliteOrders.filter(isLiveOrderForToday) : sqliteOrders;
+        const ordersById = new Map<string, any>();
+        filtered.forEach((o) => {
+          if (o?.id) ordersById.set(o.id, o);
+        });
+        ordersMemoryCache = {
+          orders: filtered,
+          ordersById,
+          mtimeMs: Date.now(),
+          badgeCounts: computeBadgeCounts(filtered),
+          businessDateKey: currentBusinessDate,
+          isFiltered: filterCurrentDay,
+        };
+        return filtered;
+      } catch (err) {
+        console.warn('[SQLite] getOrdersInternal read error:', (err as Error)?.message);
+      }
+    }
+
     if (isMongoConfigured()) {
       try {
         const mongoOrders = await getMongoActiveOrders(outletId, {
@@ -1434,7 +1418,7 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
           return mongoOrders;
         }
       } catch (err) {
-        console.warn('[MongoDB] getOrders fallback to cache/local:', (err as Error)?.message);
+        console.warn('[MongoDB] getOrders fallback to cache:', (err as Error)?.message);
         if (ordersMemoryCache) {
           return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
         }
@@ -1466,72 +1450,10 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
         }
         return [];
       }
-    } else {
-      try {
-        const ordersPath = getEffectiveFilePath(getOrdersDbPath());
-        if (!fsSync.existsSync(/*turbopackIgnore: true*/ ordersPath)) {
-          const fallbackPath = getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'orders.json'));
-          if (fsSync.existsSync(/*turbopackIgnore: true*/ fallbackPath)) {
-            const stats = await fs.stat(/*turbopackIgnore: true*/ fallbackPath);
-            if (
-              ordersMemoryCache &&
-              ordersMemoryCache.mtimeMs === stats.mtimeMs &&
-              ordersMemoryCache.businessDateKey === currentBusinessDate &&
-              ordersMemoryCache.isFiltered === filterCurrentDay
-            ) {
-              return ordersMemoryCache.orders;
-            }
-            const data = await fs.readFile(/*turbopackIgnore: true*/ fallbackPath, 'utf-8');
-            const rawOrders: any[] = JSON.parse(data);
-            const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
-            const ordersById = new Map<string, any>();
-            filtered.forEach((o) => {
-              if (o?.id) ordersById.set(o.id, o);
-            });
-            ordersMemoryCache = {
-              orders: filtered,
-              ordersById,
-              mtimeMs: stats.mtimeMs,
-              badgeCounts: computeBadgeCounts(filtered),
-              businessDateKey: currentBusinessDate,
-              isFiltered: filterCurrentDay,
-            };
-            return filtered;
-          }
-          return ordersMemoryCache?.orders || [];
-        }
-        const stats = await fs.stat(/*turbopackIgnore: true*/ ordersPath);
-        if (
-          ordersMemoryCache &&
-          ordersMemoryCache.mtimeMs === stats.mtimeMs &&
-          ordersMemoryCache.businessDateKey === currentBusinessDate &&
-          ordersMemoryCache.isFiltered === filterCurrentDay
-        ) {
-          return ordersMemoryCache.orders;
-        }
-        const data = await fs.readFile(/*turbopackIgnore: true*/ ordersPath, 'utf-8');
-        const rawOrders: any[] = JSON.parse(data);
-        const filtered = filterCurrentDay ? rawOrders.filter(isLiveOrderForToday) : rawOrders;
-        const ordersById = new Map<string, any>();
-        filtered.forEach((o) => {
-          if (o?.id) ordersById.set(o.id, o);
-        });
-        ordersMemoryCache = {
-          orders: filtered,
-          ordersById,
-          mtimeMs: stats.mtimeMs,
-          badgeCounts: computeBadgeCounts(filtered),
-          businessDateKey: currentBusinessDate,
-          isFiltered: filterCurrentDay,
-        };
-        return filtered;
-      } catch (e) {
-        if (ordersMemoryCache) {
-          return filterCurrentDay ? ordersMemoryCache.orders.filter(isLiveOrderForToday) : ordersMemoryCache.orders;
-        }
-        return [];
-      }
     }
+
+    // No operational reads from JSON files (JSON files are strictly append-only logs).
+    return ordersMemoryCache?.orders || [];
   })();
 
   ordersInFlightPromises.set(inFlightKey, loadPromise);
@@ -1596,39 +1518,26 @@ async function appendToOrdersHistory(ordersToArchive: any[]): Promise<void> {
   if (isMongoConfigured()) {
     await appendMongoOrdersHistory(outletId, ordersToArchive);
   }
-
-  try {
-    let existingHistory: any[] = [];
+  const electronDbPath = getElectronSqliteDbPath();
+  if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
     try {
-      const historyFile = getEffectiveFilePath(getOrdersHistoryPath());
-      const data = await fs.readFile(/*turbopackIgnore: true*/ historyFile, 'utf-8');
-      existingHistory = JSON.parse(data);
-      if (!Array.isArray(existingHistory)) existingHistory = [];
-    } catch {
-      existingHistory = [];
-    }
-
-    const existingIds = new Set(existingHistory.map((o: any) => o?.id).filter(Boolean));
-    const newItems = ordersToArchive.filter((o: any) => o?.id && !existingIds.has(o.id));
-    if (newItems.length > 0) {
-      const merged = [...newItems, ...existingHistory];
-      // Keep up to 10,000 historical orders permanently accessible on disk
-      const bounded = merged.slice(0, 50000);
-      try {
-        await atomicWriteFile(getOrdersHistoryPath(), JSON.stringify(bounded));
-      } catch (err: any) {
-        if (err.code !== 'EROFS' && err.code !== 'EACCES') {
-          console.warn('appendToOrdersHistory disk write warning:', err?.message || err);
-        }
-      }
-    }
-  } catch (err) {
-    console.error('Failed to append to orders history:', err);
+      upsertRemoteOrdersIntoSqlite(electronDbPath, ordersToArchive);
+    } catch { /* non-fatal */ }
   }
+  // JSON files are strictly append-only audit logs — never read back operationally
+  appendDataLog('orders_history_archive', { count: ordersToArchive.length });
 }
 
 async function getArchivedOrdersInternal(limit = 100): Promise<any[]> {
   const outletId = getActiveOutletId();
+  const electronDbPath = getElectronSqliteDbPath();
+  if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+    try {
+      return getSqliteArchivedOrders(electronDbPath, limit);
+    } catch (err) {
+      console.warn('[SQLite] getArchivedOrders error:', (err as Error)?.message);
+    }
+  }
   if (isMongoConfigured()) {
     try {
       const mongoHistory = await getMongoArchivedOrders(outletId, limit);
@@ -1636,18 +1545,10 @@ async function getArchivedOrdersInternal(limit = 100): Promise<any[]> {
         return mongoHistory;
       }
     } catch (err) {
-      console.warn('[MongoDB] getArchivedOrders fallback to local file:', err);
+      console.warn('[MongoDB] getArchivedOrders error:', err);
     }
   }
-
-  try {
-    const historyFile = getEffectiveFilePath(getOrdersHistoryPath());
-    const data = await fs.readFile(/*turbopackIgnore: true*/ historyFile, 'utf-8');
-    const parsed = JSON.parse(data);
-    return Array.isArray(parsed) ? parsed.slice(0, limit) : [];
-  } catch {
-    return [];
-  }
+  return [];
 }
 
 /**
@@ -1672,6 +1573,17 @@ export async function getAdminOrders(options?: {
   await assertAdminSession();
   const range = options?.dateRange || 'today';
   const outletId = getActiveOutletId();
+
+  // 0. Electron Desktop: indexed SQLite query is the primary source of truth
+  const electronDbPath = getElectronSqliteDbPath();
+  if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+    return getSqliteAdminOrders(electronDbPath, {
+      dateRange: range,
+      startDate: options?.startDate,
+      endDate: options?.endDate,
+      limit: options?.limit,
+    });
+  }
 
   // 1. High-performance indexed path directly through MongoDB
   if (isMongoConfigured()) {
@@ -1814,29 +1726,9 @@ async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
   }
 
   latestOrderTimestampCache = { ts: timestamp.toString(), fetchedAt: Date.now() };
-
-  // Keep disk mirror synchronized; avoid blocking primary DB responses when MongoDB or Redis already confirmed write
-  const jsonStr = JSON.stringify(boundedOrders);
-  let mtimeMs = timestamp;
-  const hasPrimaryDb = isMongoConfigured() || Boolean(redis);
-  if (hasPrimaryDb) {
-    writeOutletFiles('orders', jsonStr).catch((err: any) => {
-      if (err?.code !== 'EROFS' && err?.code !== 'EACCES') {
-        console.warn('saveOrders async disk mirror warning:', err?.message || err);
-      }
-    });
-  } else {
-    try {
-      await writeOutletFiles('orders', jsonStr);
-      mtimeMs = Date.now();
-    } catch (err: any) {
-      if (err.code !== 'EROFS' && err.code !== 'EACCES') {
-        console.warn('saveOrders disk write warning:', err?.message || err);
-      }
-      ordersMemoryCache = null;
-      throw new Error(`[Storage] Failed to save orders to disk: ${err?.message || 'Disk write failed'}`);
-    }
-  }
+  const mtimeMs = timestamp;
+  // Server JSON files are strictly append-only audit logs — never used as operational storage
+  appendDataLog('orders_save', { count: boundedOrders.length, changedCount: changedOrders?.length || 0 });
 
   const currentBusinessDate = getBusinessDateKey();
   const filteredTodayOrders = boundedOrders.filter((o: any) => {
@@ -3580,7 +3472,7 @@ export async function transferTableOrder(
 
 /**
  * Validates that a table number exists in the database.
- * For Electron (desktop): checks SQLite active tables/seat configurations.
+ * For Electron (desktop): checks SQLite active tables/seat configurations server-side.
  * For Browser (QR ordering): checks MongoDB outlet configurations or active tables.
  * @param tableNumber - The table number as a string (will be normalized)
  * @param numericTable - The table number as a number
@@ -3595,18 +3487,18 @@ export async function validateTableExistsInDatabase(tableNumber: string, numeric
       return true;
     }
 
-    // Check if running in Electron desktop environment
-    const { isElectronDesktop } = await import('@/lib/electronSqlite');
-
+    // Check if running in Electron desktop environment (works in both server and client contexts)
     if (isElectronDesktop()) {
-      // Electron: Check SQLite for active tables/seat configurations
-      const sqlite = window?.electronAPI;
-      if (sqlite && typeof sqlite.sqliteGetTableSeats === 'function') {
+      // Electron Desktop: Use server-side SQLite directly (no window.electronAPI needed)
+      let dbPath = '';
+      dbPath = path.join(process.env.APPDATA || '', 'FlowPOS', 'pos.db');
+
+      if (isServerSqliteAvailable(dbPath)) {
         try {
-          const tableSeats = await sqlite.sqliteGetTableSeats();
+          const tableSeats = getSqliteTableSeats(dbPath);
           const activeTables = tableSeats
-            .filter((seat: any) => seat.status && seat.status !== 'Deleted' && seat.status !== 'disabled')
-            .map((seat: any) => String(seat.tableNumber).trim());
+            .filter((seat) => seat.status && seat.status !== 'Deleted' && seat.status !== 'disabled')
+            .map((seat) => String(seat.tableNumber).trim());
 
           const tableExists = activeTables.includes(String(numericTable).trim());
           if (!tableExists) {
@@ -3619,10 +3511,10 @@ export async function validateTableExistsInDatabase(tableNumber: string, numeric
           return true;
         }
       }
-      // If no SQLite API available, allow order
+      // If SQLite not available, allow order
       return true;
     } else {
-      // Browser: Check MongoDB for table configurations
+      // Browser (QR ordering): Check MongoDB for table configurations
       try {
         const { getMongoSettings } = await import('@/lib/db/repository');
         const settings = await getMongoSettings('default');
@@ -4897,15 +4789,9 @@ async function allocateNextInvoiceNumberInternal(): Promise<string> {
     // and already handles atomic invoice allocation via the invoice_counters table.
     // Skip the cold seed + MongoDB/Redis paths to avoid bypassing SQLite's atomic guarantees.
     // Server Actions run in the main Electron process context, so we can use node:sqlite directly.
-    const electronDesktop = isElectronDesktop();
+    const dbPath = getElectronSqliteDbPath();
 
-    let dbPath = '';
-    if (electronDesktop) {
-      // Use app userData directory for the SQLite database in Electron desktop
-      dbPath = path.join(process.env.APPDATA || '', 'FlowPOS', 'pos.db');
-    }
-
-    if (electronDesktop && isServerSqliteAvailable(dbPath)) {
+    if (dbPath && isServerSqliteAvailable(dbPath)) {
       try {
         const result = getNextInvoiceFromSqlite(dbPath);
         if (result) {
@@ -4914,7 +4800,6 @@ async function allocateNextInvoiceNumberInternal(): Promise<string> {
         console.warn('[Electron] Failed to get next invoice from SQLite, falling back to cold seed path');
       } catch (sqliteErr) {
         console.warn('[Electron] SQLite invoice allocation error:', sqliteErr);
-        // Fall through to cold seed path
       }
     }
 
@@ -5000,6 +4885,56 @@ async function allocateNextInvoiceNumberInternal(): Promise<string> {
     // Local fallback: no distributed store, just use the computed maxSeq
     return formatInvoiceNumberCore(businessDateKey, allocatedSeq);
   });
+}
+
+/**
+ * READ-ONLY preview of the next sequential invoice number.
+ * NEVER increments invoice_counters — safe to call on page load/refresh!
+ */
+export async function peekNextInvoiceNumber(): Promise<string> {
+  await assertAdminSession();
+  const businessDateKey = getBusinessDateKey();
+  const outletId = getActiveOutletId();
+
+  const dbPath = getElectronSqliteDbPath();
+  if (dbPath && isServerSqliteAvailable(dbPath)) {
+    const peeked = peekNextInvoiceFromSqlite(dbPath);
+    if (peeked) return peeked;
+  }
+
+  let maxSeq = 0;
+  try {
+    const orders = await getOrdersInternal(true, true, false);
+    for (const o of orders) {
+      const num = parseInvoiceSequenceCore(o?.invoiceNo, businessDateKey);
+      if (num > maxSeq) maxSeq = num;
+    }
+  } catch { /* ignore */ }
+
+  if (isMongoConfigured()) {
+    try {
+      const db = await getMongoDb();
+      if (db) {
+        const doc = await db.collection('counters').findOne({
+          outletId,
+          name: `invoice_sequence_${businessDateKey}`,
+        });
+        if (doc && typeof doc.seq === 'number' && doc.seq > maxSeq) {
+          maxSeq = doc.seq;
+        }
+      }
+    } catch { /* ignore */ }
+  }
+
+  if (redis) {
+    try {
+      const current = await redis.get(`${getRedisPrefix()}:invoice_sequence:${businessDateKey}`);
+      const parsed = parseInt(current || '0', 10);
+      if (!isNaN(parsed) && parsed > maxSeq) maxSeq = parsed;
+    } catch { /* ignore */ }
+  }
+
+  return formatInvoiceNumberCore(businessDateKey, maxSeq + 1);
 }
 
 export async function getNextInvoiceNumber(): Promise<string> {
@@ -5145,15 +5080,9 @@ export async function allocateTakeawayToken(customToken?: string): Promise<strin
     // and already handles atomic takeaway token allocation. Skip the cold seed + MongoDB/Redis paths
     // to avoid bypassing SQLite's atomic guarantees.
     // Server Actions run in the main Electron process context, so we can use node:sqlite directly.
-    const electronDesktop = isElectronDesktop();
+    const dbPath = getElectronSqliteDbPath();
 
-    let dbPath = '';
-    if (electronDesktop) {
-      // Use app userData directory for the SQLite database in Electron desktop
-      dbPath = path.join(process.env.APPDATA || '', 'FlowPOS', 'pos.db');
-    }
-
-    if (electronDesktop && isServerSqliteAvailable(dbPath)) {
+    if (dbPath && isServerSqliteAvailable(dbPath)) {
       try {
         const result = getNextTakeawayTokenFromSqlite(dbPath);
         if (result) {
@@ -5162,7 +5091,6 @@ export async function allocateTakeawayToken(customToken?: string): Promise<strin
         console.warn('[Electron] Failed to get next takeaway token from SQLite, falling back to cold seed path');
       } catch (sqliteErr) {
         console.warn('[Electron] Takeaway token allocation warning:', sqliteErr);
-        // Fall through to normal path
       }
     }
 
@@ -5285,6 +5213,39 @@ async function getDailyReportsStoreInternal(): Promise<DailyReportsStore> {
     return cachedReportsStore.data;
   }
 
+  const electronDbPath = getElectronSqliteDbPath();
+  if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+    try {
+      const reports = getSqliteHistoricalZReports(electronDbPath, 365);
+      const store: DailyReportsStore = {
+        lastResetBusinessDate: getBusinessDateKey(),
+        reports: reports.map((r) => ({
+          dateKey: r.dateKey,
+          formattedDate: r.formattedDate || formatBusinessDateKey(r.dateKey),
+          closedAt: r.closedAt,
+          isAutoClosed: r.isAutoClosed,
+          totalOrders: r.totalOrders,
+          dineInOrders: r.dineInOrders,
+          takeawayOrders: r.takeawayOrders,
+          completedOrders: r.completedOrders,
+          cancelledOrders: r.cancelledOrders,
+          totalRevenue: r.totalRevenue,
+          cashRevenue: r.cashRevenue,
+          upiRevenue: r.upiRevenue,
+          cardRevenue: r.cardRevenue,
+          totalDiscount: r.totalDiscount,
+          totalTax: r.totalTax,
+          itemsSold: r.itemsSold || [],
+          cashDrawer: r.cashDrawer,
+        })),
+      };
+      cachedReportsStore = { outletId, data: store, timestamp: Date.now() };
+      return store;
+    } catch (err) {
+      console.warn('[SQLite] getDailyReportsStore error:', (err as Error)?.message);
+    }
+  }
+
   if (isMongoConfigured()) {
     try {
       const mongoStore = await getMongoDailyReportsStore(outletId);
@@ -5293,7 +5254,7 @@ async function getDailyReportsStoreInternal(): Promise<DailyReportsStore> {
         return mongoStore;
       }
     } catch (err) {
-      console.warn('[MongoDB] getDailyReportsStore fallback to local/redis:', (err as Error)?.message);
+      console.warn('[MongoDB] getDailyReportsStore error:', (err as Error)?.message);
     }
   }
 
@@ -5308,26 +5269,9 @@ async function getDailyReportsStoreInternal(): Promise<DailyReportsStore> {
     } catch (err) {
       console.error('Redis error reading daily reports:', err);
     }
-  } else {
-    try {
-      const reportsPath = getEffectiveFilePath(getDailyReportsPath());
-      if (fsSync.existsSync(/*turbopackIgnore: true*/ reportsPath)) {
-        const raw = await fs.readFile(/*turbopackIgnore: true*/ reportsPath, 'utf-8');
-        const parsed = JSON.parse(raw);
-        cachedReportsStore = { outletId, data: parsed, timestamp: Date.now() };
-        return parsed;
-      }
-      const fallbackReportsPath = getEffectiveFilePath(path.join(/*turbopackIgnore: true*/ process.cwd(), 'daily_reports.json'));
-      if (fsSync.existsSync(/*turbopackIgnore: true*/ fallbackReportsPath)) {
-        const raw = await fs.readFile(/*turbopackIgnore: true*/ fallbackReportsPath, 'utf-8');
-        const parsed = JSON.parse(raw);
-        cachedReportsStore = { outletId, data: parsed, timestamp: Date.now() };
-        return parsed;
-      }
-    } catch {
-      // return default
-    }
   }
+
+  // No operational reads from daily_reports.json (JSON files are append-only logs)
   const defaultStore: DailyReportsStore = {
     lastResetBusinessDate: getBusinessDateKey(),
     reports: [],
@@ -5343,6 +5287,16 @@ export async function getDailyReportsStore(): Promise<DailyReportsStore> {
 
 async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
   const outletId = getActiveOutletId();
+  const electronDbPath = getElectronSqliteDbPath();
+  if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+    try {
+      for (const r of store.reports || []) {
+        saveSqliteDailySalesReport(electronDbPath, r);
+      }
+    } catch (err) {
+      console.warn('[SQLite] saveDailyReportsStore error:', (err as Error)?.message);
+    }
+  }
   if (isMongoConfigured()) {
     await saveMongoDailyReportsStore(outletId, store);
   }
@@ -5356,15 +5310,9 @@ async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
       console.error('Redis error in saveDailyReportsStore:', err);
       if (!isMongoConfigured()) throw err;
     }
-  } else {
-    try {
-      await writeOutletFiles('daily_reports', JSON.stringify(store, null, 2));
-    } catch (err: any) {
-      if (err.code !== 'EROFS' && err.code !== 'EACCES') {
-        console.warn('saveDailyReportsStore disk write warning:', err?.message || err);
-      }
-    }
   }
+  // JSON files are strictly append-only audit logs — never written as operational stores
+  appendDataLog('daily_reports_save', { count: store.reports?.length || 0, lastResetBusinessDate: store.lastResetBusinessDate });
 }
 
 /**
@@ -5658,6 +5606,17 @@ export async function getHistoricalZReports(options?: GetZReportsOptions): Promi
     ordersMemoryCache = null;
   }
 
+  // For Electron desktop, SQLite is the authoritative operational source of truth
+  // Use it as primary source when MongoDB is unavailable (offline mode)
+  const dbPath = getElectronSqliteDbPath();
+  if (dbPath && isServerSqliteAvailable(dbPath)) {
+    try {
+      return await getHistoricalZReportsFromSqliteInternal(dbPath, days);
+    } catch (err) {
+      console.warn('[SQLite] getHistoricalZReports fallback to MongoDB/local:', (err as Error)?.message);
+    }
+  }
+
   const store = await getDailyReportsStoreInternal();
   const currentBusinessDate = getBusinessDateKey();
   // Use today-filtered orders cache so Z-report queries never evict live ordersMemoryCache
@@ -5732,6 +5691,74 @@ export async function get7DayZReports(): Promise<DailyReportSummary[]> {
 }
 
 /**
+ * Helper function to get SQLite database path for Electron desktop.
+ * Returns empty string if not in Electron desktop environment.
+ */
+function getElectronSqliteDbPath(): string {
+  if (isElectronDesktop()) {
+    return resolveSqliteDbPath();
+  }
+  return '';
+}
+
+/**
+ * Internal helper to get historical Z-reports from SQLite with desktop-aware filtering.
+ * Used by getHistoricalZReports when SQLite is the primary source.
+ */
+function getHistoricalZReportsFromSqliteInternal(
+  dbPath: string,
+  limit: number
+): DailyReportSummary[] {
+  const outletId = getActiveOutletId();
+  const reports = getSqliteHistoricalZReports(dbPath, limit);
+
+  // Transform and filter reports
+  const transformedReports = reports.map((r: any) => ({
+    dateKey: r.dateKey,
+    formattedDate: r.formattedDate || formatBusinessDateKey(r.dateKey),
+    totalRevenue: Number(r.totalRevenue) || 0,
+    cashRevenue: Number(r.cashRevenue) || 0,
+    upiRevenue: Number(r.upiRevenue) || 0,
+    cardRevenue: Number(r.cardRevenue) || 0,
+    totalOrders: Number(r.totalOrders) || 0,
+    dineInOrders: Number(r.dineInOrders) || 0,
+    takeawayOrders: Number(r.takeawayOrders) || 0,
+    completedOrders: Number(r.completedOrders) || 0,
+    cancelledOrders: Number(r.cancelledOrders) || 0,
+    totalDiscount: Number(r.totalDiscount) || 0,
+    totalTax: Number(r.totalTax) || 0,
+    itemsSold: Array.isArray(r.itemsSold) ? r.itemsSold : [],
+    closedAt: r.closedAt || 0,
+    isAutoClosed: Boolean(r.isAutoClosed),
+  }));
+
+  // Preserve today's active shift by computing live orders from SQLite
+  const currentBusinessDate = getBusinessDateKey();
+  const todayOrders = getSqliteActiveOrders(dbPath, 500, true);
+  const liveShiftReport = computeZReportFromOrders(todayOrders, currentBusinessDate, false);
+
+  // Merge with today's report
+  const archivedToday = transformedReports.find(r => r.dateKey === currentBusinessDate);
+  const todayReport: DailyReportSummary = archivedToday
+    ? mergeReportSummaries(archivedToday, liveShiftReport)
+    : liveShiftReport;
+
+  // Insert today's report at the beginning
+  const reportMap = new Map<string, DailyReportSummary>();
+  transformedReports.forEach(r => reportMap.set(r.dateKey, r));
+  if (todayReport.dateKey) {
+    reportMap.set(currentBusinessDate, todayReport);
+  }
+
+  // Convert to array and filter
+  const result = Array.from(reportMap.values())
+    .filter(r => Number(r.totalOrders) > 0 || Number(r.totalRevenue) > 0 || r.dateKey === currentBusinessDate)
+    .sort((a, b) => b.dateKey.localeCompare(a.dateKey));
+
+  return result.slice(0, limit);
+}
+
+/**
  * Re-indexes, synchronizes, and guarantees data integrity for all daily Z-Reports
  * across active orders and permanent historical archives.
  */
@@ -5774,6 +5801,37 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
     Date.now() - dailySummaryMemoryCache.timestamp < DAILY_SUMMARY_CACHE_TTL_MS
   ) {
     return dailySummaryMemoryCache.data;
+  }
+
+  const electronDbPath = getElectronSqliteDbPath();
+  if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+    const todaySales = getSqliteDailySales(electronDbPath, dateKey);
+    const yesterdayKey = getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000);
+    const yesterdaySales = getSqliteDailySales(electronDbPath, yesterdayKey);
+    const result = {
+      date: formatBusinessDateKey(dateKey),
+      dateKey,
+      totalOrders: todaySales.totalOrders,
+      dineInOrders: todaySales.dineInOrders,
+      takeawayOrders: todaySales.takeawayOrders,
+      completedOrders: todaySales.completedOrders,
+      cancelledOrders: todaySales.cancelledOrders,
+      totalRevenue: todaySales.totalRevenue,
+      cashRevenue: todaySales.cashRevenue,
+      upiRevenue: todaySales.upiRevenue,
+      cardRevenue: todaySales.cardRevenue,
+      totalDiscount: todaySales.totalDiscount,
+      totalTax: todaySales.totalTax,
+      yesterdayRevenue: yesterdaySales.totalRevenue,
+      yesterdayOrders: yesterdaySales.totalOrders,
+      topSellingItems: (todaySales.itemsSold || []).slice(0, 10).map((it: any) => ({
+        name: it.name,
+        quantity: it.quantity,
+        amount: it.totalAmount,
+      })),
+    };
+    dailySummaryMemoryCache = { outletId, dateKey, data: result, timestamp: Date.now() };
+    return result;
   }
 
   await checkAndAutoResetShiftCore();
@@ -5832,6 +5890,218 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
   };
 
   return result;
+}
+
+/**
+ * Get daily sales summary from SQLite (for desktop POS when MongoDB is unavailable).
+ * Queries the invoices table directly for the given date key.
+ */
+export async function getDailySalesSummaryFromSqlite(targetDateKey?: string): Promise<any> {
+  await assertAdminSession();
+  const outletId = getActiveOutletId();
+  const dateKey = targetDateKey || getBusinessDateKey();
+
+  if (
+    dailySummaryMemoryCache &&
+    dailySummaryMemoryCache.outletId === outletId &&
+    dailySummaryMemoryCache.dateKey === dateKey &&
+    Date.now() - dailySummaryMemoryCache.timestamp < DAILY_SUMMARY_CACHE_TTL_MS
+  ) {
+    return dailySummaryMemoryCache.data;
+  }
+
+  await checkAndAutoResetShiftCore();
+  const currentBusinessDate = getBusinessDateKey();
+
+  let store: DailyReportsStore;
+
+  const dbPath = resolveSqliteDbPath();
+  if (isServerSqliteAvailable(dbPath)) {
+    try {
+      store = await getSqliteDailySalesFromStore(dateKey);
+    } catch (err) {
+      console.warn('[SQLite] getDailySalesSummaryFromSqlite fallback to MongoDB/local:', (err as Error)?.message);
+      store = await getDailyReportsStoreInternal();
+    }
+  } else {
+    store = await getDailyReportsStoreInternal();
+  }
+
+  const archivedToday = store.reports.find(r => r.dateKey === dateKey);
+  const liveShiftReport = computeZReportFromOrders([], dateKey);
+
+  const report: DailyReportSummary = archivedToday
+    ? mergeReportSummaries(archivedToday, liveShiftReport)
+    : liveShiftReport;
+
+  const result = {
+    date: report.formattedDate,
+    dateKey: report.dateKey,
+    totalOrders: report.totalOrders,
+    dineInOrders: report.dineInOrders,
+    takeawayOrders: report.takeawayOrders,
+    completedOrders: report.completedOrders,
+    cancelledOrders: report.cancelledOrders,
+    totalRevenue: report.totalRevenue,
+    cashRevenue: report.cashRevenue,
+    upiRevenue: report.upiRevenue,
+    cardRevenue: report.cardRevenue,
+    totalDiscount: report.totalDiscount,
+    totalTax: report.totalTax,
+    yesterdayRevenue: 0,
+    yesterdayOrders: 0,
+    topSellingItems: (report.itemsSold || []).slice(0, 10).map((it: any) => ({
+      name: it.name,
+      quantity: it.quantity,
+      amount: it.totalAmount,
+    })),
+  };
+
+  dailySummaryMemoryCache = {
+    outletId,
+    dateKey,
+    data: result,
+    timestamp: Date.now(),
+  };
+
+  return result;
+}
+
+/**
+ * Get historical Z-reports from SQLite (for desktop POS when MongoDB is unavailable).
+ */
+export async function getHistoricalZReportsFromSqlite(limit = 30): Promise<any[]> {
+  await assertAdminSession();
+  const outletId = getActiveOutletId();
+
+  const dbPath = resolveSqliteDbPath();
+  if (isServerSqliteAvailable(dbPath)) {
+    try {
+      return await getSqliteHistoricalZReportsFromFile(dbPath, limit);
+    } catch (err) {
+      console.warn('[SQLite] getHistoricalZReportsFromSqlite fallback to MongoDB:', (err as Error)?.message);
+      const mongoStore = await getMongoDailyReportsStore(outletId);
+      if (mongoStore && mongoStore.reports) {
+        return mongoStore.reports.slice(0, limit).map((r: any) => ({
+          dateKey: r.dateKey,
+          formattedDate: r.formattedDate,
+          totalRevenue: Number(r.totalRevenue) || 0,
+          cashRevenue: Number(r.cashRevenue) || 0,
+          upiRevenue: Number(r.upiRevenue) || 0,
+          cardRevenue: Number(r.cardRevenue) || 0,
+          totalOrders: Number(r.totalOrders) || 0,
+          dineInOrders: Number(r.dineInOrders) || 0,
+          takeawayOrders: Number(r.takeawayOrders) || 0,
+          completedOrders: Number(r.completedOrders) || 0,
+          cancelledOrders: Number(r.cancelledOrders) || 0,
+          totalDiscount: Number(r.totalDiscount) || 0,
+          totalTax: Number(r.totalTax) || 0,
+          itemsSold: r.itemsSold || [],
+          closedAt: r.closedAt || 0,
+          isAutoClosed: Boolean(r.isAutoClosed),
+        }));
+      }
+      return [];
+    }
+  }
+
+  const mongoStore = await getMongoDailyReportsStore(outletId);
+  if (mongoStore && mongoStore.reports) {
+    return mongoStore.reports.slice(0, limit).map((r: any) => ({
+      dateKey: r.dateKey,
+      formattedDate: r.formattedDate,
+      totalRevenue: Number(r.totalRevenue) || 0,
+      cashRevenue: Number(r.cashRevenue) || 0,
+      upiRevenue: Number(r.upiRevenue) || 0,
+      cardRevenue: Number(r.cardRevenue) || 0,
+      totalOrders: Number(r.totalOrders) || 0,
+      dineInOrders: Number(r.dineInOrders) || 0,
+      takeawayOrders: Number(r.takeawayOrders) || 0,
+      completedOrders: Number(r.completedOrders) || 0,
+      cancelledOrders: Number(r.cancelledOrders) || 0,
+      totalDiscount: Number(r.totalDiscount) || 0,
+      totalTax: Number(r.totalTax) || 0,
+      itemsSold: r.itemsSold || [],
+      closedAt: r.closedAt || 0,
+      isAutoClosed: Boolean(r.isAutoClosed),
+    }));
+  }
+  return [];
+}
+
+/**
+ * Get orders by date from SQLite (for desktop POS when MongoDB is unavailable).
+ */
+export async function getOrdersByDateFromSqlite(dateKey: string, limit = 500): Promise<any[]> {
+  await assertAdminSession();
+  const outletId = getActiveOutletId();
+
+  const dbPath = resolveSqliteDbPath();
+  if (isServerSqliteAvailable(dbPath)) {
+    try {
+      return await getSqliteOrdersByDate(dbPath, dateKey, limit);
+    } catch (err) {
+      console.warn('[SQLite] getOrdersByDateFromSqlite fallback to local:', (err as Error)?.message);
+    }
+  }
+
+  // Fallback to getOrdersInternal which uses file-based or MongoDB
+  return await getOrdersInternal(true, true);
+}
+
+async function getSqliteDailySalesFromStore(dateKey: string): Promise<DailyReportsStore> {
+  const dbPath = resolveSqliteDbPath();
+  if (!dbPath) throw new Error('SQLite DB path not configured');
+
+  const sales = await getSqliteDailySales(dbPath, dateKey);
+
+  // Build a minimal DailyReportsStore from the sales data
+  const reports: DailyReportSummary[] = [{
+    dateKey,
+    formattedDate: formatBusinessDateKey(dateKey),
+    closedAt: Date.now(),
+    isAutoClosed: false,
+    totalOrders: sales.totalOrders,
+    dineInOrders: sales.dineInOrders,
+    takeawayOrders: sales.takeawayOrders,
+    completedOrders: sales.completedOrders,
+    cancelledOrders: sales.cancelledOrders,
+    totalRevenue: sales.totalRevenue,
+    cashRevenue: sales.cashRevenue,
+    upiRevenue: sales.upiRevenue,
+    cardRevenue: sales.cardRevenue,
+    totalDiscount: sales.totalDiscount || 0,
+    totalTax: sales.totalTax || 0,
+    itemsSold: sales.itemsSold || [],
+  }];
+
+  return {
+    lastResetBusinessDate: dateKey,
+    reports,
+  };
+}
+
+async function getSqliteHistoricalZReportsFromFile(filePath: string, limit: number): Promise<any[]> {
+  const reports = await getSqliteHistoricalZReports(filePath, limit);
+
+  return reports.map((r: any) => ({
+    dateKey: r.dateKey,
+    formattedDate: r.formattedDate,
+    totalRevenue: Number(r.totalRevenue) || 0,
+    cashRevenue: Number(r.cashRevenue) || 0,
+    upiRevenue: Number(r.upiRevenue) || 0,
+    cardRevenue: Number(r.cardRevenue) || 0,
+    totalOrders: Number(r.totalOrders) || 0,
+    dineInOrders: Number(r.dineInOrders) || 0,
+    takeawayOrders: Number(r.takeawayOrders) || 0,
+    completedOrders: Number(r.completedOrders) || 0,
+    cancelledOrders: Number(r.cancelledOrders) || 0,
+    totalDiscount: Number(r.totalDiscount) || 0,
+    totalTax: Number(r.totalTax) || 0,
+    itemsSold: r.itemsSold || [],
+    closedAt: r.closedAt || 0,
+    isAutoClosed: Boolean(r.isAutoClosed),
+  }));
 }
 
 export async function getInstalledWindowsPrinters(): Promise<string[]> {

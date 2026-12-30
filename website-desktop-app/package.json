@@ -9,7 +9,8 @@
     "build:portable": "electron-builder --win portable",
     "build:installer": "electron-builder --win nsis",
     "build": "electron-builder --win nsis",
-    "beforePublish": "echo 'Preparing release for version 3.0.0'"
+    "beforePublish": "echo 'Preparing release for version 3.0.0'",
+    "prepack": "node ./scripts/copy-next-build.js"
   },
   "keywords": [
     "pos",
@@ -25,18 +26,28 @@
     "electron-builder": "^26.15.3"
   },
   "dependencies": {
-    "electron-updater": "^6.1.9"
+    "electron-updater": "^6.1.9",
+    "next": "16.3.7"
   },
   "build": {
     "appId": "com.flowpos.posdesktop",
     "productName": "FlowPOS",
     "copyright": "Copyright © 2026 FlowPOS",
     "compression": "maximum",
+    "asar": {
+      "unpacked": [
+        ".next/server/**/*",
+        ".next/static/**/*",
+        ".next/build/**/*",
+        "node_modules/**/*"
+      ]
+    },
     "directories": {
       "output": "dist"
     },
     "files": [
       "main.js",
+      "internal-server.js",
       "sqlite-manager.js",
       "sqlite-worker.js",
       "preload.js",
@@ -44,7 +55,10 @@
       "topbar.html",
       "loading.html",
       "icon.png",
-      "app-update.yml"
+      "app-update.yml",
+      ".next",
+      "node_modules",
+      "out"
     ],
     "win": {
       "target": [

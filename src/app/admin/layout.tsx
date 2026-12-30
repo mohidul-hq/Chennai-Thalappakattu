@@ -817,7 +817,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   syncState.status === 'offline'
                     ? 'Operating Offline. Click to test connection & sync pending queue.'
                     : !syncState.dbConnected
-                    ? 'Database temporarily unreachable. Orders are safely queued in IndexedDB.'
+                    ? 'Database temporarily unreachable. Orders are safely queued in local SQLite.'
                     : syncState.pendingCount > 0
                     ? 'Syncing queued offline records to database...'
                     : 'Cloud database sync active & connected'
@@ -874,11 +874,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               <span>
                 {!syncState.dbConnected ? (
                   <>
-                    <strong>Database Outage Protection Active:</strong> Orders, settlements, and status updates are safely stored in local IndexedDB ({syncState.pendingCount} pending) and will auto-sync upon DB recovery.
+                    <strong>Database Outage Protection Active:</strong> Orders, settlements, and status updates are safely stored in local SQLite ({syncState.pendingCount} pending) and will auto-sync upon DB recovery.
                   </>
                 ) : syncState.status === 'offline' ? (
                   <>
-                    <strong>Offline Mode Active:</strong> FlowPOS is storing orders safely in local IndexedDB ({syncState.pendingCount} pending). Orders will auto-sync upon reconnection.
+                    <strong>Offline Mode Active:</strong> FlowPOS is storing orders safely in local SQLite ({syncState.pendingCount} pending). Orders will auto-sync upon reconnection.
                   </>
                 ) : (
                   <>

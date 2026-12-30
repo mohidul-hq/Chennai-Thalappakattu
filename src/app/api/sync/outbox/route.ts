@@ -1,7 +1,7 @@
 /**
  * API endpoint for Electron main process to sync SQLite outbox to MongoDB.
- * This endpoint is called by the main process when SQLite has pending sync events.
- * It provides server context (cookies, headers) which the renderer process doesn't have.
+ * Uses the canonical `orders_active` collection and preserves SQLite-allocated
+ * invoice numbers (updating MongoDB counters monotonically via $max to prevent skipping).
  *
  * POST /api/sync/outbox
  * Body: { events: SyncOutboxEvent[], source: 'electron-main' }
@@ -14,7 +14,6 @@ import { getNextInvoiceNumber } from '@/app/actions';
 
 export const runtime = 'nodejs';
 
-// Type definitions
 interface SyncOutboxEvent {
   event_id: string;
   operation: 'upsert' | 'status_update' | 'settle' | 'update' | 'cancel';
@@ -25,18 +24,31 @@ interface SyncOutboxEvent {
   created_at: number;
 }
 
-interface SyncResult {
-  success: boolean;
-  processed: number;
-  errors: string[];
-  dbPersisted: boolean;
-  syncedIds: string[];
+function parsePosInvoiceSeq(invoiceNo: string, businessDateKey: string): number {
+  const s = String(invoiceNo || '').trim().toUpperCase();
+  const match = s.match(/^POS-(\d{4}-\d{2}-\d{2})-(\d+)$/);
+  if (!match || match[1] !== businessDateKey) return 0;
+  return parseInt(match[2], 10) || 0;
+}
+
+async function advanceMongoInvoiceCounter(db: any, outletId: string, businessDateKey: string, invoiceNo: string): Promise<void> {
+  const seq = parsePosInvoiceSeq(invoiceNo, businessDateKey);
+  if (seq <= 0) return;
+  try {
+    await db.collection('counters').updateOne(
+      { outletId, name: `invoice_sequence_${businessDateKey}` },
+      { $max: { seq } },
+      { upsert: true },
+    );
+  } catch {
+    // Non-fatal counter alignment warning
+  }
 }
 
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { events, source } = body as { events: SyncOutboxEvent[]; source?: string };
+    const { events } = body as { events: SyncOutboxEvent[]; source?: string };
 
     if (!Array.isArray(events) || events.length === 0) {
       return NextResponse.json({ success: true, processed: 0, errors: [], dbPersisted: true, syncedIds: [] });
@@ -44,106 +56,99 @@ export async function POST(req: NextRequest) {
 
     const headerList = await headers();
     const outletId = headerList.get('x-outlet-id') || process.env.RESTAURANT_ID || 'shifa-hotel';
-    const businessDateKey = getBusinessDateKey();
+    const defaultBusinessDateKey = getBusinessDateKey();
 
     const db = await getMongoDb();
     if (!db) {
-      return NextResponse.json({ success: false, errors: ['Database not configured'], dbPersisted: false });
+      return NextResponse.json({ success: false, errors: ['Database not configured'], dbPersisted: false, syncedIds: [] });
     }
 
-    const collection = db.collection('orders');
+    const collection = db.collection('orders_active');
     const processed: string[] = [];
     const errors: string[] = [];
     let processedCount = 0;
 
     for (const event of events) {
       try {
-        const payload = event.payload;
+        const payload = event.payload || {};
         const orderId = String(payload.id || payload.orderId || event.entity_id).trim();
-        const idempotencyKey = String(payload.idempotencyKey || payload.id || event.event_id).trim();
+        const eventDateKey = String(payload.businessDateKey || defaultBusinessDateKey);
 
-        // Check for duplicate invoice
-        const invoiceNo = payload.invoiceNo;
-        if (invoiceNo) {
-          const existingByInvoice = await collection.findOne({
-            invoiceNo: String(invoiceNo).toUpperCase(),
-            businessDateKey
-          });
-          if (existingByInvoice) {
-            // Invoice already exists - skip to avoid duplicate
-            processed.push(event.event_id);
-            processedCount++;
-            continue;
-          }
-        }
-
-        // Process based on operation type
         if (event.operation === 'upsert') {
-          const order = await processUpsert(collection, payload, outletId, businessDateKey);
-          if (order) {
+          const ok = await processUpsert(db, collection, payload, outletId, eventDateKey);
+          if (ok) {
             processed.push(event.event_id);
-            processedCount++;
+            processedCount += 1;
           }
         } else if (event.operation === 'status_update') {
-          const result = await collection.updateOne(
-            { id: orderId, businessDateKey },
+          await collection.updateOne(
+            { outletId, id: orderId },
             {
               $set: {
                 status: payload.status,
-                updatedAt: payload.updatedAt || Date.now()
-              }
-            }
+                ...(payload.reason ? { cancelReason: payload.reason } : {}),
+                updatedAt: payload.updatedAt || Date.now(),
+              },
+            },
           );
-          if (result.modifiedCount > 0 || result.matchedCount > 0) {
-            processed.push(event.event_id);
-            processedCount++;
-          }
+          processed.push(event.event_id);
+          processedCount += 1;
         } else if (event.operation === 'settle') {
-          const result = await settleOrderInMongo(collection, orderId, payload, outletId, businessDateKey);
-          if (result) {
-            processed.push(event.event_id);
-            processedCount++;
-          }
+          await settleOrderInMongo(db, collection, orderId, payload, outletId, eventDateKey);
+          processed.push(event.event_id);
+          processedCount += 1;
         } else if (event.operation === 'cancel') {
-          const result = await collection.updateOne(
-            { id: orderId, businessDateKey },
+          await collection.updateOne(
+            { outletId, id: orderId },
             {
               $set: {
                 status: 'Cancelled',
                 isSettled: true,
-                cancelledAt: payload.updatedAt || Date.now(),
+                cancelledAt: payload.cancelledAt || payload.updatedAt || Date.now(),
                 cancelReason: payload.reason || 'Cancelled by staff',
-                updatedAt: payload.updatedAt || Date.now()
-              }
-            }
+                updatedAt: payload.cancelledAt || payload.updatedAt || Date.now(),
+              },
+            },
           );
-          if (result.modifiedCount > 0 || result.matchedCount > 0) {
-            processed.push(event.event_id);
-            processedCount++;
-          }
+          processed.push(event.event_id);
+          processedCount += 1;
         } else if (event.operation === 'update') {
-          // Update order items/metadata
-          const result = await collection.updateOne(
-            { id: orderId, businessDateKey },
-            {
-              $set: {
-                items: payload.items,
-                status: payload.status,
-                subtotal: payload.subtotal,
-                totalAmount: payload.totalAmount,
-                updatedAt: payload.updatedAt || Date.now()
-              }
-            }
+          const updatedData = payload.updatedData || payload;
+          const setDoc: Record<string, any> = {
+            updatedAt: payload.updatedAt || Date.now(),
+          };
+          if (Array.isArray(updatedData.items)) setDoc.items = updatedData.items.slice(0, 100);
+          if (updatedData.status) setDoc.status = updatedData.status;
+          if (typeof updatedData.subtotal === 'number') setDoc.subtotal = updatedData.subtotal;
+          if (typeof updatedData.discountAmount === 'number') setDoc.discountAmount = updatedData.discountAmount;
+          if (typeof updatedData.packingCharge === 'number') setDoc.packingCharge = updatedData.packingCharge;
+          if (typeof updatedData.taxAmount === 'number') setDoc.taxAmount = updatedData.taxAmount;
+          if (typeof updatedData.roundOff === 'number') setDoc.roundOff = updatedData.roundOff;
+          if (typeof updatedData.totalAmount === 'number') setDoc.totalAmount = updatedData.totalAmount;
+          if (updatedData.waiterName) setDoc.waiterName = updatedData.waiterName;
+          if (updatedData.customerName) setDoc.customerName = updatedData.customerName;
+          if (updatedData.seatNumber) setDoc.seatNumber = updatedData.seatNumber;
+
+          await collection.updateOne(
+            { outletId, id: orderId },
+            { $set: setDoc },
           );
-          if (result.modifiedCount > 0 || result.matchedCount > 0) {
-            processed.push(event.event_id);
-            processedCount++;
-          }
+          processed.push(event.event_id);
+          processedCount += 1;
         }
       } catch (err: any) {
         errors.push(`Event ${event.event_id}: ${err.message}`);
-        continue;
       }
+    }
+
+    // Touch orders_last_updated so other connected clients pull changes
+    if (processedCount > 0) {
+      const ts = Date.now();
+      await db.collection('counters').updateOne(
+        { outletId, name: 'orders_last_updated' },
+        { $set: { timestamp: ts, updatedAt: new Date(ts) } },
+        { upsert: true },
+      ).catch(() => {});
     }
 
     return NextResponse.json({
@@ -153,133 +158,143 @@ export async function POST(req: NextRequest) {
       dbPersisted: true,
       syncedIds: processed,
     });
-
   } catch (error: any) {
     console.error('Sync outbox API error:', error);
-    return NextResponse.json({
-      success: false,
-      processed: 0,
-      errors: [error.message || 'Sync failed'],
-      dbPersisted: false,
-      syncedIds: [],
-    }, { status: 500 });
+    return NextResponse.json(
+      {
+        success: false,
+        processed: 0,
+        errors: [error.message || 'Sync failed'],
+        dbPersisted: false,
+        syncedIds: [],
+      },
+      { status: 500 },
+    );
   }
 }
 
 async function processUpsert(
+  db: any,
   collection: any,
   payload: any,
   outletId: string,
-  businessDateKey: string
+  businessDateKey: string,
 ): Promise<boolean> {
   const orderId = String(payload.id || payload.orderId).trim();
-  const idempotencyKey = String(payload.idempotencyKey || payload.id).trim();
-  const items = payload.items || [];
-
-  // Calculate invoice
-  let invoiceNo = payload.invoiceNo;
-  let isTemporaryOffline = invoiceNo?.startsWith('INV-OFF-');
-
-  if (!invoiceNo || isTemporaryOffline) {
-    // Generate new invoice number
-    const nextInvoice = await getNextInvoiceNumber();
-    invoiceNo = nextInvoice;
-  }
-
-  // Check for duplicate
-  const existingInvoice = await collection.findOne({
-    invoiceNo: String(invoiceNo).toUpperCase(),
-    businessDateKey
-  });
+  const idempotencyKey = String(payload.idempotencyKey || orderId).trim();
+  const items = Array.isArray(payload.items) ? payload.items : [];
 
   const existingOrder = await collection.findOne({
+    outletId,
     $or: [
       { id: orderId },
       { idempotencyKey },
-      { idempotencyKeys: { $in: [idempotencyKey] } }
+      { idempotencyKeys: { $in: [idempotencyKey] } },
     ],
-    businessDateKey
   });
 
-  if (existingOrder && String(existingOrder.invoiceNo || '').toUpperCase() < String(invoiceNo || '').toUpperCase()) {
-    // Existing invoice is numerically lower - use it instead
-    invoiceNo = existingOrder.invoiceNo;
+  // Preserve SQLite-assigned invoice number (never skip or replace a real POS invoice)
+  let invoiceNo = String(payload.invoiceNo || '').trim().toUpperCase();
+  const isTempInvoice = !invoiceNo || invoiceNo.startsWith('INV-OFF-');
+  if (isTempInvoice && existingOrder?.invoiceNo && !String(existingOrder.invoiceNo).startsWith('INV-OFF-')) {
+    invoiceNo = String(existingOrder.invoiceNo).toUpperCase();
+  } else if (isTempInvoice) {
+    invoiceNo = (await getNextInvoiceNumber()).toUpperCase();
   }
 
-  const order = {
+  // Keep MongoDB sequence counter aligned monotonically without blind increments
+  await advanceMongoInvoiceCounter(db, outletId, businessDateKey, invoiceNo);
+
+  const seatNumber = payload.seatNumber
+    || (/^TT\d+$/i.test(String(payload.customerName || '')) ? String(payload.customerName).toUpperCase() : undefined);
+
+  const orderDoc = {
     id: orderId,
     idempotencyKey,
     idempotencyKeys: [idempotencyKey],
-    invoiceNo: String(invoiceNo).toUpperCase(),
+    invoiceNo,
     tableNumber: payload.tableNumber,
-    seatNumber: payload.seatNumber,
+    seatNumber,
     orderType: payload.orderType || 'Dine-In',
     status: payload.status || 'Preparing',
-    source: payload.source || 'sqlite',
+    source: payload.source || 'pos-sqlite',
     businessDateKey,
     outletId,
-    subtotal: payload.subtotal || 0,
-    discountAmount: payload.discountAmount || 0,
-    taxAmount: payload.taxAmount || 0,
-    packingCharge: payload.packingCharge || 0,
-    roundOff: payload.roundOff || 0,
-    totalAmount: payload.totalAmount || 0,
-    paymentMode: payload.paymentMode || 'Cash',
-    isSettled: payload.isSettled || false,
+    subtotal: Number(payload.subtotal) || 0,
+    discountAmount: Number(payload.discountAmount) || 0,
+    taxAmount: Number(payload.taxAmount) || 0,
+    packingCharge: Number(payload.packingCharge) || 0,
+    roundOff: Number(payload.roundOff) || 0,
+    totalAmount: Number(payload.totalAmount) || 0,
+    paymentMode: payload.paymentMode || 'Pending',
+    splitPayment: payload.splitPayment || undefined,
+    isSettled: Boolean(payload.isSettled),
+    tokenNumber: payload.tokenNumber || undefined,
     items: items.slice(0, 100).map((item: any) => ({
       id: item.id,
       lineId: item.lineId,
       name: String(item.name || 'Item').slice(0, 100),
       price: Math.max(0, Number(item.price) || 0),
       quantity: Math.max(1, Math.min(99, Math.floor(Number(item.quantity) || 1))),
+      kitchen: item.kitchen ? String(item.kitchen).slice(0, 30) : undefined,
       dietary: item.dietary ? String(item.dietary).slice(0, 30) : undefined,
       notes: item.notes ? String(item.notes).slice(0, 200) : undefined,
+      isVoided: Boolean(item.isVoided),
     })),
-    customerName: payload.customerName,
-    waiterName: payload.waiterName,
+    customerName: payload.customerName || seatNumber || undefined,
+    customerPhone: payload.customerPhone || undefined,
+    waiterName: payload.waiterName || undefined,
     createdAt: payload.createdAt || Date.now(),
     updatedAt: payload.updatedAt || Date.now(),
+    settledAt: payload.settledAt || undefined,
+    cancelledAt: payload.cancelledAt || undefined,
     syncedAt: Date.now(),
-    isOfflineSync: true,
   };
 
-  const result = await collection.updateOne(
-    {
-      $or: [
-        { id: orderId },
-        { idempotencyKey },
-        { idempotencyKeys: { $in: [idempotencyKey] } }
-      ],
-      businessDateKey
-    },
-    { $set: order },
-    { upsert: true }
+  await collection.updateOne(
+    { outletId, id: orderId },
+    { $set: orderDoc },
+    { upsert: true },
   );
 
-  return result.upsertedCount > 0 || result.modifiedCount > 0;
+  return true;
 }
 
 async function settleOrderInMongo(
+  db: any,
   collection: any,
   orderId: string,
   payload: any,
   outletId: string,
-  businessDateKey: string
+  businessDateKey: string,
 ): Promise<boolean> {
-  const settlement = {
+  const settlement: Record<string, any> = {
     settledAt: payload.settledAt || Date.now(),
     paymentMode: payload.paymentMode || 'Cash',
     status: 'Completed',
     isSettled: true,
-    splitPayment: payload.splitPayment,
     updatedAt: payload.settledAt || Date.now(),
   };
+  if (payload.splitPayment) settlement.splitPayment = payload.splitPayment;
+  if (payload.invoiceNo) {
+    settlement.invoiceNo = String(payload.invoiceNo).toUpperCase();
+    await advanceMongoInvoiceCounter(db, outletId, businessDateKey, settlement.invoiceNo);
+  }
+  const updatedData = payload.updatedData;
+  if (updatedData) {
+    if (Array.isArray(updatedData.items) && updatedData.items.length > 0) settlement.items = updatedData.items.slice(0, 100);
+    if (typeof updatedData.subtotal === 'number') settlement.subtotal = updatedData.subtotal;
+    if (typeof updatedData.discountAmount === 'number') settlement.discountAmount = updatedData.discountAmount;
+    if (typeof updatedData.taxAmount === 'number') settlement.taxAmount = updatedData.taxAmount;
+    if (typeof updatedData.packingCharge === 'number') settlement.packingCharge = updatedData.packingCharge;
+    if (typeof updatedData.roundOff === 'number') settlement.roundOff = updatedData.roundOff;
+    if (typeof updatedData.totalAmount === 'number') settlement.totalAmount = updatedData.totalAmount;
+  }
 
-  const result = await collection.updateOne(
-    { id: orderId, businessDateKey },
+  await collection.updateOne(
+    { outletId, id: orderId },
     { $set: settlement },
-    { upsert: false }
+    { upsert: false },
   );
-
-  return result.modifiedCount > 0;
+  return true;
 }

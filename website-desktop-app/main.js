@@ -19,14 +19,20 @@ if (process.platform === 'win32') {
 // 2. Essential Chromium flags for POS kiosk printing, stability, and instant background audio
 app.commandLine.appendSwitch('disable-gpu-sandbox');
 app.commandLine.appendSwitch('kiosk-printing');
+app.commandLine.appendSwitch('no-sandbox');
 // Allow audio to autoplay without requiring immediate user clicks (Crucial for Swiggy order chimes)
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 // Prevent Chromium from blocking third-party auth cookies (Google Sign-In, Firebase, Swiggy Auth)
 app.commandLine.appendSwitch('disable-features', 'BlockThirdPartyCookies');
 
 // Standard Windows Chrome User Agent to avoid bot detection / captcha on partner portals
+// Standard Windows Chrome User Agent to avoid bot detection / captcha on partner portals
 const CHROME_DESKTOP_UA =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36';
+
+// Disable cache directory access errors on Windows
+app.commandLine.appendSwitch('disable-http-cache');
+app.commandLine.appendSwitch('disable-socket-cache');
 
 const TOP_BAR_HEIGHT = 46;
 
@@ -55,10 +61,12 @@ let serverProcess = null;
 let pollTimer = null;
 let qrHeartbeatTimer = null;
 let printRecoveryTimer = null;
+let triedInternalServer = false; // Flag to track if we've tried spawning internal server
 
 let activeTab = 'pos'; // 'pos' | 'swiggy' | 'split'
 let serverStatus = { status: 'waiting', message: 'Initializing POS...' };
 let sqliteManager = null;
+let bundledAppPath = null; // Path to bundled Next.js app if available
 
 function formatAppUrl(inputUrl) {
   let u = (inputUrl || '').trim();
@@ -79,6 +87,57 @@ function formatAppUrl(inputUrl) {
 
 // User preferences path
 const configFilePath = path.join(app.getPath('userData'), 'pos-config.json');
+
+// Check for bundled Next.js app (either .next build directory or out/ static export)
+function findBundledAppPath() {
+  const execDir = path.dirname(process.execPath);
+  const asarResourceDir = path.join(execDir, 'resources');
+
+  const candidatePaths = [
+    // Bundled in asar or same directory as executable (check for .next)
+    path.join(execDir, '.next'),
+    // win-unpacked location (resources folder from extracted location)
+    path.join(asarResourceDir, '.next'),
+    // Extracted asar location
+    path.join(app.getAppPath(), '.next'),
+    // Portable installation
+    path.join(process.cwd(), '.next'),
+    // Development mode
+    path.join(__dirname, '.next'),
+    // Legacy: Check for out/ static export (for static exports)
+    path.join(__dirname, '..', 'out'),
+  ];
+
+  for (const p of candidatePaths) {
+    const hasBuild = fs.existsSync(p) && fs.existsSync(path.join(p, 'BUILD_ID'));
+    const hasStatic = fs.existsSync(p) && fs.existsSync(path.join(p, 'index.html'));
+    if (hasBuild || hasStatic) {
+      console.log(`[BundledApp] Found bundled Next.js app at: ${p}`);
+      return p;
+    }
+  }
+  return null;
+}
+
+// Helper function to load bundled app page or remote URL - used across the app
+function loadBundledOrRemote(posViewRef, pathname) {
+  if (!posViewRef || posViewRef.webContents.isDestroyed()) return;
+  if (bundledAppPath) {
+    // In bundled mode, load file from the bundled directory
+    // For file:// URLs in bundled apps, we navigate within the loaded session
+    posViewRef.webContents.loadFile(path.join(bundledAppPath, pathname.replace(/^\/?/, '')));
+  } else {
+    // In remote mode, load from server
+    let baseOrigin = 'http://localhost:3000';
+    try {
+      const urlForOrigin = appConfig.url || 'http://localhost:3000';
+      if (urlForOrigin && urlForOrigin.startsWith('http')) {
+        baseOrigin = new URL(urlForOrigin).origin;
+      }
+    } catch {}
+    posViewRef.webContents.loadURL(`${baseOrigin}${pathname}`);
+  }
+}
 
 // Auto-detect server address from download directory, local text files, or CLI arguments
 function detectServerUrl() {
@@ -123,13 +182,18 @@ function detectServerUrl() {
 }
 
 function loadConfig() {
+  // Check for bundled app first
+  const bundledPath = findBundledAppPath();
+
   const defaultConfig = {
-    url: 'http://localhost:3000/admin/pos',
+    url: bundledPath ? null : 'http://localhost:3000/admin/pos',
     swiggyUrl: 'https://partner.swiggy.com',
     printerName: '',
-    autoStartLocalServer: true,
-    configured: false,
+    autoStartLocalServer: !bundledPath, // don't start local server if we have bundled app
+    configured: !!bundledPath, // configured = true if we have bundled app
     currentTab: 'pos',
+    hasBundledApp: !!bundledPath,
+    bundledAppPath: bundledPath,
   };
 
   const detected = detectServerUrl();
@@ -139,11 +203,15 @@ function loadConfig() {
       const data = fs.readFileSync(configFilePath, 'utf8');
       const parsed = JSON.parse(data);
 
+      // Prefer bundled app over detected URL for main POS UI
+      // Remote URL only for sync/support operations
       const mergedConfig = {
         ...defaultConfig,
         ...parsed,
         url: formatAppUrl(detected || parsed.url || defaultConfig.url),
-        configured: Boolean(detected || parsed.configured),
+        configured: Boolean(bundledPath || detected || parsed.configured),
+        hasBundledApp: !!bundledPath,
+        bundledAppPath: bundledPath,
       };
 
       return mergedConfig;
@@ -156,6 +224,13 @@ function loadConfig() {
     defaultConfig.url = detected;
     defaultConfig.configured = true;
   }
+
+  if (bundledPath) {
+    defaultConfig.hasBundledApp = true;
+    defaultConfig.bundledAppPath = bundledPath;
+    defaultConfig.configured = true;
+  }
+
   return defaultConfig;
 }
 
@@ -169,6 +244,7 @@ function saveConfig(cfg) {
 
 let appConfig = loadConfig();
 activeTab = appConfig.currentTab || 'pos';
+bundledAppPath = appConfig.hasBundledApp ? appConfig.bundledAppPath : null;
 
 // -------------------------------------------------------------
 // SILENT THERMAL PRINTING IPC HANDLERS
@@ -377,13 +453,7 @@ ipcMain.on('shell:select-printer', () => {
 
 ipcMain.on('shell:open-settings', () => {
   setActiveTab('pos');
-  let baseOrigin = 'http://localhost:3000';
-  try {
-    baseOrigin = new URL(appConfig.url || 'http://localhost:3000').origin;
-  } catch {}
-  if (posView && !posView.webContents.isDestroyed()) {
-    posView.webContents.loadURL(`${baseOrigin}/admin/settings`);
-  }
+  if (posView) loadBundledOrRemote(posView, '/admin/settings');
 });
 
 ipcMain.on('shell:open-server-config', () => {
@@ -658,6 +728,8 @@ function createViews() {
   swiggyView.webContents.loadURL(targetSwiggyUrl).catch((err) => {
     console.warn('Failed to load initial Swiggy portal:', err.message);
   });
+  // Don't show Swiggy portal initially - load POS first
+  // swiggyView.webContents.loadURL(targetSwiggyUrl); // Re-enable when needed
 
   // Handle Swiggy audio chimes for new incoming orders
   swiggyView.webContents.on('media-started-playing', () => {
@@ -769,23 +841,15 @@ function setActiveTab(tabId) {
 
   // Navigate posView seamlessly to keep FlowPOS sidebar visible
   if (tabId === 'swiggy') {
-    let baseOrigin = 'http://localhost:3000';
-    try {
-      baseOrigin = new URL(posView?.webContents?.getURL() || appConfig.url || 'http://localhost:3000').origin;
-    } catch {}
     if (posView && !posView.webContents.isDestroyed()) {
-      posView.webContents.loadURL(`${baseOrigin}/admin/swiggy`);
+      loadBundledOrRemote(posView, '/admin/swiggy');
     }
     activeTab = 'pos'; // posView displays /admin/swiggy with full sidebar!
   } else if (tabId === 'pos') {
-    let baseOrigin = 'http://localhost:3000';
-    try {
-      baseOrigin = new URL(posView?.webContents?.getURL() || appConfig.url || 'http://localhost:3000').origin;
-    } catch {}
     if (posView && !posView.webContents.isDestroyed()) {
       const cur = posView.webContents.getURL() || '';
       if (!cur.includes('/admin/pos')) {
-        posView.webContents.loadURL(`${baseOrigin}/admin/pos`);
+        loadBundledOrRemote(posView, '/admin/pos');
       }
     }
   }
@@ -927,6 +991,86 @@ async function showPrinterSelectionDialog() {
 }
 
 // -------------------------------------------------------------
+// INTERNAL SERVER SPAWNING
+// -------------------------------------------------------------
+
+// Helper to check if port is already in use
+function isPortInUse(port) {
+  return new Promise((resolve) => {
+    const tester = net.createServer()
+      .once('error', () => resolve(true)) // Port in use
+      .once('listening', () => {
+        tester.close(() => resolve(false)); // Port free
+      })
+      .listen(port, 'localhost');
+  });
+}
+
+// Helper function to spawn internal Next.js server
+async function spawnInternalServer() {
+  // Mark that we've tried spawning (prevent double-spawn from different call sites)
+  triedInternalServer = true;
+
+  if (serverProcess) return false;
+
+  const internalServerPath = path.join(__dirname, 'internal-server.js');
+  console.log('[InternalServer] Checking file:', internalServerPath);
+  console.log('[InternalServer] File exists:', fs.existsSync(internalServerPath));
+  console.log('[InternalServer] triedInternalServer:', triedInternalServer);
+  console.log('[InternalServer] serverProcess:', serverProcess);
+
+  if (!fs.existsSync(internalServerPath)) {
+    console.log('[InternalServer] internal-server.js not found at:', internalServerPath);
+    return false;
+  }
+
+  // Check if port 3000 is already in use
+  const portInUse = await isPortInUse(3000);
+  if (portInUse) {
+    console.log('[InternalServer] Port 3000 already in use, another server may be running');
+    return true; // Return true since server is already running
+  }
+
+  console.log('[InternalServer] Spawning internal Next.js server...');
+  console.log('[InternalServer] Using:', process.execPath, internalServerPath);
+  console.log('[InternalServer] CWD:', __dirname);
+  try {
+    const unifiedSqlitePath = sqliteManager ? sqliteManager.getDatabasePath() : path.join(app.getPath('userData'), 'flowpos.sqlite3');
+    serverProcess = spawn(process.execPath, [internalServerPath], {
+      cwd: __dirname,
+      stdio: 'inherit',
+      detached: false,
+      env: {
+        ...process.env,
+        PORT: '3000',
+        FLOWPOS_DESKTOP: '1',
+        FLOWPOS_SQLITE_PATH: unifiedSqlitePath,
+        SQLITE_DB_PATH: unifiedSqlitePath,
+      }
+    });
+
+    serverProcess.on('error', (err) => {
+      console.error('[InternalServer] Process error:', err);
+      serverProcess = null;
+    });
+
+    serverProcess.on('exit', (code) => {
+      console.log('[InternalServer] Process exited with code:', code);
+      if (serverProcess) serverProcess = null;
+    });
+
+    serverProcess.on('spawn', () => {
+      console.log('[InternalServer] Server process spawned successfully');
+    });
+
+    return true;
+  } catch (err) {
+    console.error('[InternalServer] Failed to spawn server:', err);
+    return false;
+  }
+}
+
+// -------------------------------------------------------------
 // MAIN WINDOW INITIALIZATION
 // -------------------------------------------------------------
 function createWindow() {
@@ -977,11 +1121,69 @@ function createWindow() {
   });
 
   // Start POS connection sequence
-  const targetUrl = formatAppUrl(appConfig.url || 'http://localhost:3000/admin/pos');
+  // When bundled app exists, use localhost for internal server
+  // Remote URL is only used for sync operations, not main POS loading
+  const isBundled = !!bundledAppPath;
+  const localPosUrl = 'http://localhost:3000/admin/pos';
+  const targetUrl = formatAppUrl(appConfig.url || localPosUrl);
 
   (async () => {
-    // If user has run the app before, attempt direct load into posView
-    if (appConfig.configured && posView && !posView.webContents.isDestroyed()) {
+    // 1. Check for bundled build (.next directory) and spawn internal server if available
+    if (bundledAppPath && posView && !posView.webContents.isDestroyed()) {
+      // Check if this is a .next build (needs internal server)
+      const isNextBuild = fs.existsSync(path.join(bundledAppPath, 'BUILD_ID'));
+      const isStaticExport = bundledAppPath.endsWith('out') && fs.existsSync(path.join(bundledAppPath, 'index.html'));
+
+      if (isNextBuild) {
+        // Spawn internal Next.js server for bundled .next build
+        console.log('[BundledApp] isNextBuild=true, calling spawnInternalServer()...');
+        const spawned = await spawnInternalServer();
+        console.log('[BundledApp] spawnInternalServer returned:', spawned);
+        if (spawned) {
+          console.log('[BundledApp] Starting internal Next.js server from:', bundledAppPath);
+          // Wait longer for Next.js to fully start and be ready
+          await new Promise(resolve => setTimeout(resolve, 8000));
+        }
+
+        // Load from localhost after server starts - wait longer for Next.js to fully start
+        await new Promise(resolve => setTimeout(resolve, 5000));
+        if (posView && !posView.webContents.isDestroyed()) {
+          try {
+            console.log('[BundledApp] Loading POS from:', localPosUrl);
+            await posView.webContents.loadURL(localPosUrl);
+            serverStatus = { status: 'connected', message: 'Offline Mode (Bundled App)' };
+            broadcastServerStatus(serverStatus);
+            console.log('[BundledApp] Successfully loaded bundled app from localhost');
+            return;
+          } catch (serverErr) {
+            console.warn('[BundledApp] Failed to load from internal server:', serverErr.message);
+          }
+        }
+      } else if (isStaticExport) {
+        // Load static export directly via file://
+        try {
+          console.log('[BundledApp] Loading static export from:', bundledAppPath);
+          await posView.webContents.loadFile(path.join(bundledAppPath, 'index.html'), {
+            webPreferences: {
+              nodeIntegration: false,
+              contextIsolation: true,
+              sandbox: false,
+            },
+            // Allow all origins for file:// access in bundled app
+          });
+          serverStatus = { status: 'connected', message: 'Offline Mode (Bundled App)' };
+          broadcastServerStatus(serverStatus);
+          console.log('[BundledApp] Successfully loaded static export');
+          return;
+        } catch (bundledErr) {
+          console.warn('[BundledApp] Failed to load bundled app:', bundledErr.message);
+        }
+      }
+    }
+
+    // 2. If user has configured app and NO bundled app, attempt direct load into posView
+    // When bundled app exists, skip direct load - use bundled app's internal server
+    if (appConfig.configured && !bundledAppPath && posView && !posView.webContents.isDestroyed()) {
       try {
         await posView.webContents.loadURL(targetUrl);
         serverStatus = { status: 'connected', message: 'Online' };
@@ -992,6 +1194,27 @@ function createWindow() {
       }
     }
 
+    // 3. For packaged apps with bundled Next.js build but internal server not yet tried
+    if (app.isPackaged && !triedInternalServer && bundledAppPath) {
+      const isNextBuild = fs.existsSync(path.join(bundledAppPath, 'BUILD_ID'));
+      if (isNextBuild && await spawnInternalServer()) {
+        console.log('[InternalServer] Waiting for internal server to start...');
+        await new Promise(resolve => setTimeout(resolve, 3000));
+
+        if (posView && !posView.webContents.isDestroyed()) {
+          try {
+            await posView.webContents.loadURL(localPosUrl);
+            serverStatus = { status: 'connected', message: 'Offline Mode (Bundled App)' };
+            broadcastServerStatus(serverStatus);
+            return;
+          } catch (serverErr) {
+            console.warn('[InternalServer] Failed to load from internal server:', serverErr.message);
+          }
+        }
+      }
+    }
+
+    // 4. Check if remote server is available (for sync operations)
     const isUp = await isServerListening(targetUrl);
     if (isUp) {
       appConfig.configured = true;
@@ -1025,11 +1248,6 @@ function createWindow() {
 // DESKTOP APPLICATION MENU
 // -------------------------------------------------------------
 async function buildMenu() {
-  let baseOrigin = 'http://localhost:3000';
-  try {
-    baseOrigin = new URL(appConfig.url || 'http://localhost:3000').origin;
-  } catch {}
-
   const currentPrinter = appConfig.printerName || '(Default Windows Thermal Printer)';
 
   const template = [
@@ -1056,21 +1274,21 @@ async function buildMenu() {
           label: 'Admin Dashboard',
           click: () => {
             setActiveTab('pos');
-            if (posView) posView.webContents.loadURL(`${baseOrigin}/admin`);
+            if (posView) loadBundledOrRemote('/admin');
           },
         },
         {
           label: 'Live Orders View',
           click: () => {
             setActiveTab('pos');
-            if (posView) posView.webContents.loadURL(`${baseOrigin}/admin/orders`);
+            if (posView) loadBundledOrRemote('/admin/orders');
           },
         },
         {
           label: 'Printer & POS Settings',
           click: () => {
             setActiveTab('pos');
-            if (posView) posView.webContents.loadURL(`${baseOrigin}/admin/settings`);
+            if (posView) loadBundledOrRemote('/admin/settings');
           },
         },
         { type: 'separator' },
@@ -1368,14 +1586,54 @@ app.whenReady().then(() => {
     return sqliteManager.request({ type: 'cancel-order', payload: payload?.payload });
   });
 
+  ipcMain.handle('sqlite:peek-next-token', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'peek-next-token' });
+  });
+
   ipcMain.handle('sqlite:get-next-token', async (event) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
     return sqliteManager.request({ type: 'get-next-token' });
   });
 
+  ipcMain.handle('sqlite:peek-next-invoice', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'peek-next-invoice' });
+  });
+
   ipcMain.handle('sqlite:get-next-invoice', async (event) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
     return sqliteManager.request({ type: 'get-next-invoice' });
+  });
+
+  ipcMain.handle('sqlite:get-archived-invoices', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-archived-invoices', payload });
+  });
+
+  ipcMain.handle('sqlite:get-daily-sales', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-daily-sales', payload });
+  });
+
+  ipcMain.handle('sqlite:get-historical-z-reports', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-historical-z-reports', payload });
+  });
+
+  ipcMain.handle('sqlite:get-orders-by-date', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-orders-by-date', payload });
+  });
+
+  ipcMain.handle('sqlite:upsert-remote-orders', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'upsert-remote-orders', orders: payload?.orders });
+  });
+
+  ipcMain.handle('sqlite:sync-catalog', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'sync-catalog', payload });
   });
 
   ipcMain.handle('sqlite:get-table-seats', async (event) => {
