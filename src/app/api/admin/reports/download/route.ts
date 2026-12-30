@@ -4,6 +4,7 @@ import {
   getHistoricalZReports,
   getDailySalesSummary,
   getSettings,
+  getAdminOrders,
   getOrders,
   getArchivedOrders,
 } from '@/app/actions';
@@ -54,14 +55,23 @@ export async function GET(req: NextRequest) {
     // 1. DETAILED ORDER TRANSACTION LOG EXPORT (type=orders)
     // =========================================================================
     if (typeParam === 'orders') {
-      const [activeOrders, archivedOrders] = await Promise.all([
-        getOrders(true),
-        getArchivedOrders(50000),
+      const adminRange = targetRange === '6months' || targetRange === '180days' || targetRange === '90days' || targetRange === 'all'
+        ? 'all'
+        : targetRange === '30days'
+          ? '30days'
+          : targetRange === '7days'
+            ? '7days'
+            : 'all';
+      const [adminOrders, activeOrders, archivedOrders] = await Promise.all([
+        getAdminOrders({ dateRange: adminRange as any, limit: 5000 }).catch(() => []),
+        getOrders(true).catch(() => []),
+        getArchivedOrders(50000).catch(() => []),
       ]);
 
       const allOrdersMap = new Map<string, any>();
-      activeOrders.forEach((o: any) => { if (o?.id) allOrdersMap.set(o.id, o); });
-      archivedOrders.forEach((o: any) => { if (o?.id && !allOrdersMap.has(o.id)) allOrdersMap.set(o.id, o); });
+      (adminOrders || []).forEach((o: any) => { if (o?.id) allOrdersMap.set(o.id, o); });
+      (activeOrders || []).forEach((o: any) => { if (o?.id && !allOrdersMap.has(o.id)) allOrdersMap.set(o.id, o); });
+      (archivedOrders || []).forEach((o: any) => { if (o?.id && !allOrdersMap.has(o.id)) allOrdersMap.set(o.id, o); });
       const allOrders = Array.from(allOrdersMap.values());
 
       // Filter by requested date range
@@ -121,7 +131,9 @@ export async function GET(req: NextRequest) {
       let grandDiscount = 0;
 
       filteredOrders.forEach((o) => {
-        const isCancelled = String(o.status || '').toLowerCase().includes('cancel');
+        const s = String(o.status || '').toLowerCase().trim();
+        const isCancelled = s.includes('cancel') || s === 'void' || Boolean(o.cancelledAt);
+        const isSettled = Boolean(o.isSettled) || s === 'completed' || s === 'paid';
         const total = Number(o.totalAmount || o.finalAmount || o.subtotal || 0);
         const subtotal = Number(o.subtotal || total);
         const discount = Number(o.discountAmount || 0);
@@ -133,7 +145,7 @@ export async function GET(req: NextRequest) {
         const splitUpi = o.splitPayment ? Number(o.splitPayment.upiAmount || 0) : (mode.toLowerCase() === 'upi' || mode.toLowerCase() === 'qr') ? total : 0;
         const splitCard = o.splitPayment ? Number(o.splitPayment.cardAmount || 0) : mode.toLowerCase() === 'card' ? total : 0;
 
-        if (!isCancelled) {
+        if (!isCancelled && isSettled) {
           grandTotal += total;
           grandCash += splitCash;
           grandUpi += splitUpi;

@@ -472,6 +472,30 @@ export default function OrdersClient({
       isPollingRef.current = true;
 
       try {
+        // On Electron desktop, SQLite is the single source of truth — read directly via
+        // operationalStore so polling never flickers between 0 and stale cloud snapshots.
+        if (isElectronDesktop()) {
+          await operationalStore.reconcile(false);
+          if (isMounted) {
+            const snap = operationalStore.getSnapshot();
+            if (Array.isArray(snap.orders)) {
+              setOrders((prev) => {
+                // Keep completed/cancelled orders from todayAll/current state while updating active ones
+                const byId = new Map<string, any>();
+                prev.forEach((o) => { if (o?.id) byId.set(o.id, o); });
+                snap.orders.forEach((o) => { if (o?.id) byId.set(o.id, o); });
+                return Array.from(byId.values());
+              });
+            }
+          }
+          // Refresh full today list (including Completed & Void/Cancelled) from SQLite server action
+          const fullToday = await getOrders(true).catch(() => null);
+          if (isMounted && Array.isArray(fullToday) && fullToday.length > 0) {
+            setOrders(fullToday);
+          }
+          return;
+        }
+
         const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
         if (!isOnline) {
           const merged = await mergeWithOfflineOrders(orders);
@@ -1823,24 +1847,22 @@ export default function OrdersClient({
             </span>
           </button>
 
-          {totalCancelledCount > 0 && (
-            <button
-              type="button"
-              onClick={() => setActiveTab('cancelled')}
-              className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
-                activeTab === 'cancelled'
-                  ? 'bg-rose-600 text-white shadow-2xs'
-                  : 'text-rose-600 dark:text-rose-400 hover:text-rose-700'
-              }`}
-            >
-              <span>Void</span>
-              <span className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
-                activeTab === 'cancelled' ? 'bg-white/20 text-white font-semibold' : 'bg-rose-500/10 text-rose-600'
-              }`}>
-                {totalCancelledCount}
-              </span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={() => setActiveTab('cancelled')}
+            className={`px-3 py-1.5 rounded-md text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 shrink-0 ${
+              activeTab === 'cancelled'
+                ? 'bg-rose-600 text-white shadow-2xs'
+                : 'text-rose-600 dark:text-rose-400 hover:text-rose-700'
+            }`}
+          >
+            <span>Void / Cancelled</span>
+            <span className={`px-1.5 py-0.2 rounded-full font-mono text-[10px] ${
+              activeTab === 'cancelled' ? 'bg-white/20 text-white font-semibold' : 'bg-rose-500/10 text-rose-600'
+            }`}>
+              {totalCancelledCount}
+            </span>
+          </button>
         </div>
 
         {/* Secondary: Filters & Live Search Input */}

@@ -208,6 +208,35 @@ async function processUpsert(
   const seatNumber = payload.seatNumber
     || (/^TT\d+$/i.test(String(payload.customerName || '')) ? String(payload.customerName).toUpperCase() : undefined);
 
+  // Safety guard: never overwrite an existing settled MongoDB order with stale/unsettled or empty-items payload
+  if (existingOrder) {
+    const existingSettled = Boolean(existingOrder.isSettled);
+    const incomingSettled = Boolean(payload.isSettled);
+    const existingUpdatedAt = Number(existingOrder.updatedAt || 0);
+    const incomingUpdatedAt = Number(payload.updatedAt || 0);
+    if (existingSettled && !incomingSettled) {
+      return true; // Preserve settled MongoDB backup
+    }
+    if (existingUpdatedAt > 0 && incomingUpdatedAt > 0 && incomingUpdatedAt < existingUpdatedAt && !incomingSettled) {
+      return true; // Preserve newer MongoDB record
+    }
+  }
+
+  const sanitizedIncomingItems = items.slice(0, 100).map((item: any) => ({
+    id: item.id,
+    lineId: item.lineId,
+    name: String(item.name || 'Item').slice(0, 100),
+    price: Math.max(0, Number(item.price) || 0),
+    quantity: Math.max(1, Math.min(99, Math.floor(Number(item.quantity) || 1))),
+    kitchen: item.kitchen ? String(item.kitchen).slice(0, 30) : undefined,
+    dietary: item.dietary ? String(item.dietary).slice(0, 30) : undefined,
+    notes: item.notes ? String(item.notes).slice(0, 200) : undefined,
+    isVoided: Boolean(item.isVoided),
+  }));
+  const finalItems = sanitizedIncomingItems.length > 0
+    ? sanitizedIncomingItems
+    : (Array.isArray(existingOrder?.items) ? existingOrder.items : []);
+
   const orderDoc = {
     id: orderId,
     idempotencyKey,
@@ -230,17 +259,7 @@ async function processUpsert(
     splitPayment: payload.splitPayment || undefined,
     isSettled: Boolean(payload.isSettled),
     tokenNumber: payload.tokenNumber || undefined,
-    items: items.slice(0, 100).map((item: any) => ({
-      id: item.id,
-      lineId: item.lineId,
-      name: String(item.name || 'Item').slice(0, 100),
-      price: Math.max(0, Number(item.price) || 0),
-      quantity: Math.max(1, Math.min(99, Math.floor(Number(item.quantity) || 1))),
-      kitchen: item.kitchen ? String(item.kitchen).slice(0, 30) : undefined,
-      dietary: item.dietary ? String(item.dietary).slice(0, 30) : undefined,
-      notes: item.notes ? String(item.notes).slice(0, 200) : undefined,
-      isVoided: Boolean(item.isVoided),
-    })),
+    items: finalItems,
     customerName: payload.customerName || seatNumber || undefined,
     customerPhone: payload.customerPhone || undefined,
     waiterName: payload.waiterName || undefined,

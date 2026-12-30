@@ -71,9 +71,11 @@ class OperationalStore {
   private listeners = new Set<Listener>();
   private inflight: Promise<void> | null = null;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
+  private backupSyncTimer: ReturnType<typeof setInterval> | null = null;
   private subscriberCount = 0;
   private channel: BroadcastChannel | null = null;
   private readonly POLL_INTERVAL = 10000;
+  private readonly CLOUD_BACKUP_CHECK_INTERVAL = 30 * 60 * 1000; // 30 minutes
 
   getSnapshot(): OperationalSnapshot {
     return {
@@ -158,6 +160,13 @@ class OperationalStore {
       void this.reconcile(false);
     }, this.POLL_INTERVAL);
 
+    if (!this.backupSyncTimer) {
+      // Automatic background cloud backup & full reconciliation check every 30 minutes
+      this.backupSyncTimer = setInterval(() => {
+        void this.reconcile(true);
+      }, this.CLOUD_BACKUP_CHECK_INTERVAL);
+    }
+
     if ('BroadcastChannel' in window && !this.channel) {
       this.channel = new BroadcastChannel('hotel_pos_operational');
       this.channel.onmessage = () => {
@@ -172,6 +181,10 @@ class OperationalStore {
     if (this.pollTimer) {
       clearInterval(this.pollTimer);
       this.pollTimer = null;
+    }
+    if (this.backupSyncTimer) {
+      clearInterval(this.backupSyncTimer);
+      this.backupSyncTimer = null;
     }
     document.removeEventListener('visibilitychange', this.onVisibility);
   }

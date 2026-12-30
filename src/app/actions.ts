@@ -436,6 +436,13 @@ async function invalidateCatalogCache(outletId?: string): Promise<void> {
     mongoDbInFlight.clear();
     popularItemsCache.clear();
   }
+  if (redis) {
+    try {
+      await redis.del(dbKey());
+    } catch {
+      // Non-fatal Redis invalidation warning
+    }
+  }
 }
 
 async function getDb(): Promise<any> {
@@ -465,9 +472,12 @@ async function getDb(): Promise<any> {
 }
 
 async function getDbCore(outletId: string): Promise<any> {
+  const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
   const electronDbPath = getElectronSqliteDbPath();
+  const localSqlitePath = !isServerless ? resolveSqliteDbPath() : '';
+  const hasLocalSqliteFile = Boolean(localSqlitePath && fsSync.existsSync(localSqlitePath));
 
-  // Desktop Electron: SQLite is the primary authoritative database for catalog & settings
+  // 1. Desktop Electron: SQLite is the primary authoritative database for catalog & settings
   if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
     const localCatalog = getSqliteCatalog(electronDbPath);
     if (localCatalog && (localCatalog.categories.length > 0 || localCatalog.items.length > 0)) {
@@ -475,6 +485,26 @@ async function getDbCore(outletId: string): Promise<any> {
     }
   }
 
+  // 2. Cloud / Customer QR Menu: Check Redis cache first for sub-5ms response
+  if (redis) {
+    try {
+      const cachedRaw = await redis.get(dbKey());
+      if (cachedRaw) {
+        const parsed = JSON.parse(cachedRaw);
+        if (Array.isArray(parsed?.items) && parsed.items.length > 0) {
+          mongoDbCache.set(outletId, { data: parsed, cachedAt: Date.now() });
+          if (hasLocalSqliteFile && isServerSqliteAvailable(localSqlitePath)) {
+            try { saveSqliteCatalog(localSqlitePath, parsed); } catch { /* non-fatal */ }
+          }
+          return parsed;
+        }
+      }
+    } catch {
+      // Fall through to MongoDB Atlas
+    }
+  }
+
+  // 3. MongoDB Atlas: Authoritative cloud menu / master data
   if (isMongoConfigured()) {
     try {
       const [categories, items, settings] = await Promise.all([
@@ -493,14 +523,28 @@ async function getDbCore(outletId: string): Promise<any> {
           settings: cleanSettings,
         };
         mongoDbCache.set(outletId, { data: result, cachedAt: Date.now() });
+        // Populate Redis cache (10-min TTL) for fast QR menu reads
+        if (redis) {
+          redis.set(dbKey(), JSON.stringify(result), 'EX', 600).catch(() => {});
+        }
         // Seed local SQLite on desktop so future offline launches load instantaneously
-        if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
-          try { saveSqliteCatalog(electronDbPath, result); } catch { /* non-fatal */ }
+        if (hasLocalSqliteFile && isServerSqliteAvailable(localSqlitePath)) {
+          try { saveSqliteCatalog(localSqlitePath, result); } catch { /* non-fatal */ }
         }
         return result;
       }
     } catch (mongoErr) {
       console.warn('[MongoDB] getDb error:', (mongoErr as Error)?.message);
+    }
+  }
+
+  // 4. Local SQLite fallback (handles standalone `next dev` launched outside Electron
+  //    or temporary MongoDB/Redis outages when flowpos.sqlite3 already exists on disk)
+  if (hasLocalSqliteFile && isServerSqliteAvailable(localSqlitePath)) {
+    const localCatalog = getSqliteCatalog(localSqlitePath);
+    if (localCatalog && (localCatalog.categories.length > 0 || localCatalog.items.length > 0)) {
+      dbMemoryCache = { data: localCatalog, mtimeMs: Date.now() };
+      return localCatalog;
     }
   }
 
@@ -521,8 +565,8 @@ async function getDbCore(outletId: string): Promise<any> {
 
   if (dbMemoryCache) return dbMemoryCache.data;
 
-  // Fresh install safe default (no JSON operational read)
-  const fallbackDb = {
+  // Fresh install safe default — DO NOT permanently cache empty fallback so subsequent loads pick up restored data
+  return {
     categories: [],
     items: [],
     settings: {
@@ -534,8 +578,6 @@ async function getDbCore(outletId: string): Promise<any> {
       enableServiceCharge: false,
     },
   };
-  dbMemoryCache = { data: fallbackDb, mtimeMs: Date.now() };
-  return fallbackDb;
 }
 
 async function saveDb(data: any, changedSlice?: 'categories' | 'items' | 'settings'): Promise<void> {
@@ -1809,9 +1851,13 @@ export async function placeOrderCore(
     let dietary = rawItem.dietary ? String(rawItem.dietary).slice(0, 30) : undefined;
 
     if (!isAdmin) {
-      // Security: Public customer orders MUST match an existing menu item in catalog
+      // Security: Public customer orders MUST match an existing AVAILABLE menu item in catalog
       if (!catalogItem) {
         return { success: false, error: `Item "${name}" is not currently available on the menu.` };
+      }
+      const itemStatus = String(catalogItem.status || 'Available').toLowerCase().trim();
+      if (itemStatus === 'out of stock' || itemStatus === 'unavailable' || itemStatus === 'inactive' || itemStatus === 'disabled') {
+        return { success: false, error: `Item "${catalogItem.name || name}" is currently out of stock.` };
       }
       // Strictly enforce genuine catalog price
       price = Number(catalogItem.price) || 0;
@@ -5695,8 +5741,22 @@ export async function get7DayZReports(): Promise<DailyReportSummary[]> {
  * Returns empty string if not in Electron desktop environment.
  */
 function getElectronSqliteDbPath(): string {
+  // Never use local SQLite on serverless cloud deployments (Vercel / AWS Lambda)
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    return '';
+  }
   if (isElectronDesktop()) {
     return resolveSqliteDbPath();
+  }
+  // When running standalone `next dev` / `next start` on the POS machine alongside Electron,
+  // if the local SQLite database exists on disk and MongoDB is not configured,
+  // use the exact same flowpos.sqlite3 file as the single source of truth so server actions
+  // (Dashboard, Reports, Summary, Kitchen, Orders, Invoices) never split-brain with the Electron client.
+  if (!isMongoConfigured()) {
+    const localPath = resolveSqliteDbPath();
+    if (localPath && fsSync.existsSync(localPath)) {
+      return localPath;
+    }
   }
   return '';
 }
