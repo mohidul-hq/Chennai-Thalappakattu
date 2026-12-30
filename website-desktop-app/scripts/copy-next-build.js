@@ -9,10 +9,9 @@ const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 
-const projectRoot = path.dirname(__dirname); // B:/Projects/Manus/FlowPOS
-const desktopAppDir = __dirname; // B:/Projects/Manus/FlowPOS/website-desktop-app
+const desktopAppDir = path.dirname(__dirname); // B:/Projects/Manus/FlowPOS/website-desktop-app
 // The actual Next.js project root is one level above desktop app (the root FlowPOS repo)
-const actualProjectRoot = path.dirname(projectRoot);
+const actualProjectRoot = path.dirname(desktopAppDir);
 const nextBuildSrc = path.join(actualProjectRoot, '.next');
 const nextBuildDest = path.join(desktopAppDir, '.next');
 

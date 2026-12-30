@@ -487,23 +487,11 @@ export default function OrdersClient({
           const freshOrders = await getOrders();
           const merged = await mergeWithOfflineOrders(freshOrders);
           if (!isMounted) return;
+          setOrders(merged);
           operationalStore.reconcileRemoteSnapshot(merged);
 
           if (!isFirstPoll && currentTimestamp !== prevTimestamp) {
             playSound();
-          }
-
-          // Automated order status progression (auto-printing handled exclusively by AdminBackgroundPrinter)
-          const now = Date.now();
-          for (const order of freshOrders) {
-            if (!order || !order.id) continue;
-            const createdAt = Number(order.createdAt) || now;
-            const updatedAt = Number(order.updatedAt) || createdAt;
-            if (order.status === 'New' && now - createdAt >= 45000) {
-              handleUpdateStatus(order.id, 'Preparing');
-            } else if (order.status === 'Preparing' && now - updatedAt >= 15 * 60 * 1000) {
-              handleUpdateStatus(order.id, 'Completed');
-            }
           }
 
           lastTimestampRef.current = currentTimestamp;
@@ -1062,7 +1050,7 @@ export default function OrdersClient({
 
   const allCompletedOrders = useMemo(() => {
     return todayOrders
-      .filter(o => !isCancelledStatus(o.status) && (isCompletedStatus(o.status) || o.isSettled || Boolean(o.invoiceNo)))
+      .filter(o => !isCancelledStatus(o.status) && (isCompletedStatus(o.status) || Boolean(o.isSettled)))
       .sort((a, b) => {
         const timeB = Number(b.updatedAt || b.createdAt || 0);
         const timeA = Number(a.updatedAt || a.createdAt || 0);
@@ -1108,7 +1096,7 @@ export default function OrdersClient({
       if (activeTab === 'running') {
         if (isCompletedStatus(o.status) || isCancelledStatus(o.status) || o.isSettled) return false;
       } else if (activeTab === 'completed') {
-        if (isCancelledStatus(o.status) || (!isCompletedStatus(o.status) && !o.isSettled && !o.invoiceNo)) return false;
+        if (isCancelledStatus(o.status) || (!isCompletedStatus(o.status) && !o.isSettled)) return false;
       } else if (activeTab === 'cancelled') {
         if (!isCancelledStatus(o.status)) return false;
       }

@@ -1024,11 +1024,16 @@ async function spawnInternalServer() {
     return false;
   }
 
-  // Check if port 3000 is already in use
+  // Check if port 3000 is already serving (checks IPv4, IPv6, and localhost!)
+  const serverAlreadyUp = await isServerListening(`http://localhost:3000`);
+  if (serverAlreadyUp) {
+    console.log('[InternalServer] Server already listening on http://localhost:3000 — reusing it');
+    return false;
+  }
   const portInUse = await isPortInUse(3000);
   if (portInUse) {
     console.log('[InternalServer] Port 3000 already in use, another server may be running');
-    return true; // Return true since server is already running
+    return false;
   }
 
   console.log('[InternalServer] Spawning internal Next.js server...');
@@ -1135,6 +1140,16 @@ function createWindow() {
       const isStaticExport = bundledAppPath.endsWith('out') && fs.existsSync(path.join(bundledAppPath, 'index.html'));
 
       if (isNextBuild) {
+        // In dev mode, if a live dev server is already running on :3000, connect directly instead of waiting 13s
+        const devAlreadyUp = await isServerListening(localPosUrl);
+        if (devAlreadyUp) {
+          console.log('[BundledApp] Existing server detected on localhost:3000, loading immediately');
+          await posView.webContents.loadURL(localPosUrl);
+          serverStatus = { status: 'connected', message: 'Connected (Local Server + SQLite)' };
+          broadcastServerStatus(serverStatus);
+          return;
+        }
+
         // Spawn internal Next.js server for bundled .next build
         console.log('[BundledApp] isNextBuild=true, calling spawnInternalServer()...');
         const spawned = await spawnInternalServer();

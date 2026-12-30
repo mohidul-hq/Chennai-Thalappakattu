@@ -47,7 +47,7 @@ export default function ReportsClient({
   const [searchQuery, setSearchQuery] = useState<string>('');
   const [expandedOrderIds, setExpandedOrderIds] = useState<Set<string>>(new Set());
   const [orderTypeFilter, setOrderTypeFilter] = useState<'all' | 'dinein' | 'takeaway'>('all');
-  const [paymentFilter, setPaymentFilter] = useState<'all' | 'cash' | 'upi' | 'split'>('all');
+  const [paymentFilter, setPaymentFilter] = useState<'all' | 'cash' | 'upi' | 'card' | 'split'>('all');
   const [detailedPage, setDetailedPage] = useState<number>(1);
   const [detailedPageSize, setDetailedPageSize] = useState<number>(25);
 
@@ -128,7 +128,7 @@ export default function ReportsClient({
       setIsLoading(false);
       isRefreshingRef.current = false;
     }
-  }, [dateRange, customStartDate, customEndDate, zPeriod, orders]);
+  }, [dateRange, customStartDate, customEndDate, zPeriod, activeTab, orders]);
 
   const handleTabChange = (tab: ReportTab) => {
     setActiveTab(tab);
@@ -291,7 +291,8 @@ export default function ReportsClient({
       if (paymentFilter !== 'all') {
         const mode = String(o.paymentMode || '').toLowerCase().trim();
         if (paymentFilter === 'cash' && mode !== 'cash') return false;
-        if (paymentFilter === 'upi' && mode !== 'upi' && mode !== 'qr' && mode !== 'online') return false;
+        if (paymentFilter === 'upi' && !['upi', 'qr', 'online', 'gpay', 'phonepe', 'paytm'].includes(mode)) return false;
+        if (paymentFilter === 'card' && !['card', 'pos', 'debit', 'credit'].includes(mode)) return false;
         if (paymentFilter === 'split' && mode !== 'split') return false;
       }
       return true;
@@ -303,10 +304,7 @@ export default function ReportsClient({
     if (!o) return false;
     const s = String(o.status || '').toLowerCase().trim();
     if (s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt)) return false;
-    if (Boolean(o.isSettled)) return true;
-    if (s === 'completed') return true;
-    const mode = String(o.paymentMode || '').toLowerCase().trim();
-    return Boolean(o.isSettled) || s === 'completed';
+    return Boolean(o.isSettled) || s === 'completed' || s === 'paid';
   };
 
   // Completed & settled orders (strictly excluding cancelled and unpaid/running tables)
@@ -334,21 +332,22 @@ export default function ReportsClient({
   // Financial aggregates
   const financialMetrics = useMemo(() => {
     let grossSales = 0;
-    let netSales = 0;
+    let totalCollected = 0;
     let totalDiscount = 0;
     let totalTax = 0;
     let totalPacking = 0;
     let dineInCount = 0;
     let takeawayCount = 0;
+    let qrCount = 0;
 
     validCompletedOrders.forEach(o => {
       const total = Number(o.totalAmount || 0);
       const disc = Number(o.discountAmount || 0);
       const pack = Number(o.packingCharge || 0);
 
-      // 5% inclusive GST calculation (CGST 2.5% + SGST 2.5%)
+      // Use persisted tax; only compute 5% inclusive GST fallback when GST is enabled on outlet
       let tax = Number(o.taxAmount || 0);
-      if (tax <= 0 && total > 0 && !o.isTaxExempt) {
+      if (tax <= 0 && total > 0 && !o.isTaxExempt && settings?.enableGst) {
         const taxable = Math.max(0, total - pack);
         const base = Math.round((taxable / 1.05) * 100) / 100;
         tax = Math.max(0, Math.round((taxable - base) * 100) / 100);
@@ -367,7 +366,7 @@ export default function ReportsClient({
       }
 
       grossSales += sub;
-      netSales += total;
+      totalCollected += total;
       totalDiscount += disc;
       totalTax += tax;
       totalPacking += pack;
@@ -380,30 +379,42 @@ export default function ReportsClient({
         tbl.includes('parcel') ||
         tbl.includes('take') ||
         Boolean(o.tokenNumber && !o.tableNumber);
+      const isQr =
+        o.isCustomerOrder === true ||
+        o.source === 'customer' ||
+        o.source === 'qr-online' ||
+        ((Boolean(o.deviceId) || Boolean(o.trackingToken)) && !o.isPosOrder && o.source !== 'pos');
 
       if (isTakeaway) {
         takeawayCount++;
+      } else if (isQr) {
+        qrCount++;
+        dineInCount++;
       } else {
         dineInCount++;
       }
     });
 
+    // Net sales strictly excludes GST (matches Dashboard & accounting definition)
+    const netSales = Math.max(0, Math.round((totalCollected - totalTax) * 100) / 100);
     const runningOrdersValue = runningOrders.reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
-    const aov = validCompletedOrders.length > 0 ? netSales / validCompletedOrders.length : 0;
+    const aov = validCompletedOrders.length > 0 ? totalCollected / validCompletedOrders.length : 0;
     const cgst = Math.round((totalTax / 2) * 100) / 100;
     const sgst = Math.round((totalTax / 2) * 100) / 100;
     const totalCancelledValue = cancelledOrders.reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
 
     return {
-      grossSales,
+      grossSales: Math.round(grossSales * 100) / 100,
       netSales,
-      totalDiscount,
-      totalTax,
+      totalCollected: Math.round(totalCollected * 100) / 100,
+      totalDiscount: Math.round(totalDiscount * 100) / 100,
+      totalTax: Math.round(totalTax * 100) / 100,
       cgst,
       sgst,
-      totalPacking,
+      totalPacking: Math.round(totalPacking * 100) / 100,
       dineInCount,
       takeawayCount,
+      qrCount,
       completedCount: validCompletedOrders.length,
       cancelledCount: cancelledOrders.length,
       runningCount: runningOrders.length,
@@ -411,7 +422,7 @@ export default function ReportsClient({
       totalCancelledValue,
       aov,
     };
-  }, [validCompletedOrders, cancelledOrders, runningOrders]);
+  }, [validCompletedOrders, cancelledOrders, runningOrders, settings?.enableGst]);
 
   // Product sales analysis
   const productMetrics = useMemo(() => {
@@ -693,7 +704,7 @@ export default function ReportsClient({
         totalOrders: validCompletedOrders.length,
         dineInOrders: financialMetrics.dineInCount,
         takeawayOrders: financialMetrics.takeawayCount,
-        totalRevenue: financialMetrics.netSales,
+        totalRevenue: financialMetrics.totalCollected,
         cashRevenue: paymentMetrics.totalCashCollected,
         upiRevenue: paymentMetrics.totalUpiCollected,
         cardRevenue: paymentMetrics.totalCardCollected,

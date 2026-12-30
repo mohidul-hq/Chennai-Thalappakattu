@@ -18,6 +18,7 @@ import {
 import { OfflineOrder } from '@/lib/offline/types';
 import {
   getOrders,
+  getAdminOrders,
   getDailySalesSummary,
   syncAndVerifyAllReportsAction,
   placeOrder,
@@ -60,8 +61,8 @@ const isTakeawayOrder = (o: any) => {
 const isQrCustomerOrder = (o: any) => {
   if (!o || isCancelledOrder(o)) return false;
   if (o.isCustomerOrder === true) return true;
-  if (o.source === 'customer') return true;
-  if ((Boolean(o.deviceId) || Boolean(o.trackingToken)) && !o.isPosOrder && o.source !== 'pos') {
+  if (o.source === 'customer' || o.source === 'qr-online' || o.source === 'online') return true;
+  if ((Boolean(o.deviceId) || Boolean(o.trackingToken)) && !o.isPosOrder && o.source !== 'pos' && o.source !== 'pos-sqlite') {
     return true;
   }
   return false;
@@ -100,6 +101,12 @@ export default function AdminDashboardClient({
       } catch {}
     }
     return [];
+  });
+
+  // Full list of today's orders (settled + running + cancelled) so Dashboard KPIs,
+  // Dine-in / Takeaway / QR channel totals, Recent Orders & Hourly Sales never lose settled bills.
+  const [todayAllOrders, setTodayAllOrders] = useState<any[]>(() => {
+    return Array.isArray(initialOrders) ? initialOrders : [];
   });
 
   const [salesSummary, setSalesSummary] = useState<any>(initialSalesSummary || null);
@@ -164,6 +171,7 @@ export default function AdminDashboardClient({
   useEffect(() => {
     if (Array.isArray(initialOrders)) {
       setOrders(initialOrders);
+      setTodayAllOrders(initialOrders);
     }
   }, [initialOrders]);
 
@@ -187,16 +195,17 @@ export default function AdminDashboardClient({
   // Live polling for real-time dashboard updates
   const fetchFreshData = useCallback(async (isManual = false) => {
     try {
-      const [freshOrders, freshSummary] = await Promise.all([
+      const [freshOrders, freshTodayAll, freshSummary] = await Promise.all([
         getOrders().catch(() => null),
+        getAdminOrders({ dateRange: 'today' }).catch(() => null),
         getDailySalesSummary().catch(() => null),
       ]);
       if (Array.isArray(freshOrders)) {
         const merged = await mergeWithOfflineOrders(freshOrders);
-        // Route through the shared operational store so the merge respects
-        // tombstones (settled/cancelled orders can never reappear) and
-        // stays consistent with POS, Floor Plan, and Order Status views.
         operationalStore.reconcileRemoteSnapshot(merged);
+      }
+      if (Array.isArray(freshTodayAll)) {
+        setTodayAllOrders(freshTodayAll);
       }
       if (freshSummary) {
         setSalesSummary(freshSummary);
@@ -211,9 +220,9 @@ export default function AdminDashboardClient({
 
   // ============================================================
   // CENTRALIZED OPERATIONAL STORE SUBSCRIPTION
-  // Orders now flow from the shared store (deduped polling, delta fetch,
-  // tombstone merge) instead of the dashboard's own independent 20s poll.
-  // Only the lightweight sales summary keeps a dedicated interval.
+  // Active floor occupancy & kitchen queue flow from the shared store.
+  // Today's full orders (settled + active) and sales summary refresh separately
+  // so completed Dine-In, Takeaway & QR orders never disappear from KPIs.
   // ============================================================
   useEffect(() => {
     const unsubscribe = bindOperationalOrders(setOrders);
@@ -221,20 +230,24 @@ export default function AdminDashboardClient({
   }, []);
 
   useEffect(() => {
-    const fetchSummary = async () => {
+    const fetchSummaryAndTodayOrders = async () => {
       try {
-        const freshSummary = await getDailySalesSummary().catch(() => null);
+        const [freshSummary, freshTodayAll] = await Promise.all([
+          getDailySalesSummary().catch(() => null),
+          getAdminOrders({ dateRange: 'today' }).catch(() => null),
+        ]);
         if (freshSummary) setSalesSummary(freshSummary);
+        if (Array.isArray(freshTodayAll)) setTodayAllOrders(freshTodayAll);
       } catch {}
     };
-    fetchSummary();
+    fetchSummaryAndTodayOrders();
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      fetchSummary();
-    }, 20000);
+      fetchSummaryAndTodayOrders();
+    }, 15000);
 
     const handleVisibility = () => {
-      if (!document.hidden) fetchSummary();
+      if (!document.hidden) fetchSummaryAndTodayOrders();
     };
     document.addEventListener('visibilitychange', handleVisibility);
 
@@ -243,7 +256,7 @@ export default function AdminDashboardClient({
       if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
         bc = new BroadcastChannel('hotel_pos_auto_print');
         bc.onmessage = () => {
-          fetchSummary();
+          fetchSummaryAndTodayOrders();
         };
       }
     } catch {}
@@ -333,35 +346,66 @@ export default function AdminDashboardClient({
     return Array.from({ length: configuredTableCount }, (_, i) => (i + 1).toString());
   }, [configuredTableCount]);
 
-  // Active orders list (today's non-cancelled)
+  // Unified non-cancelled orders for today (merges full today list + live active store)
   const validOrders = useMemo(() => {
-    return orders.filter((o) => !isCancelledOrder(o));
-  }, [orders]);
+    const map = new Map<string, any>();
+    (todayAllOrders || []).forEach((o) => {
+      if (o?.id && !isCancelledOrder(o)) map.set(String(o.id), o);
+    });
+    (orders || []).forEach((o) => {
+      if (o?.id && !isCancelledOrder(o)) {
+        const existing = map.get(String(o.id));
+        if (!existing || Number(o.updatedAt || 0) >= Number(existing.updatedAt || 0)) {
+          map.set(String(o.id), o);
+        }
+      }
+    });
+    return Array.from(map.values()).sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
+  }, [todayAllOrders, orders]);
 
-  // Financial metrics
+  // Strict settled/completed orders for revenue reconciliation (never inflated by running tables)
+  const settledOrders = useMemo(() => {
+    return validOrders.filter((o) => {
+      const s = String(o?.status || '').toLowerCase().trim();
+      return Boolean(o?.isSettled) || s === 'completed' || s === 'paid';
+    });
+  }, [validOrders]);
+
+  // Financial metrics (strictly from settled orders, falling back to salesSummary)
+  const computedSettledRevenue = useMemo(() => {
+    return settledOrders.reduce((acc, o) => acc + Number(o.totalAmount || o.finalAmount || 0), 0);
+  }, [settledOrders]);
+
   const todayRevenue = useMemo(() => {
-    if (salesSummary?.totalRevenue !== undefined && salesSummary?.totalRevenue !== null) {
-      return Number(salesSummary.totalRevenue) || 0;
-    }
-    return validOrders.reduce((acc, o) => acc + Number(o.totalAmount || o.finalAmount || o.subtotal || 0), 0);
-  }, [salesSummary, validOrders]);
+    const summaryRev = Number(salesSummary?.totalRevenue);
+    if (Number.isFinite(summaryRev) && summaryRev > 0) return summaryRev;
+    return computedSettledRevenue;
+  }, [salesSummary, computedSettledRevenue]);
 
   const totalTaxCollected = useMemo(() => {
-    if (salesSummary?.totalTax !== undefined && salesSummary?.totalTax !== null) {
-      return Number(salesSummary.totalTax) || 0;
-    }
-    return validOrders.reduce((acc, o) => acc + (Number(o.taxAmount) || 0), 0);
-  }, [salesSummary, validOrders]);
+    const summaryTax = Number(salesSummary?.totalTax);
+    if (Number.isFinite(summaryTax) && summaryTax > 0) return summaryTax;
+    return settledOrders.reduce((acc, o) => {
+      let tax = Number(o.taxAmount) || 0;
+      const total = Number(o.totalAmount || o.finalAmount || 0);
+      const pack = Number(o.packingCharge || 0);
+      if (tax <= 0 && total > 0 && !o.isTaxExempt && settings?.enableGst) {
+        const taxable = Math.max(0, total - pack);
+        tax = Math.max(0, Math.round((taxable - taxable / 1.05) * 100) / 100);
+      }
+      return acc + tax;
+    }, 0);
+  }, [salesSummary, settledOrders, settings?.enableGst]);
 
   const totalDiscountGiven = useMemo(() => {
-    if (salesSummary?.totalDiscount !== undefined && salesSummary?.totalDiscount !== null) {
-      return Number(salesSummary.totalDiscount) || 0;
-    }
-    return validOrders.reduce((acc, o) => acc + (Number(o.discountAmount) || 0), 0);
-  }, [salesSummary, validOrders]);
+    const summaryDisc = Number(salesSummary?.totalDiscount);
+    if (Number.isFinite(summaryDisc) && summaryDisc > 0) return summaryDisc;
+    return settledOrders.reduce((acc, o) => acc + (Number(o.discountAmount) || 0), 0);
+  }, [salesSummary, settledOrders]);
 
-  const totalNetSales = Math.max(0, todayRevenue - totalTaxCollected);
-  const grossSales = todayRevenue + totalDiscountGiven;
+  // Net sales strictly excludes GST; if GST is 0, net sales equals total settled revenue
+  const totalNetSales = Math.max(0, Math.round((todayRevenue - totalTaxCollected) * 100) / 100);
+  const grossSales = Math.round((todayRevenue + totalDiscountGiven) * 100) / 100;
 
   // Comparison vs yesterday's actual shift revenue
   const yesterdayRevenue = Number(salesSummary?.yesterdayRevenue || 0);
@@ -425,59 +469,66 @@ export default function AdminDashboardClient({
   const todayOrdersCount = validOrders.length;
 
   const avgOrderValue = useMemo(() => {
-    if (todayOrdersCount > 0 && todayRevenue > 0) {
-      return Math.round(todayRevenue / todayOrdersCount);
+    const count = settledOrders.length || Number(salesSummary?.completedOrders) || 0;
+    if (count > 0 && todayRevenue > 0) {
+      return Math.round(todayRevenue / count);
     }
     return 0;
-  }, [todayRevenue, todayOrdersCount]);
+  }, [todayRevenue, settledOrders.length, salesSummary?.completedOrders]);
 
-  // Kitchen queue metrics
+  // Kitchen queue metrics (case-insensitive, across all active unsettled orders)
   const activeKitchenOrders = useMemo(() => {
-    return validOrders.filter((o) => o && (o.status === 'New' || o.status === 'Preparing'));
-  }, [validOrders]);
+    return (orders || []).filter((o) => {
+      if (!o || isCancelledOrder(o) || o.isSettled === true) return false;
+      const s = String(o.status || '').toLowerCase().trim();
+      return s === 'new' || s === 'preparing' || s === 'ready';
+    });
+  }, [orders]);
 
   const kitchenQueueCount = activeKitchenOrders.length;
-  const newOrdersCount = validOrders.filter((o) => o && o.status === 'New').length;
+  const newOrdersCount = activeKitchenOrders.filter((o) => String(o.status || '').toLowerCase().trim() === 'new').length;
+  const preparingOrdersCount = activeKitchenOrders.filter((o) => String(o.status || '').toLowerCase().trim() === 'preparing').length;
 
-  // Payment Breakdown
+  // Payment Breakdown (strictly from settled orders / salesSummary)
   const cashRev = useMemo(() => {
-    if (salesSummary?.cashRevenue !== undefined && salesSummary?.cashRevenue !== null) {
-      return Number(salesSummary.cashRevenue) || 0;
-    }
-    return validOrders.reduce((acc, o) => {
+    const summaryCash = Number(salesSummary?.cashRevenue);
+    if (Number.isFinite(summaryCash) && summaryCash > 0) return summaryCash;
+    return settledOrders.reduce((acc, o) => {
       const mode = String(o.paymentMode || 'Cash').toLowerCase();
       if (mode === 'split' && o.splitPayment) {
         return acc + (Number(o.splitPayment.cashAmount) || 0);
       }
-      return mode === 'cash' ? acc + Number(o.totalAmount || o.finalAmount || 0) : acc;
+      return mode === 'cash' || mode === '' ? acc + Number(o.totalAmount || o.finalAmount || 0) : acc;
     }, 0);
-  }, [salesSummary, validOrders]);
+  }, [salesSummary, settledOrders]);
 
   const upiRev = useMemo(() => {
-    if (salesSummary?.upiRevenue !== undefined && salesSummary?.upiRevenue !== null) {
-      return Number(salesSummary.upiRevenue) || 0;
-    }
-    return validOrders.reduce((acc, o) => {
+    const summaryUpi = Number(salesSummary?.upiRevenue);
+    if (Number.isFinite(summaryUpi) && summaryUpi > 0) return summaryUpi;
+    return settledOrders.reduce((acc, o) => {
       const mode = String(o.paymentMode || '').toLowerCase();
       if (mode === 'split' && o.splitPayment) {
         return acc + (Number(o.splitPayment.upiAmount) || 0);
       }
-      return mode === 'upi' || mode === 'qr' || mode === 'online' ? acc + Number(o.totalAmount || o.finalAmount || 0) : acc;
+      return mode === 'upi' || mode === 'qr' || mode === 'online' || mode === 'gpay' || mode === 'phonepe' || mode === 'paytm'
+        ? acc + Number(o.totalAmount || o.finalAmount || 0)
+        : acc;
     }, 0);
-  }, [salesSummary, validOrders]);
+  }, [salesSummary, settledOrders]);
 
   const cardRev = useMemo(() => {
-    if (salesSummary?.cardRevenue !== undefined && salesSummary?.cardRevenue !== null) {
-      return Number(salesSummary.cardRevenue) || 0;
-    }
-    return validOrders.reduce((acc, o) => {
+    const summaryCard = Number(salesSummary?.cardRevenue);
+    if (Number.isFinite(summaryCard) && summaryCard > 0) return summaryCard;
+    return settledOrders.reduce((acc, o) => {
       const mode = String(o.paymentMode || '').toLowerCase();
       if (mode === 'split' && o.splitPayment) {
         return acc + (Number(o.splitPayment.cardAmount) || 0);
       }
-      return mode === 'card' || mode === 'pos' ? acc + Number(o.totalAmount || o.finalAmount || 0) : acc;
+      return mode === 'card' || mode === 'pos' || mode === 'debit' || mode === 'credit'
+        ? acc + Number(o.totalAmount || o.finalAmount || 0)
+        : acc;
     }, 0);
-  }, [salesSummary, validOrders]);
+  }, [salesSummary, settledOrders]);
 
   const totalRecordedPayments = cashRev + upiRev + cardRev || (todayRevenue > 0 ? todayRevenue : 1);
   const upiPct = totalRecordedPayments > 0 ? Math.round((upiRev / totalRecordedPayments) * 100) : 0;
@@ -668,8 +719,8 @@ export default function AdminDashboardClient({
       buckets[h] = 0;
     });
 
-    validOrders.forEach((o) => {
-      const ts = o.createdAt || (o.kotBatches && o.kotBatches[0]?.timestamp);
+    settledOrders.forEach((o) => {
+      const ts = o.settledAt || o.createdAt || (o.kotBatches && o.kotBatches[0]?.timestamp);
       if (!ts) return;
       const d = new Date(ts);
       const h = d.getHours();
@@ -1118,9 +1169,9 @@ export default function AdminDashboardClient({
               <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white tabular-nums">
                 {kitchenQueueCount} active
               </span>
-              {newOrdersCount > 0 && (
+              {(newOrdersCount > 0 || preparingOrdersCount > 0) && (
                 <span className="text-[11px] sm:text-xs font-medium text-amber-700 dark:text-amber-400 tabular-nums">
-                  ({newOrdersCount} new)
+                  ({newOrdersCount} new{preparingOrdersCount > 0 ? ` · ${preparingOrdersCount} prep` : ''})
                 </span>
               )}
             </div>
