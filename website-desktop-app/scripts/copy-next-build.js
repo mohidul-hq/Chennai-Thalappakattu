@@ -30,11 +30,15 @@ if (fs.existsSync(nextBuildDest)) {
   fs.rmSync(nextBuildDest, { recursive: true, force: true });
 }
 
-// Copy the entire .next directory
+// Copy the .next directory, excluding .next/cache (which can be several GBs and is not needed at runtime)
 try {
   // Use fs.cp for recursive copy (Node.js 16.7+)
-  fs.cpSync(nextBuildSrc, nextBuildDest, { recursive: true });
-  console.log('[PrepBuild] Successfully copied .next directory');
+  const cacheDir = path.join(nextBuildSrc, 'cache');
+  fs.cpSync(nextBuildSrc, nextBuildDest, {
+    recursive: true,
+    filter: (src) => src !== cacheDir && !src.startsWith(cacheDir + path.sep)
+  });
+  console.log('[PrepBuild] Successfully copied .next directory (excluding cache)');
 } catch (err) {
   console.error('[PrepBuild] ERROR during copy:', err.message);
   process.exit(1);

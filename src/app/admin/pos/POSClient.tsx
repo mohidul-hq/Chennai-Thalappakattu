@@ -913,9 +913,7 @@ export default function POSClient({
     const s = String(o.status || '').toLowerCase().trim();
     if (s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt)) return false;
     if (o.isSettled === true) return false;
-    if (s === 'completed' && (!o.paymentMode || String(o.paymentMode).toLowerCase() !== 'pending')) {
-      return false;
-    }
+    if (s === 'completed') return false;
     if (s === 'paid') return false;
     if (String(o.paymentStatus || '').toLowerCase() === 'paid') return false;
     if (o.isSettled === false) return true;

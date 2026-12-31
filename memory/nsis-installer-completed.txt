@@ -1,0 +1,23 @@
+---
+name: nsis-installer-completed
+description: Windows NSIS installer built and ready for offline startup testing
+metadata:
+  type: project
+---
+
+NSIS installer completed:
+- Build succeeded at 09:11 after killing locked processes
+- Installer created at: `dist/FlowPOS Setup 3.0.0.exe` (180MB, signed)
+- Key main.js changes for Electron startup:
+  1. `findBundledAppPath()` now checks for `.next` directory with BUILD_ID in multiple paths
+  2. `spawnInternalServer()` function correctly places internal Next.js server spawning
+  3. Logic changed to load from localhost after internal server starts instead of trying static HTML load
+  4. `triedInternalServer` flag properly tracks internal server attempt state
+
+Remaining tasks for offline verification:
+1. Launch `dist/FlowPOS Setup 3.0.0.exe` and verify internet-off startup
+2. Configure auto-updater for signed, versioned updates applied on restart (without losing data/settings)
+3. Verify admin/staff offline operations: billing, KOT, invoice/token sequencing, printing, dashboard, restart
+4. Create focused commit with hash, changed files, and test output
+
+Critical electron startup fix: App now checks for `.next` build directory, spawns internal Next.js server when bundled build exists, then loads POS from `http://localhost:3000/admin/pos` instead of hardcoded live URL. Remote URL only used for sync/support operations, cannot block offline startup.

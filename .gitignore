@@ -16,6 +16,8 @@
 # next.js
 /.next/
 /out/
+/website-desktop-app/.next/
+/website-desktop-app/scripts/.next/
 
 # production
 /build

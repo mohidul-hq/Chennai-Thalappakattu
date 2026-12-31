@@ -1,6 +1,128 @@
 {
-  "lastResetBusinessDate": "2026-12-22",
+  "lastResetBusinessDate": "2026-12-30",
   "reports": [
+    {
+      "dateKey": "2026-12-29",
+      "formattedDate": "29 Dec 2026",
+      "closedAt": 1798586219435,
+      "isAutoClosed": true,
+      "totalOrders": 0,
+      "dineInOrders": 0,
+      "takeawayOrders": 0,
+      "completedOrders": 0,
+      "cancelledOrders": 0,
+      "totalRevenue": 0,
+      "cashRevenue": 0,
+      "upiRevenue": 0,
+      "cardRevenue": 0,
+      "totalDiscount": 0,
+      "totalTax": 0,
+      "itemsSold": []
+    },
+    {
+      "dateKey": "2026-12-22",
+      "formattedDate": "22 Dec 2026",
+      "closedAt": 1798516269658,
+      "isAutoClosed": true,
+      "totalOrders": 11,
+      "dineInOrders": 17,
+      "takeawayOrders": 7,
+      "completedOrders": 11,
+      "cancelledOrders": 2,
+      "totalRevenue": 12176.5,
+      "cashRevenue": 11816.5,
+      "upiRevenue": 360,
+      "cardRevenue": 0,
+      "totalDiscount": 0,
+      "totalTax": 576.3100000000001,
+      "itemsSold": [
+        {
+          "name": "Fish Pepper Fry",
+          "quantity": 5,
+          "totalAmount": 1800
+        },
+        {
+          "name": "Leg Pieces (2 pcs)",
+          "quantity": 4,
+          "totalAmount": 720
+        },
+        {
+          "name": "Prawns Do-Pyaza",
+          "quantity": 3,
+          "totalAmount": 1155
+        },
+        {
+          "name": "Prawns Tikka Masala",
+          "quantity": 2,
+          "totalAmount": 798
+        },
+        {
+          "name": "Andhra Fish Curry",
+          "quantity": 2,
+          "totalAmount": 740
+        },
+        {
+          "name": "Fish Masala",
+          "quantity": 2,
+          "totalAmount": 780
+        },
+        {
+          "name": "Afghani Chicken Tikka",
+          "quantity": 2,
+          "totalAmount": 560
+        },
+        {
+          "name": "Angara Kebab",
+          "quantity": 2,
+          "totalAmount": 640
+        },
+        {
+          "name": "Soft Liver Fry",
+          "quantity": 2,
+          "totalAmount": 340
+        },
+        {
+          "name": "Boneless 65",
+          "quantity": 2,
+          "totalAmount": 420
+        },
+        {
+          "name": "Afgani Tandoori (Half)",
+          "quantity": 2,
+          "totalAmount": 760
+        },
+        {
+          "name": "Kadai Chicken Masala",
+          "quantity": 2,
+          "totalAmount": 660
+        },
+        {
+          "name": "Guntur Chicken",
+          "quantity": 2,
+          "totalAmount": 570
+        },
+        {
+          "name": "Tandoori Butter Chicken",
+          "quantity": 2,
+          "totalAmount": 900
+        },
+        {
+          "name": "Hard Liver Fry (200 gm)",
+          "quantity": 2,
+          "totalAmount": 340
+        },
+        {
+          "name": "Chicken Pakoda (200 gm)",
+          "quantity": 2,
+          "totalAmount": 300
+        },
+        {
+          "name": "Hyderabadi Gravy",
+          "quantity": 2,
+          "totalAmount": 620
+        }
+      ]
+    },
     {
       "dateKey": "2026-11-29",
       "formattedDate": "29 Nov 2026",
