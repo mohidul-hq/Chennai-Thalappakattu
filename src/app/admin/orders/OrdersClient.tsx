@@ -34,7 +34,7 @@ import CancelOrderModal from '@/components/admin/CancelOrderModal';
 import { getBusinessDateKey } from '@/lib/reports';
 import { operationalStore, bindOperationalOrders } from '@/lib/operational/operationalStore';
 import { KOTBatch, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
-import { isElectronDesktop, updateOrderStatusInSqlite } from '@/lib/electronSqlite';
+import { isElectronDesktop, updateOrderStatusInSqlite, getSqliteActiveOrders } from '@/lib/electronSqlite';
 
 interface ToastItem {
   id: string;
@@ -63,10 +63,18 @@ export default function OrdersClient({
   const router = useRouter();
   const [orders, setOrders] = useState<any[]>(initialOrders);
 
-  // Shared operational store subscription: delta-fetched, tombstone-aware,
-  // deduped polling shared with POS / Dashboard / Floor Plan.
+  // Shared operational store subscription: merge active orders into current state
+  // without wiping Completed/Cancelled orders or resetting initialOrders to [].
   useEffect(() => {
-    const unsubscribe = bindOperationalOrders(setOrders);
+    const unsubscribe = operationalStore.subscribe((snapshot) => {
+      if (snapshot.revision === 0 && snapshot.orders.length === 0) return;
+      setOrders((prev) => {
+        const byId = new Map<string, any>();
+        prev.forEach((o) => { if (o?.id) byId.set(o.id, o); });
+        snapshot.orders.forEach((o) => { if (o?.id) byId.set(o.id, o); });
+        return Array.from(byId.values());
+      });
+    });
     return unsubscribe;
   }, []);
   const [dailySummary, setDailySummary] = useState<any>(initialDailySummary || null);
@@ -94,6 +102,9 @@ export default function OrdersClient({
   const [selectedOrderForDetail, setSelectedOrderForDetail] = useState<any | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   // Client-side pagination states to prevent UI lag / DOM overloading on large lists
+  const [newOrdersPage, setNewOrdersPage] = useState<number>(1);
+  const [preparingOrdersPage, setPreparingOrdersPage] = useState<number>(1);
+  const RUNNING_PAGE_SIZE = 12;
   const [completedPage, setCompletedPage] = useState<number>(1);
   const [completedPageSize, setCompletedPageSize] = useState<number>(12);
   const [cancelledPage, setCancelledPage] = useState<number>(1);
@@ -103,6 +114,8 @@ export default function OrdersClient({
 
   // Auto-reset pagination whenever search or filter options change
   useEffect(() => {
+    setNewOrdersPage(1);
+    setPreparingOrdersPage(1);
     setCompletedPage(1);
     setCancelledPage(1);
     setKanbanCompletedPage(1);
@@ -178,6 +191,7 @@ export default function OrdersClient({
   const isPollingRef = useRef<boolean>(false);
   const lastTimestampRef = useRef<string>('0');
   const soundEnabledRef = useRef(soundEnabled);
+  const dateRangeRef = useRef(dateRange);
   const autoPrintKitchenEnabledRef = useRef(autoPrintKitchenEnabled);
   const autoPrintFrontDeskEnabledRef = useRef(autoPrintFrontDeskEnabled);
   const printerConfigRef = useRef<any>(null);
@@ -273,6 +287,10 @@ export default function OrdersClient({
   useEffect(() => {
     soundEnabledRef.current = soundEnabled;
   }, [soundEnabled]);
+
+  useEffect(() => {
+    dateRangeRef.current = dateRange;
+  }, [dateRange]);
 
   useEffect(() => {
     autoPrintKitchenEnabledRef.current = autoPrintKitchenEnabled;
@@ -472,26 +490,23 @@ export default function OrdersClient({
       isPollingRef.current = true;
 
       try {
-        // On Electron desktop, SQLite is the single source of truth — read directly via
-        // operationalStore so polling never flickers between 0 and stale cloud snapshots.
+        // On Electron desktop, SQLite is the single source of truth — read directly from
+        // local SQLite (including settled/completed/cancelled) so polling never flickers
+        // between local SQLite and remote server snapshots.
         if (isElectronDesktop()) {
           await operationalStore.reconcile(false);
-          if (isMounted) {
-            const snap = operationalStore.getSnapshot();
-            if (Array.isArray(snap.orders)) {
-              setOrders((prev) => {
-                // Keep completed/cancelled orders from todayAll/current state while updating active ones
-                const byId = new Map<string, any>();
-                prev.forEach((o) => { if (o?.id) byId.set(o.id, o); });
-                snap.orders.forEach((o) => { if (o?.id) byId.set(o.id, o); });
-                return Array.from(byId.values());
-              });
-            }
+          if (dateRangeRef.current !== 'today') {
+            return;
           }
-          // Refresh full today list (including Completed & Void/Cancelled) from SQLite server action
-          const fullToday = await getOrders(true).catch(() => null);
-          if (isMounted && Array.isArray(fullToday) && fullToday.length > 0) {
-            setOrders(fullToday);
+          const [allSqliteOrders, freshSummary] = await Promise.all([
+            getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() }).catch(() => null),
+            getDailySalesSummary().catch(() => null),
+          ]);
+          if (isMounted && Array.isArray(allSqliteOrders)) {
+            setOrders(allSqliteOrders);
+          }
+          if (isMounted && freshSummary) {
+            setDailySummary(freshSummary);
           }
           return;
         }
@@ -560,6 +575,24 @@ export default function OrdersClient({
   }, []);
 
   useEffect(() => {
+    let isMounted = true;
+    // On Electron desktop, immediately hydrate from SQLite (including settled/completed/cancelled)
+    // instead of letting a potentially partial initialOrders SSR payload overwrite state.
+    if (isElectronDesktop()) {
+      getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() })
+        .then((allSqliteOrders) => {
+          if (isMounted && Array.isArray(allSqliteOrders) && allSqliteOrders.length > 0) {
+            setOrders(allSqliteOrders);
+          } else if (isMounted && Array.isArray(initialOrders) && initialOrders.length > 0) {
+            setOrders((prev) => (prev.length > 0 ? prev : initialOrders));
+          }
+        })
+        .catch(() => {});
+      return () => {
+        isMounted = false;
+      };
+    }
+
     let baseOrders = Array.isArray(initialOrders) && initialOrders.length > 0 ? initialOrders : [];
     if (baseOrders.length === 0 && typeof window !== 'undefined') {
       try {
@@ -572,7 +605,12 @@ export default function OrdersClient({
         }
       } catch {}
     }
-    mergeWithOfflineOrders(baseOrders).then(setOrders);
+    mergeWithOfflineOrders(baseOrders).then((merged) => {
+      if (isMounted) setOrders(merged);
+    });
+    return () => {
+      isMounted = false;
+    };
   }, [initialOrders]);
 
   // Cache latest active orders locally for instant offline hydration on refresh
@@ -683,6 +721,24 @@ export default function OrdersClient({
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
     try {
+      if (isElectronDesktop()) {
+        if (typeof navigator !== 'undefined' && navigator.onLine) {
+          await operationalStore.reconcile(true).catch(() => {});
+        }
+        const [allSqliteOrders, freshSummary] = await Promise.all([
+          getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() }),
+          getDailySalesSummary().catch(() => null),
+        ]);
+        if (Array.isArray(allSqliteOrders)) {
+          setOrders(allSqliteOrders);
+        }
+        if (freshSummary) {
+          setDailySummary(freshSummary);
+        }
+        addToast('info', 'Orders and shift metrics refreshed');
+        return;
+      }
+
       if (typeof navigator !== 'undefined' && navigator.onLine) {
         await offlineSyncEngine.triggerSync();
       }
@@ -1171,6 +1227,16 @@ export default function OrdersClient({
 
   const newOrders = useMemo(() => filteredOrders.filter(o => isNewStatus(o.status)), [filteredOrders]);
   const preparingOrders = useMemo(() => filteredOrders.filter(o => isPreparingStatus(o.status)), [filteredOrders]);
+  const newOrdersTotalPages = Math.max(1, Math.ceil(newOrders.length / RUNNING_PAGE_SIZE));
+  const paginatedNewOrders = useMemo(() => {
+    const start = (newOrdersPage - 1) * RUNNING_PAGE_SIZE;
+    return newOrders.slice(start, start + RUNNING_PAGE_SIZE);
+  }, [newOrders, newOrdersPage]);
+  const preparingOrdersTotalPages = Math.max(1, Math.ceil(preparingOrders.length / RUNNING_PAGE_SIZE));
+  const paginatedPreparingOrders = useMemo(() => {
+    const start = (preparingOrdersPage - 1) * RUNNING_PAGE_SIZE;
+    return preparingOrders.slice(start, start + RUNNING_PAGE_SIZE);
+  }, [preparingOrders, preparingOrdersPage]);
   const completedOrders = useMemo(() => {
     return filteredOrders
       .filter(o => isCompletedStatus(o.status) || o.isSettled || Boolean(o.invoiceNo))
@@ -2178,7 +2244,18 @@ export default function OrdersClient({
                   <p className="text-[11px] text-muted-foreground mt-0.5">All tickets have been dispatched to kitchen.</p>
                 </div>
               ) : (
-                newOrders.map(renderOrderCard)
+                <>
+                  {paginatedNewOrders.map(renderOrderCard)}
+                  {newOrders.length > RUNNING_PAGE_SIZE && (
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl border border-border bg-card text-xs">
+                      <span className="text-muted-foreground">Page {newOrdersPage} / {newOrdersTotalPages} ({newOrders.length})</span>
+                      <div className="flex gap-1.5">
+                        <button type="button" onClick={() => setNewOrdersPage(p => Math.max(1, p - 1))} disabled={newOrdersPage <= 1} className="px-2.5 py-1 rounded-lg border border-border bg-background disabled:opacity-40 cursor-pointer">Prev</button>
+                        <button type="button" onClick={() => setNewOrdersPage(p => Math.min(newOrdersTotalPages, p + 1))} disabled={newOrdersPage >= newOrdersTotalPages} className="px-2.5 py-1 rounded-lg border border-border bg-background disabled:opacity-40 cursor-pointer">Next</button>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
 
@@ -2199,7 +2276,18 @@ export default function OrdersClient({
                   <p className="text-[11px] text-muted-foreground mt-0.5">Chefs are caught up on all cooking tickets.</p>
                 </div>
               ) : (
-                preparingOrders.map(renderOrderCard)
+                <>
+                  {paginatedPreparingOrders.map(renderOrderCard)}
+                  {preparingOrders.length > RUNNING_PAGE_SIZE && (
+                    <div className="flex items-center justify-between px-3 py-2 rounded-xl border border-border bg-card text-xs">
+                      <span className="text-muted-foreground">Page {preparingOrdersPage} / {preparingOrdersTotalPages} ({preparingOrders.length})</span>
+                      <div className="flex gap-1.5">
+                        <button type="button" onClick={() => setPreparingOrdersPage(p => Math.max(1, p - 1))} disabled={preparingOrdersPage <= 1} className="px-2.5 py-1 rounded-lg border border-border bg-background disabled:opacity-40 cursor-pointer">Prev</button>
+                        <button type="button" onClick={() => setPreparingOrdersPage(p => Math.min(preparingOrdersTotalPages, p + 1))} disabled={preparingOrdersPage >= preparingOrdersTotalPages} className="px-2.5 py-1 rounded-lg border border-border bg-background disabled:opacity-40 cursor-pointer">Next</button>
+                      </div>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -2223,7 +2311,18 @@ export default function OrdersClient({
                 <p className="text-xs font-semibold text-foreground">No new orders</p>
               </div>
             ) : (
-              newOrders.map(renderOrderCard)
+              <>
+                {paginatedNewOrders.map(renderOrderCard)}
+                {newOrders.length > RUNNING_PAGE_SIZE && (
+                  <div className="flex items-center justify-between px-3 py-2 rounded-xl border border-border bg-card text-xs">
+                    <span className="text-muted-foreground">Page {newOrdersPage} / {newOrdersTotalPages} ({newOrders.length})</span>
+                    <div className="flex gap-1.5">
+                      <button type="button" onClick={() => setNewOrdersPage(p => Math.max(1, p - 1))} disabled={newOrdersPage <= 1} className="px-2.5 py-1 rounded-lg border border-border bg-background disabled:opacity-40 cursor-pointer">Prev</button>
+                      <button type="button" onClick={() => setNewOrdersPage(p => Math.min(newOrdersTotalPages, p + 1))} disabled={newOrdersPage >= newOrdersTotalPages} className="px-2.5 py-1 rounded-lg border border-border bg-background disabled:opacity-40 cursor-pointer">Next</button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
 
@@ -2243,7 +2342,18 @@ export default function OrdersClient({
                 <p className="text-xs font-semibold text-foreground">Kitchen queue clear</p>
               </div>
             ) : (
-              preparingOrders.map(renderOrderCard)
+              <>
+                {paginatedPreparingOrders.map(renderOrderCard)}
+                {preparingOrders.length > RUNNING_PAGE_SIZE && (
+                  <div className="flex items-center justify-between px-3 py-2 rounded-xl border border-border bg-card text-xs">
+                    <span className="text-muted-foreground">Page {preparingOrdersPage} / {preparingOrdersTotalPages} ({preparingOrders.length})</span>
+                    <div className="flex gap-1.5">
+                      <button type="button" onClick={() => setPreparingOrdersPage(p => Math.max(1, p - 1))} disabled={preparingOrdersPage <= 1} className="px-2.5 py-1 rounded-lg border border-border bg-background disabled:opacity-40 cursor-pointer">Prev</button>
+                      <button type="button" onClick={() => setPreparingOrdersPage(p => Math.min(preparingOrdersTotalPages, p + 1))} disabled={preparingOrdersPage >= preparingOrdersTotalPages} className="px-2.5 py-1 rounded-lg border border-border bg-background disabled:opacity-40 cursor-pointer">Next</button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </div>
 

@@ -5,6 +5,9 @@ import { Suspense } from 'react';
 
 import MenuLoading from './loading';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 export default async function MenuPage() {
   const [items, categories, settings, popularItems] = await Promise.all([
     getItems(),

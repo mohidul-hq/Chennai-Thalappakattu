@@ -1389,14 +1389,14 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
     return !o.isSettled && s !== 'cancelled' && s !== 'completed';
   };
 
+  const electronDbPathForCache = getElectronSqliteDbPath();
+  const useDirectElectronSqlite = Boolean(electronDbPathForCache && isServerSqliteAvailable(electronDbPathForCache));
+
   const now = Date.now();
   // High-traffic in-memory acceleration (TTL 6000ms):
-  // When multiple clients or polling loops fetch orders concurrently under heavy load,
-  // serve directly from memory cache if refreshed within 6 seconds.
-  // Note: All state-changing actions (saveOrders, updateOrderStatus, placeOrder)
-  // immediately update ordersMemoryCache, so writes are ALWAYS 100% real-time!
-  // When forceRefresh=true, bypass the cache entirely to get fresh data.
-  if (!forceRefresh) {
+  // Skip memory cache on Electron desktop because IPC/worker writes update SQLite directly
+  // without invalidating Next.js server memory cache.
+  if (!forceRefresh && !useDirectElectronSqlite) {
     if (
       ordersMemoryCache &&
       now - ordersMemoryCache.mtimeMs < 6000 &&
@@ -1414,12 +1414,13 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
   }
 
   const loadPromise = (async (): Promise<any[]> => {
-    const electronDbPath = getElectronSqliteDbPath();
+    const electronDbPath = electronDbPathForCache;
     // Desktop Electron: SQLite is the authoritative operational source for orders & kitchen
-    if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+    if (useDirectElectronSqlite && electronDbPath) {
       try {
-        const sqliteOrders = getSqliteActiveOrders(electronDbPath, 500, !filterCurrentDay);
-        const filtered = filterCurrentDay ? sqliteOrders.filter(isLiveOrderForToday) : sqliteOrders;
+        const filtered = filterCurrentDay
+          ? getSqliteAdminOrders(electronDbPath, { dateRange: 'today', limit: 1500 })
+          : getSqliteActiveOrders(electronDbPath, 1500, true);
         const ordersById = new Map<string, any>();
         filtered.forEach((o) => {
           if (o?.id) ordersById.set(o.id, o);
@@ -1768,6 +1769,15 @@ async function saveOrders(orders: any[], changedOrders?: any[]): Promise<void> {
   }
 
   latestOrderTimestampCache = { ts: timestamp.toString(), fetchedAt: Date.now() };
+  const electronDbPath = getElectronSqliteDbPath();
+  if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+    try {
+      const ordersToSync = changedOrders && changedOrders.length > 0 ? changedOrders : boundedOrders;
+      upsertRemoteOrdersIntoSqlite(electronDbPath, ordersToSync);
+    } catch (sqliteErr) {
+      console.warn('[SQLite] saveOrders write error:', (sqliteErr as Error)?.message);
+    }
+  }
   const mtimeMs = timestamp;
   // Server JSON files are strictly append-only audit logs — never used as operational storage
   appendDataLog('orders_save', { count: boundedOrders.length, changedCount: changedOrders?.length || 0 });
@@ -2052,8 +2062,8 @@ export async function placeOrderCore(
       const isEligibleOrder = (o: any): boolean => {
         if (!o || o.status === 'Cancelled') return false;
 
-        // An order that already has an invoice number or was completed and settled with payment cannot be reopened
-        if (o.invoiceNo || o.isSettled) return false;
+        // An order that was completed and settled with payment cannot be reopened
+        if (o.isSettled) return false;
         if (o.status === 'Completed' && o.paymentMode && String(o.paymentMode).toLowerCase() !== 'pending') {
           return false;
         }
@@ -2248,7 +2258,7 @@ export async function placeOrderCore(
         batchNumber: nextBatchNumber,
         order: {
           id: activeOrderToMerge.id,
-          invoiceNo: activeOrderToMerge.invoiceNo || undefined,
+          ...(isAdmin && activeOrderToMerge.invoiceNo ? { invoiceNo: activeOrderToMerge.invoiceNo } : {}),
           tableNumber: activeOrderToMerge.tableNumber,
           customerName: activeOrderToMerge.customerName,
           status: activeOrderToMerge.status,
@@ -2543,6 +2553,10 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
   // Security: For customer orders, prioritize verified server cookie to prevent device ID impersonation
   const deviceId = (!isAdmin && cookieDeviceId) ? cookieDeviceId : (orderData?.deviceId || cookieDeviceId || '');
   if (!isAdmin) {
+    const settings = await getSettings();
+    if (settings?.acceptOrders === false) {
+      return { success: false, error: 'Digital ordering is currently paused by the restaurant. Please contact staff.' };
+    }
     if (String(orderData?.orderType || '').trim() !== 'Takeaway') {
       const tableMatch = String(orderData?.tableNumber || '').match(/(\d+)/);
       if (!tableMatch || typeof orderData?.qrToken !== 'string'
@@ -2550,24 +2564,30 @@ export async function placeOrder(orderData: any, idempotencyKey: string) {
         return { success: false, error: 'Invalid or missing table QR token.' };
       }
     }
-    if (!isMongoConfigured()) {
-      return { success: false, error: 'Customer QR ordering is unavailable.' };
-    }
-    const db = await getMongoDb();
+    const electronDbPath = getElectronSqliteDbPath();
+    const hasLocalSqlite = Boolean(electronDbPath && isServerSqliteAvailable(electronDbPath));
+    const db = isMongoConfigured() ? await getMongoDb() : null;
     if (!db) {
-      return { success: false, error: 'Customer QR ordering is unavailable.' };
+      if (!hasLocalSqlite && !redis) {
+        return { success: false, error: 'Customer QR ordering is unavailable.' };
+      }
+      return await placeOrderCore(orderData, idempotencyKey, false, deviceId);
     }
     const outletId = getActiveOutletId();
     const readiness = await db.collection<QrReadinessRecord & { outletId: string }>(
       '_qr_readiness',
     ).findOne({ outletId });
-    if (!readiness || !isQrReady({
+    const heartbeatEnforced = Boolean(process.env.FLOWPOS_HEARTBEAT_SECRET);
+    const explicitlyPaused = Boolean(
+      readiness && (!readiness.posReady || !readiness.sqliteHealthy || !readiness.qrReceiverHealthy)
+    );
+    if (explicitlyPaused || (heartbeatEnforced && (!readiness || !isQrReady({
       posReady: readiness.posReady,
       sqliteHealthy: readiness.sqliteHealthy,
       qrReceiverHealthy: readiness.qrReceiverHealthy,
       relevantPrinterHealthy: readiness.relevantPrinterHealthy,
       updatedAt: readiness.updatedAt,
-    })) {
+    })))) {
       return { success: false, error: 'Customer QR ordering is paused. Please contact restaurant staff.' };
     }
     const pendingCount = await db.collection('orders_active').countDocuments({
@@ -4481,9 +4501,12 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
     const upperId = cleanId.toUpperCase();
 
     // 1. High-Performance O(1) Instant In-Memory Lookup (within 6s TTL):
-    // Prevents stale status reads across multi-instance serverless deployments.
+    // Skip stale memory cache when reading directly from local Electron SQLite
+    // so Electron IPC updates (e.g. admin cancel) reflect immediately on the customer side.
+    const electronDbPath = getElectronSqliteDbPath();
+    const useDirectElectronSqlite = Boolean(electronDbPath && isServerSqliteAvailable(electronDbPath));
     let matchedOrder: any = null;
-    if (ordersMemoryCache?.ordersById && Date.now() - ordersMemoryCache.mtimeMs < 6000) {
+    if (!useDirectElectronSqlite && ordersMemoryCache?.ordersById && Date.now() - ordersMemoryCache.mtimeMs < 6000) {
       matchedOrder =
         ordersMemoryCache.ordersById.get(cleanId) ||
         ordersMemoryCache.ordersById.get(upperId) ||
@@ -4564,7 +4587,7 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
       success: true,
       order: {
         id: order.id,
-        invoiceNo: order.invoiceNo || undefined,
+        ...(isAdmin && order.invoiceNo ? { invoiceNo: order.invoiceNo } : {}),
         tableNumber: order.tableNumber || '',
         tokenNumber: order.tokenNumber || undefined,
         orderType: order.orderType || (String(order.tableNumber || '').toLowerCase().includes('takeaway') ? 'Takeaway' : 'Dine-In'),
@@ -5854,7 +5877,11 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
   const outletId = getActiveOutletId();
   const dateKey = targetDateKey || getBusinessDateKey();
 
+  const electronDbPath = getElectronSqliteDbPath();
+  const isElectronSqlite = Boolean(electronDbPath && isServerSqliteAvailable(electronDbPath));
+
   if (
+    !isElectronSqlite &&
     dailySummaryMemoryCache &&
     dailySummaryMemoryCache.outletId === outletId &&
     dailySummaryMemoryCache.dateKey === dateKey &&
@@ -5863,8 +5890,7 @@ export async function getDailySalesSummary(targetDateKey?: string): Promise<any>
     return dailySummaryMemoryCache.data;
   }
 
-  const electronDbPath = getElectronSqliteDbPath();
-  if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
+  if (isElectronSqlite && electronDbPath) {
     const todaySales = getSqliteDailySales(electronDbPath, dateKey);
     const yesterdayKey = getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000);
     const yesterdaySales = getSqliteDailySales(electronDbPath, yesterdayKey);

@@ -1110,11 +1110,20 @@ function handleMessage(message) {
   if (message.type === 'get-active-orders') {
     const limit = Math.max(1, Math.min(2000, Number(message.limit) || 500));
     const includeSettled = Boolean(message.includeSettled);
+    const businessDateKey = message.businessDateKey ? String(message.businessDateKey).trim() : '';
     const outletId = 'desktop-pos';
 
-    const whereClause = includeSettled
-      ? `WHERE outlet_id = ?`
-      : `WHERE outlet_id = ? AND (status NOT IN ('Cancelled','Completed') OR is_settled = 0)`;
+    let whereClause = `WHERE outlet_id = ? AND (status NOT IN ('Cancelled','Completed') OR is_settled = 0)`;
+    const params = [outletId];
+    if (includeSettled) {
+      if (businessDateKey) {
+        whereClause = `WHERE outlet_id = ? AND (COALESCE(business_date_key, business_date) = ? OR (is_settled = 0 AND LOWER(status) NOT IN ('cancelled','canceled','completed')))`;
+        params.push(businessDateKey);
+      } else {
+        whereClause = `WHERE outlet_id = ?`;
+      }
+    }
+    params.push(limit);
 
     const orders = database.prepare(
       `SELECT
@@ -1134,21 +1143,27 @@ function handleMessage(message) {
        ${whereClause}
        ORDER BY created_at DESC
        LIMIT ?`
-    ).all(outletId, limit);
-
-    const items = database.prepare(
-      `SELECT outlet_id, order_id, line_id, item_id, name, unit_price_paise, quantity,
-              kitchen, is_voided, is_promo_free, metadata_json
-       FROM order_items
-       WHERE outlet_id = ?
-       ORDER BY line_id ASC`
-    ).all(outletId);
+    ).all(...params);
 
     const itemsByOrder = new Map();
-    for (const item of items) {
-      const meta = safeParseJson(item.metadata_json, {});
-      const list = itemsByOrder.get(item.order_id) || [];
-      list.push({
+    if (orders.length > 0) {
+      const orderIds = orders.map((o) => o.id);
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < orderIds.length; i += CHUNK_SIZE) {
+        const chunk = orderIds.slice(i, i + CHUNK_SIZE);
+        const placeholders = chunk.map(() => '?').join(',');
+        const items = database.prepare(
+          `SELECT outlet_id, order_id, line_id, item_id, name, unit_price_paise, quantity,
+                  kitchen, is_voided, is_promo_free, metadata_json
+           FROM order_items
+           WHERE outlet_id = ? AND order_id IN (${placeholders})
+           ORDER BY line_id ASC`
+        ).all(outletId, ...chunk);
+
+        for (const item of items) {
+          const meta = safeParseJson(item.metadata_json, {});
+          const list = itemsByOrder.get(item.order_id) || [];
+          list.push({
         ...meta,
         id: item.item_id ?? meta.id ?? item.line_id,
         lineId: item.line_id,
@@ -1160,7 +1175,9 @@ function handleMessage(message) {
         isPromoFree: Boolean(item.is_promo_free),
         metadata: meta,
       });
-      itemsByOrder.set(item.order_id, list);
+          itemsByOrder.set(item.order_id, list);
+        }
+      }
     }
 
     return orders.map(o => {
@@ -2134,28 +2151,37 @@ function handleMessage(message) {
       LIMIT ?
     `).all(outletId, dateKey, limit);
 
-    const items = database.prepare(
-      `SELECT outlet_id, order_id, line_id, item_id, name, unit_price_paise, quantity,
-              kitchen, is_voided, is_promo_free, metadata_json
-       FROM order_items
-       WHERE outlet_id = ?`
-    ).all(outletId);
-
     const itemsByOrder = new Map();
-    for (const item of items) {
-      const list = itemsByOrder.get(item.order_id) || [];
-      list.push({
-        id: item.item_id,
-        lineId: item.line_id,
-        name: item.name,
-        price: item.unit_price_paise / 100,
-        quantity: item.quantity,
-        kitchen: item.kitchen,
-        isVoided: Boolean(item.is_voided),
-        isPromoFree: Boolean(item.is_promo_free),
-        metadata: item.metadata_json ? JSON.parse(item.metadata_json) : null,
-      });
-      itemsByOrder.set(item.order_id, list);
+    if (rows.length > 0) {
+      const orderIds = rows.map((o) => o.id);
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < orderIds.length; i += CHUNK_SIZE) {
+        const chunk = orderIds.slice(i, i + CHUNK_SIZE);
+        const placeholders = chunk.map(() => '?').join(',');
+        const items = database.prepare(
+          `SELECT outlet_id, order_id, line_id, item_id, name, unit_price_paise, quantity,
+                  kitchen, is_voided, is_promo_free, metadata_json
+           FROM order_items
+           WHERE outlet_id = ? AND order_id IN (${placeholders})
+           ORDER BY line_id ASC`
+        ).all(outletId, ...chunk);
+
+        for (const item of items) {
+          const list = itemsByOrder.get(item.order_id) || [];
+          list.push({
+            id: item.item_id,
+            lineId: item.line_id,
+            name: item.name,
+            price: item.unit_price_paise / 100,
+            quantity: item.quantity,
+            kitchen: item.kitchen,
+            isVoided: Boolean(item.is_voided),
+            isPromoFree: Boolean(item.is_promo_free),
+            metadata: item.metadata_json ? JSON.parse(item.metadata_json) : null,
+          });
+          itemsByOrder.set(item.order_id, list);
+        }
+      }
     }
 
     return rows.map(o => ({

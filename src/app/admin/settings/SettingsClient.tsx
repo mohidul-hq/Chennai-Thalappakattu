@@ -536,6 +536,8 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const [showTodaySpecial, setShowTodaySpecial] = useState(settings.showTodaySpecial ?? false);
   const [showPopularDishes, setShowPopularDishes] = useState(settings.showPopularDishes ?? true);
   const [acceptOrders, setAcceptOrders] = useState(settings.acceptOrders ?? false);
+  const [isRunningBackup, setIsRunningBackup] = useState(false);
+  const [backupMsg, setBackupMsg] = useState('');
   const [theme, setTheme] = useState(settings.theme || 'default');
   const [frontPageImage, setFrontPageImage] = useState(settings.frontPageImage || '');
   const [uploadingImage, setUploadingImage] = useState(false);
@@ -2346,6 +2348,56 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                       <div className="p-3 rounded-lg border border-border bg-muted/30 text-xs font-mono text-foreground flex items-center gap-2">
                         <AlertCircle className="w-4 h-4 text-blue-600 shrink-0" />
                         <span>{pruneResultMsg}</span>
+                      </div>
+                    )}
+
+                    {/* Manual Cloud & SQLite Backup */}
+                    <div className="p-4 rounded-xl border border-indigo-500/30 bg-indigo-500/5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                      <div className="flex items-start gap-3">
+                        <div className="p-2 rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 shrink-0">
+                          <HardDrive className="w-5 h-5" />
+                        </div>
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-bold text-sm text-foreground">Manual SQLite &amp; MongoDB Cloud Backup</span>
+                          <span className="text-xs text-muted-foreground leading-relaxed">
+                            Creates an immediate local SQLite snapshot and syncs all orders, Z-reports, menu items, and settings with MongoDB Atlas.
+                          </span>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          setIsRunningBackup(true);
+                          setBackupMsg('');
+                          try {
+                            if (typeof window !== 'undefined' && (window as any).electronAPI?.sqliteBackup) {
+                              await (window as any).electronAPI.sqliteBackup().catch(() => null);
+                            }
+                            const res = await fetch('/api/admin/manual-backup', { method: 'POST', cache: 'no-store' });
+                            const data = await res.json();
+                            if (data?.success) {
+                              setBackupMsg(`Backup complete: ${data.pushedOrders ?? 0} orders & ${data.pushedReports ?? 0} reports synced to MongoDB${data.sqliteBackupPath ? ' + local SQLite snapshot saved' : ''}.`);
+                            } else {
+                              setBackupMsg(`Backup error: ${data?.error || 'Unknown error'}`);
+                            }
+                          } catch (err: any) {
+                            setBackupMsg(`Backup error: ${err?.message || 'Network error'}`);
+                          } finally {
+                            setIsRunningBackup(false);
+                          }
+                        }}
+                        disabled={isRunningBackup}
+                        className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs hover:shadow-md transition-all active:scale-95 shrink-0 cursor-pointer disabled:opacity-50"
+                      >
+                        <RefreshCw className={`w-3.5 h-3.5 ${isRunningBackup ? 'animate-spin' : ''}`} />
+                        <span>{isRunningBackup ? 'Backing Up...' : 'Backup & Sync Now'}</span>
+                      </button>
+                    </div>
+
+                    {backupMsg && (
+                      <div className="p-3 rounded-lg border border-indigo-500/30 bg-indigo-500/10 text-xs font-mono text-indigo-800 dark:text-indigo-200 flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        <span>{backupMsg}</span>
                       </div>
                     )}
 

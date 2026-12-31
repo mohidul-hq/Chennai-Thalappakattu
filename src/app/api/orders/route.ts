@@ -1,11 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { randomUUID } from 'crypto';
-import { placeOrderCore } from '@/app/actions';
+import { placeOrderCore, getSettings } from '@/app/actions';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { verifySessionToken } from '@/lib/session';
 import { isMongoConfigured, getMongoDb } from '@/lib/db/mongodb';
 import { isQrCapacityAvailable, isQrReady, type QrReadinessRecord } from '@/lib/qr/readiness';
 import { verifyTableQrToken } from '@/lib/qr/tableToken';
+import { isServerSqliteAvailable, resolveSqliteDbPath } from '@/lib/serverSqlite';
+import fs from 'fs';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,39 +47,62 @@ export async function POST(req: NextRequest) {
     let qrCapacityDb: any = null;
     let qrOutletId = '';
     if (!isAdmin) {
+      const settings = await getSettings();
+      if (settings?.acceptOrders === false) {
+        return NextResponse.json(
+          { success: false, error: 'Digital ordering is currently paused by the restaurant. Please contact staff.' },
+          { status: 403 },
+        );
+      }
+
+      const hasLocalSqlite = (() => {
+        if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) return false;
+        const localPath = resolveSqliteDbPath();
+        return Boolean(localPath && fs.existsSync(localPath) && isServerSqliteAvailable(localPath));
+      })();
+
+      const hasRedis = Boolean(process.env.REDIS_URL);
       if (!isMongoConfigured()) {
-        return NextResponse.json(
-          { success: false, error: 'Customer QR ordering is unavailable because cloud order storage is unavailable.' },
-          { status: 503 },
-        );
+        if (!hasLocalSqlite && !hasRedis) {
+          return NextResponse.json(
+            { success: false, error: 'Customer QR ordering is unavailable because order storage is unavailable.' },
+            { status: 503 },
+          );
+        }
+      } else {
+        const outletId = process.env.RESTAURANT_ID || 'shifa-hotel';
+        const db = await getMongoDb();
+        if (!db) {
+          if (!hasLocalSqlite && !hasRedis) {
+            return NextResponse.json(
+              { success: false, error: 'Customer QR ordering is unavailable because cloud order storage is unavailable.' },
+              { status: 503 },
+            );
+          }
+        } else {
+          qrCapacityDb = db;
+          qrOutletId = outletId;
+          const readiness = await db.collection<QrReadinessRecord & { outletId: string }>(
+            '_qr_readiness',
+          ).findOne({ outletId });
+          const heartbeatEnforced = Boolean(process.env.FLOWPOS_HEARTBEAT_SECRET);
+          const explicitlyPaused = Boolean(
+            readiness && (!readiness.posReady || !readiness.sqliteHealthy || !readiness.qrReceiverHealthy)
+          );
+          if (explicitlyPaused || (heartbeatEnforced && (!readiness || !isQrReady({
+            posReady: readiness.posReady,
+            sqliteHealthy: readiness.sqliteHealthy,
+            qrReceiverHealthy: readiness.qrReceiverHealthy,
+            relevantPrinterHealthy: readiness.relevantPrinterHealthy,
+            updatedAt: readiness.updatedAt,
+          })))) {
+            return NextResponse.json(
+              { success: false, error: 'Customer QR ordering is paused. Please contact restaurant staff.' },
+              { status: 503 },
+            );
+          }
+        }
       }
-
-      const outletId = process.env.RESTAURANT_ID || 'shifa-hotel';
-      const db = await getMongoDb();
-      if (!db) {
-        return NextResponse.json(
-          { success: false, error: 'Customer QR ordering is unavailable because cloud order storage is unavailable.' },
-          { status: 503 },
-        );
-      }
-      qrCapacityDb = db;
-      qrOutletId = outletId;
-      const readiness = await db.collection<QrReadinessRecord & { outletId: string }>(
-        '_qr_readiness',
-      ).findOne({ outletId });
-      if (!readiness || !isQrReady({
-        posReady: readiness.posReady,
-        sqliteHealthy: readiness.sqliteHealthy,
-        qrReceiverHealthy: readiness.qrReceiverHealthy,
-        relevantPrinterHealthy: readiness.relevantPrinterHealthy,
-        updatedAt: readiness.updatedAt,
-      })) {
-        return NextResponse.json(
-          { success: false, error: 'Customer QR ordering is paused. Please contact restaurant staff.' },
-          { status: 503 },
-        );
-      }
-
     }
     const headerDeviceId = req.headers.get('x-device-id');
     const cookieDeviceId = req.cookies.get('shifa_customer_device_id')?.value;
@@ -186,13 +211,7 @@ export async function POST(req: NextRequest) {
     }
 
     let result: Awaited<ReturnType<typeof placeOrderCore>>;
-    if (!isAdmin) {
-      if (!qrCapacityDb || !qrOutletId) {
-        return NextResponse.json(
-          { success: false, error: 'Customer QR ordering is unavailable.' },
-          { status: 503 },
-        );
-      }
+    if (!isAdmin && qrCapacityDb && qrOutletId) {
       const pendingCount = await qrCapacityDb.collection('orders_active').countDocuments({
         outletId: qrOutletId,
         status: { $in: ['New', 'Preparing', 'Ready'] },
@@ -255,6 +274,8 @@ export async function POST(req: NextRequest) {
           } as any),
         );
       }
+    } else if (!isAdmin) {
+      result = await placeOrderCore(orderData, idempotencyKey, false, deviceId);
     } else {
       result = await placeOrderCore(orderData, idempotencyKey, true, deviceId);
     }

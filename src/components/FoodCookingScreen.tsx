@@ -157,11 +157,6 @@ export default function FoodCookingScreen({
               <span className="text-[10px] text-muted-foreground font-mono" title={`Order ID: ${order.id}`}>
                 Order: {order.id.length > 18 ? order.id.slice(0, 16) + '…' : order.id}
               </span>
-              {order.invoiceNo && (
-                <span className="text-[9px] font-mono font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1 rounded">
-                  Inv: #{order.invoiceNo}
-                </span>
-              )}
             </div>
           </div>
         </div>

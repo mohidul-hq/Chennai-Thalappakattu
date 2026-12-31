@@ -1,0 +1,118 @@
+import { NextRequest, NextResponse } from 'next/server';
+import fs from 'fs';
+import path from 'path';
+import { verifySessionToken } from '@/lib/session';
+import { isMongoConfigured } from '@/lib/db/mongodb';
+import {
+  saveMongoActiveOrders,
+  saveMongoCategories,
+  saveMongoItems,
+  saveMongoSettings,
+  saveMongoDailyReportsStore,
+  getMongoActiveOrders,
+} from '@/lib/db/repository';
+import {
+  resolveSqliteDbPath,
+  isServerSqliteAvailable,
+  getSqliteActiveOrders,
+  getSqliteCatalog,
+  getSqliteHistoricalZReports,
+  upsertRemoteOrdersIntoSqlite,
+} from '@/lib/serverSqlite';
+import { getBusinessDateKey } from '@/lib/reports';
+
+export const runtime = 'nodejs';
+export const dynamic = 'force-dynamic';
+
+export async function POST(req: NextRequest) {
+  try {
+    const authCookie = req.cookies.get('admin_session');
+    const isValid = await verifySessionToken(authCookie?.value);
+    if (!isValid) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const outletId = process.env.RESTAURANT_ID || 'shifa-hotel';
+    const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+    const sqlitePath = !isServerless ? resolveSqliteDbPath() : '';
+    const hasSqlite = Boolean(sqlitePath && fs.existsSync(sqlitePath) && isServerSqliteAvailable(sqlitePath));
+
+    let sqliteBackupPath: string | null = null;
+    let pushedOrders = 0;
+    let pulledOrders = 0;
+    let pushedReports = 0;
+    let pushedCatalog = false;
+
+    // 1. Local SQLite file snapshot backup
+    if (hasSqlite && sqlitePath) {
+      try {
+        const backupDir = path.join(path.dirname(sqlitePath), 'backups');
+        fs.mkdirSync(backupDir, { recursive: true });
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+        const dest = path.join(backupDir, `flowpos-manual-${stamp}.sqlite3`);
+        fs.copyFileSync(sqlitePath, dest);
+        sqliteBackupPath = dest;
+      } catch (err) {
+        console.warn('[ManualBackup] SQLite file snapshot failed:', (err as Error)?.message);
+      }
+    }
+
+    // 2. Bidirectional sync between SQLite and MongoDB
+    if (isMongoConfigured() && hasSqlite && sqlitePath) {
+      const sqliteOrders = getSqliteActiveOrders(sqlitePath, 500, true);
+      if (sqliteOrders.length > 0) {
+        await saveMongoActiveOrders(outletId, sqliteOrders, sqliteOrders);
+        pushedOrders = sqliteOrders.length;
+      }
+
+      const catalog = getSqliteCatalog(sqlitePath);
+      if (catalog) {
+        if (Array.isArray(catalog.categories) && catalog.categories.length > 0) {
+          await saveMongoCategories(outletId, catalog.categories);
+        }
+        if (Array.isArray(catalog.items) && catalog.items.length > 0) {
+          await saveMongoItems(outletId, catalog.items);
+        }
+        if (catalog.settings && Object.keys(catalog.settings).length > 0) {
+          await saveMongoSettings(outletId, catalog.settings);
+        }
+        pushedCatalog = true;
+      }
+
+      const reports = getSqliteHistoricalZReports(sqlitePath, 30);
+      if (reports.length > 0) {
+        await saveMongoDailyReportsStore(outletId, {
+          reports: reports as any[],
+          lastResetBusinessDate: getBusinessDateKey(),
+        });
+        pushedReports = reports.length;
+      }
+
+      const remoteOrders = await getMongoActiveOrders(outletId, {
+        filterDate: getBusinessDateKey(),
+        includeAllDates: false,
+      });
+      if (Array.isArray(remoteOrders) && remoteOrders.length > 0) {
+        pulledOrders = upsertRemoteOrdersIntoSqlite(sqlitePath, remoteOrders);
+      }
+    }
+
+    return NextResponse.json({
+      success: true,
+      mongoConfigured: isMongoConfigured(),
+      hasSqlite,
+      sqliteBackupPath,
+      pushedOrders,
+      pulledOrders,
+      pushedReports,
+      pushedCatalog,
+      timestamp: Date.now(),
+    });
+  } catch (err: any) {
+    console.error('[ManualBackup] Error:', err);
+    return NextResponse.json(
+      { success: false, error: err?.message || 'Manual backup failed' },
+      { status: 500 },
+    );
+  }
+}

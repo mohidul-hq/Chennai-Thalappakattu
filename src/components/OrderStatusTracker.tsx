@@ -344,11 +344,6 @@ export default function OrderStatusTracker({
               <span className="text-muted-foreground truncate" title={`Order ID: ${orderId}`}>
                 ORD: {orderId.length > 18 ? orderId.slice(0, 16) + '…' : orderId}
               </span>
-              {order?.invoiceNo && (
-                <span className="px-1.5 py-0.2 rounded text-[10px] font-bold bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
-                  Inv: #{order.invoiceNo}
-                </span>
-              )}
             </div>
           </div>
         </div>
@@ -700,11 +695,6 @@ export default function OrderStatusTracker({
                     <div className="pt-1.5 flex items-center justify-between text-[11px] text-muted-foreground">
                       <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="font-mono font-medium">Order ID: {orderId}</span>
-                        {order?.invoiceNo && (
-                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-1 rounded">
-                            Inv #{order.invoiceNo}
-                          </span>
-                        )}
                       </div>
                       <button
                         type="button"
@@ -764,7 +754,15 @@ export default function OrderStatusTracker({
                 </button>
               ) : (
                 <Link
-                  href={`/menu${order.tableNumber ? `?table=${encodeURIComponent(order.tableNumber)}` : ''}`}
+                  href={(() => {
+                    if (!order.tableNumber) return '/menu';
+                    let qr = '';
+                    try {
+                      const raw = typeof window !== 'undefined' ? localStorage.getItem('shifa_table_qr_token') : null;
+                      if (raw) qr = JSON.parse(raw)?.qr || '';
+                    } catch {}
+                    return `/menu?table=${encodeURIComponent(order.tableNumber)}${qr ? `&qr=${encodeURIComponent(qr)}` : ''}`;
+                  })()}
                   className="w-full h-12 rounded-xl bg-primary text-primary-foreground font-bold text-xs flex items-center justify-center gap-2 shadow-sm active:scale-98 transition-all"
                 >
                   <Plus className="w-4 h-4" />

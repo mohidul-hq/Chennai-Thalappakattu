@@ -14,6 +14,7 @@ import {
   Minus,
   X,
   XCircle,
+  AlertCircle,
   CheckCircle2,
   ReceiptText,
   Utensils,
@@ -82,6 +83,8 @@ function DishImage({
     );
   }
 
+  const isExternalUrl = Boolean(src && /^https?:\/\//i.test(src));
+
   return (
     <Image
       src={src}
@@ -89,6 +92,7 @@ function DishImage({
       fill
       sizes={sizes}
       quality={75}
+      unoptimized={isExternalUrl}
       priority={priority}
       loading={priority ? undefined : 'lazy'}
       placeholder="blur"
@@ -432,12 +436,15 @@ export default function MenuClient({
   // Cart state
   const searchParams = useSearchParams();
   const _rawUrlTable = searchParams.get('table')?.trim() || '';
+  const _rawUrlQr = searchParams.get('qr')?.trim() || '';
   const _isUrlTakeaway = _rawUrlTable.toLowerCase().includes('takeaway');
   const _urlTable = _isUrlTakeaway ? 'Takeaway' : _rawUrlTable;
 
   const [cart, setCart] = useState<any[]>([]);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
-  const [orderType, setOrderType] = useState<'Dine-In' | 'Takeaway'>(_isUrlTakeaway ? 'Takeaway' : 'Dine-In');
+  const [orderType, setOrderType] = useState<'Dine-In' | 'Takeaway'>(
+    _isUrlTakeaway || (!_urlTable && !_rawUrlQr) ? 'Takeaway' : 'Dine-In'
+  );
   const [tableNumber, setTableNumber] = useState(_urlTable);
   const [customerName, setCustomerName] = useState('');
   const [packForTable, setPackForTable] = useState(Boolean(_urlTable && !_isUrlTakeaway));
@@ -464,6 +471,8 @@ export default function MenuClient({
   const [activeOrderToken, setActiveOrderToken] = useState<string>('');
   const [activeOrderData, setActiveOrderData] = useState<CookingOrderData | null>(null);
   const [isTrackerOpen, setIsTrackerOpen] = useState(false);
+  const [tableQrToken, setTableQrToken] = useState<string>(() => searchParams.get('qr')?.trim() || '');
+  const [pollRevision, setPollRevision] = useState<number>(0);
 
   // Idempotency key per cart session
   const [idempotencyKey, setIdempotencyKey] = useState('');
@@ -584,10 +593,30 @@ export default function MenuClient({
     // Restore and strictly validate active order session from localStorage / URL
     if (typeof window !== 'undefined') {
       const urlTable = searchParams.get('table')?.trim() || '';
+      const urlQr = searchParams.get('qr')?.trim() || '';
       const trackParam = searchParams.get('track')?.trim() || '';
       const tokenParam = searchParams.get('token')?.trim() || '';
 
-      let session: { orderId: string; trackingToken: string; tableNumber: string; placedAt: number } | null = null;
+      if (urlQr && urlTable) {
+        setTableQrToken(urlQr);
+        try {
+          localStorage.setItem('shifa_table_qr_token', JSON.stringify({ table: urlTable, qr: urlQr }));
+        } catch {}
+      } else if (!urlQr) {
+        try {
+          const savedQrRaw = localStorage.getItem('shifa_table_qr_token');
+          if (savedQrRaw) {
+            const parsedQr = JSON.parse(savedQrRaw);
+            const cleanSaved = String(parsedQr?.table || '').toLowerCase().replace(/^table\s*/, '').trim();
+            const cleanUrl = urlTable.toLowerCase().replace(/^table\s*/, '').trim();
+            if (parsedQr?.qr && (!urlTable || (cleanSaved && cleanSaved === cleanUrl))) {
+              setTableQrToken(parsedQr.qr);
+            }
+          }
+        } catch {}
+      }
+
+      let session: { orderId: string; trackingToken: string; tableNumber: string; qrToken?: string; placedAt: number } | null = null;
       try {
         const raw = localStorage.getItem('shifa_active_order_session');
         if (raw) session = JSON.parse(raw);
@@ -615,6 +644,8 @@ export default function MenuClient({
           setActiveOrderId('');
           setActiveOrderToken('');
           setActiveOrderData(null);
+        } else if (!urlQr && session?.qrToken) {
+          setTableQrToken(session.qrToken);
         }
       }
 
@@ -635,10 +666,15 @@ export default function MenuClient({
       } else if (session) {
         setActiveOrderId(session.orderId);
         setActiveOrderToken(session.trackingToken || '');
+        if (session.qrToken && !urlQr) {
+          setTableQrToken(session.qrToken);
+        }
         if (session.tableNumber && !urlTable) {
           setTableNumber(session.tableNumber);
           if (String(session.tableNumber).toLowerCase().includes('takeaway') || (session as any).orderType === 'Takeaway') {
             setOrderType('Takeaway');
+          } else if (session.qrToken) {
+            setOrderType('Dine-In');
           }
         }
       }
@@ -673,7 +709,7 @@ export default function MenuClient({
           if (data.success && data.order && isSubscribed) {
             const ord = data.order;
             const normStatus = String(ord.status || '').toLowerCase().trim();
-            isTerminalStatus = normStatus === 'completed' || normStatus === 'cancelled';
+            isTerminalStatus = normStatus === 'cancelled' || (normStatus === 'completed' && Boolean(ord.isSettled));
             const completedTime = ord.updatedAt || new Date(ord.createdAt).getTime();
             const elapsed = Date.now() - completedTime;
             if (ord.status === 'Completed' && elapsed > 3 * 60 * 60 * 1000) {
@@ -712,7 +748,7 @@ export default function MenuClient({
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
     };
-  }, [activeOrderId, activeOrderToken]);
+  }, [activeOrderId, activeOrderToken, pollRevision]);
 
   const CART_STORAGE_KEY = 'hotel_pos_customer_cart';
 
@@ -841,10 +877,14 @@ export default function MenuClient({
     const currentRounds = res.batchNumber || res.order?.totalRounds || (isReorderingSameSession && existingSession.rounds ? existingSession.rounds + 1 : 1);
     const resolvedTable = res.order?.tableNumber || finalTable;
 
+    const resolvedQrToken = isTakeawayOrder
+      ? undefined
+      : (searchParams.get('qr')?.trim() || tableQrToken || undefined);
     const newSession = {
       orderId: newOrderId,
       trackingToken: newToken,
       tableNumber: resolvedTable,
+      qrToken: resolvedQrToken,
       tokenNumber: res.order?.tokenNumber || (existingSession ? existingSession.tokenNumber : undefined),
       orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
       placedAt: initialPlacedAt,
@@ -906,6 +946,7 @@ export default function MenuClient({
 
     setActiveOrderId(newOrderId);
     if (newToken) setActiveOrderToken(newToken);
+    setPollRevision((r) => r + 1);
     setIsTrackerOpen(true);
     handleClearCart();
     setIsCheckoutOpen(false);
@@ -975,6 +1016,10 @@ export default function MenuClient({
 
   const handlePlaceOrder = async () => {
     if (isSubmitting || isSubmittingRef.current) return;
+    if (settings?.acceptOrders === false) {
+      alert('Digital ordering is currently paused by the restaurant. Please contact staff.');
+      return;
+    }
     const isTakeawayOrder = orderType === 'Takeaway';
     if (!isTakeawayOrder && !tableNumber.trim()) {
       alert('Please enter your Table Number.');
@@ -1018,10 +1063,21 @@ export default function MenuClient({
     const packingCharge = (isTakeawayOrder && getCartTotal() > 500) ? Math.round((getCartTotal() * 0.05) * 100) / 100 : 0;
     const finalTotal = Math.round((getCartTotal() + packingCharge) * 100) / 100;
 
+    const effectiveQrToken = isTakeawayOrder
+      ? undefined
+      : (searchParams.get('qr')?.trim() || tableQrToken || undefined);
+
+    if (!isTakeawayOrder && !effectiveQrToken) {
+      alert('Please scan the Table QR code to place a Dine-In order, or switch to Takeaway.');
+      setIsSubmitting(false);
+      isSubmittingRef.current = false;
+      return;
+    }
+
     const orderData = {
       orderType: isTakeawayOrder ? 'Takeaway' : 'Dine-In',
       tableNumber: finalTable,
-      qrToken: isTakeawayOrder ? undefined : (searchParams.get('qr')?.trim() || undefined),
+      qrToken: effectiveQrToken,
       linkedTable: linkedDineInTable,
       customerName: cleanCustomerName,
       existingOrderId: effectiveOrderId,
@@ -1473,6 +1529,23 @@ export default function MenuClient({
             >
               Status
             </button>
+          </div>
+        )}
+
+        {/* Digital Ordering Paused Banner */}
+        {settings?.acceptOrders === false && (
+          <div className="mx-4 mt-3 p-3 bg-amber-500/10 border border-amber-500/30 rounded-2xl flex items-center gap-2.5 shadow-2xs">
+            <span className="p-1.5 bg-amber-500/20 text-amber-700 dark:text-amber-300 rounded-xl shrink-0">
+              <AlertCircle className="w-4 h-4" />
+            </span>
+            <div className="text-[11px] leading-tight">
+              <span className="font-bold text-amber-800 dark:text-amber-300 block">
+                Digital Ordering Paused
+              </span>
+              <span className="text-muted-foreground block text-[10px] mt-0.5">
+                Online/QR ordering is temporarily turned off by staff. You can browse the menu and order directly with a waiter.
+              </span>
+            </div>
           </div>
         )}
 
@@ -2587,6 +2660,11 @@ export default function MenuClient({
                             : 'text-foreground border-border focus:border-[#FF5722] focus:ring-2 focus:ring-[#FF5722]/20'
                         }`}
                       />
+                      {!(searchParams.get('qr')?.trim() || tableQrToken) && (
+                        <p className="mt-2 text-[11px] font-semibold text-amber-700 dark:text-amber-300 bg-amber-500/10 border border-amber-500/25 rounded-lg px-3 py-2">
+                          Dine-In orders require scanning the Table QR code (from Admin → Table QRs → Test/Scan). Without a Table QR scan, please switch to <strong>Takeaway</strong> above.
+                        </p>
+                      )}
                     </div>
                   )}
 

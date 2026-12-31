@@ -257,6 +257,10 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     setIsSyncingManual(true);
     try {
       await offlineSyncEngine.triggerSync();
+      if (typeof window !== 'undefined' && window.electronAPI?.sqliteBackup) {
+        await window.electronAPI.sqliteBackup().catch(() => null);
+      }
+      await fetch('/api/admin/manual-backup', { method: 'POST', cache: 'no-store' }).catch(() => null);
     } finally {
       setIsSyncingManual(false);
     }

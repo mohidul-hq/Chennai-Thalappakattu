@@ -61,10 +61,24 @@ export default function TableQrModal({
 
     const count = Math.max(1, tableCount || 10);
     const generateAll = async () => {
+      let signedTokens: Record<number, string> = {};
+      try {
+        const tokenRes = await fetch(`/api/admin/table-qr-tokens?count=${count}`, { cache: 'no-store' });
+        if (tokenRes.ok) {
+          const tokenData = await tokenRes.json();
+          if (tokenData?.tokens && typeof tokenData.tokens === 'object') {
+            signedTokens = tokenData.tokens;
+          }
+        }
+      } catch (err) {
+        console.warn('Could not load signed table QR tokens:', err);
+      }
+
       const list: TableQrItem[] = [];
       for (let i = 1; i <= count; i++) {
         const formatted = i < 10 ? `0${i}` : `${i}`;
-        const url = `${origin}/menu?table=${i}`;
+        const qrParam = signedTokens[i] ? `&qr=${encodeURIComponent(signedTokens[i])}` : '';
+        const url = `${origin}/menu?table=${i}${qrParam}`;
         try {
           const qrDataUrl = await QRCode.toDataURL(url, {
             width: 440,

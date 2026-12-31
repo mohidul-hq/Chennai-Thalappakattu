@@ -118,7 +118,7 @@ type SqliteApi = {
   onUpdateNotAvailable: (callback: () => void) => () => void;
   onUpdateError: (callback: (message: string) => void) => () => void;
   onUpdateInstalled: (callback: () => void) => () => void;
-  sqliteGetActiveOrders: (options?: { limit?: number; includeSettled?: boolean }) => Promise<SqliteActiveOrder[]>;
+  sqliteGetActiveOrders: (options?: { limit?: number; includeSettled?: boolean; businessDateKey?: string }) => Promise<SqliteActiveOrder[]>;
   sqliteSettleOrder: (payload: {
     orderId: string;
     paymentMode: string;
@@ -306,7 +306,7 @@ export async function requeueElectronSqliteServerSync(eventId: string): Promise<
   return result?.ok === true;
 }
 
-export async function getSqliteActiveOrders(options?: { limit?: number; includeSettled?: boolean }): Promise<SqliteActiveOrder[]> {
+export async function getSqliteActiveOrders(options?: { limit?: number; includeSettled?: boolean; businessDateKey?: string }): Promise<SqliteActiveOrder[]> {
   const sqlite = getSqliteApi();
   if (!sqlite) return [];
   return sqlite.sqliteGetActiveOrders(options);
