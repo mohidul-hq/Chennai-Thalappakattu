@@ -15,6 +15,7 @@
 
 # next.js
 /.next/
+/website-desktop-app/.next/
 /out/
 /website-desktop-app/.next/
 /website-desktop-app/scripts/.next/
@@ -55,6 +56,9 @@ next-env.d.ts
 website-desktop-app/dist/
 website-desktop-app/node_modules/
 scratch/
+
+# Electron extracted check artifacts
+website-desktop-app/extracted_check/
 
 # Generated media & test artifacts
 *.mp4

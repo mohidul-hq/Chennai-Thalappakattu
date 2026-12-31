@@ -1,4 +1,4 @@
-import { NetworkStatus, SyncResult } from './types';
+import { NetworkStatus, SyncResult, OfflineOrder, OfflineStatusUpdate, OfflineMutation } from './types';
 import { OfflineStorage } from './offlineStorage';
 import { withDbTimeout, assertDbPersisted } from './dbAck';
 import { boundedFifoBatch, canRetrySync, SYNC_MAX_RETRIES } from './syncPolicy';
@@ -592,10 +592,11 @@ class OfflineSyncEngine {
 
           try {
             // Sync server-initiated events via the server API endpoint
+            const operation = (event.operation || 'upsert') as 'upsert' | 'settle' | 'update' | 'cancel';
             const syncResponse = await withDbTimeout(
               syncElectronSqliteOutboxServer([{
                 event_id: eventId,
-                operation: 'upsert' as 'upsert' | 'settle' | 'update' | 'cancel',
+                operation: operation,
                 entity_id: entityId,
                 payload: rawPayload,
                 retry_count: event.retry_count,

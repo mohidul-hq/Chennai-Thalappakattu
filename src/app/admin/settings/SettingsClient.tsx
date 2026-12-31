@@ -1,7 +1,7 @@
 'use client';
 
 import { useState, useEffect } from 'react';
-import { Save, Gift, Store, MapPin, Users, User, UserCheck, X, Phone, FileText, FileSpreadsheet, Printer, QrCode, Receipt, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Terminal, Keyboard, ChefHat, Flame, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock, Share2 } from 'lucide-react';
+import { Save, Gift, Store, MapPin, Users, User, UserCheck, X, Phone, FileText, FileSpreadsheet, Printer, QrCode, Receipt, Download, Lock, Unlock, CheckCircle2, AlertCircle, Laptop, Terminal, Keyboard, ChefHat, Flame, Building2, Zap, ArrowRight, RefreshCw, Sliders, Database, HardDrive, ShieldCheck, Clock, Share2, Cloud, Shield } from 'lucide-react';
 import { updateSettings, uploadImage, toggleMaintenanceMode, getInstalledWindowsPrinters, verifyMaintenancePassword, getDatabaseMetricsAction, triggerDatabaseRetentionAction, resetInvoiceSequence } from '@/app/actions';
 import { saveStoredPrinterConfig, getStoredPrinterConfig } from '@/lib/printer/printerStorage';
 import { AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
@@ -502,7 +502,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
   const handleDownloadExe = async () => {
     setIsDownloading(true);
     setDownloadError('');
-    setDownloadSuccess('Downloading the latest FlowPOS installer (v1.1.0)...');
+    setDownloadSuccess('Downloading the latest FlowPOS installer (v3.0.0)...');
 
     try {
       // Same-origin download API that resolves the latest GitHub Release asset
@@ -514,12 +514,12 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
 
         const a = document.createElement('a');
         a.href = installerUrl;
-        a.download = 'FlowPOS_Setup_1.1.0.exe';
+        a.download = 'FlowPOS_Setup_3.0.0.exe';
         document.body.appendChild(a);
         a.click();
         a.remove();
 
-        setDownloadSuccess('Download started! This version (v1.1.0) includes full Offline SQLite support.');
+        setDownloadSuccess('Download started! This version (v3.0.0) includes full Offline SQLite support with auto backup/sync.');
         setTimeout(() => setDownloadSuccess(''), 8000);
       } else {
         throw new Error('Please unlock downloads first with the maintenance password');
@@ -2048,6 +2048,52 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                       <span>{downloadError}</span>
                     </div>
                   )}
+
+                  {/* Feature Highlights */}
+                  <div className="pt-4 border-t border-border/60 flex flex-col gap-3">
+                    <span className="text-xs font-medium text-foreground flex items-center gap-1.5">
+                      <Shield className="w-3.5 h-3.5 text-muted-foreground" strokeWidth={1.75} />
+                      <span>v3.0.0 Architecture Upgrade</span>
+                    </span>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="p-3.5 rounded-lg border border-border bg-background flex flex-col gap-1">
+                        <span className="font-medium text-foreground text-xs flex items-center gap-1.5">
+                          <Database className="w-3.5 h-3.5 text-emerald-500" />
+                          Offline SQLite
+                        </span>
+                        <span className="text-[11px] text-muted-foreground leading-relaxed">
+                          Full local database with auto backup/sync every 30 minutes - handles 100-200 orders/hour offline
+                        </span>
+                      </div>
+                      <div className="p-3.5 rounded-lg border border-border bg-background flex flex-col gap-1">
+                        <span className="font-medium text-foreground text-xs flex items-center gap-1.5">
+                          <Cloud className="w-3.5 h-3.5 text-emerald-500" />
+                          MongoDB Sync
+                        </span>
+                        <span className="text-[11px] text-muted-foreground leading-relaxed">
+                          Cloud backup for QR orders and disaster recovery - sync runs automatically
+                        </span>
+                      </div>
+                      <div className="p-3.5 rounded-lg border border-border bg-background flex flex-col gap-1">
+                        <span className="font-medium text-foreground text-xs flex items-center gap-1.5">
+                          <Shield className="w-3.5 h-3.5 text-emerald-500" />
+                          Offline-First
+                        </span>
+                        <span className="text-[11px] text-muted-foreground leading-relaxed">
+                          Zero-downtime operation - works offline, auto-syncs when connection restored
+                        </span>
+                      </div>
+                      <div className="p-3.5 rounded-lg border border-border bg-background flex flex-col gap-1">
+                        <span className="font-medium text-foreground text-xs flex items-center gap-1.5">
+                          <Clock className="w-3.5 h-3.5 text-emerald-500" />
+                          Auto Backup
+                        </span>
+                        <span className="text-[11px] text-muted-foreground leading-relaxed">
+                          Database backup every 30 minutes with manual sync option anytime
+                        </span>
+                      </div>
+                    </div>
+                  </div>
 
                   {/* Setup Steps */}
                   <div className="pt-4 border-t border-border/60 flex flex-col gap-3">
