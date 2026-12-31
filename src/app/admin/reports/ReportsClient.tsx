@@ -11,7 +11,7 @@ import {
 } from '@/app/actions';
 import { getBusinessDateKey, type DailyReportSummary } from '@/lib/reports';
 import { PrinterService } from '@/lib/printer/PrinterService';
-import { getSqliteActiveOrders, isElectronDesktop } from '@/lib/electronSqlite';
+import { getSqliteActiveOrders, getSqliteHistoricalZReportsClient, isElectronDesktop } from '@/lib/electronSqlite';
 
 interface ReportsClientProps {
   initialOrders: any[];
@@ -176,6 +176,7 @@ export default function ReportsClient({
   // 4. Low-frequency heartbeat (45s): Only when tab is actively visible to strictly stay within Vercel's free limit
   useEffect(() => {
     let bc: BroadcastChannel | null = null;
+    let bcOp: BroadcastChannel | null = null;
     let refreshTimeout: any = null;
 
     const triggerDebouncedSync = () => {
@@ -200,6 +201,10 @@ export default function ReportsClient({
           ) {
             triggerDebouncedSync();
           }
+        };
+        bcOp = new BroadcastChannel('hotel_pos_operational');
+        bcOp.onmessage = () => {
+          triggerDebouncedSync();
         };
       }
     } catch { }
@@ -241,6 +246,7 @@ export default function ReportsClient({
 
     return () => {
       if (bc) bc.close();
+      if (bcOp) bcOp.close();
       clearTimeout(refreshTimeout);
       window.removeEventListener('storage', handleStorage);
       document.removeEventListener('visibilitychange', handleVisibility);
@@ -672,6 +678,15 @@ export default function ReportsClient({
   const fetchZReports = async (range: typeof zPeriod = zPeriod, force = false) => {
     setIsZReportsLoading(true);
     try {
+      if (isElectronDesktop()) {
+        const limit = range === 'all' ? 365 : range === '180days' ? 180 : range === '90days' ? 90 : range === '30days' ? 30 : 7;
+        const sqliteZ = await getSqliteHistoricalZReportsClient(limit).catch(() => null);
+        if (Array.isArray(sqliteZ) && sqliteZ.length > 0) {
+          setZReportsList(sqliteZ);
+          setIsZReportsLoading(false);
+          return;
+        }
+      }
       const data = await getHistoricalZReports({ range, forceRefresh: force });
       setZReportsList(Array.isArray(data) ? data : []);
     } catch (err: any) {

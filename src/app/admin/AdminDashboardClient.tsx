@@ -381,14 +381,20 @@ export default function AdminDashboardClient({
     return Array.from({ length: configuredTableCount }, (_, i) => (i + 1).toString());
   }, [configuredTableCount]);
 
-  // Unified non-cancelled orders for today (merges full today list + live active store)
+  // Unified non-cancelled orders for CURRENT business day only (resets cleanly at 2:00 AM IST)
+  const currentBusinessDate = getBusinessDateKey();
   const validOrders = useMemo(() => {
     const map = new Map<string, any>();
+    const isCurrentBusinessDay = (o: any) => {
+      if (!o) return false;
+      const dk = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+      return dk === currentBusinessDate;
+    };
     (todayAllOrders || []).forEach((o) => {
-      if (o?.id && !isCancelledOrder(o)) map.set(String(o.id), o);
+      if (o?.id && !isCancelledOrder(o) && isCurrentBusinessDay(o)) map.set(String(o.id), o);
     });
     (orders || []).forEach((o) => {
-      if (o?.id && !isCancelledOrder(o)) {
+      if (o?.id && !isCancelledOrder(o) && isCurrentBusinessDay(o)) {
         const existing = map.get(String(o.id));
         if (!existing || Number(o.updatedAt || 0) >= Number(existing.updatedAt || 0)) {
           map.set(String(o.id), o);
@@ -396,7 +402,14 @@ export default function AdminDashboardClient({
       }
     });
     return Array.from(map.values()).sort((a, b) => Number(a.createdAt || 0) - Number(b.createdAt || 0));
-  }, [todayAllOrders, orders]);
+  }, [todayAllOrders, orders, currentBusinessDate]);
+
+  // Only trust salesSummary if it matches the current business day (never leak yesterday's sales after 2:00 AM)
+  const activeSalesSummary = useMemo(() => {
+    if (!salesSummary) return null;
+    if (salesSummary.dateKey && salesSummary.dateKey !== currentBusinessDate) return null;
+    return salesSummary;
+  }, [salesSummary, currentBusinessDate]);
 
   // Strict settled/completed orders for revenue reconciliation (never inflated by running tables)
   const settledOrders = useMemo(() => {
@@ -406,19 +419,17 @@ export default function AdminDashboardClient({
     });
   }, [validOrders]);
 
-  // Financial metrics (strictly from settled orders, falling back to salesSummary)
+  // Financial metrics (strictly from settled orders, reconciled with activeSalesSummary)
   const computedSettledRevenue = useMemo(() => {
     return settledOrders.reduce((acc, o) => acc + Number(o.totalAmount || o.finalAmount || 0), 0);
   }, [settledOrders]);
 
   const todayRevenue = useMemo(() => {
-    const summaryRev = Number(salesSummary?.totalRevenue);
+    const summaryRev = Number(activeSalesSummary?.totalRevenue);
     return Math.max(Number.isFinite(summaryRev) ? summaryRev : 0, computedSettledRevenue);
-  }, [salesSummary, computedSettledRevenue]);
+  }, [activeSalesSummary, computedSettledRevenue]);
 
-  const totalTaxCollected = useMemo(() => {
-    const summaryTax = Number(salesSummary?.totalTax);
-    if (Number.isFinite(summaryTax) && summaryTax > 0) return summaryTax;
+  const computedSettledTax = useMemo(() => {
     return settledOrders.reduce((acc, o) => {
       let tax = Number(o.taxAmount) || 0;
       const total = Number(o.totalAmount || o.finalAmount || 0);
@@ -429,13 +440,21 @@ export default function AdminDashboardClient({
       }
       return acc + tax;
     }, 0);
-  }, [salesSummary, settledOrders, settings?.enableGst]);
+  }, [settledOrders, settings?.enableGst]);
+
+  const totalTaxCollected = useMemo(() => {
+    const summaryTax = Number(activeSalesSummary?.totalTax);
+    if (computedSettledRevenue >= (Number(activeSalesSummary?.totalRevenue) || 0) && settledOrders.length > 0) {
+      return computedSettledTax;
+    }
+    return Math.max(Number.isFinite(summaryTax) ? summaryTax : 0, computedSettledTax);
+  }, [activeSalesSummary, computedSettledTax, computedSettledRevenue, settledOrders.length]);
 
   const totalDiscountGiven = useMemo(() => {
-    const summaryDisc = Number(salesSummary?.totalDiscount);
-    if (Number.isFinite(summaryDisc) && summaryDisc > 0) return summaryDisc;
-    return settledOrders.reduce((acc, o) => acc + (Number(o.discountAmount) || 0), 0);
-  }, [salesSummary, settledOrders]);
+    const summaryDisc = Number(activeSalesSummary?.totalDiscount);
+    const computedDisc = settledOrders.reduce((acc, o) => acc + (Number(o.discountAmount) || 0), 0);
+    return Math.max(Number.isFinite(summaryDisc) ? summaryDisc : 0, computedDisc);
+  }, [activeSalesSummary, settledOrders]);
 
   // Net sales strictly excludes GST; if GST is 0, net sales equals total settled revenue
   const totalNetSales = Math.max(0, Math.round((todayRevenue - totalTaxCollected) * 100) / 100);
