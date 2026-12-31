@@ -2,6 +2,9 @@ import { Suspense } from 'react';
 import { getCategories, getItems, getSettings, peekNextInvoiceNumber, peekNextTakeawayTokenNumber } from '@/app/actions';
 import POSClient from '@/app/admin/pos/POSClient';
 
+export const dynamic = 'force-dynamic';
+export const revalidate = 0;
+
 export async function generateMetadata() {
   const settings = await getSettings();
   const hotelName = settings?.restaurantName?.trim() || 'FlowPOS';

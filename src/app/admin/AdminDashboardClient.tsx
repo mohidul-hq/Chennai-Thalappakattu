@@ -27,6 +27,8 @@ import {
 } from '@/app/actions';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { operationalStore, tombstoneOrderIds, bindOperationalOrders } from '@/lib/operational/operationalStore';
+import { getSqliteActiveOrders, isElectronDesktop } from '@/lib/electronSqlite';
+import { getBusinessDateKey } from '@/lib/reports';
 
 const normalizeTableNumber = (val: string | number | null | undefined): string => {
   if (val === null || val === undefined) return '';
@@ -195,6 +197,24 @@ export default function AdminDashboardClient({
   // Live polling for real-time dashboard updates
   const fetchFreshData = useCallback(async (isManual = false) => {
     try {
+      if (isElectronDesktop()) {
+        const [allSqlite, freshSummary] = await Promise.all([
+          getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() }).catch(() => null),
+          getDailySalesSummary().catch(() => null),
+        ]);
+        await operationalStore.reconcile(isManual).catch(() => {});
+        if (Array.isArray(allSqlite)) {
+          setTodayAllOrders(allSqlite);
+        }
+        if (freshSummary) {
+          setSalesSummary(freshSummary);
+        }
+        if (isManual) {
+          showDashboardToast('Dashboard data synchronized from SQLite');
+        }
+        return;
+      }
+
       const [freshOrders, freshTodayAll, freshSummary] = await Promise.all([
         getOrders().catch(() => null),
         getAdminOrders({ dateRange: 'today' }).catch(() => null),
@@ -232,6 +252,15 @@ export default function AdminDashboardClient({
   useEffect(() => {
     const fetchSummaryAndTodayOrders = async () => {
       try {
+        if (isElectronDesktop()) {
+          const [allSqlite, freshSummary] = await Promise.all([
+            getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() }).catch(() => null),
+            getDailySalesSummary().catch(() => null),
+          ]);
+          if (Array.isArray(allSqlite)) setTodayAllOrders(allSqlite);
+          if (freshSummary) setSalesSummary(freshSummary);
+          return;
+        }
         const [freshSummary, freshTodayAll] = await Promise.all([
           getDailySalesSummary().catch(() => null),
           getAdminOrders({ dateRange: 'today' }).catch(() => null),
@@ -244,7 +273,7 @@ export default function AdminDashboardClient({
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
       fetchSummaryAndTodayOrders();
-    }, 15000);
+    }, 10000);
 
     const handleVisibility = () => {
       if (!document.hidden) fetchSummaryAndTodayOrders();
@@ -252,10 +281,15 @@ export default function AdminDashboardClient({
     document.addEventListener('visibilitychange', handleVisibility);
 
     let bc: BroadcastChannel | null = null;
+    let bcOp: BroadcastChannel | null = null;
     try {
       if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
         bc = new BroadcastChannel('hotel_pos_auto_print');
         bc.onmessage = () => {
+          fetchSummaryAndTodayOrders();
+        };
+        bcOp = new BroadcastChannel('hotel_pos_operational');
+        bcOp.onmessage = () => {
           fetchSummaryAndTodayOrders();
         };
       }
@@ -265,6 +299,7 @@ export default function AdminDashboardClient({
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
       if (bc) bc.close();
+      if (bcOp) bcOp.close();
     };
   }, []);
 

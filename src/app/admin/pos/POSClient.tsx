@@ -658,6 +658,17 @@ export default function POSClient({
 
   const [invoiceNo, setInvoiceNo] = useState<string>(initialInvoiceNo);
   const [takeawayToken, setTakeawayToken] = useState<string>(initialTakeawayToken || '001');
+
+  // On Electron desktop, immediately sync displayed invoiceNo & takeawayToken from local SQLite
+  useEffect(() => {
+    if (!isElectronDesktop()) return;
+    peekNextInvoiceFromSqlite().then((res: any) => {
+      if (res?.ok && res.invoiceNo) setInvoiceNo(res.invoiceNo);
+    }).catch(() => {});
+    peekNextTakeawayTokenFromSqlite().then((res: any) => {
+      if (res?.ok && res.token) setTakeawayToken(res.token);
+    }).catch(() => {});
+  }, []);
   const tokenInputRef = useRef<HTMLInputElement>(null);
   const tableInputRef = useRef<HTMLInputElement>(null);
   const waiterComboboxRef = useRef<WaiterComboboxHandle>(null);

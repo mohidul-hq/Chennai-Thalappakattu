@@ -59,6 +59,8 @@ import {
   getSqliteDailySales,
   saveSqliteDailySalesReport,
   getSqliteHistoricalZReports,
+  getSqliteLastResetDate,
+  setSqliteLastResetDate,
   getSqliteOrdersByDate,
   getSqliteAdminOrders,
   getSqliteActiveOrders,
@@ -5302,8 +5304,9 @@ async function getDailyReportsStoreInternal(): Promise<DailyReportsStore> {
   if (electronDbPath && isServerSqliteAvailable(electronDbPath)) {
     try {
       const reports = getSqliteHistoricalZReports(electronDbPath, 365);
+      const lastResetDate = getSqliteLastResetDate(electronDbPath) || getBusinessDateKey();
       const store: DailyReportsStore = {
-        lastResetBusinessDate: getBusinessDateKey(),
+        lastResetBusinessDate: lastResetDate,
         reports: reports.map((r) => ({
           dateKey: r.dateKey,
           formattedDate: r.formattedDate || formatBusinessDateKey(r.dateKey),
@@ -5377,6 +5380,9 @@ async function saveDailyReportsStore(store: DailyReportsStore): Promise<void> {
     try {
       for (const r of store.reports || []) {
         saveSqliteDailySalesReport(electronDbPath, r);
+      }
+      if (store.lastResetBusinessDate) {
+        setSqliteLastResetDate(electronDbPath, store.lastResetBusinessDate);
       }
     } catch (err) {
       console.warn('[SQLite] saveDailyReportsStore error:', (err as Error)?.message);

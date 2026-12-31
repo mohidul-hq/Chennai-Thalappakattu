@@ -1285,6 +1285,53 @@ export function saveSqliteDailySalesReport(filePath: string | undefined, report:
   );
 }
 
+export function getSqliteLastResetDate(filePath?: string): string | null {
+  try {
+    const db = getDatabase(filePath);
+    const row = db.prepare(
+      `SELECT value_json FROM settings WHERE outlet_id = ? AND key = 'last_reset_business_date' LIMIT 1`,
+    ).get(OUTLET_ID) as { value_json: string } | undefined;
+    if (row?.value_json) {
+      const parsed = safeParseJson<string | null>(row.value_json, null);
+      if (parsed && /^\d{4}-\d{2}-\d{2}$/.test(parsed)) return parsed;
+    }
+    // If never recorded yet, check if there are unclosed orders from an earlier business date
+    const todayKey = getSqliteBusinessDateKey();
+    const olderRow = db.prepare(
+      `SELECT COALESCE(business_date_key, business_date) AS dk
+       FROM orders
+       WHERE outlet_id = ? AND COALESCE(business_date_key, business_date) < ?
+       ORDER BY dk DESC LIMIT 1`,
+    ).get(OUTLET_ID, todayKey) as { dk: string } | undefined;
+    if (olderRow?.dk) {
+      // Only return the earlier date if it hasn't been closed in daily_sales_reports yet
+      const closed = db.prepare(
+        `SELECT date_key FROM daily_sales_reports WHERE outlet_id = ? AND date_key = ? LIMIT 1`,
+      ).get(OUTLET_ID, olderRow.dk);
+      if (!closed) return olderRow.dk;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+export function setSqliteLastResetDate(filePath: string | undefined, dateKey: string): void {
+  try {
+    const db = getDatabase(filePath);
+    const now = Date.now();
+    db.prepare(`
+      INSERT INTO settings(outlet_id, key, value_json, updated_at)
+      VALUES (?, 'last_reset_business_date', ?, ?)
+      ON CONFLICT(outlet_id, key) DO UPDATE SET
+        value_json = excluded.value_json,
+        updated_at = excluded.updated_at
+    `).run(OUTLET_ID, JSON.stringify(dateKey), now);
+  } catch (err) {
+    console.warn('setSqliteLastResetDate error:', (err as Error)?.message);
+  }
+}
+
 export function getSqliteHistoricalZReports(filePath?: string, limit = 30): SqliteHistoricalZReport[] {
   try {
     const db = getDatabase(filePath);

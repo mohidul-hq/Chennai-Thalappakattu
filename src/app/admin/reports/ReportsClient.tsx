@@ -11,6 +11,7 @@ import {
 } from '@/app/actions';
 import { getBusinessDateKey, type DailyReportSummary } from '@/lib/reports';
 import { PrinterService } from '@/lib/printer/PrinterService';
+import { getSqliteActiveOrders, isElectronDesktop } from '@/lib/electronSqlite';
 
 interface ReportsClientProps {
   initialOrders: any[];
@@ -101,7 +102,9 @@ export default function ReportsClient({
             endDate: customEndDate,
           });
         })()
-        : getAdminOrders({ dateRange: rangeParam as any });
+        : (activeRange === 'today' && isElectronDesktop()
+            ? getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() })
+            : getAdminOrders({ dateRange: rangeParam as any }));
 
       // Decouple Z-Reports: Only fetch historical Z-reports if currently viewing Z-report tab or when explicitly forced
       const zReportsPromise = (force || activeTab === 'zreport')

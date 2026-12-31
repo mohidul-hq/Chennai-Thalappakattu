@@ -316,9 +316,18 @@ function parseInvoiceSeqForDate(invoiceNo, businessDateKey) {
   if (!invoiceNo) return 0;
   const s = String(invoiceNo).trim().toUpperCase();
   if (!s || s.startsWith('INV-OFF-') || s.startsWith('ORD-')) return 0;
-  const m = s.match(/^POS-(\d{4}-\d{2}-\d{2})-(\d+)$/);
-  if (!m || m[1] !== businessDateKey) return 0;
-  return parseInt(m[2], 10) || 0;
+  const mPos = s.match(/^POS-(\d{4}-\d{2}-\d{2})-(\d+)$/);
+  if (mPos) {
+    if (mPos[1] !== businessDateKey) return 0;
+    return parseInt(mPos[2], 10) || 0;
+  }
+  const mSlash = s.match(/^(\d{2})\/(\d{2})\/(\d{2})\/(\d+)$/);
+  if (mSlash) {
+    const fullDate = `20${mSlash[1]}-${mSlash[2]}-${mSlash[3]}`;
+    if (fullDate !== businessDateKey) return 0;
+    return parseInt(mSlash[4], 10) || 0;
+  }
+  return 0;
 }
 
 function getMaxCommittedInvoiceSeq(db, outletId, businessDateKey) {
@@ -572,9 +581,21 @@ function handleMessage(message) {
 
     database.exec('BEGIN IMMEDIATE');
     try {
-      // Allocate real sequential invoice number atomically ONLY if missing or temporary offline ID
-      let invoiceNo = String(order.invoiceNo || '').trim().slice(0, 100);
-      if (!invoiceNo || invoiceNo.startsWith('INV-OFF-')) {
+      // Allocate real sequential invoice number atomically if missing, temporary, or already taken by another order
+      const existingOrderRow = database.prepare(
+        `SELECT invoice_no FROM orders WHERE outlet_id = ? AND order_id = ?`
+      ).get(outletId, orderId);
+      let invoiceNo = String(existingOrderRow?.invoice_no || order.invoiceNo || '').trim().slice(0, 100);
+      let needsFreshInvoice = !invoiceNo || invoiceNo.startsWith('INV-OFF-');
+      if (!needsFreshInvoice) {
+        const collision = database.prepare(
+          `SELECT order_id FROM orders WHERE outlet_id = ? AND invoice_no = ? AND order_id != ? LIMIT 1`
+        ).get(outletId, invoiceNo, orderId);
+        if (collision) {
+          needsFreshInvoice = true;
+        }
+      }
+      if (needsFreshInvoice) {
         const nextVal = getMaxCommittedInvoiceSeq(database, outletId, businessDate) + 1;
         invoiceNo = formatInvoiceNo(businessDate, nextVal);
         database.prepare(
@@ -691,7 +712,16 @@ function handleMessage(message) {
             $outletId,$invoiceId,$invoiceNo,$orderId,$businessDate,$subtotalPaise,
             $discountPaise,$taxPaise,$packingPaise,$roundOffPaise,$totalPaise,
             $paymentMode,$isSettled,$snapshotJson,$issuedAt
-          ) ON CONFLICT(outlet_id,invoice_id) DO NOTHING`,
+          ) ON CONFLICT(outlet_id,invoice_id) DO UPDATE SET
+            subtotal_paise = CASE WHEN invoices.order_id = excluded.order_id THEN excluded.subtotal_paise ELSE invoices.subtotal_paise END,
+            discount_paise = CASE WHEN invoices.order_id = excluded.order_id THEN excluded.discount_paise ELSE invoices.discount_paise END,
+            tax_paise = CASE WHEN invoices.order_id = excluded.order_id THEN excluded.tax_paise ELSE invoices.tax_paise END,
+            packing_paise = CASE WHEN invoices.order_id = excluded.order_id THEN excluded.packing_paise ELSE invoices.packing_paise END,
+            round_off_paise = CASE WHEN invoices.order_id = excluded.order_id THEN excluded.round_off_paise ELSE invoices.round_off_paise END,
+            total_paise = CASE WHEN invoices.order_id = excluded.order_id THEN excluded.total_paise ELSE invoices.total_paise END,
+            payment_mode = CASE WHEN invoices.order_id = excluded.order_id THEN excluded.payment_mode ELSE invoices.payment_mode END,
+            is_settled = CASE WHEN invoices.order_id = excluded.order_id THEN excluded.is_settled ELSE invoices.is_settled END,
+            snapshot_json = CASE WHEN invoices.order_id = excluded.order_id THEN excluded.snapshot_json ELSE invoices.snapshot_json END`,
         ).run({
           outletId,
           invoiceId,
@@ -1281,11 +1311,20 @@ function handleMessage(message) {
         if (Array.isArray(updatedData.items)) items = updatedData.items.slice(0, 100);
       }
 
-      // Reuse existing order invoice_no if already assigned (prevents double-allocation / skipping!)
+      // Reuse existing order invoice_no if already assigned AND not colliding with another order
       const existingInv = existingOrder.invoice_no || (existingOrder.invoice_id ? String(existingOrder.invoice_id).replace(/^INV-/, '') : '');
-      let finalInvoiceNo = (customInvoiceNo && !String(customInvoiceNo).startsWith('INV-OFF-'))
+      let candidateInv = (customInvoiceNo && !String(customInvoiceNo).startsWith('INV-OFF-'))
         ? String(customInvoiceNo).trim()
         : (existingInv && !existingInv.startsWith('INV-OFF-') ? existingInv : '');
+      if (candidateInv) {
+        const invCollision = database.prepare(
+          `SELECT order_id FROM orders WHERE outlet_id = ? AND invoice_no = ? AND order_id != ? LIMIT 1`
+        ).get(outletId, candidateInv, orderId);
+        if (invCollision) {
+          candidateInv = '';
+        }
+      }
+      let finalInvoiceNo = candidateInv;
       if (!finalInvoiceNo) {
         const nextVal = getMaxCommittedInvoiceSeq(database, outletId, businessDate) + 1;
         finalInvoiceNo = formatInvoiceNo(businessDate, nextVal);
