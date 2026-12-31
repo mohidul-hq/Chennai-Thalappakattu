@@ -247,6 +247,12 @@ async function processUpsert(
     orderType: payload.orderType || 'Dine-In',
     status: payload.status || 'Preparing',
     source: payload.source || 'pos-sqlite',
+    isCustomerOrder: Boolean(payload.isCustomerOrder || payload.source === 'customer' || payload.source === 'online' || payload.source === 'qr-online'),
+    isPosOrder: Boolean(payload.isPosOrder || payload.source === 'pos' || payload.source === 'pos-sqlite'),
+    deviceId: payload.deviceId || undefined,
+    trackingToken: payload.trackingToken || undefined,
+    cancelReason: payload.cancelReason || undefined,
+    kotBatches: Array.isArray(payload.kotBatches) ? payload.kotBatches : undefined,
     businessDateKey,
     outletId,
     subtotal: Number(payload.subtotal) || 0,
@@ -310,10 +316,21 @@ async function settleOrderInMongo(
     if (typeof updatedData.totalAmount === 'number') settlement.totalAmount = updatedData.totalAmount;
   }
 
+  const setOnInsert: Record<string, any> = {
+    id: orderId,
+    outletId,
+    businessDateKey,
+    createdAt: payload.createdAt || settlement.settledAt,
+    orderType: payload.orderType || 'Dine-In',
+    tableNumber: payload.tableNumber || 'POS',
+    source: payload.source || 'pos-sqlite',
+    items: Array.isArray(updatedData?.items) ? updatedData.items.slice(0, 100) : [],
+  };
+
   await collection.updateOne(
     { outletId, id: orderId },
-    { $set: settlement },
-    { upsert: false },
+    { $set: settlement, $setOnInsert: setOnInsert },
+    { upsert: true },
   );
   return true;
 }

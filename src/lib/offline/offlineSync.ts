@@ -23,11 +23,14 @@ async function getServerActions() {
 
 // Helper to get outlet ID (works in both browser and Electron)
 async function getOutletIdForSync(): Promise<string> {
-  if (isElectronDesktop()) {
-    return process.env.RESTAURANT_ID || 'shifa-hotel';
-  }
-  const actions = await getServerActions();
-  return actions.getOutletId();
+  try {
+    const actions = await getServerActions();
+    if (actions?.getOutletId) {
+      const id = await actions.getOutletId();
+      if (id) return id;
+    }
+  } catch {}
+  return process.env.NEXT_PUBLIC_RESTAURANT_ID || 'Chennai-Thalappakattu';
 }
 
 export { withDbTimeout, assertDbPersisted };

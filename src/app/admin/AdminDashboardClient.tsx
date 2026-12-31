@@ -378,8 +378,7 @@ export default function AdminDashboardClient({
 
   const todayRevenue = useMemo(() => {
     const summaryRev = Number(salesSummary?.totalRevenue);
-    if (Number.isFinite(summaryRev) && summaryRev > 0) return summaryRev;
-    return computedSettledRevenue;
+    return Math.max(Number.isFinite(summaryRev) ? summaryRev : 0, computedSettledRevenue);
   }, [salesSummary, computedSettledRevenue]);
 
   const totalTaxCollected = useMemo(() => {
