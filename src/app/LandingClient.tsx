@@ -2,7 +2,7 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { ArrowRight, MapPin, Phone, ChefHat, Clock, Flame, Gift } from 'lucide-react';
+import { ArrowRight, MapPin, Phone, ChefHat, Clock, Gift } from 'lucide-react';
 import { useEffect, useState, useMemo } from 'react';
 
 import { trackVisitor } from '@/app/actions';
@@ -188,9 +188,6 @@ export default function LandingClient({
             <div className="w-full flex flex-col gap-3 text-left pt-2 border-t border-border/70">
               <div className="flex items-center justify-between px-1">
                 <div className="flex items-center gap-1.5">
-                  <div className="p-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                    <Flame className="w-3.5 h-3.5 fill-amber-500 text-amber-500" />
-                  </div>
                   <h3 className="font-black text-sm text-foreground">Popular Dishes</h3>
                 </div>
                 <Link href="/menu" className="text-xs font-bold text-primary flex items-center gap-0.5 hover:underline">

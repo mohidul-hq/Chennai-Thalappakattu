@@ -21,9 +21,11 @@ import {
   Copy,
   ShoppingBag,
   Check,
-  UserCheck
+  UserCheck,
+  Gift,
 } from 'lucide-react';
 import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
+import { useWaiterCall } from '@/lib/waiterCall/useWaiterCall';
 
 export interface OrderStatusData {
   id: string;
@@ -87,8 +89,26 @@ export default function OrderStatusTracker({
   const [copiedId, setCopiedId] = useState(false);
   const [showItemDetails, setShowItemDetails] = useState(true);
   const [soundEnabled, setSoundEnabled] = useState(true);
-  const [waiterCalled, setWaiterCalled] = useState(false);
   const [currentTime, setCurrentTime] = useState<number>(Date.now());
+
+  const isTakeawayOrd = String(order?.orderType || '').toLowerCase() === 'takeaway'
+    || String(order?.tableNumber || '').toLowerCase().includes('takeaway');
+  const isOrderTerminal = ['cancelled', 'canceled', 'completed'].includes(String(order?.status || '').toLowerCase()) || Boolean(order?.isSettled);
+  const canCallWaiter = Boolean(order && !isTakeawayOrd && !isOrderTerminal && order.tableNumber && trackingToken);
+
+  const {
+    callWaiter,
+    cooldownSeconds,
+    deliveryState,
+    errorMsg: waiterErrorMsg,
+    isLocked: isWaiterLocked,
+  } = useWaiterCall({
+    orderId: order?.id || orderId,
+    trackingToken,
+    tableNumber: order?.tableNumber,
+    subTable: order?.customerName && /^TT\d+$/i.test(order.customerName) ? order.customerName : undefined,
+    isEligible: canCallWaiter,
+  });
 
   const lastStatusRef = useRef<string>(initialOrder?.status || '');
   const orderRef = useRef<OrderStatusData | null>(initialOrder || null);
@@ -285,14 +305,6 @@ export default function OrderStatusTracker({
         setTimeout(() => setCopiedId(false), 2000);
       });
     }
-  };
-
-  const handleCallWaiter = () => {
-    setWaiterCalled(true);
-    if (typeof navigator !== 'undefined' && navigator.vibrate) {
-      navigator.vibrate([50, 50, 50]);
-    }
-    setTimeout(() => setWaiterCalled(false), 4000);
   };
 
   const totalItemCount = (order?.items || [])
@@ -719,14 +731,6 @@ export default function OrderStatusTracker({
               })()}
             </div>
 
-            {/* Waiter Service Notification Toast */}
-            {waiterCalled && (
-              <div className="p-3 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-xs font-semibold flex items-center gap-2 animate-[slideUp_0.2s_ease-out]">
-                <UserCheck className="w-4 h-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
-                <span>Service requested for {tableLabel}. A waiter is coming to your table!</span>
-              </div>
-            )}
-
             {/* 5. PRACTICAL DINING ACTIONS */}
             <div className="space-y-2 pt-1">
               {/* Order Action Button */}
@@ -770,25 +774,71 @@ export default function OrderStatusTracker({
                 </Link>
               )}
 
-              {/* Utility Row: Call Waiter & Call Staff */}
+              {/* Utility Row: Claim Rewards & Call Waiter / Restaurant Call */}
               <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={handleCallWaiter}
-                  className="h-10 rounded-xl border border-border bg-card hover:bg-muted/60 active:scale-98 flex items-center justify-center gap-1.5 text-xs font-bold text-foreground transition-all cursor-pointer"
-                >
-                  <Bell className="w-3.5 h-3.5 text-primary" />
-                  <span>Call Waiter</span>
-                </button>
+                {canCallWaiter ? (
+                  <button
+                    type="button"
+                    onClick={callWaiter}
+                    disabled={isWaiterLocked}
+                    className="h-10 rounded-xl border border-border bg-card hover:bg-muted/60 disabled:opacity-70 disabled:cursor-not-allowed active:scale-98 flex items-center justify-center gap-1.5 text-xs font-bold text-foreground transition-all cursor-pointer"
+                  >
+                    <Bell className="w-3.5 h-3.5 text-primary" />
+                    <span>
+                      {deliveryState === 'sending'
+                        ? 'Sending...'
+                        : cooldownSeconds > 0
+                          ? `Waiter (${cooldownSeconds}s)`
+                          : 'Call Waiter'}
+                    </span>
+                  </button>
+                ) : (
+                  <Link
+                    href="/loyalty"
+                    className="h-10 rounded-xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 active:scale-98 flex items-center justify-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300 transition-all"
+                  >
+                    <Gift className="w-3.5 h-3.5" />
+                    <span>Claim Rewards</span>
+                  </Link>
+                )}
 
-                <a
-                  href={`tel:${restaurantPhone.replace(/\s+/g, '')}`}
-                  className="h-10 rounded-xl border border-border bg-card hover:bg-muted/60 active:scale-98 flex items-center justify-center gap-1.5 text-xs font-bold text-foreground transition-all cursor-pointer"
-                >
-                  <Phone className="w-3.5 h-3.5 text-primary" />
-                  <span>Restaurant Call</span>
-                </a>
+                {canCallWaiter ? (
+                  <Link
+                    href="/loyalty"
+                    className="h-10 rounded-xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 active:scale-98 flex items-center justify-center gap-1.5 text-xs font-bold text-amber-800 dark:text-amber-300 transition-all"
+                  >
+                    <Gift className="w-3.5 h-3.5" />
+                    <span>Claim Rewards</span>
+                  </Link>
+                ) : (
+                  <a
+                    href={`tel:${restaurantPhone.replace(/\s+/g, '')}`}
+                    className="h-10 rounded-xl border border-border bg-card hover:bg-muted/60 active:scale-98 flex items-center justify-center gap-1.5 text-xs font-bold text-foreground transition-all cursor-pointer"
+                  >
+                    <Phone className="w-3.5 h-3.5 text-primary" />
+                    <span>Restaurant Call</span>
+                  </a>
+                )}
               </div>
+
+              {canCallWaiter && deliveryState !== 'idle' && (
+                <div
+                  className={`px-3 py-2 rounded-xl text-[11px] font-semibold border ${
+                    deliveryState === 'delivered'
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                      : deliveryState === 'unavailable' || deliveryState === 'expired' || deliveryState === 'error'
+                        ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                        : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                  }`}
+                >
+                  {deliveryState === 'sending' && 'Sending waiter request...'}
+                  {deliveryState === 'pending' && 'Pending POS confirmation...'}
+                  {deliveryState === 'delivered' && 'Delivered to POS — waiter notified.'}
+                  {deliveryState === 'unavailable' && (waiterErrorMsg || 'POS is offline. Please alert staff directly.')}
+                  {deliveryState === 'expired' && 'Request expired — POS did not acknowledge.'}
+                  {deliveryState === 'error' && (waiterErrorMsg || 'Could not send waiter request.')}
+                </div>
+              )}
 
               {/* Dining Session Navigation */}
               <div className="flex items-center justify-center gap-4 pt-1">

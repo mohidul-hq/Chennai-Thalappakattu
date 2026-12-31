@@ -4,12 +4,10 @@ import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   ChefHat,
-  Sparkles,
   UtensilsCrossed,
   ArrowRight,
   X,
   Plus,
-  Flame,
   CheckCircle2,
   XCircle,
   Clock,
@@ -18,8 +16,11 @@ import {
   ShoppingCart,
   ShoppingBag,
   Check,
+  Bell,
+  Gift,
 } from 'lucide-react';
 import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
+import { useWaiterCall } from '@/lib/waiterCall/useWaiterCall';
 
 export interface CookingOrderData {
   id: string;
@@ -75,6 +76,7 @@ interface FoodCookingScreenProps {
   onOpenCart?: () => void;
   cartItemCount?: number;
   isModal?: boolean;
+  trackingToken?: string;
 }
 
 export default function FoodCookingScreen({
@@ -87,9 +89,30 @@ export default function FoodCookingScreen({
   onOpenCart,
   cartItemCount = 0,
   isModal = false,
+  trackingToken,
 }: FoodCookingScreenProps) {
   const [recommendedItems, setRecommendedItems] = useState<any[]>([]);
   const [justAddedIds, setJustAddedIds] = useState<Record<string | number, boolean>>({});
+
+  const isTakeawayOrder = String(order.orderType || '').toLowerCase() === 'takeaway'
+    || String(order.tableNumber || '').toLowerCase().includes('takeaway');
+  const isCancelledOrder = String(order.status || '').toLowerCase() === 'cancelled';
+  const isFinalizedOrder = String(order.status || '').toLowerCase() === 'completed' || Boolean((order as any).isSettled);
+  const canCallWaiter = Boolean(!isTakeawayOrder && !isCancelledOrder && !isFinalizedOrder && order.tableNumber && trackingToken);
+
+  const {
+    callWaiter,
+    cooldownSeconds,
+    deliveryState,
+    errorMsg: waiterErrorMsg,
+    isLocked: isWaiterLocked,
+  } = useWaiterCall({
+    orderId: order.id,
+    trackingToken,
+    tableNumber: order.tableNumber,
+    subTable: (order as any).seatNumber || ((order as any).customerName && /^TT\d+$/i.test((order as any).customerName) ? (order as any).customerName : undefined),
+    isEligible: canCallWaiter,
+  });
 
   // Fetch menu items for the "Explore Other Dishes" section
   useEffect(() => {
@@ -330,12 +353,65 @@ export default function FoodCookingScreen({
           </div>
         </div>
 
+        {/* Order Confirmation Actions: Claim Rewards + Call Waiter (Dine-In) */}
+        {!isCancelled && (
+          <div className="space-y-2 text-left">
+            <div className={`grid gap-2.5 ${canCallWaiter ? 'grid-cols-2' : 'grid-cols-1'}`}>
+              <Link
+                href="/loyalty"
+                className="h-11 rounded-xl border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-800 dark:text-amber-300 font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-98"
+              >
+                <Gift className="w-4 h-4 shrink-0" />
+                <span>Claim Rewards</span>
+              </Link>
+
+              {canCallWaiter && (
+                <button
+                  type="button"
+                  onClick={callWaiter}
+                  disabled={isWaiterLocked}
+                  className="h-11 rounded-xl border border-border bg-card hover:bg-muted/70 disabled:opacity-70 disabled:cursor-not-allowed text-foreground font-bold text-xs flex items-center justify-center gap-1.5 transition-all active:scale-98 cursor-pointer"
+                >
+                  <Bell className="w-4 h-4 text-[#FF5722] shrink-0" />
+                  <span>
+                    {deliveryState === 'sending'
+                      ? 'Sending...'
+                      : cooldownSeconds > 0
+                        ? `Waiter Called (${cooldownSeconds}s)`
+                        : 'Call Waiter'}
+                  </span>
+                </button>
+              )}
+            </div>
+
+            {canCallWaiter && deliveryState !== 'idle' && (
+              <div
+                className={`px-3 py-2 rounded-xl text-[11px] font-semibold border flex items-center justify-between ${
+                  deliveryState === 'delivered'
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-300'
+                    : deliveryState === 'unavailable' || deliveryState === 'expired' || deliveryState === 'error'
+                      ? 'bg-rose-500/10 border-rose-500/30 text-rose-700 dark:text-rose-300'
+                      : 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300'
+                }`}
+              >
+                <span>
+                  {deliveryState === 'sending' && 'Sending waiter request...'}
+                  {deliveryState === 'pending' && 'Pending POS confirmation...'}
+                  {deliveryState === 'delivered' && 'Delivered to POS — a waiter is on the way.'}
+                  {deliveryState === 'unavailable' && (waiterErrorMsg || 'POS is currently offline. Please alert staff directly.')}
+                  {deliveryState === 'expired' && 'Request expired — POS did not acknowledge in time.'}
+                  {deliveryState === 'error' && (waiterErrorMsg || 'Could not send request.')}
+                </span>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* --- EXPLORE OTHER DISHES / REORDER SECTION --- */}
         <div className="text-left space-y-3 pt-2">
           <div className="flex items-center justify-between">
             <div>
               <h3 className="font-bold text-sm text-foreground flex items-center gap-1.5">
-                <Sparkles className="w-4 h-4 text-amber-500" />
                 <span>Explore Other Dishes</span>
               </h3>
               <p className="text-[11px] text-muted-foreground">

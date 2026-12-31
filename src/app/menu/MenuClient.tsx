@@ -6,7 +6,6 @@ import Image from 'next/image';
 import Link from 'next/link';
 import {
   Search,
-  Sparkles,
   Phone,
   Gift,
   ShoppingCart,
@@ -22,7 +21,6 @@ import {
   Lock,
   ChefHat,
   Clock,
-  Flame,
   ArrowRight,
   ShoppingBag,
   Layers,
@@ -138,7 +136,7 @@ export interface FoodieHighlight {
   shadowClass: string;
   badgeClass: string;
   imageBadgeClass: string;
-  icon: 'gift' | 'clock' | 'sparkles' | 'flame' | 'layers' | null;
+  icon: 'gift' | 'clock' | 'layers' | null;
 }
 
 export function getDishFoodieHighlight(item: any, isOfferActive = true): FoodieHighlight {
@@ -199,7 +197,7 @@ export function getDishFoodieHighlight(item: any, isOfferActive = true): FoodieH
       shadowClass: 'shadow-[0_2px_14px_rgba(245,158,11,0.12)]',
       badgeClass: 'bg-amber-500 text-white font-bold',
       imageBadgeClass: 'bg-amber-500/95 text-white font-bold',
-      icon: 'sparkles',
+      icon: null,
     };
   }
 
@@ -214,7 +212,7 @@ export function getDishFoodieHighlight(item: any, isOfferActive = true): FoodieH
       shadowClass: 'shadow-[0_2px_14px_rgba(249,115,22,0.12)]',
       badgeClass: 'bg-gradient-to-r from-[#FF5722] to-[#E63946] text-white font-bold',
       imageBadgeClass: 'bg-[#FF5722]/95 text-white font-bold',
-      icon: 'flame',
+      icon: null,
     };
   }
 
@@ -1387,7 +1385,7 @@ export default function MenuClient({
           {detectedTypoCorrection && query && (
             <div className="mb-2 px-3 py-1.5 bg-orange-500/10 border border-orange-500/25 rounded-xl flex items-center justify-between gap-2 text-[11px] text-orange-950 dark:text-orange-200">
               <div className="flex items-center gap-1.5 truncate">
-                <Sparkles className="w-3.5 h-3.5 text-[#FF5722] shrink-0" />
+                <Search className="w-3.5 h-3.5 text-[#FF5722] shrink-0" />
                 <span className="truncate">
                   Showing results for <strong>&ldquo;{detectedTypoCorrection}&rdquo;</strong> (matched from <em>&ldquo;{query}&rdquo;</em>)
                 </span>
@@ -1429,7 +1427,6 @@ export default function MenuClient({
                     : 'bg-amber-500/10 border border-amber-500/40 text-amber-800 dark:text-amber-300 hover:bg-amber-500/20'
                 }`}
               >
-                <Flame className="w-3.5 h-3.5 fill-current text-amber-500" />
                 <span>Popular ({popularDishes.length})</span>
               </button>
             )}
@@ -1583,9 +1580,6 @@ export default function MenuClient({
             <section className="mb-6">
               <div className="flex items-center justify-between mb-3">
                 <div className="flex items-center gap-1.5">
-                  <div className="p-1 rounded-lg bg-orange-500/15 text-[#FF5722]">
-                    <Flame className="w-4 h-4 fill-current text-[#FF5722]" />
-                  </div>
                   <h2 className="text-[17px] font-black text-foreground tracking-tight">Popular Dishes</h2>
                 </div>
                 <button
@@ -1725,9 +1719,6 @@ export default function MenuClient({
           {settings.showTodaySpecial && specialItems.length > 0 && !query && activeCategory === 'All' && activeDietary === 'All' && (
             <section className="mb-6">
               <div className="flex items-center gap-1.5 mb-3">
-                <div className="p-1 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                  <Sparkles className="w-4 h-4 text-amber-500" />
-                </div>
                 <h2 className="text-[17px] font-black text-foreground tracking-tight">Today&apos;s Special</h2>
               </div>
 
@@ -1887,8 +1878,6 @@ export default function MenuClient({
                             {/* "Little Word" Foodie Highlight Chip */}
                             {highlight.type !== 'regular' && (
                               <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider shadow-2xs ${highlight.badgeClass}`}>
-                                {highlight.icon === 'flame' && <Flame className="w-2.5 h-2.5 fill-current" />}
-                                {highlight.icon === 'sparkles' && <Sparkles className="w-2.5 h-2.5" />}
                                 {highlight.icon === 'clock' && <Clock className="w-2.5 h-2.5" />}
                                 {highlight.icon === 'gift' && <Gift className="w-2.5 h-2.5" />}
                                 {highlight.icon === 'layers' && <Layers className="w-2.5 h-2.5" />}
@@ -2120,8 +2109,6 @@ export default function MenuClient({
                       <span
                         className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[10px] font-black uppercase tracking-wider shadow-md backdrop-blur-xs ${modalHighlight.imageBadgeClass}`}
                       >
-                        {modalHighlight.icon === 'flame' && <Flame className="w-3 h-3 fill-current" />}
-                        {modalHighlight.icon === 'sparkles' && <Sparkles className="w-3 h-3" />}
                         {modalHighlight.icon === 'clock' && <Clock className="w-3 h-3" />}
                         {modalHighlight.icon === 'gift' && <Gift className="w-3 h-3" />}
                         {modalHighlight.icon === 'layers' && <Layers className="w-3 h-3" />}
@@ -2785,7 +2772,7 @@ export default function MenuClient({
                   ) : hasActiveOrder ? (
                     <>
                       <span>Add as Round #{(activeOrderData?.totalRounds || 1) + 1} (+₹{getCartPayableTotal().toFixed(2)})</span>
-                      <Sparkles className="w-5 h-5 shrink-0" />
+                      <ArrowRight className="w-5 h-5 shrink-0" />
                     </>
                   ) : (
                     <>
@@ -2996,6 +2983,7 @@ export default function MenuClient({
                 }}
                 cartItemCount={getCartCount()}
                 isModal={true}
+                trackingToken={activeOrderToken}
               />
             </div>
           </div>

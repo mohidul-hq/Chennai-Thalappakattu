@@ -3185,7 +3185,14 @@ export default function POSClient({
           return;
         }
 
-        // SQLite succeeded - trigger background sync
+        // SQLite succeeded - notify all open tabs (Live Kitchen Orders Queue, Floor Plan) & trigger background sync
+        try {
+          if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+            const bc = new BroadcastChannel('hotel_pos_auto_print');
+            bc.postMessage({ type: isMarkedPaid ? 'ORDER_SETTLED' : 'ORDER_CREATED', orderId: placedOrder.id });
+            bc.close();
+          }
+        } catch {}
         offlineSyncEngine.broadcastQueueChange();
 
         // Update displayed preview ONLY (read-only peek — NEVER double-increment!)

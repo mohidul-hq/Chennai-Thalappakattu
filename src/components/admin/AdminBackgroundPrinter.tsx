@@ -21,7 +21,6 @@ import { mergeWithOfflineOrders } from '@/lib/offline/offlineSync';
 import { getBusinessDateKey } from '@/lib/reports';
 import OutageCatchUpModal from '@/components/admin/OutageCatchUpModal';
 
-const PREPARATION_AUTO_COMPLETE_MS = 15 * 60 * 1000; // 15 mins cooking duration
 const FAST_POLL_INTERVAL_MS = 2000; // 2s polling ensures auto-printing within 2-4 seconds (< 15s)
 
 // Order age threshold before treating as an "outage" (slow systems may genuinely take longer)
@@ -673,21 +672,6 @@ export default function AdminBackgroundPrinter() {
 
               if (unprintedEligibleOrders.length > 1) {
                 await new Promise((r) => setTimeout(r, 1200));
-              }
-            }
-          }
-
-          // 3. AUTOMATIC STATUS PROGRESSION FOR PREPARING -> COMPLETED
-          for (const order of merged) {
-            if (!order || !order.id) continue;
-            const orderUpdatedAt = Number(order.updatedAt) || Number(order.createdAt) || now;
-            const status = String(order.status || 'New').trim();
-
-            if (status === 'Preparing' && now - orderUpdatedAt >= PREPARATION_AUTO_COMPLETE_MS) {
-              const transitionKey = `${order.id}-Completed`;
-              if (!processedTransitionsRef.current.has(transitionKey)) {
-                processedTransitionsRef.current.add(transitionKey);
-                updateOrderStatus(order.id, 'Completed').catch(() => {});
               }
             }
           }

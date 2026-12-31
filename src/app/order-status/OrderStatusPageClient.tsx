@@ -10,7 +10,6 @@ import {
   Utensils,
   ChefHat,
   Receipt,
-  Sparkles,
   RefreshCw,
   AlertCircle,
   HelpCircle,
@@ -213,6 +212,7 @@ export default function OrderStatusPageClient({
               restaurantPhone={settings?.phone || '+91 9531976493'}
               onClose={handleClearOrder}
               isModal={false}
+              trackingToken={activeToken}
             />
           </div>
         ) : (

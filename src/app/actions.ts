@@ -27,6 +27,7 @@ import { calculateBill, paiseToRupees, rupeesToPaise, validatePaymentSplit } fro
 import { detectPaymentConflict } from '@/lib/offline/syncPolicy';
 import { verifyTableQrToken } from '@/lib/qr/tableToken';
 import { isQrReady, type QrReadinessRecord } from '@/lib/qr/readiness';
+import { touchPosPresence } from '@/lib/waiterCall/waiterCallStore';
 
 import { isMongoConfigured, getDatabaseStorageMetrics, getMongoDb } from '@/lib/db/mongodb';
 import { createSessionToken, verifySessionToken } from '@/lib/session';
@@ -1514,6 +1515,7 @@ async function getOrdersInternal(skipShiftCheck = false, filterCurrentDay = true
  */
 export async function getOrders(skipShiftCheck = false): Promise<any[]> {
   await assertAdminSession();
+  touchPosPresence(getActiveOutletId()).catch(() => {});
   return await getOrdersInternal(skipShiftCheck, true);
 }
 
@@ -1523,6 +1525,7 @@ export async function getOrders(skipShiftCheck = false): Promise<any[]> {
  */
 export async function getAllActiveOrders(skipShiftCheck = false): Promise<any[]> {
   await assertAdminSession();
+  touchPosPresence(getActiveOutletId()).catch(() => {});
   return await getOrdersInternal(skipShiftCheck, false);
 }
 
@@ -1531,6 +1534,7 @@ export async function getOrderBadgeCount(): Promise<BadgeCounts> {
   if (!isAdmin) {
     return { pendingCount: 0, newCount: 0, totalCount: 0, count: 0 };
   }
+  touchPosPresence(getActiveOutletId()).catch(() => {});
   const currentBusinessDate = getBusinessDateKey();
   if (
     ordersMemoryCache?.badgeCounts &&

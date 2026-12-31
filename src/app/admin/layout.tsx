@@ -30,7 +30,7 @@ import {
 } from 'lucide-react';
 import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
 import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import AdminBackgroundPrinter from '@/components/admin/AdminBackgroundPrinter';
 import AdminSessionGuard from '@/components/admin/AdminSessionGuard';
 import TableQrModal from '@/components/admin/TableQrModal';
@@ -88,6 +88,65 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [isSyncingManual, setIsSyncingManual] = useState(false);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
   const [isTableQrModalOpen, setIsTableQrModalOpen] = useState(false);
+  const [waiterToasts, setWaiterToasts] = useState<Array<{ requestId: string; table: string; subTable?: string; timestamp: number }>>([]);
+  const seenWaiterCallIdsRef = useRef<Set<string>>(new Set());
+
+  const handleIncomingWaiterCall = useCallback((call: any) => {
+    const requestId = String(call?.requestId || '').trim();
+    const table = String(call?.table || '').trim();
+    if (!requestId || !table) return;
+    if (seenWaiterCallIdsRef.current.has(requestId)) return;
+    seenWaiterCallIdsRef.current.add(requestId);
+    if (seenWaiterCallIdsRef.current.size > 200) {
+      const first = seenWaiterCallIdsRef.current.values().next().value;
+      if (first) seenWaiterCallIdsRef.current.delete(first);
+    }
+
+    setWaiterToasts((prev) => [
+      ...prev.slice(-3),
+      { requestId, table, subTable: call?.subTable ? String(call.subTable) : undefined, timestamp: Number(call?.timestamp) || Date.now() },
+    ]);
+
+    // Acknowledge delivery back to server without stealing focus
+    fetch('/api/waiter-call/ack', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ requestId, acknowledgedAt: Date.now() }),
+      cache: 'no-store',
+    }).catch(() => {});
+
+    // Auto-dismiss after 5 seconds
+    setTimeout(() => {
+      setWaiterToasts((prev) => prev.filter((t) => t.requestId !== requestId));
+    }, 5000);
+  }, []);
+
+  useEffect(() => {
+    if (isLoginPage || typeof window === 'undefined') return;
+    let es: EventSource | null = null;
+    try {
+      es = new EventSource('/api/waiter-call/stream');
+      es.addEventListener('waiter_call', (ev: MessageEvent) => {
+        try {
+          const data = JSON.parse(ev.data);
+          handleIncomingWaiterCall(data);
+        } catch {}
+      });
+    } catch {}
+
+    const onSyncWaiterCalls = (ev: Event) => {
+      const detail = (ev as CustomEvent).detail;
+      if (Array.isArray(detail)) {
+        detail.forEach((c) => handleIncomingWaiterCall(c));
+      }
+    };
+    window.addEventListener('flowpos:waiter-calls', onSyncWaiterCalls);
+
+    return () => {
+      if (es) es.close();
+      window.removeEventListener('flowpos:waiter-calls', onSyncWaiterCalls);
+    };
+  }, [isLoginPage, handleIncomingWaiterCall]);
 
   // Proactively prefetch primary operational admin routes (secondary routes prefetch on link viewport/hover)
   useEffect(() => {
@@ -1009,6 +1068,34 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Non-intrusive right-side Waiter Call Toasts (never steals focus, dismisses in 5s) */}
+      {waiterToasts.length > 0 && (
+        <div
+          aria-live="polite"
+          className="fixed top-16 right-4 z-40 flex flex-col gap-2 max-w-xs w-full pointer-events-none select-none"
+        >
+          {waiterToasts.map((toast) => (
+            <div
+              key={toast.requestId}
+              className="bg-slate-900/95 dark:bg-slate-800/95 text-white border border-amber-400/50 rounded-xl px-3.5 py-2.5 shadow-lg flex items-center gap-2.5 animate-[slideUp_0.2s_ease-out]"
+            >
+              <div className="w-8 h-8 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">
+                <Bell className="w-4 h-4" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-bold leading-tight truncate">
+                  Waiter Requested &bull; {/^table/i.test(toast.table) ? toast.table : `Table ${toast.table}`}
+                  {toast.subTable ? ` (${toast.subTable})` : ''}
+                </p>
+                <p className="text-[10px] text-slate-300 mt-0.5">
+                  Customer needs assistance at the table
+                </p>
+              </div>
+            </div>
+          ))}
         </div>
       )}
 

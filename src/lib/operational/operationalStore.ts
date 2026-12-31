@@ -233,6 +233,10 @@ class OperationalStore {
         localStorage.setItem(LS_LAST_CATALOG_PULL_KEY, String(Date.now()));
       }
 
+      if (Array.isArray(data.waiterCalls) && data.waiterCalls.length > 0 && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('flowpos:waiter-calls', { detail: data.waiterCalls }));
+      }
+
       if (Number(data.serverTime) > 0) {
         localStorage.setItem(LS_LAST_PULL_KEY, String(data.serverTime));
       }

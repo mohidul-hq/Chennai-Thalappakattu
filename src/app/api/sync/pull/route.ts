@@ -11,6 +11,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getMongoDb, isMongoConfigured } from '@/lib/db/mongodb';
 import { getMongoCategories, getMongoItems, getMongoSettings } from '@/lib/db/repository';
 import { verifySessionToken } from '@/lib/session';
+import { listPendingWaiterCalls, touchPosPresence } from '@/lib/waiterCall/waiterCallStore';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -47,6 +48,7 @@ export async function GET(req: NextRequest) {
 
     const url = new URL(req.url);
     const outletId = req.headers.get('x-outlet-id') || process.env.RESTAURANT_ID || 'shifa-hotel';
+    await touchPosPresence(outletId);
     const sinceParam = Number(url.searchParams.get('since') || '0');
     const since = Number.isFinite(sinceParam) && sinceParam > 0 ? sinceParam : 0;
     const includeCatalog = url.searchParams.get('includeCatalog') === '1';
@@ -81,11 +83,14 @@ export async function GET(req: NextRequest) {
       };
     }
 
+    const waiterCalls = await listPendingWaiterCalls(outletId);
+
     return NextResponse.json({
       success: true,
       connected: true,
       serverTime: Date.now(),
       orders,
+      waiterCalls,
       ...(catalog ? { catalog } : {}),
     });
   } catch (err: any) {

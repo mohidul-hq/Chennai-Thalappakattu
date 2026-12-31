@@ -557,10 +557,15 @@ export default function OrdersClient({
     document.addEventListener('visibilitychange', handleVisibility);
 
     let bc: BroadcastChannel | null = null;
+    let bcOperational: BroadcastChannel | null = null;
     try {
       if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
         bc = new BroadcastChannel('hotel_pos_auto_print');
         bc.onmessage = () => {
+          checkOrdersAndAutoPrint();
+        };
+        bcOperational = new BroadcastChannel('hotel_pos_operational');
+        bcOperational.onmessage = () => {
           checkOrdersAndAutoPrint();
         };
       }
@@ -571,6 +576,7 @@ export default function OrdersClient({
       clearInterval(interval);
       document.removeEventListener('visibilitychange', handleVisibility);
       if (bc) bc.close();
+      if (bcOperational) bcOperational.close();
     };
   }, []);
 
@@ -669,6 +675,13 @@ export default function OrdersClient({
       try {
         const res = await updateOrderStatusInSqlite({ orderId: id, status: newStatus, reason: cleanReason });
         if (res?.ok) {
+          operationalStore.applyLocalCommit({
+            id,
+            status: newStatus,
+            updatedAt: now,
+            ...(newStatus === 'Cancelled' ? { isSettled: true, cancelledAt: now, cancelReason: cleanReason } : {}),
+            ...(newStatus === 'Completed' ? { isSettled: true, settledAt: now } : {}),
+          });
           addToast('info', `Order status updated to ${newStatus}`);
         } else {
           throw new Error('SQLite status update failed');
@@ -1104,24 +1117,27 @@ export default function OrdersClient({
   };
 
   const isNewStatus = (s?: string) => String(s || '').toLowerCase().trim() === 'new';
-  const isPreparingStatus = (s?: string) => String(s || '').toLowerCase().trim() === 'preparing';
-  const isCompletedStatus = (s?: string) => {
+  const isPreparingStatus = (s?: string) => {
     const str = String(s || '').toLowerCase().trim();
-    return str === 'completed' || str === 'ready' || str === 'served';
+    return str === 'preparing' || str === 'ready' || str === 'served';
   };
+  const isCompletedStatus = (s?: string) => String(s || '').toLowerCase().trim() === 'completed';
   const isCancelledStatus = (s?: string) => String(s || '').toLowerCase().trim() === 'cancelled';
 
-  // Base list of today's live orders (and any active unsettled dining tables)
+  // Base list of today's live orders (for current business day)
   const currentBusinessDate = getBusinessDateKey();
   const todayOrders = useMemo(() => {
     return orders.filter(o => {
       if (!o) return false;
       const orderDateKey = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
       const isToday = orderDateKey === currentBusinessDate;
+      if (activeTab === 'all') {
+        return isToday;
+      }
       const isUnsettledTable = !o.isSettled && !isCancelledStatus(o.status) && !isCompletedStatus(o.status);
       return isToday || isUnsettledTable;
     });
-  }, [orders, currentBusinessDate]);
+  }, [orders, currentBusinessDate, activeTab]);
 
   // Reliable, independent counts that never corrupt each other
   const runningOrdersCount = useMemo(() => {
@@ -1239,7 +1255,7 @@ export default function OrdersClient({
   }, [preparingOrders, preparingOrdersPage]);
   const completedOrders = useMemo(() => {
     return filteredOrders
-      .filter(o => isCompletedStatus(o.status) || o.isSettled || Boolean(o.invoiceNo))
+      .filter(o => !isCancelledStatus(o.status) && (isCompletedStatus(o.status) || Boolean(o.isSettled)))
       .sort((a, b) => Number(b.updatedAt || b.createdAt || 0) - Number(a.updatedAt || a.createdAt || 0));
   }, [filteredOrders]);
   const activeCancelledOrders = useMemo(() => {
