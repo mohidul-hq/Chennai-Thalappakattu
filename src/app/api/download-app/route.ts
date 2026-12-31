@@ -6,7 +6,7 @@ import { Readable, PassThrough } from 'stream';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 // GitHub Release Assets fallback
-const GITHUB_REPO = process.env.GITHUB_REPO || 'mohidul-hq/MenuCodeBase';
+const GITHUB_REPO = process.env.GITHUB_REPO || 'mohidul-hq/Chennai-Thalappakattu';
 const ASSET_ID = '668940240';
 
 function safeCompare(a?: string | null, b?: string | null): boolean {
@@ -21,6 +21,8 @@ function findLocalExecutable(): string | null {
   const candidates = [
     path.join(process.cwd(), 'FlowPOS.exe'),
     path.join(process.cwd(), 'public', 'downloads', 'FlowPOS.exe'),
+    path.join(process.cwd(), 'website-desktop-app', 'dist', 'FlowPOS Setup 3.0.0.exe'),
+    path.join(process.cwd(), 'website-desktop-app', 'dist', 'FlowPOS Setup 1.1.0.exe'),
     path.join(process.cwd(), 'website-desktop-app', 'dist', 'FlowPOS Setup 1.0.0.exe'),
     path.join(process.cwd(), 'website-desktop-app', 'dist', 'win-unpacked', 'FlowPOS.exe'),
   ];

@@ -2274,7 +2274,11 @@ export async function placeOrderCore(
           taxAmount: activeOrderToMerge.taxAmount,
           roundOff: activeOrderToMerge.roundOff,
           totalAmount: activeOrderToMerge.totalAmount,
-          kotBatches: activeOrderToMerge.kotBatches,
+          kotBatches: isAdmin
+            ? activeOrderToMerge.kotBatches
+            : (Array.isArray(activeOrderToMerge.kotBatches)
+                ? activeOrderToMerge.kotBatches.map(({ invoiceNo: _inv, ...rest }: any) => rest)
+                : activeOrderToMerge.kotBatches),
           isMerged: true,
           totalRounds: nextBatchNumber,
           promotion: activeOrderToMerge.promotion || undefined,
@@ -2543,7 +2547,11 @@ export async function placeOrderCore(
         taxAmount: newOrder.taxAmount,
         roundOff: newOrder.roundOff,
         totalAmount: newOrder.totalAmount,
-        kotBatches: newOrder.kotBatches,
+        kotBatches: isAdmin
+          ? newOrder.kotBatches
+          : (Array.isArray(newOrder.kotBatches)
+              ? newOrder.kotBatches.map(({ invoiceNo: _inv, ...rest }: any) => rest)
+              : newOrder.kotBatches),
         totalRounds: 1,
       },
     };
@@ -4619,7 +4627,11 @@ export async function getOrderStatus(orderId: string, trackingToken?: string) {
         paymentMode: order.paymentMode || undefined,
         kotPrintCount: order.kotPrintCount || 0,
         printCount: order.printCount || 0,
-        kotBatches: order.kotBatches || undefined,
+        kotBatches: isAdmin
+          ? (order.kotBatches || undefined)
+          : (Array.isArray(order.kotBatches)
+              ? order.kotBatches.map(({ invoiceNo: _inv, ...rest }: any) => rest)
+              : undefined),
         isMerged: order.isMerged || (Array.isArray(order.kotBatches) && order.kotBatches.length > 1),
         totalRounds: order.totalRounds || (Array.isArray(order.kotBatches) ? order.kotBatches.length : 1),
         hasAddons: order.hasAddons || false,

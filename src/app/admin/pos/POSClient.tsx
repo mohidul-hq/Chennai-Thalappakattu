@@ -2844,13 +2844,13 @@ export default function POSClient({
       }
 
       // 3. LOGICAL UPDATE:
-      // If bill print was requested but failed -> Mark as Pending (status: 'New', isSettled: false, paymentMode: 'Pending')
-      // If bill print completed (or no bill requested) -> Mark as Paid (status: 'Completed', isSettled: true)
+      // Keep billing status and printing status separate: a finalized bill always moves to Completed
+      // even if the printer is offline or fails (cashier can reprint safely).
       const isSettlingAttempt = status === 'Completed';
-      const isMarkedPaid = isSettlingAttempt ? (effectivePrintType === 'none' || billPrintSuccess) : false;
+      const isMarkedPaid = isSettlingAttempt;
 
       placedOrder.isSettled = isMarkedPaid;
-      placedOrder.status = isMarkedPaid ? 'Completed' : (isSettlingAttempt ? 'New' : status);
+      placedOrder.status = isMarkedPaid ? 'Completed' : status;
       placedOrder.paymentMode = isMarkedPaid ? selectedPayMode : (isSettlingAttempt ? 'Pending' : selectedPayMode);
       placedOrder.settledAt = isMarkedPaid ? Date.now() : undefined;
 

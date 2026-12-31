@@ -34,14 +34,13 @@
     "productName": "FlowPOS",
     "copyright": "Copyright © 2026 FlowPOS",
     "compression": "maximum",
-    "asar": {
-      "unpacked": [
-        ".next/server/**/*",
-        ".next/static/**/*",
-        ".next/build/**/*",
-        "node_modules/**/*"
-      ]
-    },
+    "asar": true,
+    "asarUnpack": [
+      ".next/server/**/*",
+      ".next/static/**/*",
+      ".next/build/**/*",
+      "node_modules/**/*"
+    ],
     "directories": {
       "output": "dist"
     },
@@ -82,11 +81,11 @@
     "publish": {
       "provider": "github",
       "owner": "mohidul-hq",
-      "repo": "MenuCodeBase"
+      "repo": "Chennai-Thalappakattu"
     }
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/mohidul-hq/MenuCodeBase.git"
+    "url": "https://github.com/mohidul-hq/Chennai-Thalappakattu.git"
   }
 }

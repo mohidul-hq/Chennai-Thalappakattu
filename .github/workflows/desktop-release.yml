@@ -30,9 +30,16 @@ jobs:
           cache: 'npm'
           cache-dependency-path: website-desktop-app/package-lock.json
 
-      - name: Install dependencies
+      - name: Install root dependencies & build Next.js
+        run: |
+          npm install --legacy-peer-deps
+          npm run build
+
+      - name: Install desktop dependencies & prepare build
         working-directory: website-desktop-app
-        run: npm install
+        run: |
+          npm install --legacy-peer-deps
+          npm run prepack
 
       - name: Build electron installer
         working-directory: website-desktop-app
