@@ -558,6 +558,37 @@ export async function markSqliteBackupSynced(
   }
 }
 
+export async function enqueuePrintJobInSqlite(job: {
+  jobId: string;
+  orderId: string;
+  station: 'Kitchen' | 'FrontDesk' | 'Tandoor';
+  payload: any;
+}): Promise<boolean> {
+  const sqlite = getSqliteApi();
+  if (!sqlite?.sqliteEnqueuePrint) return false;
+  try {
+    const res = await sqlite.sqliteEnqueuePrint(job);
+    return Boolean(res?.ok);
+  } catch {
+    return false;
+  }
+}
+
+export async function markPrintJobInSqlite(
+  jobId: string,
+  state: 'Queued' | 'Dispatched' | 'Confirmed' | 'Failed',
+  error?: string,
+): Promise<boolean> {
+  const sqlite = getSqliteApi();
+  if (!sqlite?.sqliteMarkPrint) return false;
+  try {
+    const res = await sqlite.sqliteMarkPrint(jobId, state, error);
+    return Boolean(res?.ok);
+  } catch {
+    return false;
+  }
+}
+
 export async function syncElectronSqliteOutboxServer(
   events: any[],
   outletId?: string
