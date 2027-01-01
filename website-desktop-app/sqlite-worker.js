@@ -312,14 +312,27 @@ function getBusinessDateKey(timestamp = Date.now()) {
   return `${yyyy}-${mm}-${dd}`;
 }
 
-function formatInvoiceNo(businessDateKey, seq) {
-  return `POS-${businessDateKey}-${String(Math.max(1, Math.floor(seq))).padStart(4, '0')}`;
+function formatInvoiceNo(businessDateKey, seq, prefix = 'CT') {
+  const cleanPrefix = String(prefix || 'CT').replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 3) || 'CT';
+  const parts = String(businessDateKey || '').split('-');
+  const yymmdd = parts.length === 3
+    ? `${parts[0].slice(-2)}${parts[1].padStart(2, '0')}${parts[2].padStart(2, '0')}`
+    : getBusinessDateKey().replace(/-/g, '').slice(2);
+  return `${cleanPrefix}${yymmdd}-${String(Math.max(1, Math.floor(seq))).padStart(4, '0')}`;
 }
 
 function parseInvoiceSeqForDate(invoiceNo, businessDateKey) {
   if (!invoiceNo) return 0;
   const s = String(invoiceNo).trim().toUpperCase();
   if (!s || s.startsWith('INV-OFF-') || s.startsWith('ORD-')) return 0;
+  const mCompact = s.match(/^[A-Z0-9]{2,3}(\d{6})-(\d+)$/);
+  if (mCompact) {
+    const yy = mCompact[1].slice(0, 2);
+    const mm = mCompact[1].slice(2, 4);
+    const dd = mCompact[1].slice(4, 6);
+    if (`20${yy}-${mm}-${dd}` !== businessDateKey) return 0;
+    return parseInt(mCompact[2], 10) || 0;
+  }
   const mPos = s.match(/^POS-(\d{4}-\d{2}-\d{2})-(\d+)$/);
   if (mPos) {
     if (mPos[1] !== businessDateKey) return 0;
@@ -1652,14 +1665,12 @@ async function handleMessage(message) {
     database.exec('BEGIN IMMEDIATE');
     try {
       const existingOrder = database.prepare(
-        `SELECT order_id, idempotency_key, invoice_id, business_date, status, is_settled
+        `SELECT order_id, idempotency_key, invoice_id, business_date, status, is_settled, kot_batches_json, table_number, token_number
          FROM orders WHERE outlet_id = ? AND order_id = ?`
       ).get(outletId, orderId);
 
       if (!existingOrder) throw new Error('Order not found');
       if (existingOrder.is_settled) throw new Error('Cannot update settled order');
-
-      const idempotencyKey = existingOrder.idempotency_key;
 
       let subtotalPaise = 0;
       let discountPaise = 0;
@@ -1683,6 +1694,46 @@ async function handleMessage(message) {
         if (updatedData.customerName) customerName = String(updatedData.customerName).slice(0, 100);
       }
 
+      const idempotencyKey = existingOrder.idempotency_key;
+      const existingBatches = safeParseJson(existingOrder.kot_batches_json, []);
+      const maxBatchRow = database.prepare(
+        `SELECT COALESCE(MAX(batch_number), 0) AS max_batch FROM kot_batches WHERE outlet_id = ? AND order_id = ?`
+      ).get(outletId, orderId);
+      const maxExistingBatch = Math.max(
+        1,
+        Number(maxBatchRow?.max_batch || 0),
+        ...existingBatches.map((b) => Number(b?.batchNumber || 1)),
+      );
+
+      let allocatedBatchNumber = null;
+      let allocatedKotBatch = null;
+      let nextBatchesJson = existingOrder.kot_batches_json;
+
+      const addonItems = Array.isArray(updatedData?.addonItems) ? updatedData.addonItems : [];
+      if (addonItems.length > 0) {
+        allocatedBatchNumber = maxExistingBatch + 1;
+        allocatedKotBatch = {
+          id: `KOT-${orderId}-b${allocatedBatchNumber}`,
+          batchNumber: allocatedBatchNumber,
+          timestamp: now,
+          orderId,
+          tableNumber: existingOrder.table_number || '1',
+          tokenNumber: existingOrder.token_number || undefined,
+          customerName: customerName || undefined,
+          waiterName: waiterName || undefined,
+          type: 'ADDON',
+          isAddon: true,
+          items: addonItems.map((it) => ({ ...it, batchNumber: allocatedBatchNumber, isAddon: true })),
+        };
+        const updatedBatches = [...existingBatches, allocatedKotBatch];
+        nextBatchesJson = JSON.stringify(updatedBatches);
+        database.prepare(
+          `INSERT INTO kot_batches(outlet_id, kot_id, order_id, batch_number, payload_json, created_at)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(outlet_id, kot_id) DO NOTHING`
+        ).run(outletId, allocatedKotBatch.id, orderId, allocatedBatchNumber, JSON.stringify(allocatedKotBatch), now);
+      }
+
       database.prepare(
         `UPDATE orders SET
           status = 'Preparing',
@@ -1694,9 +1745,10 @@ async function handleMessage(message) {
           total_paise = ?,
           waiter_name = COALESCE(?, waiter_name),
           customer_name = COALESCE(?, customer_name),
+          kot_batches_json = COALESCE(?, kot_batches_json),
           updated_at = ?
         WHERE outlet_id = ? AND order_id = ?`
-      ).run(subtotalPaise, discountPaise, taxPaise, packingPaise, roundOffPaise, totalPaise, waiterName, customerName, now, outletId, orderId);
+      ).run(subtotalPaise, discountPaise, taxPaise, packingPaise, roundOffPaise, totalPaise, waiterName, customerName, nextBatchesJson, now, outletId, orderId);
 
       if (items.length > 0) {
         database.prepare(`DELETE FROM order_items WHERE outlet_id = ? AND order_id = ?`).run(outletId, orderId);
@@ -1728,7 +1780,7 @@ async function handleMessage(message) {
       ).run(outletId, eventId, Number(sequenceRow.next_sequence), orderId, payloadJson, now, now);
 
       database.exec('COMMIT');
-      return { ok: true, eventId };
+      return { ok: true, eventId, batchNumber: allocatedBatchNumber, kotBatch: allocatedKotBatch };
     } catch (error) {
       database.exec('ROLLBACK');
       throw error;
@@ -1779,7 +1831,7 @@ async function handleMessage(message) {
       ).run(outletId, eventId, Number(sequenceRow.next_sequence), orderId, payloadJson, now, now);
 
       database.exec('COMMIT');
-      return { ok: true, eventId };
+      return { ok: true, eventId, batchNumber: allocatedBatchNumber, kotBatch: allocatedKotBatch };
     } catch (error) {
       database.exec('ROLLBACK');
       throw error;
@@ -1841,7 +1893,7 @@ async function handleMessage(message) {
       ).run(outletId, eventId, Number(sequenceRow.next_sequence), orderId, payloadJson, now, now);
 
       database.exec('COMMIT');
-      return { ok: true, eventId };
+      return { ok: true, eventId, batchNumber: allocatedBatchNumber, kotBatch: allocatedKotBatch };
     } catch (error) {
       database.exec('ROLLBACK');
       throw error;

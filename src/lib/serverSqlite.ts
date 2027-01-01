@@ -66,8 +66,13 @@ export function getSqliteBusinessDateKey(timestamp: number | string = Date.now()
   return `${yyyy}-${mm}-${dd}`;
 }
 
-export function formatInvoiceNo(businessDateKey: string, seq: number): string {
-  return `POS-${businessDateKey}-${String(Math.max(1, Math.floor(seq))).padStart(4, '0')}`;
+export function formatInvoiceNo(businessDateKey: string, seq: number, prefix = 'CT'): string {
+  const cleanPrefix = String(prefix || 'CT').replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 3) || 'CT';
+  const parts = String(businessDateKey || '').split('-');
+  const yymmdd = parts.length === 3
+    ? `${parts[0].slice(-2)}${parts[1].padStart(2, '0')}${parts[2].padStart(2, '0')}`
+    : getSqliteBusinessDateKey().replace(/-/g, '').slice(2);
+  return `${cleanPrefix}${yymmdd}-${String(Math.max(1, Math.floor(seq))).padStart(4, '0')}`;
 }
 
 export function formatTakeawayTokenNo(seq: number): string {
@@ -902,6 +907,14 @@ function parseInvoiceSeqForDate(invoiceNo: string | null | undefined, businessDa
   if (!invoiceNo) return 0;
   const s = String(invoiceNo).trim().toUpperCase();
   if (!s || s.startsWith('INV-OFF-') || s.startsWith('ORD-')) return 0;
+  const compactMatch = s.match(/^[A-Z0-9]{2,3}(\d{6})-(\d+)$/);
+  if (compactMatch) {
+    const yy = compactMatch[1].slice(0, 2);
+    const mm = compactMatch[1].slice(2, 4);
+    const dd = compactMatch[1].slice(4, 6);
+    if (`20${yy}-${mm}-${dd}` !== businessDateKey) return 0;
+    return parseInt(compactMatch[2], 10) || 0;
+  }
   const posMatch = s.match(/^POS-(\d{4}-\d{2}-\d{2})-(\d+)$/);
   if (posMatch) {
     if (posMatch[1] !== businessDateKey) return 0;

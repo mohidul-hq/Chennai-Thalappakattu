@@ -27,6 +27,12 @@ interface SyncOutboxEvent {
 
 function parsePosInvoiceSeq(invoiceNo: string, businessDateKey: string): number {
   const s = String(invoiceNo || '').trim().toUpperCase();
+  const compact = s.match(/^[A-Z0-9]{2,3}(\d{6})-(\d+)$/);
+  if (compact) {
+    const fullDate = `20${compact[1].slice(0, 2)}-${compact[1].slice(2, 4)}-${compact[1].slice(4, 6)}`;
+    if (fullDate !== businessDateKey) return 0;
+    return parseInt(compact[2], 10) || 0;
+  }
   const match = s.match(/^POS-(\d{4}-\d{2}-\d{2})-(\d+)$/);
   if (match) {
     if (match[1] !== businessDateKey) return 0;

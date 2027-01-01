@@ -12,6 +12,7 @@ import {
 import { getBusinessDateKey, type DailyReportSummary } from '@/lib/reports';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { getSqliteActiveOrders, getSqliteOrdersByDateClient, getSqliteHistoricalZReportsClient, isElectronDesktop } from '@/lib/electronSqlite';
+import { fetchBackupQueueStatus } from '@/lib/offline/manualBackup';
 
 interface ReportsClientProps {
   initialOrders: any[];
@@ -747,32 +748,76 @@ export default function ReportsClient({
     setIsPrintingZDate('live');
     showToast('info', 'Sending live shift Z-Report to thermal printer...');
     try {
+      const issuedInvoices = [...validCompletedOrders, ...cancelledOrders]
+        .map(o => String(o.invoiceNo || '').trim())
+        .filter(Boolean);
+      const invoiceRange = issuedInvoices.length > 0
+        ? (issuedInvoices.length === 1
+            ? issuedInvoices[0]
+            : `${issuedInvoices[0]} to ${issuedInvoices[issuedInvoices.length - 1]}`)
+        : 'None';
+      const roundOffTotal = Math.round(
+        validCompletedOrders.reduce((sum, o) => sum + Number(o.roundOff || 0), 0) * 100
+      ) / 100;
+      const backupStatus = isElectronDesktop()
+        ? await fetchBackupQueueStatus(true).catch(() => null)
+        : null;
+      const hasCashDrawerInput =
+        openingFloatNum > 0 || cashExpensesNum > 0 || countedCash !== '';
+
       const summaryPayload = {
         date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
         dateKey: todayKey,
+        isFinalClosed: false,
+        businessWindow: '02:00 AM - 02:00 AM IST',
+        invoiceRange,
+        issuedInvoiceCount: issuedInvoices.length,
         totalOrders: validCompletedOrders.length,
+        completedOrders: validCompletedOrders.length,
+        cancelledOrders: financialMetrics.cancelledCount,
+        voidedAmount: financialMetrics.totalCancelledValue,
+        openOrders: financialMetrics.runningCount,
         dineInOrders: financialMetrics.dineInCount,
         takeawayOrders: financialMetrics.takeawayCount,
+        onlineQrOrders: financialMetrics.qrCount,
+        grossSalesInclusive: financialMetrics.grossSales,
+        taxableSales: financialMetrics.netSales,
         totalRevenue: financialMetrics.totalCollected,
+        roundOffTotal,
         cashRevenue: paymentMetrics.totalCashCollected,
         upiRevenue: paymentMetrics.totalUpiCollected,
         cardRevenue: paymentMetrics.totalCardCollected,
+        splitCashRevenue: paymentMetrics.splitCash,
+        splitUpiRevenue: paymentMetrics.splitUpi,
+        outstandingAmount: financialMetrics.runningOrdersValue,
+        refundsStatus: 'Not Tracked',
         totalDiscount: financialMetrics.totalDiscount,
         totalTax: financialMetrics.totalTax,
+        taxRatePercent: Number(settings?.gstRate || 5),
+        taxRegime: settings?.taxRegime,
         topSellingItems: productMetrics.topProducts.slice(0, 10).map(p => ({
           name: p.name,
           quantity: p.quantity,
           amount: p.revenue,
         })),
-        cashDrawer: {
-          openingFloat: openingFloatNum,
-          cashSales: currentCashSales,
-          cashExpenses: cashExpensesNum,
-          expectedCash: expectedCashInDrawer,
-          actualCash: countedCashNum,
-          variance: cashVariance,
-          notes: expenseReason || undefined,
-        },
+        syncStatus: backupStatus
+          ? {
+              localTotal: backupStatus.totalOrders,
+              cloudSynced: backupStatus.backedUpOrders,
+              pending: backupStatus.pendingOrdersCount,
+            }
+          : undefined,
+        cashDrawer: hasCashDrawerInput
+          ? {
+              openingFloat: openingFloatNum,
+              cashSales: currentCashSales,
+              cashExpenses: cashExpensesNum,
+              expectedCash: expectedCashInDrawer,
+              actualCash: countedCashNum,
+              variance: cashVariance,
+              notes: expenseReason || undefined,
+            }
+          : undefined,
       };
 
       const res = await PrinterService.printZReport(summaryPayload, restaurantName);
@@ -792,23 +837,41 @@ export default function ReportsClient({
     setIsPrintingZDate(rep.dateKey);
     showToast('info', `Sending Z-Report for ${rep.formattedDate || rep.dateKey} to printer...`);
     try {
+      const backupStatus = isElectronDesktop()
+        ? await fetchBackupQueueStatus(true).catch(() => null)
+        : null;
       const summaryPayload = {
         date: rep.formattedDate || rep.dateKey,
         dateKey: rep.dateKey,
+        isFinalClosed: true,
+        businessWindow: '02:00 AM - 02:00 AM IST',
         totalOrders: rep.totalOrders,
+        completedOrders: rep.totalOrders,
         dineInOrders: rep.dineInOrders,
         takeawayOrders: rep.takeawayOrders,
+        grossSalesInclusive: Math.round(((rep.totalRevenue || 0) + (rep.totalDiscount || 0)) * 100) / 100,
+        taxableSales: Math.max(0, Math.round(((rep.totalRevenue || 0) - (rep.totalTax || 0)) * 100) / 100),
         totalRevenue: rep.totalRevenue,
         cashRevenue: rep.cashRevenue,
         upiRevenue: rep.upiRevenue,
         cardRevenue: rep.cardRevenue,
+        refundsStatus: 'Not Tracked',
         totalDiscount: rep.totalDiscount,
         totalTax: rep.totalTax,
+        taxRatePercent: Number(settings?.gstRate || 5),
+        taxRegime: settings?.taxRegime,
         topSellingItems: (rep.itemsSold || []).slice(0, 10).map(it => ({
           name: it.name,
           quantity: it.quantity,
           amount: it.totalAmount,
         })),
+        syncStatus: backupStatus
+          ? {
+              localTotal: backupStatus.totalOrders,
+              cloudSynced: backupStatus.backedUpOrders,
+              pending: backupStatus.pendingOrdersCount,
+            }
+          : undefined,
         cashDrawer: rep.cashDrawer,
       };
 

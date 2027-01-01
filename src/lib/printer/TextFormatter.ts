@@ -1,4 +1,4 @@
-import { PaperWidth, POSOrder } from './types';
+import { PaperWidth, POSOrder, TaxRegime } from './types';
 
 export class TextFormatter {
   readonly width: number;
@@ -242,11 +242,70 @@ export function calculateBillAmounts(
  */
 export function resolveBillDocumentTitle(params: {
   gstin?: string | null;
+  taxRegime?: TaxRegime;
   taxAmount?: number | null;
   isDuplicate?: boolean;
 }): string {
   const hasGstin = Boolean(String(params.gstin || '').trim());
-  const hasGstApplied = Number(params.taxAmount || 0) > 0;
-  const baseTitle = hasGstin && hasGstApplied ? 'TAX INVOICE' : 'BILL';
-  return params.isDuplicate ? `*** DUPLICATE ${baseTitle} ***` : baseTitle;
+  const regime = params.taxRegime;
+  let baseTitle = 'BILL';
+  if (regime === 'composition') {
+    baseTitle = 'BILL OF SUPPLY';
+  } else if (regime === 'unregistered') {
+    baseTitle = 'BILL';
+  } else if (regime === 'regular_state' || regime === 'regular_ut' || regime === 'interstate') {
+    baseTitle = hasGstin ? 'TAX INVOICE' : 'BILL';
+  } else {
+    const hasGstApplied = Number(params.taxAmount || 0) > 0;
+    baseTitle = hasGstin && hasGstApplied ? 'TAX INVOICE' : 'BILL';
+  }
+  return params.isDuplicate ? `${baseTitle} (REPRINT)` : baseTitle;
+}
+
+export function resolveTaxComponentLines(params: {
+  taxRegime?: TaxRegime;
+  taxRatePercent?: number;
+  taxAmount: number;
+}): Array<{ label: string; amount: number }> {
+  const amt = Number(params.taxAmount || 0);
+  if (amt <= 0 || params.taxRegime === 'composition' || params.taxRegime === 'unregistered') {
+    return [];
+  }
+  const rate = Number(params.taxRatePercent ?? 5);
+  const halfRate = Number((rate / 2).toFixed(2));
+  const halfAmt = Math.round((amt / 2) * 100) / 100;
+  const secondHalfAmt = Math.round((amt - halfAmt) * 100) / 100;
+
+  if (params.taxRegime === 'interstate') {
+    return [{ label: `IGST (${rate}%)`, amount: amt }];
+  }
+  if (params.taxRegime === 'regular_ut') {
+    return [
+      { label: `CGST (${halfRate}%)`, amount: halfAmt },
+      { label: `UTGST (${halfRate}%)`, amount: secondHalfAmt },
+    ];
+  }
+  return [
+    { label: `CGST (${halfRate}%)`, amount: halfAmt },
+    { label: `SGST (${halfRate}%)`, amount: secondHalfAmt },
+  ];
+}
+
+export function isQrDineInOrder(order: {
+  isQrOrder?: boolean;
+  isCustomerOrder?: boolean;
+  source?: string;
+  deviceId?: string;
+  trackingToken?: string;
+  orderType?: string;
+  tableNumber?: string;
+}): boolean {
+  const isTakeaway = String(order.tableNumber || '').toLowerCase().includes('takeaway') || order.orderType === 'Takeaway';
+  if (isTakeaway) return false;
+  if (order.isQrOrder === true || order.isCustomerOrder === true) return true;
+  if (order.source === 'customer' || order.source === 'qr-online' || order.source === 'online') return true;
+  if ((Boolean(order.deviceId) || Boolean(order.trackingToken)) && order.source !== 'pos' && order.source !== 'pos-sqlite') {
+    return true;
+  }
+  return false;
 }

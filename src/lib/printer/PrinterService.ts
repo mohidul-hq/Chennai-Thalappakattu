@@ -396,19 +396,23 @@ export class PrinterService {
         : (config.kitchenPrinterName || config.windowsPrinterName || '');
 
       try {
+        const cancelBatch: KOTBatch = {
+          id: `cancel-${order.id}-${Date.now()}`,
+          batchNumber: 1,
+          timestamp: Date.now(),
+          orderId: order.id,
+          tableNumber: String(order.tableNumber || '1'),
+          tokenNumber: (order as any).tokenNumber,
+          waiterName: (order as any).waiterName,
+          type: 'CANCEL',
+          items: order.items || [],
+          cancelReason: (order as any).cancelReason || (order as any).reason || undefined,
+          isQrOrder: Boolean((order as any).isQrOrder || (order as any).isCustomerOrder || (order as any).source === 'customer' || (order as any).source === 'qr-online'),
+        };
+
         const isElectron = typeof window !== 'undefined' && Boolean((window as any).electronAPI?.isElectron);
         if (isElectron) {
-          const html = `
-            <div style="font-family: monospace; text-align: center; color: red; padding: 4mm;">
-              <h2 style="margin: 0; font-size: 18px; border-bottom: 2px solid red; padding-bottom: 4px;">*** CANCELLED ORDER ***</h2>
-              <h3 style="margin: 4px 0; color: #000;">DO NOT PREPARE</h3>
-              <p style="font-size: 14px; margin: 4px 0;"><strong>TABLE: ${order.tableNumber} | Order: ${order.id}</strong></p>
-              <div style="border-top: 1px dashed #000; margin: 6px 0;"></div>
-              ${(order.items || []).map((i: any) => `<div style="display: flex; justify-content: space-between; font-weight: bold; margin: 3px 0;"><span>CANCELLED: ${i.name}</span><span>${i.quantity}×</span></div>`).join('')}
-              <div style="border-top: 2px solid red; margin: 6px 0;"></div>
-              <p style="font-weight: bold; margin: 4px 0;">DISREGARD PREVIOUS KOT</p>
-            </div>
-          `;
+          const html = ReceiptRenderer.renderKOTHtml(cancelBatch, false, config.paperWidth);
           const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'NormalKitchen');
           return { success };
         }
@@ -418,35 +422,12 @@ export class PrinterService {
           Boolean(targetPrinter && targetPrinter.trim());
 
         if (useWindows) {
-          const formatter = new TextFormatter(config.paperWidth);
-          const lines: string[] = [];
-          lines.push(formatter.center('*** CANCELLED ORDER ***'));
-          lines.push(formatter.center('!!! DO NOT PREPARE !!!'));
-          lines.push(formatter.divider('='));
-          lines.push(formatter.leftRight(`Order: ${order.id}`, new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })));
-          lines.push(formatter.center(`TABLE: ${order.tableNumber}`));
-          lines.push(formatter.divider('-'));
-          for (const item of order.items || []) {
-            lines.push(...formatter.formatKOTItemRow(`CANCEL: ${item.name}`, item.quantity, 'VOID / CANCEL'));
-          }
-          lines.push(formatter.divider('='));
-          lines.push(formatter.center('*** DISREGARD PREVIOUS KOT ***'));
-          lines.push('\r\n\r\n\r\n');
-          return await printSilentViaWindows(lines.join('\r\n'), targetPrinter);
+          const generator = new EscPosGenerator(config);
+          const bytes = generator.buildKOT(cancelBatch, false);
+          return await printSilentViaWindows(new TextDecoder('latin1').decode(bytes), targetPrinter);
         }
 
-        // Fallback for browser Universal Print
-        const html = `
-          <div style="font-family: monospace; text-align: center; color: red; padding: 4mm;">
-            <h2 style="margin: 0; font-size: 18px; border-bottom: 2px solid red; padding-bottom: 4px;">*** CANCELLED ORDER ***</h2>
-            <h3 style="margin: 4px 0; color: #000;">DO NOT PREPARE</h3>
-            <p style="font-size: 14px; margin: 4px 0;"><strong>TABLE: ${order.tableNumber} | Order: ${order.id}</strong></p>
-            <div style="border-top: 1px dashed #000; margin: 6px 0;"></div>
-            ${(order.items || []).map((i: any) => `<div style="display: flex; justify-content: space-between; font-weight: bold; margin: 3px 0;"><span>CANCELLED: ${i.name}</span><span>${i.quantity}×</span></div>`).join('')}
-            <div style="border-top: 2px solid red; margin: 6px 0;"></div>
-            <p style="font-weight: bold; margin: 4px 0;">DISREGARD PREVIOUS KOT</p>
-          </div>
-        `;
+        const html = ReceiptRenderer.renderKOTHtml(cancelBatch, false, config.paperWidth);
         const success = await UniversalPrinter.printHtml(html, config.paperWidth, targetPrinter, 'NormalKitchen');
         return { success };
       } catch (err: any) {

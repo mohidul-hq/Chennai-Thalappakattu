@@ -56,6 +56,8 @@ interface SqliteSettleResult {
 interface SqliteUpdateResult {
   ok: boolean;
   eventId: string;
+  batchNumber?: number | null;
+  kotBatch?: any;
 }
 
 interface SqliteCancelResult {
@@ -326,6 +328,7 @@ export async function updateOrderInSqlite(payload: {
   orderId: string;
   updatedData: {
     items?: any[];
+    addonItems?: any[];
     subtotal?: number;
     discountAmount?: number;
     packingCharge?: number;

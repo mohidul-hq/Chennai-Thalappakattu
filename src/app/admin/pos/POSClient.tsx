@@ -2782,7 +2782,12 @@ export default function POSClient({
       if (settlingOrderId && existingOrder) {
         const existingItems = Array.isArray(existingOrder.items) ? existingOrder.items : [];
         const currentBatches = Array.isArray(existingOrder.kotBatches) && existingOrder.kotBatches.length > 0 ? existingOrder.kotBatches : [];
-        const nextBatchNumber = currentBatches.length + 1;
+        const maxCommittedBatch = Math.max(
+          1,
+          ...currentBatches.map((b: any) => Number(b?.batchNumber) || 1),
+          ...existingItems.map((i: any) => Number(i?.batchNumber) || 1),
+        );
+        const nextBatchNumber = maxCommittedBatch + 1;
         const newItemsForKot: any[] = [];
         for (const inc of posItems) {
           const match = existingItems.find((e: any) =>
@@ -2900,7 +2905,35 @@ export default function POSClient({
 
       const kitchenPrinter = settings?.printer?.kitchenPrinterName || settings?.printer?.windowsPrinterName || '';
       const frontDeskPrinter = settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '';
-      const batchNum = addonKotBatch ? (addonKotBatch.batchNumber || 1) : 1;
+
+      // Commit add-on KOT batch atomically in SQLite BEFORE dispatching print so SQLite
+      // is the single authoritative source of committed KOT batch numbers.
+      let preCommittedUpdateResult: any = null;
+      if (settlingOrderId && status !== 'Completed' && isElectronDesktop()) {
+        preCommittedUpdateResult = await updateOrderInSqlite({
+          orderId: settlingOrderId,
+          updatedData: {
+            items: posItems,
+            addonItems: addonKotBatch?.items,
+            subtotal,
+            discountAmount,
+            packingCharge,
+            taxAmount,
+            roundOff,
+            totalAmount: grandTotal,
+            waiterName: waiterName.trim() || undefined,
+            customerName: customerName.trim() || undefined,
+          },
+        }).catch(() => null);
+        if (preCommittedUpdateResult?.ok && preCommittedUpdateResult?.batchNumber) {
+          kotData.batchNumber = preCommittedUpdateResult.batchNumber;
+          if (preCommittedUpdateResult.kotBatch?.id) {
+            kotData.id = preCommittedUpdateResult.kotBatch.id;
+          }
+        }
+      }
+
+      const batchNum = kotData.batchNumber || (addonKotBatch ? (addonKotBatch.batchNumber || 2) : 1);
       const batchKey = addonKotBatch ? `${placedOrder.id}_b${batchNum}` : `${placedOrder.id}_initial`;
 
       // =========================================================================
@@ -3187,11 +3220,14 @@ export default function POSClient({
                 }
               }
             } else {
-              // Update running order in SQLite
-              const updateResult = await updateOrderInSqlite({
+              // Update running order in SQLite (reuse pre-committed result if already committed before KOT print)
+              const updateResult = preCommittedUpdateResult?.ok
+                ? preCommittedUpdateResult
+                : await updateOrderInSqlite({
                 orderId: settlingOrderId,
                 updatedData: {
                   items: posItems,
+                  addonItems: addonKotBatch?.items,
                   subtotal,
                   discountAmount,
                   packingCharge,
