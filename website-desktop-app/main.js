@@ -1595,6 +1595,8 @@ app.whenReady().then(() => {
       type: 'mark-backup-synced',
       orderIds: payload?.orderIds,
       reportDateKeys: payload?.reportDateKeys,
+      orderUpdates: payload?.orderUpdates,
+      reportUpdates: payload?.reportUpdates,
     });
   });
 

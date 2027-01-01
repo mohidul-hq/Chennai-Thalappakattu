@@ -1440,18 +1440,23 @@ export function upsertRemoteOrdersIntoSqlite(filePath: string | undefined, remot
       if (!order?.id) continue;
       const orderId = String(order.id).slice(0, 100);
       const idempotencyKey = String(order.idempotencyKey || orderId).slice(0, 200);
-      const incomingUpdatedAt = Number(order.updatedAt || order.settledAt || order.createdAt || now);
+      const incomingUpdatedAt = Number(order.updatedAt || order.settledAt || order.createdAt || 0);
 
       const existing = db.prepare(
-        `SELECT updated_at, is_settled FROM orders WHERE outlet_id = ? AND order_id = ?`,
-      ).get(OUTLET_ID, orderId) as { updated_at: number; is_settled: number } | undefined;
+        `SELECT updated_at, is_settled, synced_at FROM orders WHERE outlet_id = ? AND order_id = ?`,
+      ).get(OUTLET_ID, orderId) as { updated_at: number; is_settled: number; synced_at: number | null } | undefined;
 
       if (existing) {
+        if (incomingUpdatedAt <= 0) continue;
         // Never overwrite a locally settled order with stale unsettled remote state
         if (existing.is_settled && !order.isSettled) continue;
-        // Skip if local copy is strictly newer
-        if (Number(existing.updated_at) > incomingUpdatedAt && !(order.isSettled && !existing.is_settled)) continue;
+        // Equal-or-newer local wins deterministically
+        if (Number(existing.updated_at || 0) >= incomingUpdatedAt) continue;
+        // Protect unsynced local edits
+        if (existing.synced_at === null || Number(existing.synced_at || 0) < Number(existing.updated_at || 0)) continue;
       }
+
+      const effectiveUpdatedAt = incomingUpdatedAt > 0 ? incomingUpdatedAt : now;
 
       const businessDateKey = String(
         order.businessDateKey || getSqliteBusinessDateKey(order.createdAt || now),
@@ -1561,12 +1566,12 @@ export function upsertRemoteOrdersIntoSqlite(filePath: string | undefined, remot
         }),
         order.isSettled ? 1 : 0,
         Number(order.createdAt) || now,
-        incomingUpdatedAt,
+        effectiveUpdatedAt,
         order.settledAt ? Number(order.settledAt) : null,
         order.cancelledAt ? Number(order.cancelledAt) : null,
         invoiceId,
         invoiceNo,
-        now,
+        effectiveUpdatedAt,
       );
 
       if (Array.isArray(order.items) && order.items.length > 0) {

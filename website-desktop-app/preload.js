@@ -29,7 +29,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sqliteGetRecoverablePrint: (limit) => ipcRenderer.invoke('sqlite:get-recoverable-print', { limit }),
   sqliteBackup: () => ipcRenderer.invoke('sqlite:backup'),
   sqliteGetBackupQueueStatus: (summaryOnly = false) => ipcRenderer.invoke('sqlite:get-backup-queue-status', { summaryOnly }),
-  sqliteMarkBackupSynced: (orderIds, reportDateKeys) => ipcRenderer.invoke('sqlite:mark-backup-synced', { orderIds, reportDateKeys }),
+  sqliteMarkBackupSynced: (orderIds, reportDateKeys, orderUpdates, reportUpdates) =>
+    ipcRenderer.invoke('sqlite:mark-backup-synced', { orderIds, reportDateKeys, orderUpdates, reportUpdates }),
   sqliteManualSync: () => ipcRenderer.invoke('sqlite:manual-sync'),
   printTcpRaw: (host, port, dataBase64) => ipcRenderer.invoke('print:tcp-raw', { host, port, dataBase64 }),
   // New SQLite-first POS operations

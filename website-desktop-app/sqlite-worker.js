@@ -1,8 +1,11 @@
 const { parentPort } = require('node:worker_threads');
 const { DatabaseSync, backup } = require('node:sqlite');
+const fs = require('node:fs');
+const path = require('node:path');
 
 let database = null;
 let databasePath = '';
+let lastRecoveryInfo = null;
 
 const MIGRATIONS = new Map([
   [2, `
@@ -511,8 +514,119 @@ function ensureSchema() {
   `);
 }
 
+function verifySqliteFile(candidatePath) {
+  let testDb = null;
+  try {
+    if (!fs.existsSync(candidatePath)) return false;
+    const stat = fs.statSync(candidatePath);
+    if (stat.size <= 0) return false;
+    testDb = new DatabaseSync(candidatePath, { readOnly: true });
+    const qc = testDb.prepare('PRAGMA quick_check(1)').get();
+    if (!qc || qc.quick_check !== 'ok') return false;
+    const hasOrders = testDb.prepare(
+      "SELECT name FROM sqlite_master WHERE type='table' AND name='orders'"
+    ).get();
+    return Boolean(hasOrders);
+  } catch {
+    return false;
+  } finally {
+    try { testDb?.close(); } catch {}
+  }
+}
+
+function findLatestVerifiedBackup(backupDir) {
+  try {
+    if (!fs.existsSync(backupDir)) return null;
+    const candidates = fs.readdirSync(backupDir)
+      .filter((name) => /^flowpos-(?:manual-|pre-restore-)?\d.*\.sqlite3$/i.test(name))
+      .map((name) => {
+        const fullPath = path.join(backupDir, name);
+        const mtimeMs = fs.statSync(fullPath).mtimeMs;
+        return { fullPath, mtimeMs };
+      })
+      .sort((a, b) => b.mtimeMs - a.mtimeMs);
+
+    for (const c of candidates) {
+      if (verifySqliteFile(c.fullPath)) {
+        return c.fullPath;
+      }
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function preserveCorruptedDb(filePath, backupDir) {
+  fs.mkdirSync(backupDir, { recursive: true });
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const dest = path.join(backupDir, `corrupted-${stamp}.sqlite3`);
+  try { fs.copyFileSync(filePath, dest); } catch {}
+  for (const suffix of ['-wal', '-shm']) {
+    const sidecar = `${filePath}${suffix}`;
+    if (fs.existsSync(sidecar)) {
+      try { fs.copyFileSync(sidecar, `${dest}${suffix}`); } catch {}
+      try { fs.unlinkSync(sidecar); } catch {}
+    }
+  }
+  return dest;
+}
+
 function initialize(filePath) {
   databasePath = filePath;
+  lastRecoveryInfo = null;
+  const backupDir = path.join(path.dirname(databasePath), 'backups');
+  const dbExists = fs.existsSync(databasePath);
+
+  if (dbExists) {
+    let isHealthy = false;
+    let checkDb = null;
+    try {
+      const stat = fs.statSync(databasePath);
+      if (stat.size > 0) {
+        checkDb = new DatabaseSync(databasePath);
+        const qc = checkDb.prepare('PRAGMA quick_check(1)').get();
+        isHealthy = Boolean(qc && qc.quick_check === 'ok');
+      }
+    } catch {
+      isHealthy = false;
+    } finally {
+      try { checkDb?.close(); } catch {}
+    }
+
+    if (!isHealthy) {
+      const damagedBackupPath = preserveCorruptedDb(databasePath, backupDir);
+      const latestBackup = findLatestVerifiedBackup(backupDir);
+      if (latestBackup) {
+        fs.copyFileSync(latestBackup, databasePath);
+        lastRecoveryInfo = {
+          recovered: true,
+          reason: 'corrupted_db_restored',
+          fromBackup: latestBackup,
+          damagedBackupPath,
+        };
+      } else {
+        throw new Error(JSON.stringify({
+          code: 'DATABASE_RECOVERY_REQUIRED',
+          needsCloudRecovery: true,
+          damagedBackupPath,
+          message: 'Local SQLite database is corrupted and no valid local backup snapshot was found.',
+        }));
+      }
+    }
+  } else {
+    const latestBackup = findLatestVerifiedBackup(backupDir);
+    if (latestBackup) {
+      fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+      fs.copyFileSync(latestBackup, databasePath);
+      lastRecoveryInfo = {
+        recovered: true,
+        reason: 'missing_db_restored',
+        fromBackup: latestBackup,
+      };
+    }
+  }
+
   database = new DatabaseSync(databasePath);
   configureDatabase(database);
   ensureSchema();
@@ -528,7 +642,7 @@ function initialize(filePath) {
        AND state='Dispatched'
        AND (dispatched_at IS NULL OR dispatched_at < ?)`,
   ).run(Date.now() - 300000);
-  return { ok: true, path: databasePath };
+  return { ok: true, path: databasePath, recovery: lastRecoveryInfo };
 }
 
 function handleMessage(message) {
@@ -1976,7 +2090,7 @@ function handleMessage(message) {
 
   if (message.type === 'upsert-remote-orders') {
     const orders = Array.isArray(message.orders) ? message.orders : [];
-    if (orders.length === 0) return { ok: true, applied: 0 };
+    if (orders.length === 0) return { ok: true, applied: 0, skipped: 0, conflicts: 0 };
     const outletId = 'desktop-pos';
     const now = Date.now();
     const rupeesToPaise = (v) => {
@@ -1984,6 +2098,36 @@ function handleMessage(message) {
       return Number.isFinite(n) ? Math.round(n * 100) : 0;
     };
     let applied = 0;
+    let skipped = 0;
+    let conflicts = 0;
+
+    const recordConflict = (orderId, reason, existingRow, incomingOrder) => {
+      try {
+        const eventId = `conflict-${orderId}-${now}-${Math.random().toString(36).slice(2, 8)}`;
+        database.prepare(`
+          INSERT OR IGNORE INTO audit_events(
+            outlet_id, event_id, entity_type, entity_id, action, actor, before_json, after_json, created_at
+          ) VALUES (?, ?, 'order', ?, ?, 'sync-pull', ?, ?, ?)
+        `).run(
+          outletId,
+          eventId.slice(0, 100),
+          orderId,
+          reason,
+          JSON.stringify(existingRow || null),
+          JSON.stringify({
+            id: incomingOrder?.id,
+            status: incomingOrder?.status,
+            isSettled: incomingOrder?.isSettled,
+            updatedAt: incomingOrder?.updatedAt,
+            totalAmount: incomingOrder?.totalAmount,
+            invoiceNo: incomingOrder?.invoiceNo,
+          }),
+          now,
+        );
+      } catch {
+        // Non-fatal audit insert
+      }
+    };
 
     database.exec('BEGIN IMMEDIATE');
     try {
@@ -1991,15 +2135,49 @@ function handleMessage(message) {
         if (!order?.id) continue;
         const orderId = String(order.id).slice(0, 100);
         const idempotencyKey = String(order.idempotencyKey || orderId).slice(0, 200);
-        const incomingUpdatedAt = Number(order.updatedAt || order.settledAt || order.createdAt || now);
+        const incomingUpdatedAt = Number(order.updatedAt || order.settledAt || order.createdAt || 0);
         const existing = database.prepare(
-          `SELECT updated_at, is_settled FROM orders WHERE outlet_id = ? AND order_id = ?`
+          `SELECT updated_at, is_settled, synced_at, invoice_no, total_paise, status
+           FROM orders WHERE outlet_id = ? AND order_id = ?`
         ).get(outletId, orderId);
 
         if (existing) {
-          if (existing.is_settled && !order.isSettled) continue;
-          if (Number(existing.updated_at) > incomingUpdatedAt && !(order.isSettled && !existing.is_settled)) continue;
+          if (incomingUpdatedAt <= 0) {
+            recordConflict(orderId, 'sync_conflict_missing_timestamp', existing, order);
+            conflicts += 1;
+            skipped += 1;
+            continue;
+          }
+          if (existing.is_settled && !order.isSettled) {
+            recordConflict(orderId, 'sync_conflict_cannot_unsettle', existing, order);
+            conflicts += 1;
+            skipped += 1;
+            continue;
+          }
+          if (Number(existing.updated_at || 0) >= incomingUpdatedAt) {
+            skipped += 1;
+            continue;
+          }
+          if (existing.synced_at === null || Number(existing.synced_at || 0) < Number(existing.updated_at || 0)) {
+            recordConflict(orderId, 'sync_conflict_unsynced_local_edit', existing, order);
+            conflicts += 1;
+            skipped += 1;
+            continue;
+          }
+          if (existing.is_settled && order.isSettled) {
+            const incomingPaise = rupeesToPaise(order.totalAmount);
+            const invoiceMismatch = Boolean(existing.invoice_no && order.invoiceNo && String(existing.invoice_no) !== String(order.invoiceNo));
+            const totalMismatch = Math.abs(Number(existing.total_paise || 0) - incomingPaise) > 1;
+            if (invoiceMismatch || totalMismatch) {
+              recordConflict(orderId, 'sync_conflict_settled_financial_mismatch', existing, order);
+              conflicts += 1;
+              skipped += 1;
+              continue;
+            }
+          }
         }
+
+        const effectiveUpdatedAt = incomingUpdatedAt > 0 ? incomingUpdatedAt : now;
 
         const businessDateKey = String(order.businessDateKey || getBusinessDateKey(order.createdAt || now));
         const invoiceNo = order.invoiceNo ? String(order.invoiceNo).slice(0, 100) : null;
@@ -2076,10 +2254,10 @@ function handleMessage(message) {
           JSON.stringify({ tableNumber: order.tableNumber, seatNumber: rawSeat, customerName: rawCustomer, waiterName: order.waiterName, trackingToken: order.trackingToken, source: order.source }),
           order.isSettled ? 1 : 0,
           Number(order.createdAt) || now,
-          incomingUpdatedAt,
+          effectiveUpdatedAt,
           order.settledAt ? Number(order.settledAt) : null,
           order.cancelledAt ? Number(order.cancelledAt) : null,
-          invoiceId, invoiceNo, now,
+          invoiceId, invoiceNo, effectiveUpdatedAt,
         );
 
         if (Array.isArray(order.items) && order.items.length > 0) {
@@ -2114,7 +2292,7 @@ function handleMessage(message) {
         applied++;
       }
       database.exec('COMMIT');
-      return { ok: true, applied };
+      return { ok: true, applied, skipped, conflicts };
     } catch (err) {
       database.exec('ROLLBACK');
       throw err;
@@ -2312,28 +2490,37 @@ function handleMessage(message) {
     const itemsByOrder = new Map();
     if (pendingOrderRows.length > 0) {
       const ids = pendingOrderRows.map(r => r.id);
-      const placeholders = ids.map(() => '?').join(',');
-      const itemRows = database.prepare(`
-        SELECT
-          order_id AS orderId, line_id AS lineId, item_id AS id, name,
-          qty AS quantity, unit_price_paise AS price, category_name AS category,
-          notes, is_veg AS isVeg, kot_batch_id AS kotBatchId
-        FROM order_items
-        WHERE outlet_id = 'desktop-pos' AND order_id IN (${placeholders})
-      `).all(...ids);
-      for (const it of itemRows) {
-        if (!itemsByOrder.has(it.orderId)) itemsByOrder.set(it.orderId, []);
-        itemsByOrder.get(it.orderId).push({
-          id: it.id,
-          lineId: it.lineId,
-          name: it.name,
-          quantity: it.quantity,
-          price: it.price / 100,
-          category: it.category || '',
-          notes: it.notes || '',
-          isVeg: Boolean(it.isVeg),
-          kotBatchId: it.kotBatchId || undefined,
-        });
+      const CHUNK_SIZE = 400;
+      for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
+        const chunk = ids.slice(i, i + CHUNK_SIZE);
+        const placeholders = chunk.map(() => '?').join(',');
+        const itemRows = database.prepare(`
+          SELECT
+            order_id AS orderId, line_id AS lineId, item_id AS id, name,
+            unit_price_paise AS price, quantity, kitchen, is_voided AS isVoided,
+            is_promo_free AS isPromoFree, metadata_json AS metadataJson
+          FROM order_items
+          WHERE outlet_id = 'desktop-pos' AND order_id IN (${placeholders})
+          ORDER BY line_id ASC
+        `).all(...chunk);
+        for (const it of itemRows) {
+          const meta = safeParseJson(it.metadataJson, {});
+          if (!itemsByOrder.has(it.orderId)) itemsByOrder.set(it.orderId, []);
+          itemsByOrder.get(it.orderId).push({
+            ...meta,
+            id: it.id ?? meta.id ?? it.lineId,
+            lineId: it.lineId,
+            name: it.name,
+            quantity: it.quantity,
+            price: it.price / 100,
+            category: meta.category || '',
+            notes: meta.notes || '',
+            isVeg: meta.isVeg !== undefined ? Boolean(meta.isVeg) : true,
+            isVoided: Boolean(it.isVoided),
+            isPromoFree: Boolean(it.isPromoFree),
+            kotBatchId: meta.kotBatchId || undefined,
+          });
+        }
       }
     }
 
@@ -2401,24 +2588,55 @@ function handleMessage(message) {
   }
 
   if (message.type === 'mark-backup-synced') {
+    const orderUpdates = Array.isArray(message.orderUpdates) ? message.orderUpdates : [];
+    const reportUpdates = Array.isArray(message.reportUpdates) ? message.reportUpdates : [];
     const orderIds = Array.isArray(message.orderIds) ? message.orderIds.filter(Boolean).map(String) : [];
     const reportDateKeys = Array.isArray(message.reportDateKeys) ? message.reportDateKeys.filter(Boolean).map(String) : [];
     database.exec('BEGIN IMMEDIATE');
     try {
-      const updateOrderStmt = database.prepare(
-        `UPDATE orders SET synced_at = updated_at WHERE outlet_id = 'desktop-pos' AND order_id = ?`,
-      );
-      for (const orderId of orderIds) {
-        updateOrderStmt.run(orderId);
+      let markedOrders = 0;
+      let markedReports = 0;
+      if (orderUpdates.length > 0) {
+        const stmt = database.prepare(
+          `UPDATE orders SET synced_at = updated_at
+           WHERE outlet_id = 'desktop-pos' AND order_id = ? AND updated_at <= ?`,
+        );
+        for (const u of orderUpdates) {
+          if (!u?.id) continue;
+          const res = stmt.run(String(u.id), Number(u.updatedAt || 0));
+          markedOrders += Number(res.changes || 0);
+        }
+      } else {
+        const updateOrderStmt = database.prepare(
+          `UPDATE orders SET synced_at = updated_at WHERE outlet_id = 'desktop-pos' AND order_id = ?`,
+        );
+        for (const orderId of orderIds) {
+          const res = updateOrderStmt.run(orderId);
+          markedOrders += Number(res.changes || 0);
+        }
       }
-      const updateReportStmt = database.prepare(
-        `UPDATE daily_sales_reports SET cloud_synced_at = closed_at WHERE outlet_id = 'desktop-pos' AND date_key = ?`,
-      );
-      for (const dateKey of reportDateKeys) {
-        updateReportStmt.run(dateKey);
+
+      if (reportUpdates.length > 0) {
+        const stmt = database.prepare(
+          `UPDATE daily_sales_reports SET cloud_synced_at = closed_at
+           WHERE outlet_id = 'desktop-pos' AND date_key = ? AND closed_at <= ?`,
+        );
+        for (const r of reportUpdates) {
+          if (!r?.dateKey) continue;
+          const res = stmt.run(String(r.dateKey), Number(r.closedAt || 0));
+          markedReports += Number(res.changes || 0);
+        }
+      } else {
+        const updateReportStmt = database.prepare(
+          `UPDATE daily_sales_reports SET cloud_synced_at = closed_at WHERE outlet_id = 'desktop-pos' AND date_key = ?`,
+        );
+        for (const dateKey of reportDateKeys) {
+          const res = updateReportStmt.run(dateKey);
+          markedReports += Number(res.changes || 0);
+        }
       }
       database.exec('COMMIT');
-      return { ok: true, markedOrders: orderIds.length, markedReports: reportDateKeys.length };
+      return { ok: true, markedOrders, markedReports };
     } catch (error) {
       database.exec('ROLLBACK');
       throw error;
