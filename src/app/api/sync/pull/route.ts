@@ -51,10 +51,22 @@ export async function GET(req: NextRequest) {
     await touchPosPresence(outletId);
     const sinceParam = Number(url.searchParams.get('since') || '0');
     const since = Number.isFinite(sinceParam) && sinceParam > 0 ? sinceParam : 0;
+    const cursorParam = String(url.searchParams.get('cursor') || '').trim();
+    const limitParam = Math.max(50, Math.min(500, Number(url.searchParams.get('limit') || '200') || 200));
     const includeCatalog = url.searchParams.get('includeCatalog') === '1';
 
     const query: Record<string, any> = { outletId };
-    if (since > 0) {
+    if (cursorParam && cursorParam.includes('_')) {
+      const sepIdx = cursorParam.indexOf('_');
+      const cursorTs = Number(cursorParam.slice(0, sepIdx));
+      const cursorId = cursorParam.slice(sepIdx + 1);
+      if (Number.isFinite(cursorTs) && cursorTs > 0 && cursorId) {
+        query.$or = [
+          { updatedAt: { $gt: cursorTs } },
+          { updatedAt: cursorTs, id: { $gt: cursorId } },
+        ];
+      }
+    } else if (since > 0) {
       query.$or = [
         { updatedAt: { $gt: since } },
         { createdAt: { $gt: since } },
@@ -62,12 +74,19 @@ export async function GET(req: NextRequest) {
       ];
     }
 
-    const orders = await db
+    const rawOrders = await db
       .collection('orders_active')
       .find(query, { projection: { _id: 0 } })
-      .sort({ updatedAt: -1, createdAt: -1 })
-      .limit(500)
+      .sort({ updatedAt: 1, createdAt: 1, id: 1 })
+      .limit(limitParam + 1)
       .toArray();
+
+    const hasMore = rawOrders.length > limitParam;
+    const orders = hasMore ? rawOrders.slice(0, limitParam) : rawOrders;
+    const lastOrd = orders.length > 0 ? orders[orders.length - 1] : null;
+    const nextCursor = hasMore && lastOrd
+      ? `${Number(lastOrd.updatedAt || lastOrd.settledAt || lastOrd.createdAt || 0)}_${String(lastOrd.id || '')}`
+      : null;
 
     let catalog: { categories: any[]; items: any[]; settings: Record<string, any> } | undefined;
     if (includeCatalog) {
@@ -90,6 +109,8 @@ export async function GET(req: NextRequest) {
       connected: true,
       serverTime: Date.now(),
       orders,
+      hasMore,
+      nextCursor,
       waiterCalls,
       ...(catalog ? { catalog } : {}),
     });
