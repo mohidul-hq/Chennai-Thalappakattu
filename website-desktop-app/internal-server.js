@@ -11,6 +11,12 @@ const fs = require('fs');
 // Get the Next.js build directory (where .next folder is located)
 const electronDir = __dirname;
 const nodeModulesDir = path.join(electronDir, 'node_modules');
+const unpackedNodeModulesDir = electronDir.includes('app.asar')
+  ? path.join(electronDir.replace(/app\.asar$/, 'app.asar.unpacked'), 'node_modules')
+  : null;
+const extraNodePaths = [unpackedNodeModulesDir, nodeModulesDir].filter(Boolean);
+process.env.NODE_PATH = [process.env.NODE_PATH, ...extraNodePaths].filter(Boolean).join(path.delimiter);
+require('module').Module._initPaths();
 
 // Check for build in multiple possible locations
 let projectRoot = null;

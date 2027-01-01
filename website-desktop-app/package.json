@@ -34,6 +34,7 @@
   "build": {
     "appId": "com.flowpos.posdesktop",
     "productName": "FlowPOS",
+    "afterPack": "./scripts/after-pack.js",
     "copyright": "Copyright © 2026 FlowPOS",
     "compression": "maximum",
     "asar": true,

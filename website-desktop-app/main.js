@@ -1101,7 +1101,7 @@ async function spawnInternalServer() {
     const unifiedSqlitePath = sqliteManager ? sqliteManager.getDatabasePath() : path.join(app.getPath('userData'), 'flowpos.sqlite3');
     const installMarkerPath = sqliteManager ? sqliteManager.getInstallMarkerPath() : path.join(os.homedir(), '.flowpos', 'install-state.json');
     serverProcess = spawn(process.execPath, [internalServerPath], {
-      cwd: __dirname,
+      cwd: app.isPackaged ? process.resourcesPath : __dirname,
       stdio: 'inherit',
       detached: false,
       env: {
