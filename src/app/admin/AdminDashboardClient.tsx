@@ -27,7 +27,7 @@ import {
 } from '@/app/actions';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import { operationalStore, tombstoneOrderIds, bindOperationalOrders } from '@/lib/operational/operationalStore';
-import { getSqliteActiveOrders, isElectronDesktop } from '@/lib/electronSqlite';
+import { getSqliteActiveOrders, getSqliteDailySalesClient, isElectronDesktop } from '@/lib/electronSqlite';
 import { getBusinessDateKey } from '@/lib/reports';
 
 const normalizeTableNumber = (val: string | number | null | undefined): string => {
@@ -194,20 +194,43 @@ export default function AdminDashboardClient({
     return () => clearInterval(interval);
   }, []);
 
-  // Live polling for real-time dashboard updates
+  // Live polling for real-time dashboard updates (SQLite-first on Electron, MongoDB fallback)
   const fetchFreshData = useCallback(async (isManual = false) => {
     try {
       if (isElectronDesktop()) {
-        const [allSqlite, freshSummary] = await Promise.all([
-          getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() }).catch(() => null),
-          getDailySalesSummary().catch(() => null),
+        const todayKey = getBusinessDateKey();
+        const [allSqlite, sqliteSales] = await Promise.all([
+          getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: todayKey }).catch(() => null),
+          getSqliteDailySalesClient(todayKey).catch(() => null),
         ]);
         await operationalStore.reconcile(isManual).catch(() => {});
         if (Array.isArray(allSqlite)) {
           setTodayAllOrders(allSqlite);
         }
-        if (freshSummary) {
-          setSalesSummary(freshSummary);
+        if (sqliteSales) {
+          setSalesSummary({
+            dateKey: todayKey,
+            totalOrders: sqliteSales.totalOrders,
+            dineInOrders: sqliteSales.dineInOrders,
+            takeawayOrders: sqliteSales.takeawayOrders,
+            completedOrders: sqliteSales.completedOrders,
+            cancelledOrders: sqliteSales.cancelledOrders,
+            totalRevenue: sqliteSales.totalRevenue,
+            cashRevenue: sqliteSales.cashRevenue,
+            upiRevenue: sqliteSales.upiRevenue,
+            cardRevenue: sqliteSales.cardRevenue,
+            totalDiscount: sqliteSales.totalDiscount,
+            totalTax: sqliteSales.totalTax,
+            topSellingItems: (sqliteSales.itemsSold || []).slice(0, 10).map((it: any) => ({
+              name: it.name,
+              quantity: it.quantity,
+              amount: it.totalAmount,
+            })),
+          });
+        } else {
+          // Fallback to server/MongoDB if SQLite IPC failed
+          const freshSummary = await getDailySalesSummary().catch(() => null);
+          if (freshSummary) setSalesSummary(freshSummary);
         }
         if (isManual) {
           showDashboardToast('Dashboard data synchronized from SQLite');
@@ -253,12 +276,41 @@ export default function AdminDashboardClient({
     const fetchSummaryAndTodayOrders = async () => {
       try {
         if (isElectronDesktop()) {
-          const [allSqlite, freshSummary] = await Promise.all([
-            getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() }).catch(() => null),
-            getDailySalesSummary().catch(() => null),
+          const todayKey = getBusinessDateKey();
+          const [allSqlite, sqliteSales] = await Promise.all([
+            getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: todayKey }).catch(() => null),
+            getSqliteDailySalesClient(todayKey).catch(() => null),
           ]);
           if (Array.isArray(allSqlite)) setTodayAllOrders(allSqlite);
+          if (sqliteSales) {
+            setSalesSummary({
+              dateKey: todayKey,
+              totalOrders: sqliteSales.totalOrders,
+              dineInOrders: sqliteSales.dineInOrders,
+              takeawayOrders: sqliteSales.takeawayOrders,
+              completedOrders: sqliteSales.completedOrders,
+              cancelledOrders: sqliteSales.cancelledOrders,
+              totalRevenue: sqliteSales.totalRevenue,
+              cashRevenue: sqliteSales.cashRevenue,
+              upiRevenue: sqliteSales.upiRevenue,
+              cardRevenue: sqliteSales.cardRevenue,
+              totalDiscount: sqliteSales.totalDiscount,
+              totalTax: sqliteSales.totalTax,
+              topSellingItems: (sqliteSales.itemsSold || []).slice(0, 10).map((it: any) => ({
+                name: it.name,
+                quantity: it.quantity,
+                amount: it.totalAmount,
+              })),
+            });
+            return;
+          }
+          // Fallback to server/MongoDB if SQLite IPC failed
+          const [freshSummary, freshTodayAll] = await Promise.all([
+            getDailySalesSummary().catch(() => null),
+            !Array.isArray(allSqlite) ? getAdminOrders({ dateRange: 'today' }).catch(() => null) : Promise.resolve(null),
+          ]);
           if (freshSummary) setSalesSummary(freshSummary);
+          if (Array.isArray(freshTodayAll)) setTodayAllOrders(freshTodayAll);
           return;
         }
         const [freshSummary, freshTodayAll] = await Promise.all([

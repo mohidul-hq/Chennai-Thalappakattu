@@ -27,8 +27,17 @@ interface SyncOutboxEvent {
 function parsePosInvoiceSeq(invoiceNo: string, businessDateKey: string): number {
   const s = String(invoiceNo || '').trim().toUpperCase();
   const match = s.match(/^POS-(\d{4}-\d{2}-\d{2})-(\d+)$/);
-  if (!match || match[1] !== businessDateKey) return 0;
-  return parseInt(match[2], 10) || 0;
+  if (match) {
+    if (match[1] !== businessDateKey) return 0;
+    return parseInt(match[2], 10) || 0;
+  }
+  const slash = s.match(/^(\d{2})\/(\d{2})\/(\d{2})\/(\d+)$/);
+  if (slash) {
+    const fullDate = `20${slash[1]}-${slash[2]}-${slash[3]}`;
+    if (fullDate !== businessDateKey) return 0;
+    return parseInt(slash[4], 10) || 0;
+  }
+  return 0;
 }
 
 async function advanceMongoInvoiceCounter(db: any, outletId: string, businessDateKey: string, invoiceNo: string): Promise<void> {

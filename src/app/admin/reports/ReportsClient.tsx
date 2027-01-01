@@ -11,7 +11,7 @@ import {
 } from '@/app/actions';
 import { getBusinessDateKey, type DailyReportSummary } from '@/lib/reports';
 import { PrinterService } from '@/lib/printer/PrinterService';
-import { getSqliteActiveOrders, getSqliteHistoricalZReportsClient, isElectronDesktop } from '@/lib/electronSqlite';
+import { getSqliteActiveOrders, getSqliteOrdersByDateClient, getSqliteHistoricalZReportsClient, isElectronDesktop } from '@/lib/electronSqlite';
 
 interface ReportsClientProps {
   initialOrders: any[];
@@ -104,11 +104,20 @@ export default function ReportsClient({
         })()
         : (activeRange === 'today' && isElectronDesktop()
             ? getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() })
+                .catch(() => getAdminOrders({ dateRange: 'today' }))
+            : activeRange === 'yesterday' && isElectronDesktop()
+            ? getSqliteOrdersByDateClient(getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000), 500)
+                .then((res) => (Array.isArray(res) && res.length > 0 ? res : getAdminOrders({ dateRange: 'yesterday' })))
+                .catch(() => getAdminOrders({ dateRange: 'yesterday' }))
             : getAdminOrders({ dateRange: rangeParam as any }));
 
-      // Decouple Z-Reports: Only fetch historical Z-reports if currently viewing Z-report tab or when explicitly forced
+      // Decouple Z-Reports: Load fast from SQLite on Electron when viewing Z-Report tab
       const zReportsPromise = (force || activeTab === 'zreport')
-        ? getHistoricalZReports({ range: zPeriod, forceRefresh: force })
+        ? (isElectronDesktop()
+            ? getSqliteHistoricalZReportsClient(zPeriod === 'all' ? 365 : zPeriod === '180days' ? 180 : zPeriod === '90days' ? 90 : zPeriod === '30days' ? 30 : 7)
+                .then((res) => (Array.isArray(res) && res.length > 0 ? res : getHistoricalZReports({ range: zPeriod, forceRefresh: force })))
+                .catch(() => getHistoricalZReports({ range: zPeriod, forceRefresh: force }))
+            : getHistoricalZReports({ range: zPeriod, forceRefresh: force }))
         : Promise.resolve(null);
 
       const [data, freshZReports] = await Promise.all([ordersPromise, zReportsPromise]);
@@ -167,6 +176,28 @@ export default function ReportsClient({
       window.addEventListener('popstate', handlePopState);
       return () => window.removeEventListener('popstate', handlePopState);
     }
+  }, []);
+
+  // Fast SQLite-first hydration on Electron desktop mount
+  useEffect(() => {
+    if (!isElectronDesktop()) return;
+    let isMounted = true;
+    const todayBDate = getBusinessDateKey();
+    Promise.all([
+      getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: todayBDate }).catch(() => null),
+      getSqliteHistoricalZReportsClient(7).catch(() => null),
+    ]).then(([sqliteOrders, sqliteZ]) => {
+      if (!isMounted) return;
+      if (Array.isArray(sqliteOrders) && sqliteOrders.length > 0) {
+        setOrders(sqliteOrders);
+      }
+      if (Array.isArray(sqliteZ) && sqliteZ.length > 0) {
+        setZReportsList(sqliteZ);
+      }
+    });
+    return () => {
+      isMounted = false;
+    };
   }, []);
 
   // Real-time Event-Driven Sync:

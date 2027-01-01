@@ -4818,21 +4818,24 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
 const invoiceMutex = new AsyncMutex('invoice_sequence_lock');
 
 function formatInvoiceNumberCore(businessDateKey: string, seq: number): string {
-  const parts = businessDateKey.split('-');
-  const yy = (parts[0] || '26').slice(-2);
-  const mm = (parts[1] || '01').padStart(2, '0');
-  const dd = (parts[2] || '01').padStart(2, '0');
-  const numStr = String(Math.max(1, seq)).padStart(4, '0');
-  return `${yy}/${mm}/${dd}/${numStr}`;
+  const numStr = String(Math.max(1, Math.floor(seq))).padStart(4, '0');
+  return `POS-${businessDateKey}-${numStr}`;
 }
 
 function parseInvoiceSequenceCore(inv: any, targetBusinessDate?: string): number {
   if (!inv) return 0;
-  const s = String(inv).trim();
+  const s = String(inv).trim().toUpperCase();
   // Strictly ignore temporary offline numbers
-  if (s.startsWith('INV-OFF-')) return 0;
+  if (s.startsWith('INV-OFF-') || s.startsWith('ORD-')) return 0;
 
-  // Match YY/MM/DD/XXXX
+  // Match unified POS-YYYY-MM-DD-XXXX
+  const posMatch = s.match(/^POS-(\d{4}-\d{2}-\d{2})-(\d+)$/);
+  if (posMatch) {
+    if (targetBusinessDate && posMatch[1] !== targetBusinessDate) return 0;
+    return parseInt(posMatch[2], 10) || 0;
+  }
+
+  // Match legacy YY/MM/DD/XXXX
   const dateMatch = s.match(/^(\d{2})\/(\d{2})\/(\d{2})\/(\d+)$/);
   if (dateMatch) {
     if (targetBusinessDate) {
@@ -5676,7 +5679,11 @@ export interface GetZReportsOptions {
  */
 export async function getHistoricalZReports(options?: GetZReportsOptions): Promise<DailyReportSummary[]> {
   await assertAdminSession();
-  await checkAndAutoResetShiftCore();
+  if (options?.forceRefresh) {
+    await checkAndAutoResetShiftCore();
+  } else {
+    await maybeCheckAutoResetShift();
+  }
 
   let days = 7;
   const range = options?.range;

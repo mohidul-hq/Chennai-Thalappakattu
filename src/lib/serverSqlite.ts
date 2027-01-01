@@ -899,6 +899,12 @@ function parseInvoiceSeqForDate(invoiceNo: string | null | undefined, businessDa
     if (posMatch[1] !== businessDateKey) return 0;
     return parseInt(posMatch[2], 10) || 0;
   }
+  const slashMatch = s.match(/^(\d{2})\/(\d{2})\/(\d{2})\/(\d+)$/);
+  if (slashMatch) {
+    const fullDate = `20${slashMatch[1]}-${slashMatch[2]}-${slashMatch[3]}`;
+    if (fullDate !== businessDateKey) return 0;
+    return parseInt(slashMatch[4], 10) || 0;
+  }
   return 0;
 }
 
