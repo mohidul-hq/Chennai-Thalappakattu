@@ -1581,6 +1581,20 @@ app.whenReady().then(() => {
     return sqliteManager.backup();
   });
 
+  ipcMain.handle('sqlite:get-backup-queue-status', async (event) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({ type: 'get-backup-queue-status' });
+  });
+
+  ipcMain.handle('sqlite:mark-backup-synced', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    return sqliteManager.request({
+      type: 'mark-backup-synced',
+      orderIds: payload?.orderIds,
+      reportDateKeys: payload?.reportDateKeys,
+    });
+  });
+
   ipcMain.handle('sqlite:get-active-orders', async (event, payload) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
     return sqliteManager.request({ type: 'get-active-orders', limit: payload?.limit, includeSettled: payload?.includeSettled });

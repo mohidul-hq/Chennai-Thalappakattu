@@ -1,10 +1,11 @@
 'use client';
 
 import {
-  getSqliteActiveOrders,
-  getSqliteHistoricalZReportsClient,
+  getSqliteBackupQueueStatus,
   isElectronDesktop,
+  markSqliteBackupSynced,
   upsertRemoteOrdersInSqlite,
+  type BackupQueueStatus,
 } from '@/lib/electronSqlite';
 
 export interface ManualBackupResult {
@@ -14,48 +15,74 @@ export interface ManualBackupResult {
   pushedOrders?: number;
   pushedReports?: number;
   pulledOrders?: number;
+  alreadyUpToDate?: boolean;
   error?: string;
 }
 
 const LAST_AUTO_BACKUP_KEY = 'flowpos_last_auto_backup_at';
 const AUTO_BACKUP_INTERVAL_MS = 30 * 60 * 1000;
 
+export const BACKUP_UPDATED_EVENT = 'flowpos:backup-updated';
+
+export async function fetchBackupQueueStatus(): Promise<BackupQueueStatus | null> {
+  if (!isElectronDesktop()) return null;
+  return getSqliteBackupQueueStatus();
+}
+
+function emitBackupUpdated() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(BACKUP_UPDATED_EVENT));
+  }
+}
+
 /**
- * Runs a full SQLite snapshot (in Electron) and pushes SQLite orders & Z-reports
- * to MongoDB via /api/admin/manual-backup, then pulls any newer MongoDB orders
- * back into local SQLite. Works whether Electron points to localhost or Vercel.
+ * Runs a local SQLite WAL-safe snapshot (in Electron) and pushes ONLY unbacked-up
+ * SQLite orders & Z-reports to MongoDB via /api/admin/manual-backup.
+ * Once MongoDB confirms persistence, marks those exact records as backed up in SQLite
+ * so they are removed from the queue and never re-uploaded unless modified.
  */
-export async function runManualBackupAndSync(): Promise<ManualBackupResult> {
+export async function runManualBackupAndSync(options?: {
+  skipSnapshotIfUpToDate?: boolean;
+}): Promise<ManualBackupResult> {
   const electron = isElectronDesktop();
   let sqliteBackupPath: string | null = null;
-  let orders: any[] = [];
-  let reports: any[] = [];
+  let pendingOrders: any[] = [];
+  let pendingReports: any[] = [];
 
   if (electron) {
-    try {
-      const api = (window as any).electronAPI;
-      if (api?.sqliteBackup) {
-        const snap = await api.sqliteBackup().catch(() => null);
-        if (typeof snap === 'string') {
-          sqliteBackupPath = snap;
-        } else if (snap && typeof snap === 'object' && snap.path) {
-          sqliteBackupPath = String(snap.path);
+    const queueStatus = await getSqliteBackupQueueStatus();
+    if (queueStatus) {
+      pendingOrders = Array.isArray(queueStatus.pendingOrders) ? queueStatus.pendingOrders : [];
+      pendingReports = Array.isArray(queueStatus.pendingReports) ? queueStatus.pendingReports : [];
+    }
+
+    const nothingPending = pendingOrders.length === 0 && pendingReports.length === 0;
+    if (!nothingPending || !options?.skipSnapshotIfUpToDate) {
+      try {
+        const api = (window as any).electronAPI;
+        if (api?.sqliteBackup) {
+          const snap = await api.sqliteBackup().catch(() => null);
+          if (typeof snap === 'string') {
+            sqliteBackupPath = snap;
+          } else if (snap && typeof snap === 'object' && snap.path) {
+            sqliteBackupPath = String(snap.path);
+          }
         }
+      } catch {
+        // Non-fatal: continue with cloud sync
       }
-    } catch {
-      // Non-fatal: continue with cloud sync
     }
 
-    try {
-      orders = await getSqliteActiveOrders({ limit: 500, includeSettled: true });
-    } catch {
-      orders = [];
-    }
-
-    try {
-      reports = await getSqliteHistoricalZReportsClient(30);
-    } catch {
-      reports = [];
+    if (nothingPending && options?.skipSnapshotIfUpToDate) {
+      return {
+        success: true,
+        sqliteBackupPath,
+        mongoConfigured: true,
+        pushedOrders: 0,
+        pushedReports: 0,
+        pulledOrders: 0,
+        alreadyUpToDate: true,
+      };
     }
   }
 
@@ -64,12 +91,20 @@ export async function runManualBackupAndSync(): Promise<ManualBackupResult> {
     headers: { 'Content-Type': 'application/json' },
     cache: 'no-store',
     body: JSON.stringify({
-      orders: orders.length > 0 ? orders : undefined,
-      reports: reports.length > 0 ? reports : undefined,
+      orders: pendingOrders.length > 0 ? pendingOrders : undefined,
+      reports: pendingReports.length > 0 ? pendingReports : undefined,
     }),
   });
 
   const data = await res.json().catch(() => ({ success: false, error: 'Invalid response' }));
+
+  if (electron && data?.success && data?.mongoConfigured) {
+    const orderIds = pendingOrders.map((o: any) => String(o?.id || o?.orderId || '')).filter(Boolean);
+    const reportDateKeys = pendingReports.map((r: any) => String(r?.dateKey || '')).filter(Boolean);
+    if (orderIds.length > 0 || reportDateKeys.length > 0) {
+      await markSqliteBackupSynced(orderIds, reportDateKeys).catch(() => null);
+    }
+  }
 
   if (electron && Array.isArray(data?.remoteOrders) && data.remoteOrders.length > 0) {
     await upsertRemoteOrdersInSqlite(data.remoteOrders).catch(() => null);
@@ -81,6 +116,7 @@ export async function runManualBackupAndSync(): Promise<ManualBackupResult> {
     } catch {
       // ignore storage quota errors
     }
+    emitBackupUpdated();
   }
 
   return {
@@ -90,13 +126,14 @@ export async function runManualBackupAndSync(): Promise<ManualBackupResult> {
     pushedOrders: Number(data?.pushedOrders ?? 0),
     pushedReports: Number(data?.pushedReports ?? 0),
     pulledOrders: Number(data?.pulledOrders ?? 0),
+    alreadyUpToDate: electron && pendingOrders.length === 0 && pendingReports.length === 0,
     error: data?.error,
   };
 }
 
 /**
  * Throttled automatic background backup (every 30 minutes across tabs).
- * Never throws; intended for background timers.
+ * Skips redundant work if no unbacked-up records exist in SQLite.
  */
 export async function runAutoBackupIfDue(force = false): Promise<void> {
   if (typeof window === 'undefined') return;
@@ -110,9 +147,8 @@ export async function runAutoBackupIfDue(force = false): Promise<void> {
         return;
       }
     }
-    // Claim slot optimistically so concurrent tabs don't run simultaneously
     window.localStorage.setItem(LAST_AUTO_BACKUP_KEY, String(Date.now()));
-    await runManualBackupAndSync();
+    await runManualBackupAndSync({ skipSnapshotIfUpToDate: true });
   } catch {
     // Silent failure in background auto-backup
   }

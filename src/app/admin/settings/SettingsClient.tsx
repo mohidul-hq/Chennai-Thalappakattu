@@ -2419,7 +2419,11 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                           try {
                             const data = await runManualBackupAndSync();
                             if (data?.success) {
-                              setBackupMsg(`Backup complete: ${data.pushedOrders ?? 0} orders & ${data.pushedReports ?? 0} reports synced to MongoDB${data.sqliteBackupPath ? ' + local SQLite snapshot saved' : ''}.`);
+                              if (data.alreadyUpToDate) {
+                                setBackupMsg('All local orders & Z-reports are already backed up on MongoDB.');
+                              } else {
+                                setBackupMsg(`Backup complete: ${data.pushedOrders ?? 0} orders & ${data.pushedReports ?? 0} reports synced to MongoDB${data.sqliteBackupPath ? ' + local SQLite snapshot saved' : ''}.`);
+                              }
                             } else {
                               setBackupMsg(`Backup error: ${data?.error || 'Unknown error'}`);
                             }

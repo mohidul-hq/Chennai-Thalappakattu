@@ -455,6 +455,8 @@ function ensureSchema() {
   addColumnIfMissing(database, 'orders', 'business_date_key', 'TEXT');
   addColumnIfMissing(database, 'orders', 'customer_name', 'TEXT');
   addColumnIfMissing(database, 'orders', 'invoice_no', 'TEXT');
+  addColumnIfMissing(database, 'orders', 'synced_at', 'INTEGER');
+  addColumnIfMissing(database, 'daily_sales_reports', 'cloud_synced_at', 'INTEGER');
   addColumnIfMissing(database, 'invoices', 'payment_mode', 'TEXT');
   addColumnIfMissing(database, 'invoices', 'is_settled', 'INTEGER NOT NULL DEFAULT 1');
   addColumnIfMissing(database, 'sync_outbox_server', 'updated_at', 'INTEGER');
@@ -877,6 +879,10 @@ function handleMessage(message) {
     if (!eventId) throw new Error('eventId is required');
     database.exec('BEGIN IMMEDIATE');
     try {
+      const outboxRow = database.prepare(
+        `SELECT entity_type, entity_id FROM sync_outbox
+         WHERE outlet_id='desktop-pos' AND event_id=?`,
+      ).get(eventId);
       database.prepare(
         `UPDATE sync_outbox SET state='Acknowledged', acknowledged_at=?, updated_at=?
          WHERE outlet_id='desktop-pos' AND event_id=?`,
@@ -889,6 +895,12 @@ function handleMessage(message) {
           remote_id=excluded.remote_id,
           acknowledged_at=excluded.acknowledged_at`,
       ).run(eventId, message.remoteId ? String(message.remoteId).slice(0, 200) : null, Date.now());
+      if (outboxRow && outboxRow.entity_type === 'order' && outboxRow.entity_id) {
+        database.prepare(
+          `UPDATE orders SET synced_at = updated_at
+           WHERE outlet_id='desktop-pos' AND order_id=?`,
+        ).run(outboxRow.entity_id);
+      }
       database.exec('COMMIT');
       return { ok: true };
     } catch (error) {
@@ -2239,6 +2251,164 @@ function handleMessage(message) {
       isSettled: Boolean(o.isSettled),
       items: itemsByOrder.get(o.id) || [],
     }));
+  }
+
+  if (message.type === 'get-backup-queue-status') {
+    const orderStats = database.prepare(`
+      SELECT
+        COUNT(*) AS totalOrders,
+        SUM(CASE WHEN synced_at IS NOT NULL AND synced_at >= updated_at THEN 1 ELSE 0 END) AS backedUpOrders,
+        SUM(CASE WHEN synced_at IS NULL OR synced_at < updated_at THEN 1 ELSE 0 END) AS pendingOrdersCount
+      FROM orders
+      WHERE outlet_id = 'desktop-pos'
+    `).get();
+
+    const pendingOrderRows = database.prepare(`
+      SELECT
+        order_id AS id, order_id AS orderId, table_number AS tableNumber,
+        seat_number AS seatNumber, customer_name AS customerName,
+        customer_phone AS customerPhone, waiter_name AS waiterName,
+        order_type AS orderType, status, source,
+        COALESCE(business_date_key, business_date) AS businessDateKey,
+        subtotal_paise AS subtotal, discount_paise AS discountAmount,
+        tax_paise AS taxAmount, packing_paise AS packingCharge,
+        round_off_paise AS roundOff, total_paise AS totalAmount,
+        payment_mode AS paymentMode, split_payment_json AS splitPaymentJson,
+        is_settled AS isSettled, created_at AS createdAt,
+        updated_at AS updatedAt, settled_at AS settledAt,
+        cancelled_at AS cancelledAt, invoice_id AS invoiceId,
+        invoice_no AS invoiceNo, token_number AS tokenNumber,
+        notes, cancel_reason AS cancelReason, guest_count AS guestCount
+      FROM orders
+      WHERE outlet_id = 'desktop-pos'
+        AND (synced_at IS NULL OR synced_at < updated_at)
+      ORDER BY created_at DESC
+      LIMIT 200
+    `).all();
+
+    const itemsByOrder = new Map();
+    if (pendingOrderRows.length > 0) {
+      const ids = pendingOrderRows.map(r => r.id);
+      const placeholders = ids.map(() => '?').join(',');
+      const itemRows = database.prepare(`
+        SELECT
+          order_id AS orderId, line_id AS lineId, item_id AS id, name,
+          qty AS quantity, unit_price_paise AS price, category_name AS category,
+          notes, is_veg AS isVeg, kot_batch_id AS kotBatchId
+        FROM order_items
+        WHERE outlet_id = 'desktop-pos' AND order_id IN (${placeholders})
+      `).all(...ids);
+      for (const it of itemRows) {
+        if (!itemsByOrder.has(it.orderId)) itemsByOrder.set(it.orderId, []);
+        itemsByOrder.get(it.orderId).push({
+          id: it.id,
+          lineId: it.lineId,
+          name: it.name,
+          quantity: it.quantity,
+          price: it.price / 100,
+          category: it.category || '',
+          notes: it.notes || '',
+          isVeg: Boolean(it.isVeg),
+          kotBatchId: it.kotBatchId || undefined,
+        });
+      }
+    }
+
+    const pendingOrders = pendingOrderRows.map(o => ({
+      ...o,
+      invoiceNo: o.invoiceNo || (o.invoiceId ? String(o.invoiceId).replace(/^INV-/, '') : null),
+      customerName: o.customerName || o.seatNumber || null,
+      splitPayment: safeParseJson(o.splitPaymentJson, null),
+      subtotal: o.subtotal / 100,
+      discountAmount: o.discountAmount / 100,
+      taxAmount: o.taxAmount / 100,
+      packingCharge: o.packingCharge / 100,
+      roundOff: o.roundOff / 100,
+      totalAmount: o.totalAmount / 100,
+      isSettled: Boolean(o.isSettled),
+      items: itemsByOrder.get(o.id) || [],
+    }));
+
+    const reportStats = database.prepare(`
+      SELECT
+        COUNT(*) AS totalReports,
+        SUM(CASE WHEN cloud_synced_at IS NOT NULL AND cloud_synced_at >= closed_at THEN 1 ELSE 0 END) AS backedUpReports,
+        SUM(CASE WHEN cloud_synced_at IS NULL OR cloud_synced_at < closed_at THEN 1 ELSE 0 END) AS pendingReportsCount
+      FROM daily_sales_reports
+      WHERE outlet_id = 'desktop-pos'
+    `).get();
+
+    const pendingReportRows = database.prepare(`
+      SELECT
+        date_key AS dateKey, formatted_date AS formattedDate,
+        total_revenue AS totalRevenue, cash_revenue AS cashRevenue,
+        upi_revenue AS upiRevenue, card_revenue AS cardRevenue,
+        total_orders AS totalOrders, dine_in_orders AS dineInOrders,
+        takeaway_orders AS takeawayOrders, completed_orders AS completedOrders,
+        cancelled_orders AS cancelledOrders, total_discount AS totalDiscount,
+        total_tax AS totalTax, items_sold_json AS itemsSoldJson,
+        closed_at AS closedAt, is_auto_closed AS isAutoClosed
+      FROM daily_sales_reports
+      WHERE outlet_id = 'desktop-pos'
+        AND (cloud_synced_at IS NULL OR cloud_synced_at < closed_at)
+      ORDER BY date_key DESC
+      LIMIT 30
+    `).all();
+
+    const pendingReports = pendingReportRows.map(r => ({
+      dateKey: r.dateKey,
+      formattedDate: r.formattedDate,
+      totalRevenue: Number(r.totalRevenue) || 0,
+      cashRevenue: Number(r.cashRevenue) || 0,
+      upiRevenue: Number(r.upiRevenue) || 0,
+      cardRevenue: Number(r.cardRevenue) || 0,
+      totalOrders: Number(r.totalOrders) || 0,
+      dineInOrders: Number(r.dineInOrders) || 0,
+      takeawayOrders: Number(r.takeawayOrders) || 0,
+      completedOrders: Number(r.completedOrders) || 0,
+      cancelledOrders: Number(r.cancelledOrders) || 0,
+      totalDiscount: Number(r.totalDiscount) || 0,
+      totalTax: Number(r.totalTax) || 0,
+      itemsSold: safeParseJson(r.itemsSoldJson, []),
+      closedAt: Number(r.closedAt) || 0,
+      isAutoClosed: Boolean(r.isAutoClosed),
+    }));
+
+    return {
+      totalOrders: Number(orderStats?.totalOrders || 0),
+      backedUpOrders: Number(orderStats?.backedUpOrders || 0),
+      pendingOrdersCount: Number(orderStats?.pendingOrdersCount || 0),
+      pendingOrders,
+      totalReports: Number(reportStats?.totalReports || 0),
+      backedUpReports: Number(reportStats?.backedUpReports || 0),
+      pendingReportsCount: Number(reportStats?.pendingReportsCount || 0),
+      pendingReports,
+    };
+  }
+
+  if (message.type === 'mark-backup-synced') {
+    const orderIds = Array.isArray(message.orderIds) ? message.orderIds.filter(Boolean).map(String) : [];
+    const reportDateKeys = Array.isArray(message.reportDateKeys) ? message.reportDateKeys.filter(Boolean).map(String) : [];
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const updateOrderStmt = database.prepare(
+        `UPDATE orders SET synced_at = updated_at WHERE outlet_id = 'desktop-pos' AND order_id = ?`,
+      );
+      for (const orderId of orderIds) {
+        updateOrderStmt.run(orderId);
+      }
+      const updateReportStmt = database.prepare(
+        `UPDATE daily_sales_reports SET cloud_synced_at = closed_at WHERE outlet_id = 'desktop-pos' AND date_key = ?`,
+      );
+      for (const dateKey of reportDateKeys) {
+        updateReportStmt.run(dateKey);
+      }
+      database.exec('COMMIT');
+      return { ok: true, markedOrders: orderIds.length, markedReports: reportDateKeys.length };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
   }
 
   throw new Error(`Unknown SQLite worker operation: ${message.type}`);

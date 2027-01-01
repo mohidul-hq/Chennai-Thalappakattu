@@ -160,6 +160,8 @@ type SqliteApi = {
   sqliteGetHistoricalZReports?: (limit?: number) => Promise<any[]>;
   sqliteGetOrdersByDate?: (dateKey: string, limit?: number) => Promise<SqliteActiveOrder[]>;
   sqliteUpsertRemoteOrders?: (orders: any[]) => Promise<{ ok: boolean; applied: number }>;
+  sqliteGetBackupQueueStatus?: () => Promise<BackupQueueStatus>;
+  sqliteMarkBackupSynced?: (orderIds: string[], reportDateKeys: string[]) => Promise<{ ok: boolean; markedOrders?: number; markedReports?: number }>;
   sqliteSyncCatalog?: (payload: { categories?: any[]; items?: any[]; settings?: Record<string, any> }) => Promise<{ ok: boolean }>;
   sqliteGetTableSeats: () => Promise<SqliteTableSeat[]>;
   sqliteSetTableSeat: (payload: { tableNumber: string; seatNumber: string; orderId?: string; status?: string }) => Promise<{ ok: boolean }>;
@@ -472,6 +474,40 @@ export async function getSqliteArchivedOrders(limit = 100): Promise<Array<Record
   const sqlite = getSqliteApi();
   if (!sqlite) return [];
   return sqlite.sqliteGetArchivedInvoices(limit);
+}
+
+export interface BackupQueueStatus {
+  totalOrders: number;
+  backedUpOrders: number;
+  pendingOrdersCount: number;
+  pendingOrders: any[];
+  totalReports: number;
+  backedUpReports: number;
+  pendingReportsCount: number;
+  pendingReports: any[];
+}
+
+export async function getSqliteBackupQueueStatus(): Promise<BackupQueueStatus | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite?.sqliteGetBackupQueueStatus) return null;
+  try {
+    return await sqlite.sqliteGetBackupQueueStatus();
+  } catch {
+    return null;
+  }
+}
+
+export async function markSqliteBackupSynced(
+  orderIds: string[],
+  reportDateKeys: string[],
+): Promise<{ ok: boolean; markedOrders?: number; markedReports?: number }> {
+  const sqlite = getSqliteApi();
+  if (!sqlite?.sqliteMarkBackupSynced) return { ok: false };
+  try {
+    return await sqlite.sqliteMarkBackupSynced(orderIds, reportDateKeys);
+  } catch {
+    return { ok: false };
+  }
 }
 
 export async function syncElectronSqliteOutboxServer(

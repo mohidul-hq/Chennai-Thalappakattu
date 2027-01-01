@@ -2,7 +2,12 @@
 
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
-import { runManualBackupAndSync } from '@/lib/offline/manualBackup';
+import {
+  BACKUP_UPDATED_EVENT,
+  fetchBackupQueueStatus,
+  runManualBackupAndSync,
+} from '@/lib/offline/manualBackup';
+import type { BackupQueueStatus } from '@/lib/electronSqlite';
 import {
   LayoutDashboard,
   LayoutGrid,
@@ -28,6 +33,8 @@ import {
   Keyboard,
   FileSpreadsheet,
   QrCode,
+  HardDrive,
+  CheckCircle2,
 } from 'lucide-react';
 import { logoutAdmin, getSettings, getOrderBadgeCount } from '@/app/actions';
 import { RESTAURANT_LOGO_BASE64, RESTAURANT_LOGO_URL } from '@/lib/restaurantLogo';
@@ -87,6 +94,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   const [pendingOrderCount, setPendingOrderCount] = useState<number>(0);
   const [syncState, setSyncState] = useState<OfflineSyncState>(() => offlineSyncEngine.getState());
   const [isSyncingManual, setIsSyncingManual] = useState(false);
+  const [backupQueue, setBackupQueue] = useState<BackupQueueStatus | null>(null);
+  const [isBackupPopoverOpen, setIsBackupPopoverOpen] = useState(false);
+  const [isRunningHeaderBackup, setIsRunningHeaderBackup] = useState(false);
+  const [headerBackupMsg, setHeaderBackupMsg] = useState<string | null>(null);
+  const backupPopoverRef = useRef<HTMLDivElement | null>(null);
   const [isShortcutsModalOpen, setIsShortcutsModalOpen] = useState(false);
   const [isTableQrModalOpen, setIsTableQrModalOpen] = useState(false);
   const [waiterToasts, setWaiterToasts] = useState<Array<{ requestId: string; table: string; subTable?: string; timestamp: number }>>([]);
@@ -313,11 +325,70 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
   }, [router, toggleSidebar, isShortcutsModalOpen, isMobileMenuOpen]);
 
+  const refreshBackupQueue = useCallback(async () => {
+    const status = await fetchBackupQueueStatus().catch(() => null);
+    if (status) setBackupQueue(status);
+  }, []);
+
+  useEffect(() => {
+    if (isLoginPage || typeof window === 'undefined') return;
+    void refreshBackupQueue();
+    const timer = setInterval(() => {
+      void refreshBackupQueue();
+    }, 30000);
+    const onBackupUpdated = () => {
+      void refreshBackupQueue();
+    };
+    window.addEventListener(BACKUP_UPDATED_EVENT, onBackupUpdated);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener(BACKUP_UPDATED_EVENT, onBackupUpdated);
+    };
+  }, [isLoginPage, refreshBackupQueue]);
+
+  useEffect(() => {
+    if (!isBackupPopoverOpen) return;
+    void refreshBackupQueue();
+    const handleClickOutside = (ev: MouseEvent) => {
+      if (backupPopoverRef.current && !backupPopoverRef.current.contains(ev.target as Node)) {
+        setIsBackupPopoverOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isBackupPopoverOpen, refreshBackupQueue]);
+
+  const handleHeaderBackupNow = async () => {
+    setIsRunningHeaderBackup(true);
+    setHeaderBackupMsg(null);
+    try {
+      await offlineSyncEngine.triggerSync();
+      const res = await runManualBackupAndSync();
+      await refreshBackupQueue();
+      if (res.success) {
+        if (res.alreadyUpToDate) {
+          setHeaderBackupMsg('All local records are already backed up.');
+        } else {
+          setHeaderBackupMsg(
+            `Backed up ${res.pushedOrders ?? 0} order(s) & ${res.pushedReports ?? 0} Z-report(s) to MongoDB.`,
+          );
+        }
+      } else {
+        setHeaderBackupMsg(res.error || 'Backup failed.');
+      }
+    } catch (err: any) {
+      setHeaderBackupMsg(err?.message || 'Backup failed.');
+    } finally {
+      setIsRunningHeaderBackup(false);
+    }
+  };
+
   const handleManualSync = async () => {
     setIsSyncingManual(true);
     try {
       await offlineSyncEngine.triggerSync();
       await runManualBackupAndSync().catch(() => null);
+      await refreshBackupQueue();
     } finally {
       setIsSyncingManual(false);
     }
@@ -417,6 +488,29 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
 
         {/* Quick Mobile Shortcuts */}
         <div className="flex items-center gap-1.5">
+          {/* Mobile Backup Button */}
+          <button
+            onClick={handleHeaderBackupNow}
+            disabled={isRunningHeaderBackup}
+            className={`flex items-center gap-1 px-2 py-1 rounded-md text-[10px] font-semibold border transition-all cursor-pointer ${
+              (backupQueue ? backupQueue.pendingOrdersCount + backupQueue.pendingReportsCount : syncState.pendingCount) > 0
+                ? 'bg-indigo-500/20 border-indigo-400/40 text-indigo-200'
+                : 'bg-slate-800 border-slate-700 text-slate-200'
+            }`}
+            title="Backup local SQLite records to MongoDB"
+          >
+            {isRunningHeaderBackup ? (
+              <RefreshCw className="w-3 h-3 animate-spin" />
+            ) : (
+              <HardDrive className="w-3 h-3" />
+            )}
+            <span>
+              {backupQueue
+                ? `${backupQueue.backedUpOrders + backupQueue.backedUpReports}/${backupQueue.totalOrders + backupQueue.totalReports}`
+                : 'Backup'}
+            </span>
+          </button>
+
           {/* Mobile Network Pill */}
           <button
             onClick={handleManualSync}
@@ -907,6 +1001,220 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                     : 'Online'}
                 </span>
               </button>
+
+              {/* Quick Cloud Backup Button & Queue Popover */}
+              {(() => {
+                const totalLocal = backupQueue
+                  ? backupQueue.totalOrders + backupQueue.totalReports
+                  : 0;
+                const backedUpTotal = backupQueue
+                  ? backupQueue.backedUpOrders + backupQueue.backedUpReports
+                  : 0;
+                const pendingTotal = backupQueue
+                  ? backupQueue.pendingOrdersCount + backupQueue.pendingReportsCount
+                  : syncState.pendingCount;
+
+                return (
+                  <div className="relative" ref={backupPopoverRef}>
+                    <button
+                      type="button"
+                      onClick={() => setIsBackupPopoverOpen((prev) => !prev)}
+                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+                        pendingTotal > 0
+                          ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20'
+                          : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
+                      }`}
+                      title="View local vs MongoDB backup status & trigger backup"
+                    >
+                      {isRunningHeaderBackup ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-500" />
+                      ) : (
+                        <HardDrive
+                          className={`w-3.5 h-3.5 ${
+                            pendingTotal > 0 ? 'text-indigo-500' : 'text-emerald-500'
+                          }`}
+                        />
+                      )}
+                      <span className="font-medium text-[11px]">Backup</span>
+                      {backupQueue ? (
+                        <span
+                          className={`px-1.5 py-0.2 rounded font-mono text-[10px] font-bold ${
+                            pendingTotal > 0
+                              ? 'bg-amber-500/20 text-amber-700 dark:text-amber-300'
+                              : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                          }`}
+                        >
+                          {pendingTotal > 0
+                            ? `${pendingTotal} left (${backedUpTotal}/${totalLocal})`
+                            : `${backedUpTotal}/${totalLocal}`}
+                        </span>
+                      ) : pendingTotal > 0 ? (
+                        <span className="px-1.5 py-0.2 rounded font-mono text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">
+                          {pendingTotal} left
+                        </span>
+                      ) : null}
+                    </button>
+
+                    {isBackupPopoverOpen && (
+                      <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 shadow-xl z-50 overflow-hidden">
+                        <div className="px-4 py-3 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between bg-slate-50 dark:bg-slate-900/60">
+                          <div className="flex items-center gap-2">
+                            <HardDrive className="w-4 h-4 text-indigo-500" />
+                            <span className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                              SQLite &amp; MongoDB Backup Queue
+                            </span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setIsBackupPopoverOpen(false)}
+                            className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-0.5 rounded cursor-pointer"
+                            aria-label="Close backup queue"
+                          >
+                            <X className="w-4 h-4" />
+                          </button>
+                        </div>
+
+                        <div className="p-3.5 space-y-3">
+                          {backupQueue ? (
+                            <div className="grid grid-cols-3 gap-2 text-center">
+                              <div className="p-2 rounded-lg bg-slate-50 dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800">
+                                <div className="text-[10px] text-slate-500 font-medium">Local Total</div>
+                                <div className="text-sm font-bold font-mono text-slate-900 dark:text-slate-100">
+                                  {totalLocal}
+                                </div>
+                                <div className="text-[9px] text-slate-400">
+                                  {backupQueue.totalOrders} ord · {backupQueue.totalReports} rep
+                                </div>
+                              </div>
+                              <div className="p-2 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                                <div className="text-[10px] text-emerald-700 dark:text-emerald-400 font-medium">
+                                  Backed Up
+                                </div>
+                                <div className="text-sm font-bold font-mono text-emerald-700 dark:text-emerald-300">
+                                  {backedUpTotal}/{totalLocal}
+                                </div>
+                                <div className="text-[9px] text-emerald-600/80 dark:text-emerald-400/80">
+                                  On server
+                                </div>
+                              </div>
+                              <div
+                                className={`p-2 rounded-lg border ${
+                                  pendingTotal > 0
+                                    ? 'bg-amber-500/10 border-amber-500/30'
+                                    : 'bg-slate-50 dark:bg-slate-900 border-slate-200/80 dark:border-slate-800'
+                                }`}
+                              >
+                                <div className="text-[10px] text-amber-700 dark:text-amber-400 font-medium">
+                                  Pending
+                                </div>
+                                <div className="text-sm font-bold font-mono text-amber-700 dark:text-amber-300">
+                                  {pendingTotal}
+                                </div>
+                                <div className="text-[9px] text-amber-600/80 dark:text-amber-400/80">
+                                  Not on server
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="text-xs text-slate-500 dark:text-slate-400">
+                              Click <strong>Backup Now</strong> to sync records with MongoDB.
+                            </div>
+                          )}
+
+                          {backupQueue && pendingTotal > 0 ? (
+                            <div className="space-y-1.5">
+                              <div className="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                Local records pending server backup ({pendingTotal}):
+                              </div>
+                              <div className="max-h-52 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-800">
+                                {backupQueue.pendingOrders.map((ord: any) => (
+                                  <div
+                                    key={ord.id || ord.orderId}
+                                    className="px-2.5 py-2 flex items-center justify-between gap-2 text-xs bg-white dark:bg-slate-950"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="font-mono font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                        {ord.invoiceNo || ord.id || ord.orderId}
+                                      </div>
+                                      <div className="text-[10px] text-slate-500 truncate">
+                                        {ord.tableNumber ? `Table ${ord.tableNumber}` : ord.orderType} &bull;{' '}
+                                        {ord.status}
+                                      </div>
+                                    </div>
+                                    <div className="text-right shrink-0">
+                                      <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                                        ₹{Number(ord.totalAmount || 0).toFixed(0)}
+                                      </div>
+                                      <div className="text-[9px] text-amber-600 dark:text-amber-400 font-medium">
+                                        Pending
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))}
+                                {backupQueue.pendingReports.map((rep: any) => (
+                                  <div
+                                    key={`rep-${rep.dateKey}`}
+                                    className="px-2.5 py-2 flex items-center justify-between gap-2 text-xs bg-white dark:bg-slate-950"
+                                  >
+                                    <div className="min-w-0">
+                                      <div className="font-mono font-semibold text-indigo-700 dark:text-indigo-300 truncate">
+                                        Z-Report {rep.dateKey}
+                                      </div>
+                                      <div className="text-[10px] text-slate-500">
+                                        {rep.totalOrders} orders
+                                      </div>
+                                    </div>
+                                    <div className="text-right shrink-0">
+                                      <div className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                                        ₹{Number(rep.totalRevenue || 0).toFixed(0)}
+                                      </div>
+                                      <div className="text-[9px] text-amber-600 dark:text-amber-400 font-medium">
+                                        Pending
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ) : backupQueue ? (
+                            <div className="p-2.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-700 dark:text-emerald-300 flex items-center gap-2">
+                              <CheckCircle2 className="w-4 h-4 shrink-0" />
+                              <span>All local orders &amp; Z-reports are backed up to MongoDB.</span>
+                            </div>
+                          ) : null}
+
+                          {headerBackupMsg && (
+                            <div className="p-2 rounded-lg bg-indigo-500/10 border border-indigo-500/20 text-[11px] font-mono text-indigo-700 dark:text-indigo-300">
+                              {headerBackupMsg}
+                            </div>
+                          )}
+
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <Link
+                              href="/admin/settings"
+                              onClick={() => setIsBackupPopoverOpen(false)}
+                              className="text-[11px] text-slate-500 hover:text-slate-700 dark:hover:text-slate-300 underline"
+                            >
+                              Backup Settings
+                            </Link>
+                            <button
+                              type="button"
+                              onClick={handleHeaderBackupNow}
+                              disabled={isRunningHeaderBackup}
+                              className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-50"
+                            >
+                              <RefreshCw
+                                className={`w-3.5 h-3.5 ${isRunningHeaderBackup ? 'animate-spin' : ''}`}
+                              />
+                              <span>{isRunningHeaderBackup ? 'Backing Up...' : 'Backup Now'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Live Digital Clock Badge (Isolated leaf to prevent whole-layout re-renders) */}
               <AdminClock />
