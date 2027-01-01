@@ -572,10 +572,21 @@ function preserveCorruptedDb(filePath, backupDir) {
   return dest;
 }
 
+function hasPriorCorruptedBackup(backupDir) {
+  try {
+    if (!fs.existsSync(backupDir)) return false;
+    return fs.readdirSync(backupDir).some((n) => /^corrupted-.*\.sqlite3$/i.test(n));
+  } catch {
+    return false;
+  }
+}
+
 function initialize(filePath) {
   databasePath = filePath;
   lastRecoveryInfo = null;
-  const backupDir = path.join(path.dirname(databasePath), 'backups');
+  const dataDir = path.dirname(databasePath);
+  const backupDir = path.join(dataDir, 'backups');
+  const provisionedMarkerPath = path.join(dataDir, '.flowpos-provisioned.json');
   const dbExists = fs.existsSync(databasePath);
 
   if (dbExists) {
@@ -617,19 +628,33 @@ function initialize(filePath) {
   } else {
     const latestBackup = findLatestVerifiedBackup(backupDir);
     if (latestBackup) {
-      fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+      fs.mkdirSync(dataDir, { recursive: true });
       fs.copyFileSync(latestBackup, databasePath);
       lastRecoveryInfo = {
         recovered: true,
         reason: 'missing_db_restored',
         fromBackup: latestBackup,
       };
+    } else if (fs.existsSync(provisionedMarkerPath) || hasPriorCorruptedBackup(backupDir)) {
+      throw new Error(JSON.stringify({
+        code: 'DATABASE_RECOVERY_REQUIRED',
+        needsCloudRecovery: true,
+        reason: 'missing_db_no_backup',
+        message: 'Existing restaurant database and local backups are missing. Cloud recovery is required.',
+      }));
     }
   }
 
   database = new DatabaseSync(databasePath);
   configureDatabase(database);
   ensureSchema();
+  if (!fs.existsSync(provisionedMarkerPath)) {
+    try {
+      fs.writeFileSync(provisionedMarkerPath, JSON.stringify({ provisionedAt: Date.now() }));
+    } catch {
+      // Non-fatal marker write
+    }
+  }
   database.prepare(
     `INSERT INTO outlets(outlet_id,name,created_at,updated_at)
      VALUES('desktop-pos','Desktop POS',?,?)
@@ -994,7 +1019,7 @@ function handleMessage(message) {
     database.exec('BEGIN IMMEDIATE');
     try {
       const outboxRow = database.prepare(
-        `SELECT entity_type, entity_id FROM sync_outbox
+        `SELECT entity_type, entity_id, created_at, payload_json FROM sync_outbox
          WHERE outlet_id='desktop-pos' AND event_id=?`,
       ).get(eventId);
       database.prepare(
@@ -1010,10 +1035,16 @@ function handleMessage(message) {
           acknowledged_at=excluded.acknowledged_at`,
       ).run(eventId, message.remoteId ? String(message.remoteId).slice(0, 200) : null, Date.now());
       if (outboxRow && outboxRow.entity_type === 'order' && outboxRow.entity_id) {
+        let payloadUpdatedAt = 0;
+        try {
+          const parsed = JSON.parse(outboxRow.payload_json || '{}');
+          payloadUpdatedAt = Number(parsed?.updatedAt || parsed?.settledAt || 0);
+        } catch {}
+        const eventRevision = Math.max(payloadUpdatedAt, Number(outboxRow.created_at || 0));
         database.prepare(
           `UPDATE orders SET synced_at = updated_at
-           WHERE outlet_id='desktop-pos' AND order_id=?`,
-        ).run(outboxRow.entity_id);
+           WHERE outlet_id='desktop-pos' AND order_id=? AND updated_at <= ?`,
+        ).run(outboxRow.entity_id, eventRevision);
       }
       database.exec('COMMIT');
       return { ok: true };
