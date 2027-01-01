@@ -46,7 +46,9 @@ if (!hasBuild) {
   process.exit(1);
 }
 
-const port = process.env.PORT || 3000;
+process.env.NODE_ENV = process.env.NODE_ENV || 'production';
+const port = Number(process.env.PORT || 3000);
+const hostname = '127.0.0.1';
 
 // Find the next package
 const nextPkgPath = path.join(nodeModulesDir, 'next', 'package.json');
@@ -106,7 +108,7 @@ let serverReady = false;
 
 nextStart({
   port: port,
-  hostname: 'localhost',
+  hostname: hostname,
   keepAliveTimeout: 5000
 }, projectRoot)
 .then(() => {

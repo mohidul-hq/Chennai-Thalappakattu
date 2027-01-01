@@ -3,8 +3,21 @@ const path = require('path');
 const fs = require('fs');
 const http = require('http');
 const net = require('net');
+const crypto = require('crypto');
+const os = require('os');
 const { spawn, execSync } = require('child_process');
 const { SqliteManager } = require('./sqlite-manager');
+
+let localServerPort = 3000;
+let localServerOrigin = 'http://127.0.0.1:3000';
+let recoveryView = null;
+let dbRecoveryState = {
+  blocked: false,
+  mode: 'db',
+  reason: null,
+  message: null,
+  damagedBackupPath: null,
+};
 
 // 1. Fix Windows AppContainer sandbox ACL permissions for portable / temp directories
 if (process.platform === 'win32') {
@@ -122,15 +135,17 @@ function findBundledAppPath() {
 // Helper function to load bundled app page or remote URL - used across the app
 function loadBundledOrRemote(posViewRef, pathname) {
   if (!posViewRef || posViewRef.webContents.isDestroyed()) return;
+  const isNextBuild = Boolean(bundledAppPath && fs.existsSync(path.join(bundledAppPath, 'BUILD_ID')));
+  if (isNextBuild) {
+    posViewRef.webContents.loadURL(`${localServerOrigin}${pathname}`);
+    return;
+  }
   if (bundledAppPath) {
-    // In bundled mode, load file from the bundled directory
-    // For file:// URLs in bundled apps, we navigate within the loaded session
     posViewRef.webContents.loadFile(path.join(bundledAppPath, pathname.replace(/^\/?/, '')));
   } else {
-    // In remote mode, load from server
-    let baseOrigin = 'http://localhost:3000';
+    let baseOrigin = localServerOrigin;
     try {
-      const urlForOrigin = appConfig.url || 'http://localhost:3000';
+      const urlForOrigin = appConfig.url || localServerOrigin;
       if (urlForOrigin && urlForOrigin.startsWith('http')) {
         baseOrigin = new URL(urlForOrigin).origin;
       }
@@ -212,13 +227,21 @@ function loadConfig() {
         configured: Boolean(bundledPath || detected || parsed.configured),
         hasBundledApp: !!bundledPath,
         bundledAppPath: bundledPath,
+        localSessionSecret: parsed.localSessionSecret || crypto.randomBytes(32).toString('hex'),
       };
+      if (!parsed.localSessionSecret) {
+        try {
+          fs.writeFileSync(configFilePath, JSON.stringify(mergedConfig, null, 2), 'utf8');
+        } catch {}
+      }
 
       return mergedConfig;
     }
   } catch (e) {
     console.error('Error reading config file:', e);
   }
+
+  defaultConfig.localSessionSecret = crypto.randomBytes(32).toString('hex');
 
   if (detected) {
     defaultConfig.url = detected;
@@ -646,6 +669,7 @@ function createViews() {
       const allowedOrigin = new URL(appConfig.url).origin;
       if (
         destination.origin !== allowedOrigin
+        && destination.origin !== localServerOrigin
         && destination.origin !== 'http://localhost:3000'
         && destination.origin !== 'http://127.0.0.1:3000'
       ) {
@@ -654,6 +678,15 @@ function createViews() {
     } catch {
       event.preventDefault();
     }
+  });
+  posView.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (!isMainFrame || errorCode === -3) return;
+    console.warn('[POSView] Main frame failed to load:', errorCode, errorDescription, validatedURL);
+    showRecoveryScreen('load-fail', {
+      errorCode,
+      errorDescription,
+      validatedURL,
+    });
   });
   mainWindow.contentView.addChildView(posView);
 
@@ -994,63 +1027,94 @@ async function showPrinterSelectionDialog() {
 // INTERNAL SERVER SPAWNING
 // -------------------------------------------------------------
 
-// Helper to check if port is already in use
+// Helper to check if port is already in use on loopback
 function isPortInUse(port) {
   return new Promise((resolve) => {
     const tester = net.createServer()
-      .once('error', () => resolve(true)) // Port in use
+      .once('error', () => resolve(true))
       .once('listening', () => {
-        tester.close(() => resolve(false)); // Port free
+        tester.close(() => resolve(false));
       })
-      .listen(port, 'localhost');
+      .listen(port, '127.0.0.1');
   });
+}
+
+async function isFlowPosHealthReady(origin) {
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1200);
+    const res = await fetch(`${origin}/api/ping`, { signal: controller.signal });
+    clearTimeout(timer);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+async function waitForLocalServer(origin, timeoutMs = 25000) {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (await isFlowPosHealthReady(origin)) return true;
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  return false;
 }
 
 // Helper function to spawn internal Next.js server
 async function spawnInternalServer() {
-  // Mark that we've tried spawning (prevent double-spawn from different call sites)
   triedInternalServer = true;
 
   if (serverProcess) return false;
 
   const internalServerPath = path.join(__dirname, 'internal-server.js');
-  console.log('[InternalServer] Checking file:', internalServerPath);
-  console.log('[InternalServer] File exists:', fs.existsSync(internalServerPath));
-  console.log('[InternalServer] triedInternalServer:', triedInternalServer);
-  console.log('[InternalServer] serverProcess:', serverProcess);
-
   if (!fs.existsSync(internalServerPath)) {
     console.log('[InternalServer] internal-server.js not found at:', internalServerPath);
     return false;
   }
 
-  // Check if port 3000 is already serving (checks IPv4, IPv6, and localhost!)
-  const serverAlreadyUp = await isServerListening(`http://localhost:3000`);
-  if (serverAlreadyUp) {
-    console.log('[InternalServer] Server already listening on http://localhost:3000 — reusing it');
-    return false;
+  let chosenPort = null;
+  for (let p = 3000; p <= 3010; p++) {
+    const candidateOrigin = `http://127.0.0.1:${p}`;
+    if (await isFlowPosHealthReady(candidateOrigin)) {
+      localServerPort = p;
+      localServerOrigin = candidateOrigin;
+      console.log(`[InternalServer] Healthy FlowPOS server already listening on ${candidateOrigin}`);
+      return false;
+    }
+    const busy = await isPortInUse(p);
+    if (!busy) {
+      chosenPort = p;
+      break;
+    }
   }
-  const portInUse = await isPortInUse(3000);
-  if (portInUse) {
-    console.log('[InternalServer] Port 3000 already in use, another server may be running');
+
+  if (!chosenPort) {
+    console.error('[InternalServer] No free loopback port found in range 3000-3010');
     return false;
   }
 
-  console.log('[InternalServer] Spawning internal Next.js server...');
-  console.log('[InternalServer] Using:', process.execPath, internalServerPath);
-  console.log('[InternalServer] CWD:', __dirname);
+  localServerPort = chosenPort;
+  localServerOrigin = `http://127.0.0.1:${chosenPort}`;
+  console.log(`[InternalServer] Spawning internal Next.js server on ${localServerOrigin}...`);
+
   try {
     const unifiedSqlitePath = sqliteManager ? sqliteManager.getDatabasePath() : path.join(app.getPath('userData'), 'flowpos.sqlite3');
+    const installMarkerPath = sqliteManager ? sqliteManager.getInstallMarkerPath() : path.join(os.homedir(), '.flowpos', 'install-state.json');
     serverProcess = spawn(process.execPath, [internalServerPath], {
       cwd: __dirname,
       stdio: 'inherit',
       detached: false,
       env: {
         ...process.env,
-        PORT: '3000',
+        ELECTRON_RUN_AS_NODE: '1',
+        NODE_ENV: 'production',
+        PORT: String(localServerPort),
+        HOSTNAME: '127.0.0.1',
+        SESSION_SECRET: appConfig.localSessionSecret || crypto.randomBytes(32).toString('hex'),
         FLOWPOS_DESKTOP: '1',
         FLOWPOS_SQLITE_PATH: unifiedSqlitePath,
         SQLITE_DB_PATH: unifiedSqlitePath,
+        FLOWPOS_INSTALL_MARKER_PATH: installMarkerPath,
       }
     });
 
@@ -1123,56 +1187,46 @@ function createWindow() {
     topBarView = null;
     posView = null;
     swiggyView = null;
+    recoveryView = null;
   });
 
-  // Start POS connection sequence
-  // When bundled app exists, use localhost for internal server
-  // Remote URL is only used for sync operations, not main POS loading
-  const isBundled = !!bundledAppPath;
-  const localPosUrl = 'http://localhost:3000/admin/pos';
+  if (dbRecoveryState.blocked) {
+    showRecoveryScreen('db', dbRecoveryState);
+    return;
+  }
+
+  const localPosUrl = `${localServerOrigin}/admin/pos`;
   const targetUrl = formatAppUrl(appConfig.url || localPosUrl);
 
   (async () => {
     // 1. Check for bundled build (.next directory) and spawn internal server if available
     if (bundledAppPath && posView && !posView.webContents.isDestroyed()) {
-      // Check if this is a .next build (needs internal server)
       const isNextBuild = fs.existsSync(path.join(bundledAppPath, 'BUILD_ID'));
       const isStaticExport = bundledAppPath.endsWith('out') && fs.existsSync(path.join(bundledAppPath, 'index.html'));
 
       if (isNextBuild) {
-        // In dev mode, if a live dev server is already running on :3000, connect directly instead of waiting 13s
-        const devAlreadyUp = await isServerListening(localPosUrl);
+        const devAlreadyUp = await isFlowPosHealthReady(localServerOrigin);
         if (devAlreadyUp) {
-          console.log('[BundledApp] Existing server detected on localhost:3000, loading immediately');
-          await posView.webContents.loadURL(localPosUrl);
+          await posView.webContents.loadURL(`${localServerOrigin}/admin/pos`);
           serverStatus = { status: 'connected', message: 'Connected (Local Server + SQLite)' };
           broadcastServerStatus(serverStatus);
           return;
         }
 
-        // Spawn internal Next.js server for bundled .next build
-        console.log('[BundledApp] isNextBuild=true, calling spawnInternalServer()...');
         const spawned = await spawnInternalServer();
-        console.log('[BundledApp] spawnInternalServer returned:', spawned);
-        if (spawned) {
-          console.log('[BundledApp] Starting internal Next.js server from:', bundledAppPath);
-          // Wait longer for Next.js to fully start and be ready
-          await new Promise(resolve => setTimeout(resolve, 8000));
-        }
-
-        // Load from localhost after server starts - wait longer for Next.js to fully start
-        await new Promise(resolve => setTimeout(resolve, 5000));
-        if (posView && !posView.webContents.isDestroyed()) {
+        const ready = await waitForLocalServer(localServerOrigin, spawned ? 25000 : 5000);
+        if (ready && posView && !posView.webContents.isDestroyed()) {
           try {
-            console.log('[BundledApp] Loading POS from:', localPosUrl);
-            await posView.webContents.loadURL(localPosUrl);
+            await posView.webContents.loadURL(`${localServerOrigin}/admin/pos`);
             serverStatus = { status: 'connected', message: 'Offline Mode (Bundled App)' };
             broadcastServerStatus(serverStatus);
-            console.log('[BundledApp] Successfully loaded bundled app from localhost');
             return;
           } catch (serverErr) {
             console.warn('[BundledApp] Failed to load from internal server:', serverErr.message);
           }
+        } else {
+          showRecoveryScreen('load-fail', { message: 'Internal Next.js server did not become ready in time.' });
+          return;
         }
       } else if (isStaticExport) {
         // Load static export directly via file://
@@ -1418,10 +1472,65 @@ async function buildMenu() {
 // -------------------------------------------------------------
 // APP LIFECYCLE
 // -------------------------------------------------------------
+function showRecoveryScreen(mode, details = {}) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  dbRecoveryState = {
+    ...dbRecoveryState,
+    ...details,
+    mode,
+    blocked: mode === 'db' ? true : dbRecoveryState.blocked,
+  };
+  if (!recoveryView || recoveryView.webContents.isDestroyed()) {
+    recoveryView = new WebContentsView({
+      webPreferences: {
+        preload: path.join(__dirname, 'recovery-preload.js'),
+        nodeIntegration: false,
+        contextIsolation: true,
+        sandbox: true,
+        spellcheck: false,
+      },
+    });
+    mainWindow.contentView.addChildView(recoveryView);
+  }
+  const [w, h] = mainWindow.getContentSize();
+  const topH = 44;
+  recoveryView.setBounds({ x: 0, y: topH, width: w, height: Math.max(200, h - topH) });
+  if (posView && !posView.webContents.isDestroyed()) {
+    posView.setVisible(false);
+  }
+  recoveryView.setVisible(true);
+  recoveryView.webContents.loadFile(path.join(__dirname, 'recovery.html'), {
+    query: { mode },
+  });
+}
+
+function hideRecoveryScreenAndLoadPos() {
+  dbRecoveryState = { blocked: false, mode: 'db', reason: null, message: null, damagedBackupPath: null };
+  if (recoveryView && !recoveryView.webContents.isDestroyed()) {
+    recoveryView.setVisible(false);
+  }
+  if (posView && !posView.webContents.isDestroyed()) {
+    posView.setVisible(true);
+    loadBundledOrRemote(posView, '/admin/pos');
+  }
+}
+
 app.whenReady().then(() => {
   sqliteManager = new SqliteManager(app, path.join(__dirname, 'sqlite-worker.js'));
   sqliteManager.start().catch((error) => {
     console.error('SQLite worker startup failed:', error);
+    let parsed = { message: error?.message || String(error) };
+    try { parsed = JSON.parse(error?.message || '{}'); } catch {}
+    dbRecoveryState = {
+      blocked: true,
+      mode: 'db',
+      reason: parsed.reason || parsed.code || 'sqlite_startup_failed',
+      message: parsed.message || String(error?.message || error),
+      damagedBackupPath: parsed.damagedBackupPath || null,
+    };
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      showRecoveryScreen('db', dbRecoveryState);
+    }
   });
 
   const sendQrHeartbeat = async () => {
@@ -1509,12 +1618,91 @@ app.whenReady().then(() => {
       const senderOrigin = new URL(event.sender.getURL()).origin;
       const configuredOrigin = new URL(appConfig.url).origin;
       return senderOrigin === configuredOrigin
+        || senderOrigin === localServerOrigin
+        || senderOrigin === `http://localhost:${localServerPort}`
         || senderOrigin === 'http://localhost:3000'
         || senderOrigin === 'http://127.0.0.1:3000';
     } catch {
       return false;
     }
   }
+
+  function assertBillingAllowed() {
+    if (dbRecoveryState.blocked) {
+      throw new Error('Billing is blocked until SQLite database recovery is completed.');
+    }
+  }
+
+  function isRecoverySender(event) {
+    return Boolean(recoveryView && !recoveryView.webContents.isDestroyed() && event.sender === recoveryView.webContents);
+  }
+
+  ipcMain.handle('recovery:get-state', async (event) => {
+    if (!isRecoverySender(event)) throw new Error('Unauthorized recovery IPC sender');
+    return dbRecoveryState;
+  });
+
+  ipcMain.handle('recovery:pick-backup-and-restore', async (event) => {
+    if (!isRecoverySender(event) || !sqliteManager) throw new Error('Unauthorized recovery IPC sender');
+    const picked = await dialog.showOpenDialog(mainWindow, {
+      title: 'Select Verified FlowPOS SQLite Backup',
+      filters: [{ name: 'SQLite Database', extensions: ['sqlite3', 'db'] }],
+      properties: ['openFile'],
+    });
+    if (picked.canceled || !picked.filePaths?.[0]) {
+      return { ok: false, error: 'Selection cancelled' };
+    }
+    const chosenPath = picked.filePaths[0];
+    try {
+      await sqliteManager.start({ allowFreshInit: false }).catch(() => null);
+      const check = await sqliteManager.request({ type: 'verify-backup-file', path: chosenPath }).catch(() => ({ ok: false }));
+      if (!check?.ok) {
+        return { ok: false, error: 'Selected file is not a valid FlowPOS SQLite backup.' };
+      }
+      sqliteManager.stop();
+      const targetDb = sqliteManager.getDatabasePath();
+      fs.mkdirSync(path.dirname(targetDb), { recursive: true });
+      fs.copyFileSync(chosenPath, targetDb);
+      for (const suffix of ['-wal', '-shm']) {
+        if (fs.existsSync(`${targetDb}${suffix}`)) {
+          try { fs.unlinkSync(`${targetDb}${suffix}`); } catch {}
+        }
+      }
+      await sqliteManager.start();
+      hideRecoveryScreenAndLoadPos();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Restore failed' };
+    }
+  });
+
+  ipcMain.handle('recovery:init-fresh', async (event) => {
+    if (!isRecoverySender(event) || !sqliteManager) throw new Error('Unauthorized recovery IPC sender');
+    try {
+      await sqliteManager.start({ allowFreshInit: true });
+      hideRecoveryScreenAndLoadPos();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Fresh initialization failed' };
+    }
+  });
+
+  ipcMain.handle('recovery:retry-startup', async (event) => {
+    if (!isRecoverySender(event) || !sqliteManager) throw new Error('Unauthorized recovery IPC sender');
+    try {
+      if (dbRecoveryState.mode === 'db') {
+        await sqliteManager.start();
+      } else if (bundledAppPath) {
+        const spawned = await spawnInternalServer();
+        const ready = await waitForLocalServer(localServerOrigin, spawned ? 25000 : 5000);
+        if (!ready) return { ok: false, error: 'Local server still not ready' };
+      }
+      hideRecoveryScreenAndLoadPos();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err?.message || 'Retry failed' };
+    }
+  });
 
   ipcMain.handle('sqlite:health', async (event) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
@@ -1523,6 +1711,7 @@ app.whenReady().then(() => {
 
   ipcMain.handle('sqlite:save-offline-order', async (event, payload) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    assertBillingAllowed();
     return sqliteManager.request({ type: 'save-offline-order', order: payload?.order });
   });
 
@@ -1607,16 +1796,19 @@ app.whenReady().then(() => {
 
   ipcMain.handle('sqlite:settle-order', async (event, payload) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    assertBillingAllowed();
     return sqliteManager.request({ type: 'settle-order', payload: payload?.payload });
   });
 
   ipcMain.handle('sqlite:update-order', async (event, payload) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    assertBillingAllowed();
     return sqliteManager.request({ type: 'update-order', payload: payload?.payload });
   });
 
   ipcMain.handle('sqlite:cancel-order', async (event, payload) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    assertBillingAllowed();
     return sqliteManager.request({ type: 'cancel-order', payload: payload?.payload });
   });
 
@@ -1627,6 +1819,7 @@ app.whenReady().then(() => {
 
   ipcMain.handle('sqlite:get-next-token', async (event) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    assertBillingAllowed();
     return sqliteManager.request({ type: 'get-next-token' });
   });
 
@@ -1637,6 +1830,7 @@ app.whenReady().then(() => {
 
   ipcMain.handle('sqlite:get-next-invoice', async (event) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    assertBillingAllowed();
     return sqliteManager.request({ type: 'get-next-invoice' });
   });
 

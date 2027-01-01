@@ -13,6 +13,7 @@ import { DatabaseSync, backup } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
 
 let database: DatabaseSync | null = null;
 let databasePath = '';
@@ -1779,5 +1780,100 @@ export function saveSqliteCatalog(
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
+  }
+}
+
+function ensureOfflineAuthTable(db: DatabaseSync) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS local_auth_users (
+      outlet_id TEXT NOT NULL,
+      username TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'admin',
+      password_hash TEXT NOT NULL,
+      password_salt TEXT NOT NULL,
+      offline_expires_at INTEGER NOT NULL,
+      last_verified_at INTEGER NOT NULL,
+      is_revoked INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (outlet_id, username)
+    );
+  `);
+}
+
+export function provisionOfflineCredential(
+  username: string,
+  password: string,
+  role = 'admin',
+  graceDays = 7,
+  filePath?: string,
+): boolean {
+  try {
+    const db = getDatabase(filePath);
+    ensureOfflineAuthTable(db);
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const cleanPass = String(password || '');
+    if (!cleanUser || !cleanPass) return false;
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.scryptSync(cleanPass, salt, 64).toString('hex');
+    const now = Date.now();
+    const expiresAt = now + graceDays * 24 * 60 * 60 * 1000;
+
+    db.prepare(`
+      INSERT INTO local_auth_users(
+        outlet_id, username, role, password_hash, password_salt, offline_expires_at, last_verified_at, is_revoked
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+      ON CONFLICT(outlet_id, username) DO UPDATE SET
+        role = excluded.role,
+        password_hash = excluded.password_hash,
+        password_salt = excluded.password_salt,
+        offline_expires_at = excluded.offline_expires_at,
+        last_verified_at = excluded.last_verified_at,
+        is_revoked = 0
+    `).run(OUTLET_ID, cleanUser, role, hash, salt, expiresAt, now);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function verifyOfflineCredential(
+  username: string,
+  password: string,
+  filePath?: string,
+): { ok: boolean; role?: string; reason?: string } {
+  try {
+    const db = getDatabase(filePath);
+    ensureOfflineAuthTable(db);
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const cleanPass = String(password || '');
+    if (!cleanUser || !cleanPass) return { ok: false, reason: 'missing_credentials' };
+
+    const row = db.prepare(`
+      SELECT role, password_hash, password_salt, offline_expires_at, is_revoked
+      FROM local_auth_users
+      WHERE outlet_id = ? AND username = ?
+    `).get(OUTLET_ID, cleanUser) as {
+      role: string;
+      password_hash: string;
+      password_salt: string;
+      offline_expires_at: number;
+      is_revoked: number;
+    } | undefined;
+
+    if (!row) return { ok: false, reason: 'not_provisioned' };
+    if (row.is_revoked) return { ok: false, reason: 'revoked' };
+    if (Number(row.offline_expires_at || 0) < Date.now()) {
+      return { ok: false, reason: 'offline_grace_expired' };
+    }
+
+    const derived = crypto.scryptSync(cleanPass, row.password_salt, 64);
+    const stored = Buffer.from(row.password_hash, 'hex');
+    if (derived.length !== stored.length || !crypto.timingSafeEqual(derived, stored)) {
+      return { ok: false, reason: 'invalid_password' };
+    }
+
+    return { ok: true, role: row.role || 'admin' };
+  } catch {
+    return { ok: false, reason: 'sqlite_unavailable' };
   }
 }

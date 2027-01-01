@@ -2,6 +2,7 @@ const { parentPort } = require('node:worker_threads');
 const { DatabaseSync, backup } = require('node:sqlite');
 const fs = require('node:fs');
 const path = require('node:path');
+const os = require('node:os');
 
 let database = null;
 let databasePath = '';
@@ -581,15 +582,19 @@ function hasPriorCorruptedBackup(backupDir) {
   }
 }
 
-function initialize(filePath) {
+function initialize(filePath, options = {}) {
   databasePath = filePath;
   lastRecoveryInfo = null;
   const dataDir = path.dirname(databasePath);
   const backupDir = path.join(dataDir, 'backups');
   const provisionedMarkerPath = path.join(dataDir, '.flowpos-provisioned.json');
+  const installMarkerPath = options.installMarkerPath
+    || process.env.FLOWPOS_INSTALL_MARKER_PATH
+    || path.join(os.homedir(), '.flowpos', 'install-state.json');
+  const allowFreshInit = Boolean(options.allowFreshInit);
   const dbExists = fs.existsSync(databasePath);
 
-  if (dbExists) {
+  if (dbExists && !allowFreshInit) {
     let isHealthy = false;
     let checkDb = null;
     try {
@@ -621,11 +626,12 @@ function initialize(filePath) {
           code: 'DATABASE_RECOVERY_REQUIRED',
           needsCloudRecovery: true,
           damagedBackupPath,
+          reason: 'corrupted_db_no_backup',
           message: 'Local SQLite database is corrupted and no valid local backup snapshot was found.',
         }));
       }
     }
-  } else {
+  } else if (!dbExists && !allowFreshInit) {
     const latestBackup = findLatestVerifiedBackup(backupDir);
     if (latestBackup) {
       fs.mkdirSync(dataDir, { recursive: true });
@@ -635,22 +641,34 @@ function initialize(filePath) {
         reason: 'missing_db_restored',
         fromBackup: latestBackup,
       };
-    } else if (fs.existsSync(provisionedMarkerPath) || hasPriorCorruptedBackup(backupDir)) {
+    } else if (
+      fs.existsSync(provisionedMarkerPath)
+      || hasPriorCorruptedBackup(backupDir)
+      || (installMarkerPath && fs.existsSync(installMarkerPath))
+    ) {
+      const wipedReason = installMarkerPath && fs.existsSync(installMarkerPath) && !fs.existsSync(provisionedMarkerPath)
+        ? 'data_dir_wiped_no_backup'
+        : 'missing_db_no_backup';
       throw new Error(JSON.stringify({
         code: 'DATABASE_RECOVERY_REQUIRED',
         needsCloudRecovery: true,
-        reason: 'missing_db_no_backup',
-        message: 'Existing restaurant database and local backups are missing. Cloud recovery is required.',
+        reason: wipedReason,
+        message: 'Existing restaurant database and local backups are missing. Recovery is required.',
       }));
     }
   }
 
+  fs.mkdirSync(dataDir, { recursive: true });
   database = new DatabaseSync(databasePath);
   configureDatabase(database);
   ensureSchema();
-  if (!fs.existsSync(provisionedMarkerPath)) {
+  for (const marker of [provisionedMarkerPath, installMarkerPath]) {
+    if (!marker) continue;
     try {
-      fs.writeFileSync(provisionedMarkerPath, JSON.stringify({ provisionedAt: Date.now() }));
+      fs.mkdirSync(path.dirname(marker), { recursive: true });
+      if (!fs.existsSync(marker)) {
+        fs.writeFileSync(marker, JSON.stringify({ provisioned: true, provisionedAt: Date.now() }));
+      }
     } catch {
       // Non-fatal marker write
     }
@@ -672,7 +690,13 @@ function initialize(filePath) {
 
 function handleMessage(message) {
   if (message.type === 'initialize') {
-    return initialize(message.path);
+    return initialize(message.path, {
+      installMarkerPath: message.installMarkerPath,
+      allowFreshInit: message.allowFreshInit,
+    });
+  }
+  if (message.type === 'verify-backup-file') {
+    return { ok: verifySqliteFile(message.path) };
   }
   if (!database) throw new Error('SQLite worker is not initialized');
 
@@ -2621,8 +2645,14 @@ function handleMessage(message) {
   if (message.type === 'mark-backup-synced') {
     const orderUpdates = Array.isArray(message.orderUpdates) ? message.orderUpdates : [];
     const reportUpdates = Array.isArray(message.reportUpdates) ? message.reportUpdates : [];
-    const orderIds = Array.isArray(message.orderIds) ? message.orderIds.filter(Boolean).map(String) : [];
-    const reportDateKeys = Array.isArray(message.reportDateKeys) ? message.reportDateKeys.filter(Boolean).map(String) : [];
+    if (orderUpdates.length === 0 && reportUpdates.length === 0) {
+      const hasLegacyIds = (Array.isArray(message.orderIds) && message.orderIds.length > 0)
+        || (Array.isArray(message.reportDateKeys) && message.reportDateKeys.length > 0);
+      if (hasLegacyIds) {
+        throw new Error('Revision-safe orderUpdates/reportUpdates with timestamps are required');
+      }
+      return { ok: true, markedOrders: 0, markedReports: 0 };
+    }
     database.exec('BEGIN IMMEDIATE');
     try {
       let markedOrders = 0;
@@ -2637,14 +2667,6 @@ function handleMessage(message) {
           const res = stmt.run(String(u.id), Number(u.updatedAt || 0));
           markedOrders += Number(res.changes || 0);
         }
-      } else {
-        const updateOrderStmt = database.prepare(
-          `UPDATE orders SET synced_at = updated_at WHERE outlet_id = 'desktop-pos' AND order_id = ?`,
-        );
-        for (const orderId of orderIds) {
-          const res = updateOrderStmt.run(orderId);
-          markedOrders += Number(res.changes || 0);
-        }
       }
 
       if (reportUpdates.length > 0) {
@@ -2655,14 +2677,6 @@ function handleMessage(message) {
         for (const r of reportUpdates) {
           if (!r?.dateKey) continue;
           const res = stmt.run(String(r.dateKey), Number(r.closedAt || 0));
-          markedReports += Number(res.changes || 0);
-        }
-      } else {
-        const updateReportStmt = database.prepare(
-          `UPDATE daily_sales_reports SET cloud_synced_at = closed_at WHERE outlet_id = 'desktop-pos' AND date_key = ?`,
-        );
-        for (const dateKey of reportDateKeys) {
-          const res = updateReportStmt.run(dateKey);
           markedReports += Number(res.changes || 0);
         }
       }

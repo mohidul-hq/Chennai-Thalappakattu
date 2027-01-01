@@ -11,7 +11,6 @@ import { cookies, headers } from 'next/headers';
 import crypto from 'crypto';
 import { AsyncLocalStorage } from 'async_hooks';
 import Redis from 'ioredis';
-import sharp from 'sharp';
 import {
   type DailyReportSummary,
   type DailyReportsStore,
@@ -1135,6 +1134,7 @@ export async function uploadImage(formData: FormData) {
 
   // Sanitize and optimize image via Sharp: strips EXIF/polyglot data, re-encodes to webp, caps dimensions
   try {
+    const { default: sharp } = await import('sharp');
     const optimized = await sharp(buffer)
       .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 85 })
@@ -1191,19 +1191,45 @@ export async function loginAdmin(user: string, pass: string) {
   const envUser = String(process.env.ADMIN_USER || '').trim();
   const envPass = String(process.env.ADMIN_PASS || '').trim();
 
-  if (!envUser || !envPass) {
-    return { success: false, error: 'Server authentication is not configured' };
+  let isAuthenticated = false;
+
+  if (envUser && envPass) {
+    const userBufA = Buffer.from(cleanInputUser);
+    const userBufB = Buffer.from(envUser.toLowerCase());
+    const passBufA = Buffer.from(cleanInputPass);
+    const passBufB = Buffer.from(envPass);
+
+    const isUserMatch = userBufA.length === userBufB.length && crypto.timingSafeEqual(userBufA, userBufB);
+    const isPassMatch = passBufA.length === passBufB.length && crypto.timingSafeEqual(passBufA, passBufB);
+    if (isUserMatch && isPassMatch) {
+      isAuthenticated = true;
+      try {
+        const { provisionOfflineCredential } = await import('@/lib/serverSqlite');
+        provisionOfflineCredential(cleanInputUser, cleanInputPass, 'admin');
+      } catch {
+        // Non-fatal offline provisioning
+      }
+    }
+  } else {
+    // Electron offline mode (no plaintext ADMIN_PASS bundled): verify salted scrypt hash in SQLite
+    try {
+      const { verifyOfflineCredential } = await import('@/lib/serverSqlite');
+      const offlineCheck = verifyOfflineCredential(cleanInputUser, cleanInputPass);
+      if (offlineCheck.ok) {
+        isAuthenticated = true;
+      } else if (offlineCheck.reason === 'offline_grace_expired') {
+        return { success: false, error: 'Offline session grace period expired. Connect to internet to revalidate.' };
+      } else if (offlineCheck.reason === 'revoked') {
+        return { success: false, error: 'Staff account has been revoked.' };
+      } else if (offlineCheck.reason === 'not_provisioned') {
+        return { success: false, error: 'Offline login not provisioned on this terminal yet. Connect once to provision.' };
+      }
+    } catch {
+      return { success: false, error: 'Server authentication is not configured' };
+    }
   }
 
-  const userBufA = Buffer.from(cleanInputUser);
-  const userBufB = Buffer.from(envUser.toLowerCase());
-  const passBufA = Buffer.from(cleanInputPass);
-  const passBufB = Buffer.from(envPass);
-
-  const isUserMatch = userBufA.length === userBufB.length && crypto.timingSafeEqual(userBufA, userBufB);
-  const isPassMatch = passBufA.length === passBufB.length && crypto.timingSafeEqual(passBufA, passBufB);
-
-  if (isUserMatch && isPassMatch) {
+  if (isAuthenticated) {
     if (redis) {
       try {
         await redis.del(loginKey(rateLimitKey));
@@ -1218,7 +1244,7 @@ export async function loginAdmin(user: string, pass: string) {
       const sessionToken = await createSessionToken();
       (await cookies()).set('admin_session', sessionToken, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
+        secure: process.env.NODE_ENV === 'production' && !process.env.FLOWPOS_DESKTOP,
         sameSite: 'lax',
         maxAge: 60 * 60 * 8, // 8-hour shift
         path: '/',

@@ -17,7 +17,7 @@ export async function middleware(request: NextRequest) {
       const res = NextResponse.redirect(loginUrl);
       res.cookies.set('admin_session', '', {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
+        secure: process.env.NODE_ENV === 'production' && !process.env.FLOWPOS_DESKTOP,
         sameSite: 'lax',
         maxAge: 0,
         expires: new Date(0),

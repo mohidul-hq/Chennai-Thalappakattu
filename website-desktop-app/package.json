@@ -27,6 +27,8 @@
   },
   "dependencies": {
     "electron-updater": "^6.1.9",
+    "ioredis": "^6.2.0",
+    "mongodb": "^8.0.0",
     "next": "16.3.7"
   },
   "build": {
@@ -53,6 +55,8 @@
       "shell-preload.js",
       "topbar.html",
       "loading.html",
+      "recovery.html",
+      "recovery-preload.js",
       "icon.png",
       "app-update.yml",
       ".next",
