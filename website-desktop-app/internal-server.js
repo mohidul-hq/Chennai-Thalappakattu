@@ -33,8 +33,7 @@ const possibleRoots = [
 
 for (const dir of possibleRoots) {
   const buildIdPath = path.join(dir, '.next', 'BUILD_ID');
-  const packageJsonPath = path.join(dir, 'package.json');
-  if (fs.existsSync(buildIdPath) && fs.existsSync(packageJsonPath)) {
+  if (fs.existsSync(buildIdPath)) {
     projectRoot = dir;
     hasBuild = true;
     console.log(`[InternalServer] Found build at: ${dir}`);

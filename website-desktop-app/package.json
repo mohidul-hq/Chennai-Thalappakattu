@@ -44,16 +44,13 @@
       {
         "from": ".next",
         "to": ".next"
-      },
-      {
-        "from": "package.json",
-        "to": "package.json"
       }
     ],
     "directories": {
       "output": "dist"
     },
     "files": [
+      "package.json",
       "main.js",
       "internal-server.js",
       "sqlite-manager.js",
