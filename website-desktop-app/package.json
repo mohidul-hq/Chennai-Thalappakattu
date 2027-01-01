@@ -38,10 +38,17 @@
     "compression": "maximum",
     "asar": true,
     "asarUnpack": [
-      ".next/server/**/*",
-      ".next/static/**/*",
-      ".next/build/**/*",
       "node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": ".next",
+        "to": ".next"
+      },
+      {
+        "from": "package.json",
+        "to": "package.json"
+      }
     ],
     "directories": {
       "output": "dist"
@@ -59,9 +66,7 @@
       "recovery-preload.js",
       "icon.png",
       "app-update.yml",
-      ".next",
-      "node_modules",
-      "out"
+      "node_modules"
     ],
     "win": {
       "target": [

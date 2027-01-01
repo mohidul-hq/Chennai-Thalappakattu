@@ -23,7 +23,9 @@ const asarPath = electronDir.includes('app.asar')
      .replace(/\\resources\\app\.asar\.unpacked$/, '\\resources\\app.asar')
   : null;
 
+const resourcesDir = process.resourcesPath || (electronDir.includes('resources') ? path.resolve(electronDir, '..') : null);
 const possibleRoots = [
+  resourcesDir,             // Packaged extraResources (.next + package.json in resources/)
   asarPath,                 // Inside app.asar when packaged
   electronDir,              // website-desktop-app (where package.json will be)
   path.join(electronDir, '..') // parent (during dev/beforeBuild)

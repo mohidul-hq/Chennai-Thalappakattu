@@ -688,7 +688,7 @@ function initialize(filePath, options = {}) {
   return { ok: true, path: databasePath, recovery: lastRecoveryInfo };
 }
 
-function handleMessage(message) {
+async function handleMessage(message) {
   if (message.type === 'initialize') {
     return initialize(message.path, {
       installMarkerPath: message.installMarkerPath,
@@ -1312,7 +1312,7 @@ function handleMessage(message) {
   }
 
   if (message.type === 'backup') {
-    backup(database, message.destination);
+    await backup(database, message.destination);
     return { ok: true, path: message.destination };
   }
 
@@ -2969,9 +2969,10 @@ function handleMessage(message) {
   throw new Error(`Unknown SQLite worker operation: ${message.type}`);
 }
 
-parentPort.on('message', (message) => {
+parentPort.on('message', async (message) => {
   try {
-    parentPort.postMessage({ id: message.id, ok: true, result: handleMessage(message) });
+    const result = await handleMessage(message);
+    parentPort.postMessage({ id: message.id, ok: true, result });
   } catch (error) {
     parentPort.postMessage({
       id: message.id,
