@@ -2426,7 +2426,9 @@ export default function POSClient({
       const res: any = await withDbTimeout(transferTableOrder(orderId, targetTable), 12000);
       assertDbPersisted(res);
       playAudioFeedback('add');
-      const fresh = await mergeWithOfflineOrders(await getOrders());
+      const fresh = isElectronDesktop()
+        ? await getSqliteActiveOrders({ limit: 200, includeSettled: false })
+        : await mergeWithOfflineOrders(await getOrders());
       setLiveOrders(fresh);
       handleSelectTable(targetTable);
       setSuccessToast(res.message || `Moved to Table ${targetTable}!`);
@@ -2450,7 +2452,9 @@ export default function POSClient({
       const res: any = await withDbTimeout(updateOrderCustomerInfo(orderId, newName), 12000);
       assertDbPersisted(res);
       playAudioFeedback('add');
-      const fresh = await mergeWithOfflineOrders(await getOrders());
+      const fresh = isElectronDesktop()
+        ? await getSqliteActiveOrders({ limit: 200, includeSettled: false })
+        : await mergeWithOfflineOrders(await getOrders());
       setLiveOrders(fresh);
       if (settlingOrderId === orderId) {
         setCustomerName(newName);

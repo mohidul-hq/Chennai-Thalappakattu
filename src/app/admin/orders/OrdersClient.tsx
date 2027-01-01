@@ -498,15 +498,13 @@ export default function OrdersClient({
           if (dateRangeRef.current !== 'today') {
             return;
           }
-          const [allSqliteOrders, freshSummary] = await Promise.all([
-            getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() }).catch(() => null),
-            getDailySalesSummary().catch(() => null),
-          ]);
+          const allSqliteOrders = await getSqliteActiveOrders({
+            limit: 500,
+            includeSettled: true,
+            businessDateKey: getBusinessDateKey(),
+          }).catch(() => null);
           if (isMounted && Array.isArray(allSqliteOrders)) {
             setOrders(allSqliteOrders);
-          }
-          if (isMounted && freshSummary) {
-            setDailySummary(freshSummary);
           }
           return;
         }
@@ -1044,7 +1042,9 @@ export default function OrdersClient({
         await recordOrderPrint(order.id, 'bill');
       }
 
-      const fresh = await getOrders();
+      const fresh = isElectronDesktop()
+        ? await getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() })
+        : await getOrders();
       setOrders(fresh);
 
       if (kotRes.success && billRes.success) {

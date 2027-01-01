@@ -1,18 +1,15 @@
-import { getOrders, getSettings } from '@/app/actions';
+import { getSettings } from '@/app/actions';
 import FloorClient from './FloorClient';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
 
 export default async function FloorPage() {
-  const [initialOrders, settings] = await Promise.all([
-    getOrders(),
-    getSettings(),
-  ]);
+  const settings = await getSettings();
 
   return (
     <FloorClient
-      initialOrders={initialOrders}
+      initialOrders={[]}
       settings={settings}
     />
   );
