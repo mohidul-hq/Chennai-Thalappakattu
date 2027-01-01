@@ -1812,6 +1812,24 @@ app.whenReady().then(() => {
     return sqliteManager.request({ type: 'cancel-order', payload: payload?.payload });
   });
 
+  ipcMain.handle('sqlite:transfer-order', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    assertBillingAllowed();
+    return sqliteManager.request({ type: 'transfer-order', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:rename-order-customer', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    assertBillingAllowed();
+    return sqliteManager.request({ type: 'rename-order-customer', payload: payload?.payload });
+  });
+
+  ipcMain.handle('sqlite:merge-table-orders', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    assertBillingAllowed();
+    return sqliteManager.request({ type: 'merge-table-orders', payload: payload?.payload });
+  });
+
   ipcMain.handle('sqlite:peek-next-token', async (event) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
     return sqliteManager.request({ type: 'peek-next-token' });

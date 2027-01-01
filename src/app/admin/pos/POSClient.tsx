@@ -36,6 +36,9 @@ import {
   settleOrderInSqlite,
   updateOrderInSqlite,
   cancelOrderInSqlite,
+  transferOrderInSqlite,
+  renameOrderCustomerInSqlite,
+  mergeTableOrdersInSqlite,
   peekNextTakeawayTokenFromSqlite,
   getNextTakeawayTokenFromSqlite,
   peekNextInvoiceFromSqlite,
@@ -46,6 +49,7 @@ import {
   isElectronDesktop,
 } from '@/lib/electronSqlite';
 import { migrateLegacyPendingOrders } from '@/lib/offline/legacyMigration';
+import { operationalStore } from '@/lib/operational/operationalStore';
 import {
   syncStoredPrinterConfig,
   getStoredPrinterConfig,
@@ -1409,20 +1413,43 @@ export default function POSClient({
               tableDraftsRef.current.set(k, v);
             }
           });
-          const initialKey = getDraftKey(orderType, tableNumber, customerName);
-          const initialDraft = tableDraftsRef.current.get(initialKey);
+          let initialKey = getDraftKey(orderType, tableNumber, customerName);
+          let initialDraft = tableDraftsRef.current.get(initialKey);
+          if (!initialDraft && orderType === 'Dine-In') {
+            const savedActiveKey = localStorage.getItem('hotel_pos_active_draft_key') || '';
+            const prefix = `T${normalizeTableNumber(tableNumber)}::`;
+            if (savedActiveKey.startsWith(prefix) && tableDraftsRef.current.has(savedActiveKey)) {
+              initialKey = savedActiveKey;
+              initialDraft = tableDraftsRef.current.get(savedActiveKey);
+            } else {
+              for (const [k, v] of tableDraftsRef.current.entries()) {
+                if (k.startsWith(prefix) && v?.cart?.length > 0) {
+                  initialKey = k;
+                  initialDraft = v;
+                  break;
+                }
+              }
+            }
+          }
           if (initialDraft && initialDraft.cart.length > 0) {
             setCart(initialDraft.cart);
             if (initialDraft.customerName) setCustomerName(initialDraft.customerName);
             if (initialDraft.customerPhone) setCustomerPhone(initialDraft.customerPhone);
             if (initialDraft.waiterName) setWaiterName(initialDraft.waiterName);
+            if (initialDraft.settlingOrderId) {
+              setSettlingOrderId(initialDraft.settlingOrderId);
+              setIsNewClientMode(false);
+            }
+            if (initialDraft.discountType) setDiscountType(initialDraft.discountType);
+            if (initialDraft.discountValue !== undefined) setDiscountValue(initialDraft.discountValue);
           }
         }
       }
     } catch {
       // ignore
     }
-  }, [settings?.restaurantName, getDraftKey, orderType, tableNumber]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [settings?.restaurantName]);
 
   // Save isolated draft carts per table/takeaway
   useEffect(() => {
@@ -1448,6 +1475,9 @@ export default function POSClient({
         }
       });
       localStorage.setItem('hotel_pos_table_drafts', JSON.stringify(draftsObj));
+      if (cart.length > 0) {
+        localStorage.setItem('hotel_pos_active_draft_key', currentKey);
+      }
     } catch {
       // ignore
     }
@@ -2331,7 +2361,15 @@ export default function POSClient({
       const offlineQueue = await OfflineStorage.getOfflineOrdersQueue();
       const offlineMatch = offlineQueue.find((o) => isSameOrder(o.id, targetOrder.id));
 
-      if (offlineMatch) {
+      if (isElectronDesktop()) {
+        const sqliteRes = await cancelOrderInSqlite({ orderId: targetOrder.id, reason: cleanReason });
+        if (!sqliteRes?.ok) {
+          throw new Error('Failed to cancel order in local SQLite');
+        }
+        offlineSyncEngine.broadcastQueueChange();
+        void operationalStore.reconcile(false);
+        savedToDb = true;
+      } else if (offlineMatch) {
         offlineMatch.status = 'Cancelled';
         offlineMatch.isSettled = true;
         offlineMatch.cancelledAt = Date.now();
@@ -2381,8 +2419,9 @@ export default function POSClient({
       );
       if (savedToDb) {
         try {
-          const serverOrders = await getOrders();
-          fresh = await mergeWithOfflineOrders(serverOrders);
+          fresh = isElectronDesktop()
+            ? await getSqliteActiveOrders({ limit: 200, includeSettled: false })
+            : await mergeWithOfflineOrders(await getOrders());
         } catch {
           // keep optimistic updated list
         }
@@ -2422,6 +2461,24 @@ export default function POSClient({
   };
 
   const handleActionModalTransfer = async (orderId: string, targetTable: string) => {
+    if (isElectronDesktop()) {
+      try {
+        const res = await transferOrderInSqlite({ orderId, targetTable });
+        if (!res?.ok) throw new Error('SQLite transfer failed');
+        offlineSyncEngine.broadcastQueueChange();
+        void operationalStore.reconcile(false);
+        playAudioFeedback('add');
+        const fresh = await getSqliteActiveOrders({ limit: 200, includeSettled: false });
+        setLiveOrders(fresh);
+        handleSelectTable(targetTable);
+        setSuccessToast(`Moved to Table ${targetTable}!`);
+        setTimeout(() => setSuccessToast(''), 4000);
+        return;
+      } catch (err: any) {
+        alert('Failed to transfer table: ' + (err?.message || 'SQLite error'));
+        return;
+      }
+    }
     try {
       const res: any = await withDbTimeout(transferTableOrder(orderId, targetTable), 12000);
       assertDbPersisted(res);
@@ -2448,6 +2505,26 @@ export default function POSClient({
   };
 
   const handleActionModalRename = async (orderId: string, newName: string) => {
+    if (isElectronDesktop()) {
+      try {
+        const res = await renameOrderCustomerInSqlite({ orderId, customerName: newName });
+        if (!res?.ok) throw new Error('SQLite rename failed');
+        offlineSyncEngine.broadcastQueueChange();
+        void operationalStore.reconcile(false);
+        playAudioFeedback('add');
+        const fresh = await getSqliteActiveOrders({ limit: 200, includeSettled: false });
+        setLiveOrders(fresh);
+        if (settlingOrderId === orderId) {
+          setCustomerName(newName);
+        }
+        setSuccessToast(`Client renamed to ${newName}!`);
+        setTimeout(() => setSuccessToast(''), 4000);
+        return;
+      } catch (err: any) {
+        alert('Failed to rename client: ' + (err?.message || 'SQLite error'));
+        return;
+      }
+    }
     try {
       const res: any = await withDbTimeout(updateOrderCustomerInfo(orderId, newName), 12000);
       assertDbPersisted(res);
@@ -2479,6 +2556,31 @@ export default function POSClient({
 
   const handleMergeCurrentTable = async (cleanT: string) => {
     setIsMergingTable(true);
+    if (isElectronDesktop()) {
+      try {
+        const res = await mergeTableOrdersInSqlite({ tableNumber: cleanT });
+        if (res?.ok && res.primaryOrder) {
+          offlineSyncEngine.broadcastQueueChange();
+          void operationalStore.reconcile(false);
+          playAudioFeedback('settle');
+          setSuccessToast(`Merged ${res.mergedCount || 2} bills on Table ${cleanT}!`);
+          setTimeout(() => setSuccessToast(''), 4000);
+          const fresh = await getSqliteActiveOrders({ limit: 200, includeSettled: false });
+          setLiveOrders(fresh);
+          setCart(consolidateOrderItems(res.primaryOrder.items || []));
+          if (res.primaryOrder.customerName) setCustomerName(res.primaryOrder.customerName);
+          setSettlingOrderId(res.primaryOrder.id);
+          setIsNewClientMode(false);
+        } else {
+          alert(res?.error || 'Failed to merge table orders');
+        }
+      } catch (err: any) {
+        alert('Failed to merge table bills: ' + (err?.message || 'SQLite error'));
+      } finally {
+        setIsMergingTable(false);
+      }
+      return;
+    }
     try {
       const res = await withDbTimeout(mergeTableOrders(cleanT), 12000);
       assertDbPersisted(res);

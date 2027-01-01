@@ -151,6 +151,9 @@ type SqliteApi = {
     };
   }) => Promise<SqliteUpdateResult>;
   sqliteCancelOrder: (payload: { orderId: string; reason?: string }) => Promise<SqliteCancelResult>;
+  sqliteTransferOrder?: (payload: { orderId: string; targetTable: string }) => Promise<{ ok: boolean; orderId?: string; tableNumber?: string }>;
+  sqliteRenameOrderCustomer?: (payload: { orderId: string; customerName: string }) => Promise<{ ok: boolean; orderId?: string; customerName?: string }>;
+  sqliteMergeTableOrders?: (payload: { tableNumber: string }) => Promise<{ ok: boolean; primaryOrder?: any; mergedCount?: number; error?: string }>;
   sqliteUpdateOrderStatus: (payload: { orderId: string; status: string; reason?: string }) => Promise<SqliteStatusUpdateResult>;
   sqlitePeekNextToken?: () => Promise<SqliteTokenResult>;
   sqliteGetNextToken: () => Promise<SqliteTokenResult>;
@@ -376,6 +379,44 @@ export async function cancelOrderInSqlite(payload: { orderId: string; reason?: s
     return { ok: false, eventId: '' };
   }
   return sqlite.sqliteCancelOrder(payload);
+}
+
+export async function transferOrderInSqlite(payload: {
+  orderId: string;
+  targetTable: string;
+}): Promise<{ ok: boolean; orderId?: string; tableNumber?: string } | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite?.sqliteTransferOrder) return null;
+  try {
+    return await sqlite.sqliteTransferOrder(payload);
+  } catch {
+    return null;
+  }
+}
+
+export async function renameOrderCustomerInSqlite(payload: {
+  orderId: string;
+  customerName: string;
+}): Promise<{ ok: boolean; orderId?: string; customerName?: string } | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite?.sqliteRenameOrderCustomer) return null;
+  try {
+    return await sqlite.sqliteRenameOrderCustomer(payload);
+  } catch {
+    return null;
+  }
+}
+
+export async function mergeTableOrdersInSqlite(payload: {
+  tableNumber: string;
+}): Promise<{ ok: boolean; primaryOrder?: any; mergedCount?: number; error?: string } | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite?.sqliteMergeTableOrders) return null;
+  try {
+    return await sqlite.sqliteMergeTableOrders(payload);
+  } catch {
+    return null;
+  }
 }
 
 export async function updateOrderStatusInSqlite(payload: { orderId: string; status: string; reason?: string }): Promise<SqliteStatusUpdateResult | null> {

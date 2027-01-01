@@ -2642,6 +2642,284 @@ function handleMessage(message) {
     };
   }
 
+  if (message.type === 'transfer-order') {
+    const { orderId, targetTable } = message.payload || {};
+    if (!orderId || !targetTable) throw new Error('orderId and targetTable are required');
+    const outletId = 'desktop-pos';
+    const now = Date.now();
+    const cleanTarget = String(targetTable).trim().slice(0, 50);
+
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = database.prepare(
+        `SELECT order_id, idempotency_key, table_number, seat_number, metadata_json, is_settled
+         FROM orders WHERE outlet_id = ? AND order_id = ?`,
+      ).get(outletId, String(orderId));
+      if (!existing) throw new Error('Order not found');
+      if (existing.is_settled) throw new Error('Cannot transfer a settled order');
+
+      const meta = safeParseJson(existing.metadata_json, {});
+      meta.tableNumber = cleanTarget;
+      database.prepare(
+        `UPDATE orders
+         SET table_number = ?, metadata_json = ?, updated_at = ?, synced_at = NULL, version = version + 1
+         WHERE outlet_id = ? AND order_id = ?`,
+      ).run(cleanTarget, JSON.stringify(meta), now, outletId, String(orderId));
+
+      if (existing.seat_number) {
+        database.prepare(
+          `DELETE FROM table_seats WHERE outlet_id = ? AND order_id = ?`,
+        ).run(outletId, String(orderId));
+        database.prepare(
+          `INSERT INTO table_seats(outlet_id, table_number, seat_number, order_id, status, updated_at)
+           VALUES (?, ?, ?, ?, 'Occupied', ?)
+           ON CONFLICT(outlet_id, table_number, seat_number) DO UPDATE SET
+             order_id = excluded.order_id, status = 'Occupied', updated_at = excluded.updated_at`,
+        ).run(outletId, cleanTarget, existing.seat_number, String(orderId), now);
+      }
+
+      const sequenceRow = database.prepare(
+        `SELECT COALESCE(MAX(sequence_no),0)+1 AS next_sequence FROM sync_outbox WHERE outlet_id = ?`,
+      ).get(outletId);
+      const eventId = `sync-transfer-${existing.idempotency_key}-${now}`;
+      database.prepare(
+        `INSERT INTO sync_outbox(outlet_id, event_id, sequence_no, entity_type, entity_id, operation, payload_json, state, retry_count, next_attempt_at, created_at, updated_at)
+         VALUES (?, ?, ?, 'order', ?, 'update', ?, 'Pending', 0, 0, ?, ?)`,
+      ).run(
+        outletId,
+        eventId,
+        Number(sequenceRow.next_sequence),
+        String(orderId),
+        JSON.stringify({ orderId: String(orderId), updatedData: { tableNumber: cleanTarget, updatedAt: now } }),
+        now,
+        now,
+      );
+
+      database.exec('COMMIT');
+      return { ok: true, orderId: String(orderId), tableNumber: cleanTarget, eventId };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  if (message.type === 'rename-order-customer') {
+    const { orderId, customerName } = message.payload || {};
+    if (!orderId || !customerName) throw new Error('orderId and customerName are required');
+    const outletId = 'desktop-pos';
+    const now = Date.now();
+    const cleanName = String(customerName).trim().slice(0, 100);
+
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const existing = database.prepare(
+        `SELECT order_id, idempotency_key, metadata_json, is_settled
+         FROM orders WHERE outlet_id = ? AND order_id = ?`,
+      ).get(outletId, String(orderId));
+      if (!existing) throw new Error('Order not found');
+      if (existing.is_settled) throw new Error('Cannot rename a settled order');
+
+      const meta = safeParseJson(existing.metadata_json, {});
+      meta.customerName = cleanName;
+      database.prepare(
+        `UPDATE orders
+         SET customer_name = ?, metadata_json = ?, updated_at = ?, synced_at = NULL, version = version + 1
+         WHERE outlet_id = ? AND order_id = ?`,
+      ).run(cleanName, JSON.stringify(meta), now, outletId, String(orderId));
+
+      const sequenceRow = database.prepare(
+        `SELECT COALESCE(MAX(sequence_no),0)+1 AS next_sequence FROM sync_outbox WHERE outlet_id = ?`,
+      ).get(outletId);
+      const eventId = `sync-rename-${existing.idempotency_key}-${now}`;
+      database.prepare(
+        `INSERT INTO sync_outbox(outlet_id, event_id, sequence_no, entity_type, entity_id, operation, payload_json, state, retry_count, next_attempt_at, created_at, updated_at)
+         VALUES (?, ?, ?, 'order', ?, 'update', ?, 'Pending', 0, 0, ?, ?)`,
+      ).run(
+        outletId,
+        eventId,
+        Number(sequenceRow.next_sequence),
+        String(orderId),
+        JSON.stringify({ orderId: String(orderId), updatedData: { customerName: cleanName, updatedAt: now } }),
+        now,
+        now,
+      );
+
+      database.exec('COMMIT');
+      return { ok: true, orderId: String(orderId), customerName: cleanName, eventId };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
+  if (message.type === 'merge-table-orders') {
+    const { tableNumber } = message.payload || {};
+    if (!tableNumber) throw new Error('tableNumber is required');
+    const outletId = 'desktop-pos';
+    const now = Date.now();
+    const norm = (v) => String(v || '').trim().toLowerCase().replace(/^(table|tbl|t)\s*[-_:]*\s*/i, '').replace(/^0+(\d+)/, '$1').trim();
+    const cleanTarget = norm(tableNumber);
+
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const candidates = database.prepare(`
+        SELECT order_id AS id, idempotency_key, table_number, seat_number, customer_name,
+               subtotal_paise, discount_paise, tax_paise, packing_paise, round_off_paise, total_paise,
+               metadata_json, created_at
+        FROM orders
+        WHERE outlet_id = ? AND is_settled = 0
+          AND lower(status) NOT IN ('completed', 'cancelled', 'canceled', 'void')
+        ORDER BY created_at ASC
+      `).all(outletId).filter((o) => norm(o.table_number) === cleanTarget);
+
+      if (candidates.length < 2) {
+        database.exec('ROLLBACK');
+        return { ok: false, error: 'At least 2 active orders on the table are required to merge' };
+      }
+
+      const primary = candidates[0];
+      const secondaries = candidates.slice(1);
+      const allIds = candidates.map((c) => c.id);
+      const placeholders = allIds.map(() => '?').join(',');
+      const allItems = database.prepare(`
+        SELECT order_id, item_id, name, unit_price_paise, quantity, kitchen, is_voided, is_promo_free, metadata_json
+        FROM order_items
+        WHERE outlet_id = ? AND order_id IN (${placeholders}) AND is_voided = 0
+        ORDER BY line_id ASC
+      `).all(outletId, ...allIds);
+
+      const mergedItems = [];
+      let subtotalPaise = 0;
+      for (let i = 0; i < allItems.length; i++) {
+        const it = allItems[i];
+        const meta = safeParseJson(it.metadata_json, {});
+        if (!it.is_promo_free) {
+          subtotalPaise += Number(it.unit_price_paise || 0) * Number(it.quantity || 1);
+        }
+        mergedItems.push({
+          ...meta,
+          id: it.item_id ?? meta.id ?? `m-${i + 1}`,
+          name: it.name,
+          price: Number(it.unit_price_paise || 0) / 100,
+          quantity: Number(it.quantity || 1),
+          kitchen: it.kitchen || meta.kitchen || 'Normal',
+          isPromoFree: Boolean(it.is_promo_free),
+        });
+      }
+
+      const discountPaise = candidates.reduce((s, c) => s + Number(c.discount_paise || 0), 0);
+      const taxPaise = candidates.reduce((s, c) => s + Number(c.tax_paise || 0), 0);
+      const packingPaise = candidates.reduce((s, c) => s + Number(c.packing_paise || 0), 0);
+      const totalPaise = Math.max(0, subtotalPaise - discountPaise + taxPaise + packingPaise);
+
+      const primaryMeta = safeParseJson(primary.metadata_json, {});
+      primaryMeta.isMerged = true;
+      primaryMeta.mergedOrderIds = secondaries.map((s) => s.id);
+
+      database.prepare(`DELETE FROM order_items WHERE outlet_id = ? AND order_id = ?`).run(outletId, primary.id);
+      for (let idx = 0; idx < mergedItems.length; idx++) {
+        const it = mergedItems[idx];
+        database.prepare(`
+          INSERT INTO order_items(outlet_id, order_id, line_id, item_id, name, unit_price_paise, quantity, kitchen, is_voided, is_promo_free, metadata_json)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+        `).run(
+          outletId,
+          primary.id,
+          `${primary.id}:m:${idx + 1}`,
+          Number(it.id) || null,
+          String(it.name || 'Item').slice(0, 100),
+          Math.round(Number(it.price || 0) * 100),
+          Math.max(1, Math.min(99, Number(it.quantity) || 1)),
+          it.kitchen ? String(it.kitchen).slice(0, 30) : null,
+          it.isPromoFree ? 1 : 0,
+          JSON.stringify(it),
+        );
+      }
+
+      database.prepare(`
+        UPDATE orders SET
+          subtotal_paise = ?, discount_paise = ?, tax_paise = ?, packing_paise = ?, total_paise = ?,
+          metadata_json = ?, updated_at = ?, synced_at = NULL, version = version + 1
+        WHERE outlet_id = ? AND order_id = ?
+      `).run(subtotalPaise, discountPaise, taxPaise, packingPaise, totalPaise, JSON.stringify(primaryMeta), now, outletId, primary.id);
+
+      let seq = Number(database.prepare(
+        `SELECT COALESCE(MAX(sequence_no),0) AS max_seq FROM sync_outbox WHERE outlet_id = ?`,
+      ).get(outletId)?.max_seq || 0);
+
+      seq += 1;
+      database.prepare(`
+        INSERT INTO sync_outbox(outlet_id, event_id, sequence_no, entity_type, entity_id, operation, payload_json, state, retry_count, next_attempt_at, created_at, updated_at)
+        VALUES (?, ?, ?, 'order', ?, 'update', ?, 'Pending', 0, 0, ?, ?)
+      `).run(
+        outletId,
+        `sync-merge-${primary.idempotency_key}-${now}`,
+        seq,
+        primary.id,
+        JSON.stringify({
+          orderId: primary.id,
+          updatedData: {
+            items: mergedItems,
+            subtotal: subtotalPaise / 100,
+            discountAmount: discountPaise / 100,
+            taxAmount: taxPaise / 100,
+            packingCharge: packingPaise / 100,
+            totalAmount: totalPaise / 100,
+            isMerged: true,
+            updatedAt: now,
+          },
+        }),
+        now,
+        now,
+      );
+
+      for (const sec of secondaries) {
+        database.prepare(`
+          UPDATE orders SET
+            status = 'Cancelled', is_settled = 1, cancelled_at = ?, cancel_reason = ?,
+            updated_at = ?, synced_at = NULL, version = version + 1
+          WHERE outlet_id = ? AND order_id = ?
+        `).run(now, `Merged into ${primary.id}`, now, outletId, sec.id);
+        database.prepare(`UPDATE order_items SET is_voided = 1 WHERE outlet_id = ? AND order_id = ?`).run(outletId, sec.id);
+        database.prepare(`DELETE FROM table_seats WHERE outlet_id = ? AND order_id = ?`).run(outletId, sec.id);
+        seq += 1;
+        database.prepare(`
+          INSERT INTO sync_outbox(outlet_id, event_id, sequence_no, entity_type, entity_id, operation, payload_json, state, retry_count, next_attempt_at, created_at, updated_at)
+          VALUES (?, ?, ?, 'order', ?, 'cancel', ?, 'Pending', 0, 0, ?, ?)
+        `).run(
+          outletId,
+          `sync-merge-cancel-${sec.idempotency_key}-${now}`,
+          seq,
+          sec.id,
+          JSON.stringify({ orderId: sec.id, reason: `Merged into ${primary.id}`, cancelledAt: now }),
+          now,
+          now,
+        );
+      }
+
+      database.exec('COMMIT');
+      return {
+        ok: true,
+        primaryOrder: {
+          id: primary.id,
+          tableNumber: primary.table_number,
+          customerName: primary.customer_name,
+          items: mergedItems,
+          subtotal: subtotalPaise / 100,
+          discountAmount: discountPaise / 100,
+          taxAmount: taxPaise / 100,
+          packingCharge: packingPaise / 100,
+          totalAmount: totalPaise / 100,
+          isMerged: true,
+        },
+        mergedCount: candidates.length,
+      };
+    } catch (error) {
+      database.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   if (message.type === 'mark-backup-synced') {
     const orderUpdates = Array.isArray(message.orderUpdates) ? message.orderUpdates : [];
     const reportUpdates = Array.isArray(message.reportUpdates) ? message.reportUpdates : [];
