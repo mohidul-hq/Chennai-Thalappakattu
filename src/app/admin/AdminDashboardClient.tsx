@@ -24,10 +24,19 @@ import {
   placeOrder,
   settleMultipleOrders,
   mergeTableOrders,
+  recordOrderPrint,
 } from '@/app/actions';
 import { PrinterService } from '@/lib/printer/PrinterService';
+import { markBillAsPrinted } from '@/lib/printer/printerStorage';
 import { operationalStore, tombstoneOrderIds, bindOperationalOrders } from '@/lib/operational/operationalStore';
-import { getSqliteActiveOrders, getSqliteDailySalesClient, isElectronDesktop } from '@/lib/electronSqlite';
+import {
+  getSqliteActiveOrders,
+  getSqliteDailySalesClient,
+  settleOrderInSqlite,
+  getSqliteTableSeats,
+  releaseSqliteTableSeat,
+  isElectronDesktop,
+} from '@/lib/electronSqlite';
 import { getBusinessDateKey } from '@/lib/reports';
 
 const normalizeTableNumber = (val: string | number | null | undefined): string => {
@@ -926,7 +935,10 @@ export default function AdminDashboardClient({
     }
   };
 
-  // Thermal bill print, mark as settled, and update table occupancy
+  // Thermal bill print & settle matching POSClient logic:
+  // Step 1: Durable local SQLite (or server) commit FIRST
+  // Step 2: Independent thermal print dispatch (printer failure never reverts settlement)
+  // Step 3: Release table/seats, clear drafts, update shared store, broadcast & sync
   const handlePrintBill = async (order: any, tableNum: string, settleAllOnTable: boolean = false) => {
     if (!order) return;
     const cleanT = normalizeTableNumber(tableNum);
@@ -935,13 +947,50 @@ export default function AdminDashboardClient({
       const activeOrdersOnT = activeTablesMap.get(cleanT) || [order];
       const targetOrders = settleAllOnTable ? activeOrdersOnT : [order];
       const targetOrderIds = targetOrders.map((o) => o.id).filter(Boolean);
+      const primaryPayment = (order.paymentMode && String(order.paymentMode).toLowerCase() !== 'pending' ? order.paymentMode : 'Cash') as any;
+      const settledAtTs = Date.now();
+      const isElectron = isElectronDesktop();
 
       showDashboardToast(
         settleAllOnTable
-          ? `Printing bill & settling Table T${cleanT} (${targetOrders.length} guests)...`
-          : `Printing bill for ${order.customerName || 'Guest'} (Table T${cleanT})...`
+          ? `Settling & printing Table T${cleanT} (${targetOrders.length} guests)...`
+          : `Settling & printing ${order.customerName || 'Guest'} (Table T${cleanT})...`
       );
 
+      // STEP 1: Durable settlement commit BEFORE print dispatch
+      if (targetOrderIds.length > 0) {
+        if (isElectron) {
+          for (const ord of targetOrders) {
+            if (!ord?.id || ord.isSettled) continue;
+            const res = await settleOrderInSqlite({
+              orderId: ord.id,
+              paymentMode: primaryPayment,
+              updatedData: {
+                totalAmount: Number(ord.totalAmount || ord.finalAmount || 0),
+              },
+            });
+            if (!res?.ok) {
+              throw new Error(`SQLite settlement failed for ${ord.id}`);
+            }
+          }
+        } else {
+          try {
+            const res = await withDbTimeout(settleMultipleOrders(targetOrderIds, primaryPayment), 12000);
+            assertDbPersisted(res);
+          } catch (dbErr: any) {
+            offlineSyncEngine.reportDbFailure(dbErr?.message);
+            await OfflineStorage.queueOfflineMutation('settle_multiple', {
+              orderIds: targetOrderIds,
+              paymentMode: primaryPayment,
+            });
+            offlineSyncEngine.broadcastQueueChange();
+            showDashboardToast(`⚠️ DB unavailable — Table T${cleanT} settlement saved locally & queued`);
+            return;
+          }
+        }
+      }
+
+      // STEP 2: Independent thermal print dispatch (printer failure never blocks Completed)
       const restaurantDetails = {
         name: restaurantName,
         address: settings?.address,
@@ -954,39 +1003,55 @@ export default function AdminDashboardClient({
         windowsPrinterName: settings?.printer?.frontDeskPrinterName || settings?.printer?.windowsPrinterName || '',
       };
 
-      // 1. Trigger bill thermal printing
-      try {
-        if (settleAllOnTable && targetOrders.length > 1) {
-          for (const ord of targetOrders) {
-            await PrinterService.printCustomerBill(ord, restaurantDetails, false, printConfig);
+      let anyPrintFailed = false;
+      let printErrMsg = '';
+      for (const ord of targetOrders) {
+        const billOrder = {
+          ...ord,
+          paymentMode: primaryPayment,
+          isSettled: true,
+          settledAt: settledAtTs,
+        };
+        try {
+          const pRes = await PrinterService.printCustomerBill(billOrder, restaurantDetails, false, printConfig);
+          if (pRes?.success) {
+            markBillAsPrinted(ord.id);
+            recordOrderPrint(ord.id, 'bill').catch(() => {});
+          } else {
+            anyPrintFailed = true;
+            printErrMsg = pRes?.message || 'Front desk printer offline or out of paper';
           }
-        } else {
-          await PrinterService.printCustomerBill(order, restaurantDetails, false, printConfig);
+        } catch (printErr: any) {
+          anyPrintFailed = true;
+          printErrMsg = printErr?.message || 'Printer hardware error';
         }
-      } catch (printErr) {
-        console.warn('Bill print dispatch note:', printErr);
       }
 
-      // 2. Optimistic update: mark targeted orders settled & completed
+      // STEP 3: Release table/seats in SQLite, clear drafts, update state & broadcast
+      if (isElectron && targetOrderIds.length > 0) {
+        getSqliteTableSeats().then((seats) => {
+          seats
+            .filter((s) => s.orderId && targetOrderIds.includes(s.orderId))
+            .forEach((s) => releaseSqliteTableSeat({ tableNumber: s.tableNumber, seatNumber: s.seatNumber }).catch(() => {}));
+        }).catch(() => {});
+      }
+
+      tombstoneOrderIds(targetOrderIds, settledAtTs);
       setOrders((prev) =>
-        prev.map((o) => {
-          if (targetOrderIds.includes(o.id)) {
-            return {
-              ...o,
-              isSettled: true,
-              status: 'Completed',
-              settledAt: Date.now(),
-            };
-          }
-          return o;
-        })
+        prev.map((o) =>
+          targetOrderIds.includes(o.id)
+            ? { ...o, isSettled: true, status: 'Completed', settledAt: settledAtTs, paymentMode: primaryPayment }
+            : o
+        )
+      );
+      setTodayAllOrders((prev) =>
+        prev.map((o) =>
+          targetOrderIds.includes(o.id)
+            ? { ...o, isSettled: true, status: 'Completed', settledAt: settledAtTs, paymentMode: primaryPayment }
+            : o
+        )
       );
 
-      // Tombstone settled orders in the shared store so stale polls cannot
-      // restore the table to occupied before persistence confirms.
-      tombstoneOrderIds(targetOrderIds, Date.now());
-
-      // Remaining orders on this table after settlement
       const remainingOrdersCount = activeOrdersOnT.filter((o) => !targetOrderIds.includes(o.id)).length;
       if (remainingOrdersCount === 0) {
         setCleaningTables((prev) => {
@@ -997,32 +1062,36 @@ export default function AdminDashboardClient({
           } catch {}
           return next;
         });
+        try {
+          const saved = localStorage.getItem('hotel_pos_table_drafts');
+          if (saved) {
+            const draftsObj = JSON.parse(saved);
+            delete draftsObj[`T${cleanT}`];
+            delete draftsObj[cleanT];
+            localStorage.setItem('hotel_pos_table_drafts', JSON.stringify(draftsObj));
+          }
+        } catch {}
       }
 
-      // 3. Persist settlement to database with strict DB acknowledgment & local queue fallback
-      if (targetOrderIds.length > 0) {
-        const primaryPayment = (order.paymentMode && order.paymentMode !== 'Pending' ? order.paymentMode : 'Cash') as any;
-        try {
-          const res = await withDbTimeout(settleMultipleOrders(targetOrderIds, primaryPayment), 12000);
-          assertDbPersisted(res);
-          await fetchFreshData(false);
-          if (remainingOrdersCount === 0) {
-            showDashboardToast(`Table T${cleanT} fully settled and cleared!`);
-          } else {
-            showDashboardToast(`Bill printed & ${order.customerName || 'Guest'} settled. ${remainingOrdersCount} guest(s) still seated on T${cleanT}.`);
-          }
-        } catch (dbErr: any) {
-          offlineSyncEngine.reportDbFailure(dbErr?.message);
-          await OfflineStorage.queueOfflineMutation('settle_multiple', {
-            orderIds: targetOrderIds,
-            paymentMode: primaryPayment,
-          });
-          offlineSyncEngine.broadcastQueueChange();
-          showDashboardToast(`⚠️ DB unavailable — Table T${cleanT} settlement saved locally & queued for sync`);
+      try {
+        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+          const bc = new BroadcastChannel('hotel_pos_auto_print');
+          bc.postMessage({ type: 'ORDER_SETTLED', orderId: targetOrderIds[0], orderIds: targetOrderIds, tableNumber: `T${cleanT}` });
+          bc.close();
         }
+      } catch {}
+      offlineSyncEngine.broadcastQueueChange();
+      await fetchFreshData(false);
+
+      if (anyPrintFailed) {
+        showDashboardToast(`⚠️ Settled, but bill could not be printed (${printErrMsg}). Use reprint.`);
+      } else if (remainingOrdersCount === 0) {
+        showDashboardToast(`Bill printed! Table T${cleanT} settled and cleared.`);
+      } else {
+        showDashboardToast(`Bill printed & ${order.customerName || 'Guest'} settled. ${remainingOrdersCount} guest(s) still seated on T${cleanT}.`);
       }
     } catch (err: any) {
-      showDashboardToast(`Table settlement note: ${err?.message || 'Updated'}`);
+      showDashboardToast(`❌ Settlement failed: ${err?.message || 'Error'}`);
     } finally {
       setTableActionLoading(null);
     }

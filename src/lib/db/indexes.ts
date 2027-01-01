@@ -21,6 +21,7 @@ export async function ensureMongoIndexes(db: Db): Promise<void> {
       db.collection('orders_active').createIndex({ outletId: 1, businessDateKey: 1, createdAt: -1 }, { background: true }),
       db.collection('orders_active').createIndex({ outletId: 1, businessDateKey: 1, isSettled: 1 }, { background: true }),
       db.collection('orders_active').createIndex({ outletId: 1, isSettled: 1, createdAt: -1 }, { background: true }),
+      db.collection('orders_active').createIndex({ outletId: 1, isSettled: 1, status: 1, createdAt: -1 }, { background: true }),
       db.collection('orders_active').createIndex({ outletId: 1, idempotencyKeys: 1 }, { background: true, sparse: true }),
       db.collection('orders_active').createIndex({ outletId: 1, invoiceNo: 1 }, { background: true, sparse: true }),
       db.collection('orders_active').createIndex({ outletId: 1, trackingToken: 1 }, { unique: true, background: true, sparse: true }),
@@ -34,6 +35,7 @@ export async function ensureMongoIndexes(db: Db): Promise<void> {
       db.collection('orders_history').createIndex({ outletId: 1, invoiceNo: 1 }, { background: true, sparse: true }),
       db.collection('orders_history').createIndex({ outletId: 1, updatedAt: -1, id: 1 }, { background: true }),
       db.collection('daily_sales_reports').createIndex({ outletId: 1, dateKey: -1 }, { unique: true, background: true }),
+      db.collection('daily_reports').createIndex({ outletId: 1 }, { unique: true, background: true }),
       db.collection('counters').createIndex(
         { outletId: 1, name: 1 },
         { name: 'outletId_1_name_1_unique', unique: true, background: true },

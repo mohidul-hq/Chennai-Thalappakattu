@@ -326,7 +326,7 @@ export async function getMongoOrdersByDateFilter(
             createdAt: { $gte: Date.now() - 16 * 60 * 60 * 1000 },
           },
         ],
-      }).sort({ createdAt: -1 }).toArray();
+      }).sort({ createdAt: -1 }).limit(limit).toArray();
 
       return docs.map(d => {
         const { _id, ...rest } = d;
@@ -357,7 +357,7 @@ export async function getMongoOrdersByDateFilter(
     const archiveProjection = { pendingKotBatch: 0, kotBatches: 0 };
     const [historyDocs, activeDocs] = await Promise.all([
       db.collection('orders_history').find(historyQuery, { projection: archiveProjection }).sort({ createdAt: -1 }).limit(limit).toArray(),
-      db.collection('orders_active').find(historyQuery, { projection: archiveProjection }).sort({ createdAt: -1 }).toArray(),
+      db.collection('orders_active').find(historyQuery, { projection: archiveProjection }).sort({ createdAt: -1 }).limit(limit).toArray(),
     ]);
 
     const map = new Map<string, any>();

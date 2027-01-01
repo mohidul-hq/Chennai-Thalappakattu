@@ -474,6 +474,8 @@ export function ensureSqliteSchema(db: DatabaseSync): void {
       ON orders(outlet_id, table_number, status, is_settled);
     CREATE INDEX IF NOT EXISTS idx_orders_outlet_invoice_no
       ON orders(outlet_id, invoice_no);
+    CREATE INDEX IF NOT EXISTS idx_orders_outlet_settled_status_created
+      ON orders(outlet_id, is_settled, status, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_orders_outlet_created_desc
       ON orders(outlet_id, created_at DESC);
     CREATE INDEX IF NOT EXISTS idx_orders_outlet_updated_desc
