@@ -8,6 +8,7 @@ import { AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
 import { PrinterService } from '@/lib/printer/PrinterService';
 import TableQrModal from '@/components/admin/TableQrModal';
 import { OfflineStorage } from '@/lib/offline/offlineStorage';
+import { runManualBackupAndSync } from '@/lib/offline/manualBackup';
 import {
   checkElectronForUpdate,
   downloadElectronUpdate,
@@ -2416,11 +2417,7 @@ export default function SettingsClient({ initialSettings }: { initialSettings: a
                           setIsRunningBackup(true);
                           setBackupMsg('');
                           try {
-                            if (typeof window !== 'undefined' && (window as any).electronAPI?.sqliteBackup) {
-                              await (window as any).electronAPI.sqliteBackup().catch(() => null);
-                            }
-                            const res = await fetch('/api/admin/manual-backup', { method: 'POST', cache: 'no-store' });
-                            const data = await res.json();
+                            const data = await runManualBackupAndSync();
                             if (data?.success) {
                               setBackupMsg(`Backup complete: ${data.pushedOrders ?? 0} orders & ${data.pushedReports ?? 0} reports synced to MongoDB${data.sqliteBackupPath ? ' + local SQLite snapshot saved' : ''}.`);
                             } else {

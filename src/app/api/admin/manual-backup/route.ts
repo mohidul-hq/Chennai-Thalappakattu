@@ -5,6 +5,7 @@ import { verifySessionToken } from '@/lib/session';
 import { isMongoConfigured } from '@/lib/db/mongodb';
 import {
   saveMongoActiveOrders,
+  appendMongoOrdersHistory,
   saveMongoCategories,
   saveMongoItems,
   saveMongoSettings,
@@ -33,6 +34,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
     }
 
+    const body = await req.json().catch(() => ({}));
+    const clientOrders = Array.isArray(body?.orders) ? body.orders : [];
+    const clientReports = Array.isArray(body?.reports) ? body.reports : [];
+
     const outletId = process.env.RESTAURANT_ID || 'shifa-hotel';
     const isServerless = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
     const sqlitePath = !isServerless ? resolveSqliteDbPath() : '';
@@ -43,6 +48,7 @@ export async function POST(req: NextRequest) {
     let pulledOrders = 0;
     let pushedReports = 0;
     let pushedCatalog = false;
+    let remoteOrdersForClient: any[] | undefined;
 
     // 1. Local SQLite online WAL-safe snapshot backup
     if (hasSqlite && sqlitePath) {
@@ -58,35 +64,49 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    // 2. Bidirectional sync between SQLite and MongoDB
-    if (isMongoConfigured() && hasSqlite && sqlitePath) {
-      const sqliteOrders = getSqliteActiveOrders(sqlitePath, 500, true);
-      if (sqliteOrders.length > 0) {
-        await saveMongoActiveOrders(outletId, sqliteOrders, sqliteOrders);
-        pushedOrders = sqliteOrders.length;
+    // 2. Bidirectional sync between SQLite (server-side or Electron client payload) and MongoDB
+    if (isMongoConfigured()) {
+      const ordersToPush = hasSqlite && sqlitePath
+        ? getSqliteActiveOrders(sqlitePath, 500, true)
+        : clientOrders;
+
+      if (ordersToPush.length > 0) {
+        await saveMongoActiveOrders(outletId, ordersToPush, ordersToPush);
+        const settled = ordersToPush.filter(
+          (o: any) => o?.isSettled || o?.status === 'Completed' || o?.status === 'Cancelled',
+        );
+        if (settled.length > 0) {
+          await appendMongoOrdersHistory(outletId, settled);
+        }
+        pushedOrders = ordersToPush.length;
       }
 
-      const catalog = getSqliteCatalog(sqlitePath);
-      if (catalog) {
-        if (Array.isArray(catalog.categories) && catalog.categories.length > 0) {
-          await saveMongoCategories(outletId, catalog.categories);
+      if (hasSqlite && sqlitePath) {
+        const catalog = getSqliteCatalog(sqlitePath);
+        if (catalog) {
+          if (Array.isArray(catalog.categories) && catalog.categories.length > 0) {
+            await saveMongoCategories(outletId, catalog.categories);
+          }
+          if (Array.isArray(catalog.items) && catalog.items.length > 0) {
+            await saveMongoItems(outletId, catalog.items);
+          }
+          if (catalog.settings && Object.keys(catalog.settings).length > 0) {
+            await saveMongoSettings(outletId, catalog.settings);
+          }
+          pushedCatalog = true;
         }
-        if (Array.isArray(catalog.items) && catalog.items.length > 0) {
-          await saveMongoItems(outletId, catalog.items);
-        }
-        if (catalog.settings && Object.keys(catalog.settings).length > 0) {
-          await saveMongoSettings(outletId, catalog.settings);
-        }
-        pushedCatalog = true;
       }
 
-      const reports = getSqliteHistoricalZReports(sqlitePath, 30);
-      if (reports.length > 0) {
+      const reportsToPush = hasSqlite && sqlitePath
+        ? getSqliteHistoricalZReports(sqlitePath, 30)
+        : clientReports;
+
+      if (reportsToPush.length > 0) {
         await saveMongoDailyReportsStore(outletId, {
-          reports: reports as any[],
+          reports: reportsToPush as any[],
           lastResetBusinessDate: getBusinessDateKey(),
         });
-        pushedReports = reports.length;
+        pushedReports = reportsToPush.length;
       }
 
       const remoteOrders = await getMongoActiveOrders(outletId, {
@@ -94,7 +114,12 @@ export async function POST(req: NextRequest) {
         includeAllDates: false,
       });
       if (Array.isArray(remoteOrders) && remoteOrders.length > 0) {
-        pulledOrders = upsertRemoteOrdersIntoSqlite(sqlitePath, remoteOrders);
+        if (hasSqlite && sqlitePath) {
+          pulledOrders = upsertRemoteOrdersIntoSqlite(sqlitePath, remoteOrders);
+        } else {
+          pulledOrders = remoteOrders.length;
+          remoteOrdersForClient = remoteOrders;
+        }
       }
     }
 
@@ -107,6 +132,7 @@ export async function POST(req: NextRequest) {
       pulledOrders,
       pushedReports,
       pushedCatalog,
+      remoteOrders: remoteOrdersForClient,
       timestamp: Date.now(),
     });
   } catch (err: any) {

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useRouter, usePathname } from 'next/navigation';
+import { runManualBackupAndSync } from '@/lib/offline/manualBackup';
 import {
   LayoutDashboard,
   LayoutGrid,
@@ -316,10 +317,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     setIsSyncingManual(true);
     try {
       await offlineSyncEngine.triggerSync();
-      if (typeof window !== 'undefined' && window.electronAPI?.sqliteBackup) {
-        await window.electronAPI.sqliteBackup().catch(() => null);
-      }
-      await fetch('/api/admin/manual-backup', { method: 'POST', cache: 'no-store' }).catch(() => null);
+      await runManualBackupAndSync().catch(() => null);
     } finally {
       setIsSyncingManual(false);
     }

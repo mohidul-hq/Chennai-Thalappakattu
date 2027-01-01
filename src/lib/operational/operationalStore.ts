@@ -8,6 +8,7 @@ import {
 } from '@/lib/electronSqlite';
 import { getLatestOrderTimestamp, getOrders } from '@/app/actions';
 import { mergeWithOfflineOrders } from '@/lib/offline/offlineSync';
+import { runAutoBackupIfDue } from '@/lib/offline/manualBackup';
 import {
   mergeOperationalOrders,
   type OperationalOrder,
@@ -164,6 +165,7 @@ class OperationalStore {
       // Automatic background cloud backup & full reconciliation check every 30 minutes
       this.backupSyncTimer = setInterval(() => {
         void this.reconcile(true);
+        void runAutoBackupIfDue();
       }, this.CLOUD_BACKUP_CHECK_INTERVAL);
     }
 
