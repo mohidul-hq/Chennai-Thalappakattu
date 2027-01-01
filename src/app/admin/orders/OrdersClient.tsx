@@ -499,12 +499,32 @@ export default function OrdersClient({
             return;
           }
           const allSqliteOrders = await getSqliteActiveOrders({
-            limit: 500,
+            limit: 300,
             includeSettled: true,
             businessDateKey: getBusinessDateKey(),
           }).catch(() => null);
           if (isMounted && Array.isArray(allSqliteOrders)) {
-            setOrders(allSqliteOrders);
+            setOrders((prev) => {
+              if (prev.length === allSqliteOrders.length) {
+                let same = true;
+                for (let i = 0; i < prev.length; i++) {
+                  const a = prev[i];
+                  const b = allSqliteOrders[i];
+                  if (
+                    a.id !== b.id ||
+                    a.status !== b.status ||
+                    Boolean(a.isSettled) !== Boolean(b.isSettled) ||
+                    (a.updatedAt || 0) !== (b.updatedAt || 0) ||
+                    (a.items?.length || 0) !== (b.items?.length || 0)
+                  ) {
+                    same = false;
+                    break;
+                  }
+                }
+                if (same) return prev;
+              }
+              return allSqliteOrders;
+            });
           }
           return;
         }

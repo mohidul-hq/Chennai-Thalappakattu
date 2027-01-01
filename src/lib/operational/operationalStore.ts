@@ -63,6 +63,15 @@ function sqliteToPosOrder(order: Awaited<ReturnType<typeof getSqliteActiveOrders
   };
 }
 
+function computeOrdersSignature(orders: OperationalOrder[]): string {
+  if (!orders || orders.length === 0) return '0';
+  let sig = `${orders.length}`;
+  for (const o of orders) {
+    sig += `|${o.id}:${o.status}:${o.isSettled ? 1 : 0}:${o.updatedAt || 0}:${Array.isArray(o.items) ? o.items.length : 0}`;
+  }
+  return sig;
+}
+
 class OperationalStore {
   private orders: OperationalOrder[] = [];
   private tombstones = new Map<string, number>();
@@ -261,7 +270,7 @@ class OperationalStore {
       // 2. Read authoritative operational state strictly from local SQLite
       let local: OperationalOrder[] = this.orders;
       try {
-        const sqliteOrders = await getSqliteActiveOrders({ limit: 500, includeSettled: false });
+        const sqliteOrders = await getSqliteActiveOrders({ limit: 200, includeSettled: false });
         local = sqliteOrders.map(sqliteToPosOrder);
       } catch (error) {
         console.warn('SQLite active-order read failed:', error);
@@ -272,11 +281,15 @@ class OperationalStore {
         remote: [],
         tombstones: this.tombstones,
       });
+      const prevSig = computeOrdersSignature(this.orders);
+      const nextSig = computeOrdersSignature(merged.orders);
       this.orders = merged.orders;
       this.tombstones = merged.tombstones;
-      this.revision += 1;
       this.lastReconciledAt = Date.now();
-      this.notify();
+      if (prevSig !== nextSig || this.revision === 0) {
+        this.revision += 1;
+        this.notify();
+      }
       return;
     }
 
