@@ -889,12 +889,12 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
       >
         {/* Desktop Header Bar (60-30-10 Enterprise Aesthetic) */}
         {!isFullscreenTerminal && (
-          <header className="hidden lg:flex sticky top-0 z-30 h-16 bg-white dark:bg-[#0b132b] border-b border-slate-200 dark:border-slate-800 px-6 items-center justify-between shadow-xs transition-colors">
+          <header className="hidden lg:flex sticky top-0 z-30 h-16 bg-white dark:bg-[#0b132b] border-b border-slate-200 dark:border-slate-800 px-4 xl:px-6 items-center justify-between gap-3 shadow-xs transition-colors">
             {/* Left: Breadcrumbs & Page Icon */}
-            <div className="flex items-center gap-3">
+            <div className="flex items-center gap-2.5 min-w-0 flex-1">
               <button
                 onClick={toggleSidebar}
-                className="p-2 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
+                className="p-2 shrink-0 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg transition-colors cursor-pointer"
                 title={isSidebarCollapsed ? 'Expand sidebar ([ or Ctrl+B)' : 'Collapse sidebar ([ or Ctrl+B)'}
               >
                 {isSidebarCollapsed ? (
@@ -904,38 +904,38 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                 )}
               </button>
 
-              <div className="p-2 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300">
+              <div className="p-2 shrink-0 rounded-lg bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300">
                 <PageIcon className="w-4 h-4 text-[#c59b27]" />
               </div>
 
-              <div className="flex items-center gap-2 text-sm">
-                <span className="text-slate-500 dark:text-slate-400 font-medium">
+              <div className="flex items-center gap-2 text-sm min-w-0">
+                <span className="hidden 2xl:inline text-slate-500 dark:text-slate-400 font-medium truncate max-w-[160px]">
                   {restaurantName}
                 </span>
-                <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-                <span className="font-semibold text-slate-900 dark:text-slate-100">
+                <ChevronRight className="hidden 2xl:inline w-3.5 h-3.5 text-slate-400 shrink-0" />
+                <span className="font-semibold text-slate-900 dark:text-slate-100 truncate">
                   {pageInfo.title}
                 </span>
               </div>
             </div>
 
             {/* Right: Controls & CTAs */}
-            <div className="flex items-center gap-2.5">
+            <div className="flex items-center gap-1.5 xl:gap-2 shrink-0 whitespace-nowrap">
               {/* Table QRs Quick Trigger in Header */}
               <button
                 type="button"
                 onClick={() => setIsTableQrModalOpen(true)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                 title="Generate & Print Table QR Codes"
               >
                 <QrCode className="w-3.5 h-3.5 text-slate-500 dark:text-slate-400" />
-                <span className="font-semibold">Table QRs</span>
+                <span className="hidden xl:inline font-semibold">Table QRs</span>
               </button>
 
               {/* Keyboard Shortcuts Trigger Button */}
               <button
                 onClick={() => setIsShortcutsModalOpen(true)}
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                 title="View All Keyboard Shortcuts (?)"
               >
                 <Keyboard className="w-3.5 h-3.5 text-[#c59b27]" />
@@ -948,11 +948,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               {/* Z-Report Quick Link in Header */}
               <Link
                 href="/admin/reports?tab=zreport"
-                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
                 title="Open Daily Z-Reports & Shift Close (F8)"
               >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-amber-500" />
-                <span className="font-semibold">Z-Report</span>
+                <span className="hidden xl:inline font-semibold">Z-Report</span>
                 <span className="font-mono text-[10px] bg-slate-200 dark:bg-slate-800 px-1 py-0.2 rounded text-slate-600 dark:text-slate-400">
                   F8
                 </span>
@@ -961,7 +961,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               {/* Real-time Network, Database & Offline Status Indicator */}
               <button
                 onClick={handleManualSync}
-                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+                className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer shrink-0 whitespace-nowrap ${
                   syncState.status === 'offline' || !syncState.dbConnected
                     ? 'bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-400 hover:bg-amber-500/20'
                     : syncState.pendingCount > 0
@@ -1015,16 +1015,20 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                   : syncState.pendingCount;
 
                 return (
-                  <div className="relative" ref={backupPopoverRef}>
+                  <div className="relative shrink-0" ref={backupPopoverRef}>
                     <button
                       type="button"
                       onClick={() => setIsBackupPopoverOpen((prev) => !prev)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer ${
+                      className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border transition-all cursor-pointer shrink-0 whitespace-nowrap ${
                         pendingTotal > 0
                           ? 'bg-indigo-500/10 border-indigo-500/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-500/20'
                           : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-800'
                       }`}
-                      title="View local vs MongoDB backup status & trigger backup"
+                      title={
+                        backupQueue
+                          ? `${pendingTotal} pending backup (${backedUpTotal}/${totalLocal} backed up to MongoDB)`
+                          : 'View local vs MongoDB backup status & trigger backup'
+                      }
                     >
                       {isRunningHeaderBackup ? (
                         <RefreshCw className="w-3.5 h-3.5 animate-spin text-indigo-500" />
@@ -1044,13 +1048,11 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
                               : 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
                           }`}
                         >
-                          {pendingTotal > 0
-                            ? `${pendingTotal} left (${backedUpTotal}/${totalLocal})`
-                            : `${backedUpTotal}/${totalLocal}`}
+                          {backedUpTotal}/{totalLocal}
                         </span>
                       ) : pendingTotal > 0 ? (
                         <span className="px-1.5 py-0.2 rounded font-mono text-[10px] font-bold bg-amber-500/20 text-amber-700 dark:text-amber-300">
-                          {pendingTotal} left
+                          {pendingTotal}
                         </span>
                       ) : null}
                     </button>
@@ -1222,7 +1224,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
               {/* Primary Reserved Muted Gold CTA: Counter POS (F2) */}
               <Link
                 href="/admin/pos"
-                className="flex items-center gap-1.5 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 font-bold px-3.5 py-1.5 rounded-lg text-xs shadow-xs transition-all active:scale-95 cursor-pointer"
+                className="flex items-center gap-1.5 bg-[#c59b27] hover:bg-[#b0871d] text-slate-950 font-bold px-3 py-1.5 rounded-lg text-xs shadow-xs transition-all active:scale-95 cursor-pointer shrink-0 whitespace-nowrap"
                 title="Open POS Billing Terminal (F2)"
               >
                 <Zap className="w-3.5 h-3.5 fill-current" />
