@@ -160,7 +160,7 @@ type SqliteApi = {
   sqliteGetHistoricalZReports?: (limit?: number) => Promise<any[]>;
   sqliteGetOrdersByDate?: (dateKey: string, limit?: number) => Promise<SqliteActiveOrder[]>;
   sqliteUpsertRemoteOrders?: (orders: any[]) => Promise<{ ok: boolean; applied: number }>;
-  sqliteGetBackupQueueStatus?: () => Promise<BackupQueueStatus>;
+  sqliteGetBackupQueueStatus?: (summaryOnly?: boolean) => Promise<BackupQueueStatus>;
   sqliteMarkBackupSynced?: (orderIds: string[], reportDateKeys: string[]) => Promise<{ ok: boolean; markedOrders?: number; markedReports?: number }>;
   sqliteSyncCatalog?: (payload: { categories?: any[]; items?: any[]; settings?: Record<string, any> }) => Promise<{ ok: boolean }>;
   sqliteGetTableSeats: () => Promise<SqliteTableSeat[]>;
@@ -487,11 +487,11 @@ export interface BackupQueueStatus {
   pendingReports: any[];
 }
 
-export async function getSqliteBackupQueueStatus(): Promise<BackupQueueStatus | null> {
+export async function getSqliteBackupQueueStatus(summaryOnly = false): Promise<BackupQueueStatus | null> {
   const sqlite = getSqliteApi();
   if (!sqlite?.sqliteGetBackupQueueStatus) return null;
   try {
-    return await sqlite.sqliteGetBackupQueueStatus();
+    return await sqlite.sqliteGetBackupQueueStatus(summaryOnly);
   } catch {
     return null;
   }

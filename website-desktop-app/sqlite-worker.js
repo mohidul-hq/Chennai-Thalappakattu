@@ -2254,6 +2254,7 @@ function handleMessage(message) {
   }
 
   if (message.type === 'get-backup-queue-status') {
+    const summaryOnly = Boolean(message.summaryOnly);
     const orderStats = database.prepare(`
       SELECT
         COUNT(*) AS totalOrders,
@@ -2262,6 +2263,28 @@ function handleMessage(message) {
       FROM orders
       WHERE outlet_id = 'desktop-pos'
     `).get();
+
+    const reportStats = database.prepare(`
+      SELECT
+        COUNT(*) AS totalReports,
+        SUM(CASE WHEN cloud_synced_at IS NOT NULL AND cloud_synced_at >= closed_at THEN 1 ELSE 0 END) AS backedUpReports,
+        SUM(CASE WHEN cloud_synced_at IS NULL OR cloud_synced_at < closed_at THEN 1 ELSE 0 END) AS pendingReportsCount
+      FROM daily_sales_reports
+      WHERE outlet_id = 'desktop-pos'
+    `).get();
+
+    if (summaryOnly) {
+      return {
+        totalOrders: Number(orderStats?.totalOrders || 0),
+        backedUpOrders: Number(orderStats?.backedUpOrders || 0),
+        pendingOrdersCount: Number(orderStats?.pendingOrdersCount || 0),
+        pendingOrders: [],
+        totalReports: Number(reportStats?.totalReports || 0),
+        backedUpReports: Number(reportStats?.backedUpReports || 0),
+        pendingReportsCount: Number(reportStats?.pendingReportsCount || 0),
+        pendingReports: [],
+      };
+    }
 
     const pendingOrderRows = database.prepare(`
       SELECT
@@ -2328,15 +2351,6 @@ function handleMessage(message) {
       isSettled: Boolean(o.isSettled),
       items: itemsByOrder.get(o.id) || [],
     }));
-
-    const reportStats = database.prepare(`
-      SELECT
-        COUNT(*) AS totalReports,
-        SUM(CASE WHEN cloud_synced_at IS NOT NULL AND cloud_synced_at >= closed_at THEN 1 ELSE 0 END) AS backedUpReports,
-        SUM(CASE WHEN cloud_synced_at IS NULL OR cloud_synced_at < closed_at THEN 1 ELSE 0 END) AS pendingReportsCount
-      FROM daily_sales_reports
-      WHERE outlet_id = 'desktop-pos'
-    `).get();
 
     const pendingReportRows = database.prepare(`
       SELECT

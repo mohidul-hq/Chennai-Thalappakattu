@@ -325,30 +325,31 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
     return () => window.removeEventListener('keydown', handleGlobalShortcuts);
   }, [router, toggleSidebar, isShortcutsModalOpen, isMobileMenuOpen]);
 
-  const refreshBackupQueue = useCallback(async () => {
-    const status = await fetchBackupQueueStatus().catch(() => null);
+  const refreshBackupQueue = useCallback(async (summaryOnly = true) => {
+    const status = await fetchBackupQueueStatus(summaryOnly).catch(() => null);
     if (status) setBackupQueue(status);
   }, []);
 
   useEffect(() => {
     if (isLoginPage || typeof window === 'undefined') return;
-    void refreshBackupQueue();
+    void refreshBackupQueue(true);
     const timer = setInterval(() => {
-      void refreshBackupQueue();
+      if (typeof document !== 'undefined' && document.hidden) return;
+      void refreshBackupQueue(!isBackupPopoverOpen);
     }, 30000);
     const onBackupUpdated = () => {
-      void refreshBackupQueue();
+      void refreshBackupQueue(!isBackupPopoverOpen);
     };
     window.addEventListener(BACKUP_UPDATED_EVENT, onBackupUpdated);
     return () => {
       clearInterval(timer);
       window.removeEventListener(BACKUP_UPDATED_EVENT, onBackupUpdated);
     };
-  }, [isLoginPage, refreshBackupQueue]);
+  }, [isLoginPage, isBackupPopoverOpen, refreshBackupQueue]);
 
   useEffect(() => {
     if (!isBackupPopoverOpen) return;
-    void refreshBackupQueue();
+    void refreshBackupQueue(false);
     const handleClickOutside = (ev: MouseEvent) => {
       if (backupPopoverRef.current && !backupPopoverRef.current.contains(ev.target as Node)) {
         setIsBackupPopoverOpen(false);

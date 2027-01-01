@@ -1581,9 +1581,12 @@ app.whenReady().then(() => {
     return sqliteManager.backup();
   });
 
-  ipcMain.handle('sqlite:get-backup-queue-status', async (event) => {
+  ipcMain.handle('sqlite:get-backup-queue-status', async (event, payload) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
-    return sqliteManager.request({ type: 'get-backup-queue-status' });
+    return sqliteManager.request({
+      type: 'get-backup-queue-status',
+      summaryOnly: Boolean(payload?.summaryOnly),
+    });
   });
 
   ipcMain.handle('sqlite:mark-backup-synced', async (event, payload) => {

@@ -24,9 +24,9 @@ const AUTO_BACKUP_INTERVAL_MS = 30 * 60 * 1000;
 
 export const BACKUP_UPDATED_EVENT = 'flowpos:backup-updated';
 
-export async function fetchBackupQueueStatus(): Promise<BackupQueueStatus | null> {
+export async function fetchBackupQueueStatus(summaryOnly = false): Promise<BackupQueueStatus | null> {
   if (!isElectronDesktop()) return null;
-  return getSqliteBackupQueueStatus();
+  return getSqliteBackupQueueStatus(summaryOnly);
 }
 
 function emitBackupUpdated() {

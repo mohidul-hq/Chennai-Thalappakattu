@@ -75,7 +75,7 @@ class OperationalStore {
   private backupSyncTimer: ReturnType<typeof setInterval> | null = null;
   private subscriberCount = 0;
   private channel: BroadcastChannel | null = null;
-  private readonly POLL_INTERVAL = 10000;
+  private readonly POLL_INTERVAL = 15000;
   private readonly CLOUD_BACKUP_CHECK_INTERVAL = 30 * 60 * 1000; // 30 minutes
 
   getSnapshot(): OperationalSnapshot {
