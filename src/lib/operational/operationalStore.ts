@@ -67,7 +67,10 @@ function computeOrdersSignature(orders: OperationalOrder[]): string {
   if (!orders || orders.length === 0) return '0';
   let sig = `${orders.length}`;
   for (const o of orders) {
-    sig += `|${o.id}:${o.status}:${o.isSettled ? 1 : 0}:${o.updatedAt || 0}:${Array.isArray(o.items) ? o.items.length : 0}`;
+    const itemsSig = Array.isArray(o.items)
+      ? o.items.map((it: any) => `${it.id || ''}:${it.quantity || 1}:${it.price || 0}:${it.isVoided ? 1 : 0}`).join(';')
+      : '';
+    sig += `|${o.id}:${o.status}:${o.isSettled ? 1 : 0}:${o.updatedAt || 0}:${o.totalAmount || 0}:${o.discountAmount || 0}:${o.paymentMode || ''}:${o.tableNumber || ''}:${o.seatNumber || ''}:${o.kotPrintCount || 0}:${o.printCount || 0}:[${itemsSig}]`;
   }
   return sig;
 }
@@ -297,7 +300,7 @@ class OperationalStore {
       // 2. Read authoritative operational state strictly from local SQLite
       let local: OperationalOrder[] = this.orders;
       try {
-        const sqliteOrders = await getSqliteActiveOrders({ limit: 200, includeSettled: false });
+        const sqliteOrders = await getSqliteActiveOrders({ limit: 500, includeSettled: false });
         local = sqliteOrders.map(sqliteToPosOrder);
       } catch (error) {
         console.warn('SQLite active-order read failed:', error);

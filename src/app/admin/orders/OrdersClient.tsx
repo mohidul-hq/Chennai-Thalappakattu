@@ -499,7 +499,7 @@ export default function OrdersClient({
             return;
           }
           const allSqliteOrders = await getSqliteActiveOrders({
-            limit: 300,
+            limit: 1000,
             includeSettled: true,
             businessDateKey: getBusinessDateKey(),
           }).catch(() => null);
@@ -515,11 +515,30 @@ export default function OrdersClient({
                     a.status !== b.status ||
                     Boolean(a.isSettled) !== Boolean(b.isSettled) ||
                     (a.updatedAt || 0) !== (b.updatedAt || 0) ||
+                    (a.totalAmount || 0) !== (b.totalAmount || 0) ||
+                    (a.discountAmount || 0) !== (b.discountAmount || 0) ||
+                    (a.paymentMode || '') !== (b.paymentMode || '') ||
+                    (a.tableNumber || '') !== (b.tableNumber || '') ||
+                    ((a as any).kotPrintCount || 0) !== ((b as any).kotPrintCount || 0) ||
+                    ((a as any).printCount || 0) !== ((b as any).printCount || 0) ||
                     (a.items?.length || 0) !== (b.items?.length || 0)
                   ) {
                     same = false;
                     break;
                   }
+                  const aItems = a.items || [];
+                  const bItems = b.items || [];
+                  for (let j = 0; j < aItems.length; j++) {
+                    if (
+                      aItems[j]?.quantity !== bItems[j]?.quantity ||
+                      aItems[j]?.price !== bItems[j]?.price ||
+                      Boolean(aItems[j]?.isVoided) !== Boolean(bItems[j]?.isVoided)
+                    ) {
+                      same = false;
+                      break;
+                    }
+                  }
+                  if (!same) break;
                 }
                 if (same) return prev;
               }
