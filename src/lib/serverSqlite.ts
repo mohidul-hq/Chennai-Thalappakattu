@@ -9,7 +9,7 @@
  * and the full schema (v1 -> v2 -> v3 + indexes) are created automatically.
  */
 
-import { DatabaseSync } from 'node:sqlite';
+import { DatabaseSync, backup } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -23,6 +23,11 @@ export const OUTLET_ID = 'desktop-pos';
  * Resolves the unified SQLite database path shared between Electron main/worker
  * and the embedded Next.js server. Never falls back to a mismatched filename.
  */
+export async function backupSqliteDatabase(filePath: string | undefined, destPath: string): Promise<void> {
+  const db = getDatabase(filePath);
+  await backup(db, destPath);
+}
+
 export function resolveSqliteDbPath(explicitPath?: string): string {
   const candidates = [
     explicitPath,

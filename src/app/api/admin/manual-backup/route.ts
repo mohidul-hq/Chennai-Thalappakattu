@@ -18,6 +18,7 @@ import {
   getSqliteCatalog,
   getSqliteHistoricalZReports,
   upsertRemoteOrdersIntoSqlite,
+  backupSqliteDatabase,
 } from '@/lib/serverSqlite';
 import { getBusinessDateKey } from '@/lib/reports';
 
@@ -43,17 +44,17 @@ export async function POST(req: NextRequest) {
     let pushedReports = 0;
     let pushedCatalog = false;
 
-    // 1. Local SQLite file snapshot backup
+    // 1. Local SQLite online WAL-safe snapshot backup
     if (hasSqlite && sqlitePath) {
       try {
         const backupDir = path.join(path.dirname(sqlitePath), 'backups');
         fs.mkdirSync(backupDir, { recursive: true });
         const stamp = new Date().toISOString().replace(/[:.]/g, '-');
         const dest = path.join(backupDir, `flowpos-manual-${stamp}.sqlite3`);
-        fs.copyFileSync(sqlitePath, dest);
+        await backupSqliteDatabase(sqlitePath, dest);
         sqliteBackupPath = dest;
       } catch (err) {
-        console.warn('[ManualBackup] SQLite file snapshot failed:', (err as Error)?.message);
+        console.warn('[ManualBackup] SQLite snapshot failed:', (err as Error)?.message);
       }
     }
 
