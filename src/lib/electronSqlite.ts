@@ -56,6 +56,8 @@ interface SqliteSettleResult {
 interface SqliteUpdateResult {
   ok: boolean;
   eventId: string;
+  batchNumber?: number | null;
+  kotBatch?: any;
 }
 
 interface SqliteCancelResult {
@@ -151,6 +153,9 @@ type SqliteApi = {
     };
   }) => Promise<SqliteUpdateResult>;
   sqliteCancelOrder: (payload: { orderId: string; reason?: string }) => Promise<SqliteCancelResult>;
+  sqliteTransferOrder?: (payload: { orderId: string; targetTable: string }) => Promise<{ ok: boolean; orderId?: string; tableNumber?: string }>;
+  sqliteRenameOrderCustomer?: (payload: { orderId: string; customerName: string }) => Promise<{ ok: boolean; orderId?: string; customerName?: string }>;
+  sqliteMergeTableOrders?: (payload: { tableNumber: string }) => Promise<{ ok: boolean; primaryOrder?: any; mergedCount?: number; error?: string }>;
   sqliteUpdateOrderStatus: (payload: { orderId: string; status: string; reason?: string }) => Promise<SqliteStatusUpdateResult>;
   sqlitePeekNextToken?: () => Promise<SqliteTokenResult>;
   sqliteGetNextToken: () => Promise<SqliteTokenResult>;
@@ -161,7 +166,12 @@ type SqliteApi = {
   sqliteGetOrdersByDate?: (dateKey: string, limit?: number) => Promise<SqliteActiveOrder[]>;
   sqliteUpsertRemoteOrders?: (orders: any[]) => Promise<{ ok: boolean; applied: number }>;
   sqliteGetBackupQueueStatus?: (summaryOnly?: boolean) => Promise<BackupQueueStatus>;
-  sqliteMarkBackupSynced?: (orderIds: string[], reportDateKeys: string[]) => Promise<{ ok: boolean; markedOrders?: number; markedReports?: number }>;
+  sqliteMarkBackupSynced?: (
+    orderIds: string[],
+    reportDateKeys: string[],
+    orderUpdates?: Array<{ id: string; updatedAt: number }>,
+    reportUpdates?: Array<{ dateKey: string; closedAt: number }>,
+  ) => Promise<{ ok: boolean; markedOrders?: number; markedReports?: number }>;
   sqliteSyncCatalog?: (payload: { categories?: any[]; items?: any[]; settings?: Record<string, any> }) => Promise<{ ok: boolean }>;
   sqliteGetTableSeats: () => Promise<SqliteTableSeat[]>;
   sqliteSetTableSeat: (payload: { tableNumber: string; seatNumber: string; orderId?: string; status?: string }) => Promise<{ ok: boolean }>;
@@ -318,6 +328,7 @@ export async function updateOrderInSqlite(payload: {
   orderId: string;
   updatedData: {
     items?: any[];
+    addonItems?: any[];
     subtotal?: number;
     discountAmount?: number;
     packingCharge?: number;
@@ -371,6 +382,44 @@ export async function cancelOrderInSqlite(payload: { orderId: string; reason?: s
     return { ok: false, eventId: '' };
   }
   return sqlite.sqliteCancelOrder(payload);
+}
+
+export async function transferOrderInSqlite(payload: {
+  orderId: string;
+  targetTable: string;
+}): Promise<{ ok: boolean; orderId?: string; tableNumber?: string } | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite?.sqliteTransferOrder) return null;
+  try {
+    return await sqlite.sqliteTransferOrder(payload);
+  } catch {
+    return null;
+  }
+}
+
+export async function renameOrderCustomerInSqlite(payload: {
+  orderId: string;
+  customerName: string;
+}): Promise<{ ok: boolean; orderId?: string; customerName?: string } | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite?.sqliteRenameOrderCustomer) return null;
+  try {
+    return await sqlite.sqliteRenameOrderCustomer(payload);
+  } catch {
+    return null;
+  }
+}
+
+export async function mergeTableOrdersInSqlite(payload: {
+  tableNumber: string;
+}): Promise<{ ok: boolean; primaryOrder?: any; mergedCount?: number; error?: string } | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite?.sqliteMergeTableOrders) return null;
+  try {
+    return await sqlite.sqliteMergeTableOrders(payload);
+  } catch {
+    return null;
+  }
 }
 
 export async function updateOrderStatusInSqlite(payload: { orderId: string; status: string; reason?: string }): Promise<SqliteStatusUpdateResult | null> {
@@ -500,13 +549,46 @@ export async function getSqliteBackupQueueStatus(summaryOnly = false): Promise<B
 export async function markSqliteBackupSynced(
   orderIds: string[],
   reportDateKeys: string[],
+  orderUpdates?: Array<{ id: string; updatedAt: number }>,
+  reportUpdates?: Array<{ dateKey: string; closedAt: number }>,
 ): Promise<{ ok: boolean; markedOrders?: number; markedReports?: number }> {
   const sqlite = getSqliteApi();
   if (!sqlite?.sqliteMarkBackupSynced) return { ok: false };
   try {
-    return await sqlite.sqliteMarkBackupSynced(orderIds, reportDateKeys);
+    return await sqlite.sqliteMarkBackupSynced(orderIds, reportDateKeys, orderUpdates, reportUpdates);
   } catch {
     return { ok: false };
+  }
+}
+
+export async function enqueuePrintJobInSqlite(job: {
+  jobId: string;
+  orderId: string;
+  station: 'Kitchen' | 'FrontDesk' | 'Tandoor';
+  payload: any;
+}): Promise<boolean> {
+  const sqlite = getSqliteApi();
+  if (!sqlite?.sqliteEnqueuePrint) return false;
+  try {
+    const res = await sqlite.sqliteEnqueuePrint(job);
+    return Boolean(res?.ok);
+  } catch {
+    return false;
+  }
+}
+
+export async function markPrintJobInSqlite(
+  jobId: string,
+  state: 'Queued' | 'Dispatched' | 'Confirmed' | 'Failed',
+  error?: string,
+): Promise<boolean> {
+  const sqlite = getSqliteApi();
+  if (!sqlite?.sqliteMarkPrint) return false;
+  try {
+    const res = await sqlite.sqliteMarkPrint(jobId, state, error);
+    return Boolean(res?.ok);
+  } catch {
+    return false;
   }
 }
 

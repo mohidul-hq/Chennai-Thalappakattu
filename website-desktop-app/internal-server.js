@@ -11,6 +11,12 @@ const fs = require('fs');
 // Get the Next.js build directory (where .next folder is located)
 const electronDir = __dirname;
 const nodeModulesDir = path.join(electronDir, 'node_modules');
+const unpackedNodeModulesDir = electronDir.includes('app.asar')
+  ? path.join(electronDir.replace(/app\.asar$/, 'app.asar.unpacked'), 'node_modules')
+  : null;
+const extraNodePaths = [unpackedNodeModulesDir, nodeModulesDir].filter(Boolean);
+process.env.NODE_PATH = [process.env.NODE_PATH, ...extraNodePaths].filter(Boolean).join(path.delimiter);
+require('module').Module._initPaths();
 
 // Check for build in multiple possible locations
 let projectRoot = null;
@@ -23,7 +29,9 @@ const asarPath = electronDir.includes('app.asar')
      .replace(/\\resources\\app\.asar\.unpacked$/, '\\resources\\app.asar')
   : null;
 
+const resourcesDir = process.resourcesPath || (electronDir.includes('resources') ? path.resolve(electronDir, '..') : null);
 const possibleRoots = [
+  resourcesDir,             // Packaged extraResources (.next + package.json in resources/)
   asarPath,                 // Inside app.asar when packaged
   electronDir,              // website-desktop-app (where package.json will be)
   path.join(electronDir, '..') // parent (during dev/beforeBuild)
@@ -31,8 +39,7 @@ const possibleRoots = [
 
 for (const dir of possibleRoots) {
   const buildIdPath = path.join(dir, '.next', 'BUILD_ID');
-  const packageJsonPath = path.join(dir, 'package.json');
-  if (fs.existsSync(buildIdPath) && fs.existsSync(packageJsonPath)) {
+  if (fs.existsSync(buildIdPath)) {
     projectRoot = dir;
     hasBuild = true;
     console.log(`[InternalServer] Found build at: ${dir}`);
@@ -46,7 +53,9 @@ if (!hasBuild) {
   process.exit(1);
 }
 
-const port = process.env.PORT || 3000;
+process.env.NODE_ENV = process.env.NODE_ENV || 'production';
+const port = Number(process.env.PORT || 3000);
+const hostname = '127.0.0.1';
 
 // Find the next package
 const nextPkgPath = path.join(nodeModulesDir, 'next', 'package.json');
@@ -106,7 +115,7 @@ let serverReady = false;
 
 nextStart({
   port: port,
-  hostname: 'localhost',
+  hostname: hostname,
   keepAliveTimeout: 5000
 }, projectRoot)
 .then(() => {

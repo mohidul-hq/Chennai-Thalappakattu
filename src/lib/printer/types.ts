@@ -1,5 +1,7 @@
 export type PaperWidth = '58mm' | '80mm';
 
+export type TaxRegime = 'regular_state' | 'regular_ut' | 'interstate' | 'composition' | 'unregistered';
+
 export type PrintEngine = 'universal' | 'windows-spooler' | 'bluetooth' | 'usb';
 
 export type PaymentMethod = 'Cash' | 'UPI' | 'Card' | 'Split' | 'Pending';
@@ -43,6 +45,11 @@ export interface PrinterConfig {
   headerMessage?: string;
   footerMessage?: string;
   openingOfferEnabled?: boolean;
+  taxRegime?: TaxRegime;
+  taxRatePercent?: number;
+  printSacOnBill?: boolean;
+  sacCode?: string;
+  invoicePrefix?: string;
 }
 
 export interface ComboSubItem {
@@ -78,13 +85,16 @@ export interface KOTBatch {
   customerPhone?: string;
   notes?: string;
   waiterName?: string;
-  type: 'NEW' | 'RUNNING' | 'CANCEL';
+  type: 'NEW' | 'RUNNING' | 'ADDON' | 'CANCEL';
   items: KOTItem[];
   reprintCount?: number;
   isAddon?: boolean;
   isCatchUp?: boolean;
   elapsedMinutes?: number;
   kitchenStation?: 'Normal' | 'Tandoor' | 'All';
+  isQrOrder?: boolean;
+  source?: string;
+  cancelReason?: string;
 }
 
 export interface POSOrderItem {
@@ -175,21 +185,52 @@ export interface POSOrder {
   };
   isSettled?: boolean;
   settledAt?: number;
+  isQrOrder?: boolean;
+  isCustomerOrder?: boolean;
+  source?: string;
+  trackingToken?: string;
+  taxRegime?: TaxRegime;
+  printSacOnBill?: boolean;
+  sacCode?: string;
 }
 
 export interface DailySalesReport {
   date: string;
   dateKey?: string;
+  isFinalClosed?: boolean;
+  businessWindow?: string;
+  operatorName?: string;
+  invoiceRange?: string;
+  issuedInvoiceCount?: number;
   totalOrders: number;
+  completedOrders?: number;
+  cancelledOrders?: number;
+  voidedAmount?: number;
+  openOrders?: number;
   dineInOrders: number;
   takeawayOrders: number;
+  onlineQrOrders?: number;
+  grossSalesInclusive?: number;
+  taxableSales?: number;
   totalRevenue: number;
+  roundOffTotal?: number;
   cashRevenue: number;
   upiRevenue: number;
   cardRevenue: number;
+  splitCashRevenue?: number;
+  splitUpiRevenue?: number;
+  outstandingAmount?: number;
+  refundsStatus?: string;
   totalDiscount: number;
   totalTax: number;
+  taxRatePercent?: number;
+  taxRegime?: TaxRegime;
   topSellingItems: { name: string; quantity: number; amount: number }[];
+  syncStatus?: {
+    localTotal: number;
+    cloudSynced: number;
+    pending: number;
+  };
   cashDrawer?: {
     openingFloat: number;
     cashSales: number;

@@ -99,10 +99,22 @@ export async function runManualBackupAndSync(options?: {
   const data = await res.json().catch(() => ({ success: false, error: 'Invalid response' }));
 
   if (electron && data?.success && data?.mongoConfigured) {
-    const orderIds = pendingOrders.map((o: any) => String(o?.id || o?.orderId || '')).filter(Boolean);
-    const reportDateKeys = pendingReports.map((r: any) => String(r?.dateKey || '')).filter(Boolean);
+    const orderUpdates = pendingOrders
+      .map((o: any) => ({
+        id: String(o?.id || o?.orderId || ''),
+        updatedAt: Number(o?.updatedAt || o?.settledAt || o?.createdAt || 0),
+      }))
+      .filter((u: any) => Boolean(u.id));
+    const reportUpdates = pendingReports
+      .map((r: any) => ({
+        dateKey: String(r?.dateKey || ''),
+        closedAt: Number(r?.closedAt || 0),
+      }))
+      .filter((u: any) => Boolean(u.dateKey));
+    const orderIds = orderUpdates.map((u: any) => u.id);
+    const reportDateKeys = reportUpdates.map((u: any) => u.dateKey);
     if (orderIds.length > 0 || reportDateKeys.length > 0) {
-      await markSqliteBackupSynced(orderIds, reportDateKeys).catch(() => null);
+      await markSqliteBackupSynced(orderIds, reportDateKeys, orderUpdates, reportUpdates).catch(() => null);
     }
   }
 

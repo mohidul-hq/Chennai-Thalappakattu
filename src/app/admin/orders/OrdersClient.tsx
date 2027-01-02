@@ -34,7 +34,7 @@ import CancelOrderModal from '@/components/admin/CancelOrderModal';
 import { getBusinessDateKey } from '@/lib/reports';
 import { operationalStore, bindOperationalOrders } from '@/lib/operational/operationalStore';
 import { KOTBatch, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
-import { isElectronDesktop, updateOrderStatusInSqlite, getSqliteActiveOrders } from '@/lib/electronSqlite';
+import { isElectronDesktop, updateOrderStatusInSqlite, getSqliteActiveOrders, enqueuePrintJobInSqlite, markPrintJobInSqlite } from '@/lib/electronSqlite';
 
 interface ToastItem {
   id: string;
@@ -499,7 +499,7 @@ export default function OrdersClient({
             return;
           }
           const allSqliteOrders = await getSqliteActiveOrders({
-            limit: 300,
+            limit: 1000,
             includeSettled: true,
             businessDateKey: getBusinessDateKey(),
           }).catch(() => null);
@@ -515,11 +515,30 @@ export default function OrdersClient({
                     a.status !== b.status ||
                     Boolean(a.isSettled) !== Boolean(b.isSettled) ||
                     (a.updatedAt || 0) !== (b.updatedAt || 0) ||
+                    (a.totalAmount || 0) !== (b.totalAmount || 0) ||
+                    (a.discountAmount || 0) !== (b.discountAmount || 0) ||
+                    (a.paymentMode || '') !== (b.paymentMode || '') ||
+                    (a.tableNumber || '') !== (b.tableNumber || '') ||
+                    ((a as any).kotPrintCount || 0) !== ((b as any).kotPrintCount || 0) ||
+                    ((a as any).printCount || 0) !== ((b as any).printCount || 0) ||
                     (a.items?.length || 0) !== (b.items?.length || 0)
                   ) {
                     same = false;
                     break;
                   }
+                  const aItems = a.items || [];
+                  const bItems = b.items || [];
+                  for (let j = 0; j < aItems.length; j++) {
+                    if (
+                      aItems[j]?.quantity !== bItems[j]?.quantity ||
+                      aItems[j]?.price !== bItems[j]?.price ||
+                      Boolean(aItems[j]?.isVoided) !== Boolean(bItems[j]?.isVoided)
+                    ) {
+                      same = false;
+                      break;
+                    }
+                  }
+                  if (!same) break;
                 }
                 if (same) return prev;
               }
@@ -866,19 +885,24 @@ export default function OrdersClient({
       };
 
       const kitchenPrinter = printerConfig?.kitchenPrinterName || printerConfig?.windowsPrinterName || '';
-      markKotBatchAsPrinted(order.id, kotBatch.batchNumber || 1);
+      const printJobId = `kot-${order.id}-${kotBatch.batchNumber || 1}-${Date.now()}`;
+      await enqueuePrintJobInSqlite({ jobId: printJobId, orderId: order.id, station: 'Kitchen', payload: kotBatch });
       const res = await PrinterService.printKOT(kotBatch, isDup, {
         ...printerConfig,
         windowsPrinterName: kitchenPrinter,
       });
       if (res.success) {
         markKotBatchAsPrinted(order.id, kotBatch.batchNumber || 1);
-        await recordOrderPrint(order.id, 'kot');
-        const fresh = await getOrders();
+        await markPrintJobInSqlite(printJobId, 'Confirmed');
+        await recordOrderPrint(order.id, 'kot').catch(() => null);
+        const fresh = isElectronDesktop()
+          ? await getSqliteActiveOrders({ limit: 300, includeSettled: true, businessDateKey: getBusinessDateKey() })
+          : await getOrders();
         setOrders(fresh);
         const batchTag = isAddon ? `Add-on Round #${kotBatch.batchNumber}` : 'Initial';
         addToast('success', `KOT (${batchTag}) printed for ${tableLabel} ${kitchenPrinter ? `(${kitchenPrinter})` : ''}`);
       } else {
+        await markPrintJobInSqlite(printJobId, 'Failed', res.message || 'Failed to print KOT');
         addToast('error', res.message || 'Failed to print KOT');
       }
     } catch (err: any) {
@@ -925,7 +949,8 @@ export default function OrdersClient({
       };
 
       const frontDeskPrinter = printerConfig?.frontDeskPrinterName || printerConfig?.windowsPrinterName || '';
-      markBillAsPrinted(order.id, totalRounds);
+      const billJobId = `bill-${order.id}-${Date.now()}`;
+      await enqueuePrintJobInSqlite({ jobId: billJobId, orderId: order.id, station: 'FrontDesk', payload: normalizedOrder });
       const res = await PrinterService.printCustomerBill(
         normalizedOrder,
         restaurantDetails,
@@ -938,11 +963,15 @@ export default function OrdersClient({
 
       if (res.success) {
         markBillAsPrinted(order.id, totalRounds);
-        await recordOrderPrint(order.id, 'bill');
-        const fresh = await getOrders();
+        await markPrintJobInSqlite(billJobId, 'Confirmed');
+        await recordOrderPrint(order.id, 'bill').catch(() => null);
+        const fresh = isElectronDesktop()
+          ? await getSqliteActiveOrders({ limit: 300, includeSettled: true, businessDateKey: getBusinessDateKey() })
+          : await getOrders();
         setOrders(fresh);
         addToast('success', `Customer Bill ${isMergedBill ? `(Merged, ${totalRounds} Rounds)` : ''} printed for ${tableLabel} ${frontDeskPrinter ? `(${frontDeskPrinter})` : ''}`);
       } else {
+        await markPrintJobInSqlite(billJobId, 'Failed', res.message || 'Failed to print Bill');
         addToast('error', res.message || 'Failed to print Bill');
       }
     } catch (err: any) {
@@ -1033,21 +1062,26 @@ export default function OrdersClient({
       const frontDeskPrinter = printerConfig?.frontDeskPrinterName || printerConfig?.windowsPrinterName || '';
 
       // 1. Send KOT to Kitchen printer
-      markKotBatchAsPrinted(order.id, kotBatch.batchNumber || 1);
+      const kotJobId = `both-kot-${order.id}-${kotBatch.batchNumber || 1}-${Date.now()}`;
+      await enqueuePrintJobInSqlite({ jobId: kotJobId, orderId: order.id, station: 'Kitchen', payload: kotBatch });
       const kotRes = await PrinterService.printKOT(kotBatch, false, {
         ...printerConfig,
         windowsPrinterName: kitchenPrinter,
       });
       if (kotRes.success) {
         markKotBatchAsPrinted(order.id, kotBatch.batchNumber || 1);
-        await recordOrderPrint(order.id, 'kot');
+        await markPrintJobInSqlite(kotJobId, 'Confirmed');
+        await recordOrderPrint(order.id, 'kot').catch(() => null);
+      } else {
+        await markPrintJobInSqlite(kotJobId, 'Failed', kotRes.message || 'KOT print failed');
       }
 
       // Safe pause to serialize
       await new Promise(r => setTimeout(r, 1000));
 
       // 2. Send Bill to Front Desk printer
-      markBillAsPrinted(order.id, totalRounds);
+      const billJobId = `both-bill-${order.id}-${Date.now()}`;
+      await enqueuePrintJobInSqlite({ jobId: billJobId, orderId: order.id, station: 'FrontDesk', payload: normalizedOrder });
       const billRes = await PrinterService.printCustomerBill(
         normalizedOrder,
         restaurantDetails,
@@ -1059,7 +1093,10 @@ export default function OrdersClient({
       );
       if (billRes.success) {
         markBillAsPrinted(order.id, totalRounds);
-        await recordOrderPrint(order.id, 'bill');
+        await markPrintJobInSqlite(billJobId, 'Confirmed');
+        await recordOrderPrint(order.id, 'bill').catch(() => null);
+      } else {
+        await markPrintJobInSqlite(billJobId, 'Failed', billRes.message || 'Bill print failed');
       }
 
       const fresh = isElectronDesktop()

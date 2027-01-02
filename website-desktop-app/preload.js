@@ -29,7 +29,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sqliteGetRecoverablePrint: (limit) => ipcRenderer.invoke('sqlite:get-recoverable-print', { limit }),
   sqliteBackup: () => ipcRenderer.invoke('sqlite:backup'),
   sqliteGetBackupQueueStatus: (summaryOnly = false) => ipcRenderer.invoke('sqlite:get-backup-queue-status', { summaryOnly }),
-  sqliteMarkBackupSynced: (orderIds, reportDateKeys) => ipcRenderer.invoke('sqlite:mark-backup-synced', { orderIds, reportDateKeys }),
+  sqliteMarkBackupSynced: (orderIds, reportDateKeys, orderUpdates, reportUpdates) =>
+    ipcRenderer.invoke('sqlite:mark-backup-synced', { orderIds, reportDateKeys, orderUpdates, reportUpdates }),
   sqliteManualSync: () => ipcRenderer.invoke('sqlite:manual-sync'),
   printTcpRaw: (host, port, dataBase64) => ipcRenderer.invoke('print:tcp-raw', { host, port, dataBase64 }),
   // New SQLite-first POS operations
@@ -37,6 +38,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sqliteSettleOrder: (payload) => ipcRenderer.invoke('sqlite:settle-order', { payload }),
   sqliteUpdateOrder: (payload) => ipcRenderer.invoke('sqlite:update-order', { payload }),
   sqliteCancelOrder: (payload) => ipcRenderer.invoke('sqlite:cancel-order', { payload }),
+  sqliteTransferOrder: (payload) => ipcRenderer.invoke('sqlite:transfer-order', { payload }),
+  sqliteRenameOrderCustomer: (payload) => ipcRenderer.invoke('sqlite:rename-order-customer', { payload }),
+  sqliteMergeTableOrders: (payload) => ipcRenderer.invoke('sqlite:merge-table-orders', { payload }),
   sqliteUpdateOrderStatus: (payload) => ipcRenderer.invoke('sqlite:update-order-status', { payload }),
   sqlitePeekNextToken: () => ipcRenderer.invoke('sqlite:peek-next-token'),
   sqliteGetNextToken: () => ipcRenderer.invoke('sqlite:get-next-token'),

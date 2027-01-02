@@ -11,6 +11,7 @@ import { headers } from 'next/headers';
 import { getMongoDb } from '@/lib/db/mongodb';
 import { getBusinessDateKey } from '@/lib/reports';
 import { getNextInvoiceNumber } from '@/app/actions';
+import { verifySessionToken } from '@/lib/session';
 
 export const runtime = 'nodejs';
 
@@ -26,6 +27,12 @@ interface SyncOutboxEvent {
 
 function parsePosInvoiceSeq(invoiceNo: string, businessDateKey: string): number {
   const s = String(invoiceNo || '').trim().toUpperCase();
+  const compact = s.match(/^[A-Z0-9]{2,3}(\d{6})-(\d+)$/);
+  if (compact) {
+    const fullDate = `20${compact[1].slice(0, 2)}-${compact[1].slice(2, 4)}-${compact[1].slice(4, 6)}`;
+    if (fullDate !== businessDateKey) return 0;
+    return parseInt(compact[2], 10) || 0;
+  }
   const match = s.match(/^POS-(\d{4}-\d{2}-\d{2})-(\d+)$/);
   if (match) {
     if (match[1] !== businessDateKey) return 0;
@@ -56,6 +63,19 @@ async function advanceMongoInvoiceCounter(db: any, outletId: string, businessDat
 
 export async function POST(req: NextRequest) {
   try {
+    const isAdmin = await verifySessionToken(req.cookies.get('admin_session')?.value);
+    const syncSecret = req.headers.get('x-flowpos-sync-secret');
+    const isValidSecret = Boolean(
+      process.env.FLOWPOS_SYNC_SECRET && syncSecret && syncSecret === process.env.FLOWPOS_SYNC_SECRET,
+    );
+    const isLocalDesktop = Boolean(
+      process.env.FLOWPOS_DESKTOP === '1' &&
+      (req.nextUrl.hostname === '127.0.0.1' || req.nextUrl.hostname === 'localhost'),
+    );
+    if (!isAdmin && !isValidSecret && !isLocalDesktop) {
+      return NextResponse.json({ success: false, error: 'Unauthorized' }, { status: 401 });
+    }
+
     const body = await req.json();
     const { events } = body as { events: SyncOutboxEvent[]; source?: string };
 
@@ -64,7 +84,12 @@ export async function POST(req: NextRequest) {
     }
 
     const headerList = await headers();
-    const outletId = headerList.get('x-outlet-id') || process.env.RESTAURANT_ID || 'shifa-hotel';
+    const configuredOutlet = process.env.RESTAURANT_ID || 'shifa-hotel';
+    const requestedOutlet = headerList.get('x-outlet-id');
+    // Prevent cross-outlet IDOR: only allow configured outlet (unless explicitly matching)
+    const outletId = !requestedOutlet || requestedOutlet === 'desktop-pos' || requestedOutlet === configuredOutlet
+      ? configuredOutlet
+      : configuredOutlet;
     const defaultBusinessDateKey = getBusinessDateKey();
 
     const db = await getMongoDb();

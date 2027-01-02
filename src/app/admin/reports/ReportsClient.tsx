@@ -11,7 +11,8 @@ import {
 } from '@/app/actions';
 import { getBusinessDateKey, type DailyReportSummary } from '@/lib/reports';
 import { PrinterService } from '@/lib/printer/PrinterService';
-import { getSqliteActiveOrders, getSqliteOrdersByDateClient, getSqliteHistoricalZReportsClient, isElectronDesktop } from '@/lib/electronSqlite';
+import { getSqliteActiveOrders, getSqliteDailySalesClient, getSqliteOrdersByDateClient, getSqliteHistoricalZReportsClient, isElectronDesktop } from '@/lib/electronSqlite';
+import { fetchBackupQueueStatus } from '@/lib/offline/manualBackup';
 
 interface ReportsClientProps {
   initialOrders: any[];
@@ -51,6 +52,7 @@ export default function ReportsClient({
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'cash' | 'upi' | 'card' | 'split'>('all');
   const [detailedPage, setDetailedPage] = useState<number>(1);
   const [detailedPageSize, setDetailedPageSize] = useState<number>(25);
+  const [sqliteAggregate, setSqliteAggregate] = useState<any | null>(null);
 
   // Z-Report & Cash Drawer Reconciliation State (Integrated Shift Close & Balancing)
   const [zReportsList, setZReportsList] = useState<DailyReportSummary[]>(initialZReports || []);
@@ -103,10 +105,10 @@ export default function ReportsClient({
           });
         })()
         : (activeRange === 'today' && isElectronDesktop()
-            ? getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() })
+            ? getSqliteOrdersByDateClient(getBusinessDateKey(), 10000)
                 .catch(() => getAdminOrders({ dateRange: 'today' }))
             : activeRange === 'yesterday' && isElectronDesktop()
-            ? getSqliteOrdersByDateClient(getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000), 500)
+            ? getSqliteOrdersByDateClient(getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000), 10000)
                 .then((res) => (Array.isArray(res) && res.length > 0 ? res : getAdminOrders({ dateRange: 'yesterday' })))
                 .catch(() => getAdminOrders({ dateRange: 'yesterday' }))
             : getAdminOrders({ dateRange: rangeParam as any }));
@@ -120,7 +122,16 @@ export default function ReportsClient({
             : getHistoricalZReports({ range: zPeriod, forceRefresh: force }))
         : Promise.resolve(null);
 
-      const [data, freshZReports] = await Promise.all([ordersPromise, zReportsPromise]);
+      const targetDateKey = activeRange === 'yesterday'
+        ? getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000)
+        : getBusinessDateKey();
+      const aggregatePromise =
+        (activeRange === 'today' || activeRange === 'yesterday') && isElectronDesktop()
+          ? getSqliteDailySalesClient(targetDateKey).catch(() => null)
+          : Promise.resolve(null);
+
+      const [data, freshZReports, freshAggregate] = await Promise.all([ordersPromise, zReportsPromise, aggregatePromise]);
+      setSqliteAggregate(freshAggregate || null);
       if (Array.isArray(data)) {
         setOrders(data);
       }
@@ -184,11 +195,15 @@ export default function ReportsClient({
     let isMounted = true;
     const todayBDate = getBusinessDateKey();
     Promise.all([
-      getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: todayBDate }).catch(() => null),
+      getSqliteOrdersByDateClient(todayBDate, 10000).catch(() => null),
       getSqliteHistoricalZReportsClient(7).catch(() => null),
-    ]).then(([sqliteOrders, sqliteZ]) => {
+      getSqliteDailySalesClient(todayBDate).catch(() => null),
+    ]).then(([sqliteOrders, sqliteZ, sqliteAgg]) => {
       if (!isMounted) return;
-      if (Array.isArray(sqliteOrders) && sqliteOrders.length > 0) {
+      if (sqliteAgg) {
+        setSqliteAggregate(sqliteAgg);
+      }
+      if (Array.isArray(sqliteOrders)) {
         setOrders(sqliteOrders);
       }
       if (Array.isArray(sqliteZ) && sqliteZ.length > 0) {
@@ -312,10 +327,19 @@ export default function ReportsClient({
     }
   };
 
-  // Base list of orders matching channel & custom date filter
+  // Base list of orders matching channel & business-day boundary
   const effectiveOrders = useMemo(() => {
+    const activeTodayKey = getBusinessDateKey();
+    const activeYesterdayKey = getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000);
     return orders.filter(o => {
       if (!o) return false;
+      if (dateRange === 'today') {
+        const orderBDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+        if (orderBDate !== activeTodayKey) return false;
+      } else if (dateRange === 'yesterday') {
+        const orderBDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+        if (orderBDate !== activeYesterdayKey) return false;
+      }
       const tbl = String(o.tableNumber || '').toLowerCase().trim();
       const orderType = String(o.orderType || '').toLowerCase().trim();
       const isTakeaway =
@@ -337,7 +361,7 @@ export default function ReportsClient({
       }
       return true;
     });
-  }, [orders, orderTypeFilter, paymentFilter]);
+  }, [orders, dateRange, orderTypeFilter, paymentFilter]);
 
   // Helper to determine if an order is truly completed with payment received
   const isOrderSettled = (o: any): boolean => {
@@ -443,6 +467,40 @@ export default function ReportsClient({
     const sgst = Math.round((totalTax / 2) * 100) / 100;
     const totalCancelledValue = cancelledOrders.reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
 
+    if (
+      sqliteAggregate &&
+      isElectronDesktop() &&
+      (dateRange === 'today' || dateRange === 'yesterday') &&
+      orderTypeFilter === 'all' &&
+      paymentFilter === 'all'
+    ) {
+      const completedCount = Number(sqliteAggregate.completedOrders ?? sqliteAggregate.totalOrders ?? 0);
+      const totalCollected = Number(sqliteAggregate.totalRevenue || 0);
+      const totalTaxAgg = Number(sqliteAggregate.totalTax || 0);
+      const netSalesAgg = sqliteAggregate.netSales !== undefined
+        ? Number(sqliteAggregate.netSales)
+        : Math.max(0, Math.round((totalCollected - totalTaxAgg) * 100) / 100);
+      return {
+        grossSales: Number(sqliteAggregate.grossSales ?? totalCollected),
+        netSales: netSalesAgg,
+        totalCollected,
+        totalDiscount: Number(sqliteAggregate.totalDiscount || 0),
+        totalTax: totalTaxAgg,
+        cgst: Math.round((totalTaxAgg / 2) * 100) / 100,
+        sgst: Math.round((totalTaxAgg / 2) * 100) / 100,
+        totalPacking: Number(sqliteAggregate.totalPacking || 0),
+        dineInCount: Number(sqliteAggregate.dineInOrders || 0),
+        takeawayCount: Number(sqliteAggregate.takeawayOrders || 0),
+        qrCount: Number(sqliteAggregate.qrOrders || 0),
+        completedCount,
+        cancelledCount: Number(sqliteAggregate.cancelledOrders || 0),
+        runningCount: Number(sqliteAggregate.runningOrders || 0),
+        runningOrdersValue: Number(sqliteAggregate.runningOrdersValue || 0),
+        totalCancelledValue: Number(sqliteAggregate.totalCancelledValue || 0),
+        aov: completedCount > 0 ? totalCollected / completedCount : 0,
+      };
+    }
+
     return {
       grossSales: Math.round(grossSales * 100) / 100,
       netSales,
@@ -462,7 +520,7 @@ export default function ReportsClient({
       totalCancelledValue,
       aov,
     };
-  }, [validCompletedOrders, cancelledOrders, runningOrders, settings?.enableGst]);
+  }, [validCompletedOrders, cancelledOrders, runningOrders, settings?.enableGst, sqliteAggregate, dateRange, orderTypeFilter, paymentFilter]);
 
   // Product sales analysis
   const productMetrics = useMemo(() => {
@@ -572,6 +630,39 @@ export default function ReportsClient({
       }
     });
 
+    if (
+      sqliteAggregate &&
+      isElectronDesktop() &&
+      (dateRange === 'today' || dateRange === 'yesterday') &&
+      orderTypeFilter === 'all' &&
+      paymentFilter === 'all'
+    ) {
+      const totalCashCollected = Number(sqliteAggregate.cashRevenue || 0);
+      const totalUpiCollected = Number(sqliteAggregate.upiRevenue || 0);
+      const totalCardCollected = Number(sqliteAggregate.cardRevenue || 0);
+      const splitCashAgg = Number(sqliteAggregate.splitCashRevenue || 0);
+      const splitUpiAgg = Number(sqliteAggregate.splitUpiRevenue || 0);
+      const splitCardAgg = Number(sqliteAggregate.splitCardRevenue || 0);
+      const splitTotalAgg = splitCashAgg + splitUpiAgg + splitCardAgg;
+      const grandAgg = totalCashCollected + totalUpiCollected + totalCardCollected || 1;
+      return {
+        cashTotal: Math.max(0, totalCashCollected - splitCashAgg),
+        upiTotal: Math.max(0, totalUpiCollected - splitUpiAgg),
+        cardTotal: Math.max(0, totalCardCollected - splitCardAgg),
+        splitTotal: splitTotalAgg,
+        splitCash: splitCashAgg,
+        splitUpi: splitUpiAgg,
+        splitCard: splitCardAgg,
+        totalCashCollected,
+        totalUpiCollected,
+        totalCardCollected,
+        cashPercent: (totalCashCollected / grandAgg) * 100,
+        upiPercent: (totalUpiCollected / grandAgg) * 100,
+        cardPercent: (totalCardCollected / grandAgg) * 100,
+        splitPercent: (splitTotalAgg / grandAgg) * 100,
+      };
+    }
+
     const totalCashCollected = cashTotal + splitCash;
     const totalUpiCollected = upiTotal + splitUpi;
     const totalCardCollected = cardTotal + splitCard;
@@ -593,7 +684,7 @@ export default function ReportsClient({
       cardPercent: (totalCardCollected / grand) * 100,
       splitPercent: (splitTotal / grand) * 100,
     };
-  }, [validCompletedOrders]);
+  }, [validCompletedOrders, sqliteAggregate, dateRange, orderTypeFilter, paymentFilter]);
 
   // Filtered detailed orders list
   const filteredDetailedOrders = useMemo(() => {
@@ -747,32 +838,76 @@ export default function ReportsClient({
     setIsPrintingZDate('live');
     showToast('info', 'Sending live shift Z-Report to thermal printer...');
     try {
+      const issuedInvoices = [...validCompletedOrders, ...cancelledOrders]
+        .map(o => String(o.invoiceNo || '').trim())
+        .filter(Boolean);
+      const invoiceRange = issuedInvoices.length > 0
+        ? (issuedInvoices.length === 1
+            ? issuedInvoices[0]
+            : `${issuedInvoices[0]} to ${issuedInvoices[issuedInvoices.length - 1]}`)
+        : 'None';
+      const roundOffTotal = Math.round(
+        validCompletedOrders.reduce((sum, o) => sum + Number(o.roundOff || 0), 0) * 100
+      ) / 100;
+      const backupStatus = isElectronDesktop()
+        ? await fetchBackupQueueStatus(true).catch(() => null)
+        : null;
+      const hasCashDrawerInput =
+        openingFloatNum > 0 || cashExpensesNum > 0 || countedCash !== '';
+
       const summaryPayload = {
         date: new Date().toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }),
         dateKey: todayKey,
+        isFinalClosed: false,
+        businessWindow: '02:00 AM - 02:00 AM IST',
+        invoiceRange,
+        issuedInvoiceCount: issuedInvoices.length,
         totalOrders: validCompletedOrders.length,
+        completedOrders: validCompletedOrders.length,
+        cancelledOrders: financialMetrics.cancelledCount,
+        voidedAmount: financialMetrics.totalCancelledValue,
+        openOrders: financialMetrics.runningCount,
         dineInOrders: financialMetrics.dineInCount,
         takeawayOrders: financialMetrics.takeawayCount,
+        onlineQrOrders: financialMetrics.qrCount,
+        grossSalesInclusive: financialMetrics.grossSales,
+        taxableSales: financialMetrics.netSales,
         totalRevenue: financialMetrics.totalCollected,
+        roundOffTotal,
         cashRevenue: paymentMetrics.totalCashCollected,
         upiRevenue: paymentMetrics.totalUpiCollected,
         cardRevenue: paymentMetrics.totalCardCollected,
+        splitCashRevenue: paymentMetrics.splitCash,
+        splitUpiRevenue: paymentMetrics.splitUpi,
+        outstandingAmount: financialMetrics.runningOrdersValue,
+        refundsStatus: 'Not Tracked',
         totalDiscount: financialMetrics.totalDiscount,
         totalTax: financialMetrics.totalTax,
+        taxRatePercent: Number(settings?.gstRate || 5),
+        taxRegime: settings?.taxRegime,
         topSellingItems: productMetrics.topProducts.slice(0, 10).map(p => ({
           name: p.name,
           quantity: p.quantity,
           amount: p.revenue,
         })),
-        cashDrawer: {
-          openingFloat: openingFloatNum,
-          cashSales: currentCashSales,
-          cashExpenses: cashExpensesNum,
-          expectedCash: expectedCashInDrawer,
-          actualCash: countedCashNum,
-          variance: cashVariance,
-          notes: expenseReason || undefined,
-        },
+        syncStatus: backupStatus
+          ? {
+              localTotal: backupStatus.totalOrders,
+              cloudSynced: backupStatus.backedUpOrders,
+              pending: backupStatus.pendingOrdersCount,
+            }
+          : undefined,
+        cashDrawer: hasCashDrawerInput
+          ? {
+              openingFloat: openingFloatNum,
+              cashSales: currentCashSales,
+              cashExpenses: cashExpensesNum,
+              expectedCash: expectedCashInDrawer,
+              actualCash: countedCashNum,
+              variance: cashVariance,
+              notes: expenseReason || undefined,
+            }
+          : undefined,
       };
 
       const res = await PrinterService.printZReport(summaryPayload, restaurantName);
@@ -792,23 +927,41 @@ export default function ReportsClient({
     setIsPrintingZDate(rep.dateKey);
     showToast('info', `Sending Z-Report for ${rep.formattedDate || rep.dateKey} to printer...`);
     try {
+      const backupStatus = isElectronDesktop()
+        ? await fetchBackupQueueStatus(true).catch(() => null)
+        : null;
       const summaryPayload = {
         date: rep.formattedDate || rep.dateKey,
         dateKey: rep.dateKey,
+        isFinalClosed: true,
+        businessWindow: '02:00 AM - 02:00 AM IST',
         totalOrders: rep.totalOrders,
+        completedOrders: rep.totalOrders,
         dineInOrders: rep.dineInOrders,
         takeawayOrders: rep.takeawayOrders,
+        grossSalesInclusive: Math.round(((rep.totalRevenue || 0) + (rep.totalDiscount || 0)) * 100) / 100,
+        taxableSales: Math.max(0, Math.round(((rep.totalRevenue || 0) - (rep.totalTax || 0)) * 100) / 100),
         totalRevenue: rep.totalRevenue,
         cashRevenue: rep.cashRevenue,
         upiRevenue: rep.upiRevenue,
         cardRevenue: rep.cardRevenue,
+        refundsStatus: 'Not Tracked',
         totalDiscount: rep.totalDiscount,
         totalTax: rep.totalTax,
+        taxRatePercent: Number(settings?.gstRate || 5),
+        taxRegime: settings?.taxRegime,
         topSellingItems: (rep.itemsSold || []).slice(0, 10).map(it => ({
           name: it.name,
           quantity: it.quantity,
           amount: it.totalAmount,
         })),
+        syncStatus: backupStatus
+          ? {
+              localTotal: backupStatus.totalOrders,
+              cloudSynced: backupStatus.backedUpOrders,
+              pending: backupStatus.pendingOrdersCount,
+            }
+          : undefined,
         cashDrawer: rep.cashDrawer,
       };
 

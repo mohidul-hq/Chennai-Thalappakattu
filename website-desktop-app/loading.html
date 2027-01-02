@@ -8,7 +8,7 @@
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background: radial-gradient(circle at 50% 20%, #1e1b4b 0%, #090d16 60%, #030712 100%);
+      background: #0b0f19;
       color: #f1f5f9;
       display: flex;
       align-items: center;
@@ -20,66 +20,39 @@
       overflow: hidden;
     }
     .card {
-      background: rgba(15, 23, 42, 0.92);
-      backdrop-filter: blur(20px);
-      border: 1px solid rgba(59, 130, 246, 0.25);
-      border-radius: 28px;
-      padding: 40px 36px;
-      max-width: 540px;
+      background: #111827;
+      border: 1px solid #1f2937;
+      border-radius: 12px;
+      padding: 28px 28px 24px 28px;
+      max-width: 500px;
       width: 100%;
       text-align: center;
-      box-shadow: 0 30px 60px -15px rgba(0, 0, 0, 0.85), 0 0 50px rgba(37, 99, 235, 0.18);
-      animation: fadeIn 0.35s ease-out;
+      box-shadow: 0 16px 36px rgba(0, 0, 0, 0.55);
     }
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(14px) scale(0.98); }
-      to { opacity: 1; transform: translateY(0) scale(1); }
-    }
-    .logo-badge {
-      width: 68px;
-      height: 68px;
-      border-radius: 22px;
-      background: linear-gradient(135deg, #2563eb, #1d4ed8);
-      color: white;
-      font-size: 26px;
-      font-weight: 800;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      margin: 0 auto 18px auto;
-      box-shadow: 0 12px 28px rgba(37, 99, 235, 0.45);
-      position: relative;
-    }
-    .logo-badge::after {
-      content: '';
-      position: absolute;
-      inset: -4px;
-      border-radius: 26px;
-      border: 2px solid rgba(59, 130, 246, 0.4);
-      animation: pulseGlow 2.5s infinite;
-    }
-    @keyframes pulseGlow {
-      0%, 100% { opacity: 0.3; transform: scale(1); }
-      50% { opacity: 0.8; transform: scale(1.05); }
+    .logo-img {
+      width: 48px;
+      height: 48px;
+      border-radius: 10px;
+      object-fit: contain;
+      display: block;
+      margin: 0 auto 12px auto;
     }
     h1 {
       margin: 0 0 4px 0;
-      font-size: 28px;
-      font-weight: 800;
-      letter-spacing: -0.5px;
+      font-size: 22px;
+      font-weight: 700;
+      letter-spacing: -0.3px;
       color: #ffffff;
     }
     .publisher-tag {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
+      display: inline-block;
       font-size: 11px;
-      font-weight: 700;
-      padding: 2px 10px;
-      background: rgba(37, 99, 235, 0.15);
-      border: 1px solid rgba(59, 130, 246, 0.3);
-      color: #93c5fd;
-      border-radius: 20px;
+      font-weight: 600;
+      padding: 2px 9px;
+      background: #1e293b;
+      border: 1px solid #334155;
+      color: #94a3b8;
+      border-radius: 6px;
       margin-bottom: 8px;
     }
     .subtitle {
@@ -311,22 +284,22 @@
 </head>
 <body>
   <div class="card">
-    <div class="logo-badge">FP</div>
+    <img class="logo-img" src="./icon.png" alt="FlowPOS" />
     <h1>FlowPOS</h1>
-    <div class="publisher-tag">Verified Publisher: FlowPOS</div>
+    <div class="publisher-tag">Desktop POS Terminal</div>
     <div class="subtitle">
-      <span>Windows 10 &amp; 11 Desktop Client</span>
-      <span>•</span>
-      <span><span class="pulse-dot"></span>Silent Thermal Printing</span>
+      <span>Windows 10 &amp; 11</span>
+      <span>&bull;</span>
+      <span><span class="pulse-dot"></span>Local SQLite + Thermal Printing</span>
     </div>
 
     <!-- Startup Grace Period Timer -->
     <div class="timer-banner" id="timerBanner">
       <div id="timerText">
-        Connecting early in <strong id="countdownSeconds">6s</strong>... You can set server address now.
+        Connecting in <strong id="countdownSeconds">6s</strong>... Edit server address if needed.
       </div>
       <button class="timer-pause-btn" id="pauseBtn" onclick="togglePauseCountdown()">
-        ⚙️ Pause &amp; Configure
+        Pause &amp; Configure
       </button>
     </div>
 
@@ -359,23 +332,23 @@
     <!-- Quick Server Address Presets -->
     <div class="presets-row">
       <span style="font-size: 11px; color: #64748b; align-self: center; margin-right: 2px;">Presets:</span>
-      <button class="preset-btn" onclick="applyPreset('http://localhost:3000/admin/pos')">🏠 Localhost (3000)</button>
-      <button class="preset-btn" onclick="promptLanIp()">📶 LAN IP</button>
-      <button class="preset-btn" onclick="resetDefault()">🔄 Default</button>
+      <button class="preset-btn" onclick="applyPreset('http://localhost:3000/admin/pos')">Localhost (3000)</button>
+      <button class="preset-btn" onclick="promptLanIp()">LAN IP</button>
+      <button class="preset-btn" onclick="resetDefault()">Default</button>
     </div>
 
     <!-- Primary Action Buttons -->
     <div class="btn-group">
       <button class="action btn-primary" id="connectBtn" onclick="attemptConnect(true)">
-        🚀 Connect Now (Early)
+        Connect Now
       </button>
-      <button class="action btn-secondary btn-warning" onclick="launchOffline()" title="Launch POS using offline local storage cache">
-        ⚡ Offline Mode
+      <button class="action btn-secondary btn-warning" onclick="launchOffline()" title="Launch POS using offline local SQLite database">
+        Offline Mode
       </button>
     </div>
 
     <div class="help-hint" id="helpTip">
-      💡 <strong>Setup Time:</strong> You can edit the URL at any time. Press <strong>Ctrl+U</strong> inside the app to return here.
+      Press <strong>Ctrl+U</strong> inside the POS anytime to return to Server Configuration.
     </div>
   </div>
 

@@ -70,8 +70,8 @@ export async function GET(req: NextRequest) {
         }
       });
 
-      // Fallback expiry timer so the customer never hangs in pending forever
-      const remainingMs = Math.max(1000, Math.min(20_000, current.expiresAt - Date.now()));
+      // Fallback expiry timer aligned with WAITER_CALL_EXPIRY_MS (60s)
+      const remainingMs = Math.max(1000, Math.min(60_000, current.expiresAt - Date.now()));
       const expiryTimer = setTimeout(async () => {
         const latest = await getWaiterCall(requestId);
         if (latest && latest.status === 'delivered') {

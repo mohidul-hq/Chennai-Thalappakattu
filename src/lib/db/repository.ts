@@ -318,14 +318,7 @@ export async function getMongoOrdersByDateFilter(
     if (filter.dateRange === 'today') {
       const docs = await db.collection('orders_active').find({
         outletId,
-        $or: [
-          { businessDateKey: todayKey },
-          {
-            isSettled: false,
-            status: { $nin: ['Cancelled', 'cancelled', 'Completed', 'completed'] },
-            createdAt: { $gte: Date.now() - 16 * 60 * 60 * 1000 },
-          },
-        ],
+        businessDateKey: todayKey,
       }).sort({ createdAt: -1 }).limit(limit).toArray();
 
       return docs.map(d => {
@@ -333,11 +326,7 @@ export async function getMongoOrdersByDateFilter(
         return rest;
       }).filter((o: any) => {
         const orderDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
-        if (orderDate === todayKey) return true;
-        const s = String(o.status || '').toLowerCase().trim();
-        const isUnsettledTable = !o.isSettled && s !== 'cancelled' && s !== 'completed';
-        const isRecent = Number(o.createdAt || 0) >= Date.now() - 16 * 60 * 60 * 1000;
-        return isUnsettledTable && isRecent;
+        return orderDate === todayKey;
       });
     }
 

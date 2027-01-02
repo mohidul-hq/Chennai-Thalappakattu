@@ -67,7 +67,10 @@ function computeOrdersSignature(orders: OperationalOrder[]): string {
   if (!orders || orders.length === 0) return '0';
   let sig = `${orders.length}`;
   for (const o of orders) {
-    sig += `|${o.id}:${o.status}:${o.isSettled ? 1 : 0}:${o.updatedAt || 0}:${Array.isArray(o.items) ? o.items.length : 0}`;
+    const itemsSig = Array.isArray(o.items)
+      ? o.items.map((it: any) => `${it.id || ''}:${it.quantity || 1}:${it.price || 0}:${it.isVoided ? 1 : 0}`).join(';')
+      : '';
+    sig += `|${o.id}:${o.status}:${o.isSettled ? 1 : 0}:${o.updatedAt || 0}:${o.totalAmount || 0}:${o.discountAmount || 0}:${o.paymentMode || ''}:${o.tableNumber || ''}:${o.seatNumber || ''}:${o.kotPrintCount || 0}:${o.printCount || 0}:[${itemsSig}]`;
   }
   return sig;
 }
@@ -166,7 +169,7 @@ class OperationalStore {
   private ensurePolling(): void {
     if (this.pollTimer || typeof window === 'undefined') return;
     this.pollTimer = setInterval(() => {
-      if (typeof document !== 'undefined' && document.hidden) return;
+      if (!isElectronDesktop() && typeof document !== 'undefined' && document.hidden) return;
       void this.reconcile(false);
     }, this.POLL_INTERVAL);
 
@@ -186,6 +189,7 @@ class OperationalStore {
     }
 
     document.addEventListener('visibilitychange', this.onVisibility);
+    window.addEventListener('online', this.onOnline);
   }
 
   private stopPolling(): void {
@@ -198,10 +202,15 @@ class OperationalStore {
       this.backupSyncTimer = null;
     }
     document.removeEventListener('visibilitychange', this.onVisibility);
+    window.removeEventListener('online', this.onOnline);
   }
 
   private onVisibility = () => {
     if (!document.hidden) void this.reconcile(false);
+  };
+
+  private onOnline = () => {
+    void this.reconcile(false);
   };
 
   async reconcile(force = false): Promise<void> {
@@ -226,32 +235,53 @@ class OperationalStore {
       const lastCatRaw = Number(localStorage.getItem(LS_LAST_CATALOG_PULL_KEY) || '0');
       const shouldPullCatalog = force || (Date.now() - lastCatRaw > 5 * 60 * 1000);
 
-      const url = `/api/sync/pull?since=${lastPull}&includeCatalog=${shouldPullCatalog ? '1' : '0'}&_t=${Date.now()}`;
-      const res = await fetch(url, {
-        method: 'GET',
-        headers: { 'Cache-Control': 'no-store' },
-      });
-      if (!res.ok) return false;
-      const data = await res.json();
-      if (!data?.success || !data?.connected) return false;
+      let cursor: string | null = null;
+      let hasMore = true;
+      let page = 0;
+      let latestServerTime = 0;
+      let allPersisted = true;
 
-      if (Array.isArray(data.orders) && data.orders.length > 0) {
-        await upsertRemoteOrdersInSqlite(data.orders);
+      while (hasMore && page < 20) {
+        const cursorQ = cursor ? `&cursor=${encodeURIComponent(cursor)}` : '';
+        const catQ = page === 0 && shouldPullCatalog ? '1' : '0';
+        const url = `/api/sync/pull?since=${lastPull}&includeCatalog=${catQ}${cursorQ}&limit=200&_t=${Date.now()}`;
+        const res: Response = await fetch(url, {
+          method: 'GET',
+          headers: { 'Cache-Control': 'no-store' },
+        });
+        if (!res.ok) return false;
+        const data: any = await res.json();
+        if (!data?.success || !data?.connected) return false;
+
+        if (Array.isArray(data.orders) && data.orders.length > 0) {
+          const upRes = await upsertRemoteOrdersInSqlite(data.orders);
+          if (!upRes?.ok) {
+            allPersisted = false;
+            break;
+          }
+        }
+
+        if (page === 0 && data.catalog && (Array.isArray(data.catalog.categories) || Array.isArray(data.catalog.items))) {
+          await syncCatalogToSqlite(data.catalog);
+          localStorage.setItem(LS_LAST_CATALOG_PULL_KEY, String(Date.now()));
+        }
+
+        if (Array.isArray(data.waiterCalls) && data.waiterCalls.length > 0 && typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent('flowpos:waiter-calls', { detail: data.waiterCalls }));
+        }
+
+        if (Number(data.serverTime) > latestServerTime) {
+          latestServerTime = Number(data.serverTime);
+        }
+        hasMore = Boolean(data.hasMore && data.nextCursor);
+        cursor = data.nextCursor || null;
+        page += 1;
       }
 
-      if (data.catalog && (Array.isArray(data.catalog.categories) || Array.isArray(data.catalog.items))) {
-        await syncCatalogToSqlite(data.catalog);
-        localStorage.setItem(LS_LAST_CATALOG_PULL_KEY, String(Date.now()));
+      if (allPersisted && latestServerTime > 0) {
+        localStorage.setItem(LS_LAST_PULL_KEY, String(latestServerTime));
       }
-
-      if (Array.isArray(data.waiterCalls) && data.waiterCalls.length > 0 && typeof window !== 'undefined') {
-        window.dispatchEvent(new CustomEvent('flowpos:waiter-calls', { detail: data.waiterCalls }));
-      }
-
-      if (Number(data.serverTime) > 0) {
-        localStorage.setItem(LS_LAST_PULL_KEY, String(data.serverTime));
-      }
-      return true;
+      return allPersisted;
     } catch {
       return false;
     }
@@ -270,7 +300,7 @@ class OperationalStore {
       // 2. Read authoritative operational state strictly from local SQLite
       let local: OperationalOrder[] = this.orders;
       try {
-        const sqliteOrders = await getSqliteActiveOrders({ limit: 200, includeSettled: false });
+        const sqliteOrders = await getSqliteActiveOrders({ limit: 500, includeSettled: false });
         local = sqliteOrders.map(sqliteToPosOrder);
       } catch (error) {
         console.warn('SQLite active-order read failed:', error);

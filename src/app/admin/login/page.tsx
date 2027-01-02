@@ -67,49 +67,24 @@ function LoginForm() {
 
     const cleanUser = username.trim();
 
-    // Check if device is offline or server unreachable
-    if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      tryOfflineLogin(cleanUser, password);
-      return;
-    }
-
+    // Always call loginAdmin first: in Electron Desktop, Next.js runs locally on 127.0.0.1
+    // so loginAdmin verifies SQLite credentials and mints a real admin_session HTTP-only cookie
+    // even when completely offline (preventing middleware redirect loops).
     try {
       const res = await loginAdmin(cleanUser, password);
       if (res.success) {
         // Record 8-hour session expiration
         recordSessionLogin(res.expiresAt);
-
-        // Cache offline authorization footprint without storing sensitive raw token
-        try {
-          const enc = new TextEncoder();
-          const hashBuffer = await crypto.subtle.digest(
-            'SHA-256',
-            enc.encode(`offline_auth_salt:${cleanUser}:${password}`)
-          );
-          const passHash = Array.from(new Uint8Array(hashBuffer))
-            .map((b) => b.toString(16).padStart(2, '0'))
-            .join('');
-
-          localStorage.setItem('hotel_pos_offline_auth', JSON.stringify({
-            user: cleanUser,
-            passHash,
-            timestamp: Date.now()
-          }));
-        } catch {
-          // ignore
-        }
+        sessionStorage.setItem('hotel_pos_offline_active', isOffline ? 'true' : 'false');
         window.location.href = '/admin/pos';
       } else {
         setError(res.error || 'Login failed');
         setLoading(false);
       }
     } catch (err: any) {
-      console.warn('Network call failed, attempting offline verification:', err);
-      try {
-        await tryOfflineLogin(cleanUser, password, true);
-      } finally {
-        setLoading(false);
-      }
+      console.warn('Login request failed:', err);
+      setError('Unable to reach local POS server. Please wait a moment and try again.');
+      setLoading(false);
     }
   };
 

@@ -13,6 +13,7 @@ import { DatabaseSync, backup } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
 
 let database: DatabaseSync | null = null;
 let databasePath = '';
@@ -65,8 +66,13 @@ export function getSqliteBusinessDateKey(timestamp: number | string = Date.now()
   return `${yyyy}-${mm}-${dd}`;
 }
 
-export function formatInvoiceNo(businessDateKey: string, seq: number): string {
-  return `POS-${businessDateKey}-${String(Math.max(1, Math.floor(seq))).padStart(4, '0')}`;
+export function formatInvoiceNo(businessDateKey: string, seq: number, prefix = 'CT'): string {
+  const cleanPrefix = String(prefix || 'CT').replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 3) || 'CT';
+  const parts = String(businessDateKey || '').split('-');
+  const yymmdd = parts.length === 3
+    ? `${parts[0].slice(-2)}${parts[1].padStart(2, '0')}${parts[2].padStart(2, '0')}`
+    : getSqliteBusinessDateKey().replace(/-/g, '').slice(2);
+  return `${cleanPrefix}${yymmdd}-${String(Math.max(1, Math.floor(seq))).padStart(4, '0')}`;
 }
 
 export function formatTakeawayTokenNo(seq: number): string {
@@ -758,7 +764,7 @@ export function getSqliteActiveOrders(filePath?: string, limit = 500, includeSet
   return hydrateOrdersWithItems(db, rows);
 }
 
-export function getSqliteOrdersByDate(filePath: string | undefined, dateKey: string, limit = 500): SqliteOrder[] {
+export function getSqliteOrdersByDate(filePath: string | undefined, dateKey: string, limit = 10000): SqliteOrder[] {
   try {
     const db = getDatabase(filePath);
     const safeLimit = Math.max(1, Math.min(2000, Number(limit) || 500));
@@ -788,23 +794,19 @@ export function getSqliteAdminOrders(
   try {
     const db = getDatabase(filePath);
     const range = options?.dateRange || 'today';
-    const limit = Math.max(1, Math.min(5000, Number(options?.limit) || 1500));
+    const limit = Math.max(1, Math.min(50000, Number(options?.limit) || 10000));
     const todayKey = getSqliteBusinessDateKey();
 
     let rows: any[] = [];
     if (range === 'today') {
-      const recentCutoff = Date.now() - 16 * 60 * 60 * 1000;
       rows = db.prepare(`
         SELECT ${ORDER_SELECT_COLUMNS}
         FROM orders
         WHERE outlet_id = ?
-          AND (
-            COALESCE(business_date_key, business_date) = ?
-            OR (is_settled = 0 AND LOWER(status) NOT IN ('cancelled','canceled','completed') AND created_at >= ?)
-          )
+          AND COALESCE(business_date_key, business_date) = ?
         ORDER BY created_at DESC
         LIMIT ?
-      `).all(OUTLET_ID, todayKey, recentCutoff, limit) as any[];
+      `).all(OUTLET_ID, todayKey, limit) as any[];
     } else if (range === 'yesterday') {
       const yKey = getSqliteBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000);
       rows = db.prepare(`
@@ -901,6 +903,14 @@ function parseInvoiceSeqForDate(invoiceNo: string | null | undefined, businessDa
   if (!invoiceNo) return 0;
   const s = String(invoiceNo).trim().toUpperCase();
   if (!s || s.startsWith('INV-OFF-') || s.startsWith('ORD-')) return 0;
+  const compactMatch = s.match(/^[A-Z0-9]{2,3}(\d{6})-(\d+)$/);
+  if (compactMatch) {
+    const yy = compactMatch[1].slice(0, 2);
+    const mm = compactMatch[1].slice(2, 4);
+    const dd = compactMatch[1].slice(4, 6);
+    if (`20${yy}-${mm}-${dd}` !== businessDateKey) return 0;
+    return parseInt(compactMatch[2], 10) || 0;
+  }
   const posMatch = s.match(/^POS-(\d{4}-\d{2}-\d{2})-(\d+)$/);
   if (posMatch) {
     if (posMatch[1] !== businessDateKey) return 0;
@@ -1440,18 +1450,23 @@ export function upsertRemoteOrdersIntoSqlite(filePath: string | undefined, remot
       if (!order?.id) continue;
       const orderId = String(order.id).slice(0, 100);
       const idempotencyKey = String(order.idempotencyKey || orderId).slice(0, 200);
-      const incomingUpdatedAt = Number(order.updatedAt || order.settledAt || order.createdAt || now);
+      const incomingUpdatedAt = Number(order.updatedAt || order.settledAt || order.createdAt || 0);
 
       const existing = db.prepare(
-        `SELECT updated_at, is_settled FROM orders WHERE outlet_id = ? AND order_id = ?`,
-      ).get(OUTLET_ID, orderId) as { updated_at: number; is_settled: number } | undefined;
+        `SELECT updated_at, is_settled, synced_at FROM orders WHERE outlet_id = ? AND order_id = ?`,
+      ).get(OUTLET_ID, orderId) as { updated_at: number; is_settled: number; synced_at: number | null } | undefined;
 
       if (existing) {
+        if (incomingUpdatedAt <= 0) continue;
         // Never overwrite a locally settled order with stale unsettled remote state
         if (existing.is_settled && !order.isSettled) continue;
-        // Skip if local copy is strictly newer
-        if (Number(existing.updated_at) > incomingUpdatedAt && !(order.isSettled && !existing.is_settled)) continue;
+        // Equal-or-newer local wins deterministically
+        if (Number(existing.updated_at || 0) >= incomingUpdatedAt) continue;
+        // Protect unsynced local edits
+        if (existing.synced_at === null || Number(existing.synced_at || 0) < Number(existing.updated_at || 0)) continue;
       }
+
+      const effectiveUpdatedAt = incomingUpdatedAt > 0 ? incomingUpdatedAt : now;
 
       const businessDateKey = String(
         order.businessDateKey || getSqliteBusinessDateKey(order.createdAt || now),
@@ -1561,12 +1576,12 @@ export function upsertRemoteOrdersIntoSqlite(filePath: string | undefined, remot
         }),
         order.isSettled ? 1 : 0,
         Number(order.createdAt) || now,
-        incomingUpdatedAt,
+        effectiveUpdatedAt,
         order.settledAt ? Number(order.settledAt) : null,
         order.cancelledAt ? Number(order.cancelledAt) : null,
         invoiceId,
         invoiceNo,
-        now,
+        effectiveUpdatedAt,
       );
 
       if (Array.isArray(order.items) && order.items.length > 0) {
@@ -1774,5 +1789,100 @@ export function saveSqliteCatalog(
   } catch (err) {
     db.exec('ROLLBACK');
     throw err;
+  }
+}
+
+function ensureOfflineAuthTable(db: DatabaseSync) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS local_auth_users (
+      outlet_id TEXT NOT NULL,
+      username TEXT NOT NULL,
+      role TEXT NOT NULL DEFAULT 'admin',
+      password_hash TEXT NOT NULL,
+      password_salt TEXT NOT NULL,
+      offline_expires_at INTEGER NOT NULL,
+      last_verified_at INTEGER NOT NULL,
+      is_revoked INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (outlet_id, username)
+    );
+  `);
+}
+
+export function provisionOfflineCredential(
+  username: string,
+  password: string,
+  role = 'admin',
+  graceDays = 7,
+  filePath?: string,
+): boolean {
+  try {
+    const db = getDatabase(filePath);
+    ensureOfflineAuthTable(db);
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const cleanPass = String(password || '');
+    if (!cleanUser || !cleanPass) return false;
+
+    const salt = crypto.randomBytes(16).toString('hex');
+    const hash = crypto.scryptSync(cleanPass, salt, 64).toString('hex');
+    const now = Date.now();
+    const expiresAt = now + graceDays * 24 * 60 * 60 * 1000;
+
+    db.prepare(`
+      INSERT INTO local_auth_users(
+        outlet_id, username, role, password_hash, password_salt, offline_expires_at, last_verified_at, is_revoked
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, 0)
+      ON CONFLICT(outlet_id, username) DO UPDATE SET
+        role = excluded.role,
+        password_hash = excluded.password_hash,
+        password_salt = excluded.password_salt,
+        offline_expires_at = excluded.offline_expires_at,
+        last_verified_at = excluded.last_verified_at,
+        is_revoked = 0
+    `).run(OUTLET_ID, cleanUser, role, hash, salt, expiresAt, now);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function verifyOfflineCredential(
+  username: string,
+  password: string,
+  filePath?: string,
+): { ok: boolean; role?: string; reason?: string } {
+  try {
+    const db = getDatabase(filePath);
+    ensureOfflineAuthTable(db);
+    const cleanUser = String(username || '').trim().toLowerCase();
+    const cleanPass = String(password || '');
+    if (!cleanUser || !cleanPass) return { ok: false, reason: 'missing_credentials' };
+
+    const row = db.prepare(`
+      SELECT role, password_hash, password_salt, offline_expires_at, is_revoked
+      FROM local_auth_users
+      WHERE outlet_id = ? AND username = ?
+    `).get(OUTLET_ID, cleanUser) as {
+      role: string;
+      password_hash: string;
+      password_salt: string;
+      offline_expires_at: number;
+      is_revoked: number;
+    } | undefined;
+
+    if (!row) return { ok: false, reason: 'not_provisioned' };
+    if (row.is_revoked) return { ok: false, reason: 'revoked' };
+    if (Number(row.offline_expires_at || 0) < Date.now()) {
+      return { ok: false, reason: 'offline_grace_expired' };
+    }
+
+    const derived = crypto.scryptSync(cleanPass, row.password_salt, 64);
+    const stored = Buffer.from(row.password_hash, 'hex');
+    if (derived.length !== stored.length || !crypto.timingSafeEqual(derived, stored)) {
+      return { ok: false, reason: 'invalid_password' };
+    }
+
+    return { ok: true, role: row.role || 'admin' };
+  } catch {
+    return { ok: false, reason: 'sqlite_unavailable' };
   }
 }

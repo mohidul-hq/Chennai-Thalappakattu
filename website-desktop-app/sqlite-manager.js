@@ -18,9 +18,21 @@ class SqliteManager {
     return path.join(dataRoot, 'flowpos.sqlite3');
   }
 
-  start() {
+  getInstallMarkerPath() {
+    if (process.env.FLOWPOS_INSTALL_MARKER_PATH) {
+      return path.resolve(process.env.FLOWPOS_INSTALL_MARKER_PATH);
+    }
+    const os = require('node:os');
+    return path.join(os.homedir(), '.flowpos', 'install-state.json');
+  }
+
+  start(options = {}) {
     const databasePath = this.getDatabasePath();
+    const installMarkerPath = this.getInstallMarkerPath();
     fs.mkdirSync(path.dirname(databasePath), { recursive: true });
+    if (this.worker) {
+      this.stop();
+    }
     this.worker = new Worker(this.workerPath);
     this.worker.on('message', (message) => {
       const pending = this.pending.get(message.id);
@@ -33,7 +45,12 @@ class SqliteManager {
       for (const pending of this.pending.values()) pending.reject(error);
       this.pending.clear();
     });
-    return this.request({ type: 'initialize', path: databasePath });
+    return this.request({
+      type: 'initialize',
+      path: databasePath,
+      installMarkerPath,
+      allowFreshInit: Boolean(options.allowFreshInit),
+    });
   }
 
   request(message) {

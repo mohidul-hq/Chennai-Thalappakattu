@@ -80,18 +80,9 @@ if (fs.existsSync(desktopPkgJson)) {
   }
 }
 
-// Copy .env file to desktop app directory for internal server to access credentials
-try {
-  const rootEnvPath = path.join(actualProjectRoot, '.env');
-  const desktopEnvPath = path.join(desktopAppDir, '.env');
-  if (fs.existsSync(rootEnvPath)) {
-    fs.copyFileSync(rootEnvPath, desktopEnvPath);
-    console.log('[PrepBuild] Copied .env file to desktop app directory');
-  } else {
-    console.log('[PrepBuild] No .env file found at project root');
-  }
-} catch (err) {
-  console.warn('[PrepBuild] Could not copy .env file:', err.message);
-}
+// Security: Never copy root .env (which may contain plaintext passwords or production secrets)
+// into the packaged desktop app. Runtime secrets (e.g. per-install SESSION_SECRET) are
+// provisioned locally on the device.
+console.log('[PrepBuild] Skipping .env copy (no plaintext secrets bundled)');
 
 console.log('[PrepBuild] Build preparation complete');

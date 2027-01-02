@@ -11,7 +11,6 @@ import { cookies, headers } from 'next/headers';
 import crypto from 'crypto';
 import { AsyncLocalStorage } from 'async_hooks';
 import Redis from 'ioredis';
-import sharp from 'sharp';
 import {
   type DailyReportSummary,
   type DailyReportsStore,
@@ -1135,6 +1134,7 @@ export async function uploadImage(formData: FormData) {
 
   // Sanitize and optimize image via Sharp: strips EXIF/polyglot data, re-encodes to webp, caps dimensions
   try {
+    const { default: sharp } = await import('sharp');
     const optimized = await sharp(buffer)
       .resize(1600, 1600, { fit: 'inside', withoutEnlargement: true })
       .webp({ quality: 85 })
@@ -1191,19 +1191,52 @@ export async function loginAdmin(user: string, pass: string) {
   const envUser = String(process.env.ADMIN_USER || '').trim();
   const envPass = String(process.env.ADMIN_PASS || '').trim();
 
-  if (!envUser || !envPass) {
-    return { success: false, error: 'Server authentication is not configured' };
+  let isAuthenticated = false;
+  let authenticatedRole: 'admin' | 'staff' = 'admin';
+
+  if (envUser && envPass) {
+    const userBufA = Buffer.from(cleanInputUser.toLowerCase());
+    const userBufB = Buffer.from(envUser.toLowerCase());
+    const passBufA = Buffer.from(cleanInputPass);
+    const passBufB = Buffer.from(envPass);
+
+    const isUserMatch = userBufA.length === userBufB.length && crypto.timingSafeEqual(userBufA, userBufB);
+    const isPassMatch = passBufA.length === passBufB.length && crypto.timingSafeEqual(passBufA, passBufB);
+    if (isUserMatch && isPassMatch) {
+      isAuthenticated = true;
+      authenticatedRole = 'admin';
+      try {
+        const { provisionOfflineCredential } = await import('@/lib/serverSqlite');
+        provisionOfflineCredential(cleanInputUser, cleanInputPass, 'admin');
+      } catch {
+        // Non-fatal offline provisioning
+      }
+    }
   }
 
-  const userBufA = Buffer.from(cleanInputUser);
-  const userBufB = Buffer.from(envUser.toLowerCase());
-  const passBufA = Buffer.from(cleanInputPass);
-  const passBufB = Buffer.from(envPass);
+  // Fallback to SQLite local_auth_users (supports offline Electron mode AND staff accounts)
+  if (!isAuthenticated) {
+    try {
+      const { verifyOfflineCredential } = await import('@/lib/serverSqlite');
+      const offlineCheck = verifyOfflineCredential(cleanInputUser, cleanInputPass);
+      if (offlineCheck.ok) {
+        isAuthenticated = true;
+        authenticatedRole = offlineCheck.role === 'staff' ? 'staff' : 'admin';
+      } else if (offlineCheck.reason === 'offline_grace_expired') {
+        return { success: false, error: 'Offline session grace period expired. Connect to internet to revalidate.' };
+      } else if (offlineCheck.reason === 'revoked') {
+        return { success: false, error: 'Staff account has been revoked.' };
+      } else if (!envUser && offlineCheck.reason === 'not_provisioned') {
+        return { success: false, error: 'Offline login not provisioned on this terminal yet. Connect once to provision.' };
+      }
+    } catch {
+      if (!envUser || !envPass) {
+        return { success: false, error: 'Server authentication is not configured' };
+      }
+    }
+  }
 
-  const isUserMatch = userBufA.length === userBufB.length && crypto.timingSafeEqual(userBufA, userBufB);
-  const isPassMatch = passBufA.length === passBufB.length && crypto.timingSafeEqual(passBufA, passBufB);
-
-  if (isUserMatch && isPassMatch) {
+  if (isAuthenticated) {
     if (redis) {
       try {
         await redis.del(loginKey(rateLimitKey));
@@ -1215,10 +1248,10 @@ export async function loginAdmin(user: string, pass: string) {
     }
 
     try {
-      const sessionToken = await createSessionToken();
+      const sessionToken = await createSessionToken(authenticatedRole);
       (await cookies()).set('admin_session', sessionToken, {
         httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
+        secure: process.env.NODE_ENV === 'production' && !process.env.FLOWPOS_DESKTOP,
         sameSite: 'lax',
         maxAge: 60 * 60 * 8, // 8-hour shift
         path: '/',
@@ -4817,9 +4850,14 @@ export async function recordOrderPrint(orderId: string, type: 'kot' | 'bill') {
 
 const invoiceMutex = new AsyncMutex('invoice_sequence_lock');
 
-function formatInvoiceNumberCore(businessDateKey: string, seq: number): string {
+function formatInvoiceNumberCore(businessDateKey: string, seq: number, prefix = 'CT'): string {
+  const cleanPrefix = String(prefix || 'CT').replace(/[^A-Z0-9]/gi, '').toUpperCase().slice(0, 3) || 'CT';
+  const parts = String(businessDateKey || '').split('-');
+  const yymmdd = parts.length === 3
+    ? `${parts[0].slice(-2)}${parts[1].padStart(2, '0')}${parts[2].padStart(2, '0')}`
+    : getBusinessDateKey().replace(/-/g, '').slice(2);
   const numStr = String(Math.max(1, Math.floor(seq))).padStart(4, '0');
-  return `POS-${businessDateKey}-${numStr}`;
+  return `${cleanPrefix}${yymmdd}-${numStr}`;
 }
 
 function parseInvoiceSequenceCore(inv: any, targetBusinessDate?: string): number {
@@ -4828,7 +4866,19 @@ function parseInvoiceSequenceCore(inv: any, targetBusinessDate?: string): number
   // Strictly ignore temporary offline numbers
   if (s.startsWith('INV-OFF-') || s.startsWith('ORD-')) return 0;
 
-  // Match unified POS-YYYY-MM-DD-XXXX
+  // Match compact 13-char GST format CTYYMMDD-XXXX
+  const compactMatch = s.match(/^[A-Z0-9]{2,3}(\d{6})-(\d+)$/);
+  if (compactMatch) {
+    if (targetBusinessDate) {
+      const yy = compactMatch[1].slice(0, 2);
+      const mm = compactMatch[1].slice(2, 4);
+      const dd = compactMatch[1].slice(4, 6);
+      if (`20${yy}-${mm}-${dd}` !== targetBusinessDate) return 0;
+    }
+    return parseInt(compactMatch[2], 10) || 0;
+  }
+
+  // Match legacy POS-YYYY-MM-DD-XXXX
   const posMatch = s.match(/^POS-(\d{4}-\d{2}-\d{2})-(\d+)$/);
   if (posMatch) {
     if (targetBusinessDate && posMatch[1] !== targetBusinessDate) return 0;

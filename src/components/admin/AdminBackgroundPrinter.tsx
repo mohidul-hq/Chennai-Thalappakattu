@@ -18,6 +18,7 @@ import {
   getSettings,
 } from '@/app/actions';
 import { mergeWithOfflineOrders } from '@/lib/offline/offlineSync';
+import { getSqliteActiveOrders, isElectronDesktop } from '@/lib/electronSqlite';
 import { getBusinessDateKey } from '@/lib/reports';
 import OutageCatchUpModal from '@/components/admin/OutageCatchUpModal';
 
@@ -378,8 +379,9 @@ export default function AdminBackgroundPrinter() {
       pollCountRef.current += 1;
 
       try {
+        const electron = isElectronDesktop();
         const isOnline = typeof navigator !== 'undefined' ? navigator.onLine : true;
-        if (!isOnline) {
+        if (!electron && !isOnline) {
           wasOfflineRef.current = true;
           if (!offlineStartTimeRef.current) {
             offlineStartTimeRef.current = Date.now();
@@ -404,16 +406,18 @@ export default function AdminBackgroundPrinter() {
 
         const autoPrintJustEnabled = (isFrontDeskAuto && wasFrontDeskOff) || (isKotAuto && wasKotOff) || delayChanged;
 
-        const currentTimestamp = await getLatestOrderTimestamp();
+        const currentTimestamp = electron ? String(Date.now()) : await getLatestOrderTimestamp();
         const prevTimestamp = lastTimestampRef.current;
         const isFirstPoll = prevTimestamp === '0';
-        const hasNewOrderOnServer = currentTimestamp !== prevTimestamp;
+        const hasNewOrderOnServer = electron ? true : currentTimestamp !== prevTimestamp;
 
         const isPeriodicSweep = isAnyAuto && pollCountRef.current % 25 === 0;
 
         if (isFirstPoll || hasNewOrderOnServer || autoPrintJustEnabled || forceSweep || isPeriodicSweep) {
-          const freshOrders = await getOrders();
-          const merged = await mergeWithOfflineOrders(freshOrders);
+          const freshOrders = electron
+            ? await getSqliteActiveOrders({ limit: 200, includeSettled: false })
+            : await mergeWithOfflineOrders(await getOrders());
+          const merged = freshOrders;
           if (!isMounted) return;
 
           const restaurantDetails = restaurantDetailsRef.current;
