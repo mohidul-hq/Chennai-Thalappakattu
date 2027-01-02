@@ -406,7 +406,39 @@ export async function saveMongoActiveOrders(
           };
         });
       if (ops.length > 0) {
-        await db.collection('orders_active').bulkWrite(ops, { ordered: false });
+        try {
+          await db.collection('orders_active').bulkWrite(ops, { ordered: false });
+        } catch (bulkErr: any) {
+          const isDup = bulkErr?.code === 11000 || String(bulkErr?.message || '').includes('E11000');
+          if (!isDup) throw bulkErr;
+          // Retry per-order so a single legacy index collision (e.g. id_1 or trackingToken_1) never blocks all pending orders
+          for (const op of ops) {
+            const doc = op.replaceOne.replacement;
+            try {
+              await db.collection('orders_active').replaceOne(
+                { outletId, id: doc.id },
+                doc,
+                { upsert: true }
+              );
+            } catch (itemErr: any) {
+              const msg = String(itemErr?.message || '');
+              if (itemErr?.code === 11000 || msg.includes('E11000')) {
+                const { trackingToken: _dropTok, ...withoutTok } = doc;
+                try {
+                  await db.collection('orders_active').updateOne(
+                    { id: doc.id },
+                    { $set: withoutTok, $unset: { trackingToken: '' } },
+                    { upsert: true }
+                  );
+                } catch (fallbackErr: any) {
+                  console.warn(`[Repository] Skipping unresolvable duplicate order ${doc.id}:`, fallbackErr?.message);
+                }
+              } else {
+                throw itemErr;
+              }
+            }
+          }
+        }
       }
     }
 
