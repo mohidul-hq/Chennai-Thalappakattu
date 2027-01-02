@@ -1789,6 +1789,80 @@ async function handleMessage(message) {
     }
   }
 
+  if (message.type === 'reopen-order') {
+    const { orderId } = message.payload || {};
+    if (!orderId) throw new Error('orderId is required');
+
+    const outletId = 'desktop-pos';
+    const now = Date.now();
+    const currentShift = getBusinessDateKey(now);
+
+    database.exec('BEGIN IMMEDIATE');
+    try {
+      const row = database.prepare(
+        `SELECT order_id, idempotency_key, table_number, seat_number, order_type, status,
+                COALESCE(business_date_key, business_date) as businessDateKey,
+                cancelled_at, invoice_no
+         FROM orders
+         WHERE outlet_id = ? AND (order_id = ? OR UPPER(order_id) = UPPER(?) OR UPPER(invoice_no) = UPPER(?))`
+      ).get(outletId, orderId, orderId, orderId);
+
+      if (!row) throw new Error('Order not found');
+      if (row.cancelled_at || String(row.status || '').toLowerCase() === 'cancelled') {
+        throw new Error('Cancelled orders cannot be reopened');
+      }
+      if (row.businessDateKey && row.businessDateKey !== currentShift) {
+        throw new Error("Only orders from today's active shift can be reopened to protect historical Z-reports.");
+      }
+
+      database.prepare(
+        `UPDATE orders SET
+          status = 'New',
+          is_settled = 0,
+          settled_at = NULL,
+          updated_at = ?
+         WHERE outlet_id = ? AND order_id = ?`
+      ).run(now, outletId, row.order_id);
+
+      const isTakeaway = String(row.order_type || '').toLowerCase() === 'takeaway' ||
+        String(row.table_number || '').toLowerCase().includes('takeaway');
+      if (!isTakeaway && row.table_number && row.seat_number) {
+        database.prepare(
+          `INSERT INTO table_seats(outlet_id, table_number, seat_number, order_id, status, updated_at)
+           VALUES (?, ?, ?, ?, 'occupied', ?)
+           ON CONFLICT(outlet_id, table_number, seat_number) DO UPDATE SET
+             order_id = excluded.order_id,
+             status = 'occupied',
+             updated_at = excluded.updated_at`
+        ).run(outletId, String(row.table_number), String(row.seat_number), row.order_id, now);
+      }
+
+      const sequenceRow = database.prepare(
+        `SELECT COALESCE(MAX(sequence_no),0)+1 AS next_sequence FROM sync_outbox WHERE outlet_id = ?`
+      ).get(outletId);
+      const eventId = `sync-reopen-${row.idempotency_key}-${now}`;
+      const payloadJson = JSON.stringify({ orderId: row.order_id, status: 'New', isSettled: false, reopenedAt: now });
+      database.prepare(
+        `INSERT INTO sync_outbox(outlet_id, event_id, sequence_no, entity_type, entity_id, operation, payload_json, state, retry_count, next_attempt_at, created_at, updated_at)
+         VALUES (?, ?, ?, 'order', ?, 'status_update', ?, 'Pending', 0, 0, ?, ?)`
+      ).run(outletId, eventId, Number(sequenceRow.next_sequence), row.order_id, payloadJson, now, now);
+
+      database.exec('COMMIT');
+      return {
+        ok: true,
+        orderId: row.order_id,
+        invoiceNo: row.invoice_no,
+        tableNumber: row.table_number,
+        eventId,
+      };
+    } catch (error) {
+      try {
+        database.exec('ROLLBACK');
+      } catch {}
+      throw error;
+    }
+  }
+
   if (message.type === 'cancel-order') {
     const { orderId, reason } = message.payload || {};
     if (!orderId) throw new Error('orderId is required');

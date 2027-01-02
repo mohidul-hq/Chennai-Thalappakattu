@@ -374,6 +374,22 @@ export async function settleOrderInSqlite(payload: {
   return sqlite.sqliteSettleOrder(payload);
 }
 
+export async function reopenOrderInSqlite(orderId: string): Promise<{
+  ok: boolean;
+  orderId?: string;
+  invoiceNo?: string;
+  tableNumber?: string;
+  eventId?: string;
+  error?: string;
+} | null> {
+  const sqlite = getSqliteApi();
+  if (!sqlite) return null;
+  if (typeof (sqlite as any).sqliteReopenOrder !== 'function') {
+    return null;
+  }
+  return (sqlite as any).sqliteReopenOrder({ orderId });
+}
+
 export async function cancelOrderInSqlite(payload: { orderId: string; reason?: string }): Promise<SqliteCancelResult | null> {
   const sqlite = getSqliteApi();
   if (!sqlite) return null;

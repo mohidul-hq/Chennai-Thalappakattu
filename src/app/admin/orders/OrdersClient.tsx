@@ -34,7 +34,7 @@ import CancelOrderModal from '@/components/admin/CancelOrderModal';
 import { getBusinessDateKey } from '@/lib/reports';
 import { operationalStore, bindOperationalOrders } from '@/lib/operational/operationalStore';
 import { KOTBatch, AUTO_BILL_TIMING_OPTIONS } from '@/lib/printer/types';
-import { isElectronDesktop, updateOrderStatusInSqlite, getSqliteActiveOrders, enqueuePrintJobInSqlite, markPrintJobInSqlite } from '@/lib/electronSqlite';
+import { isElectronDesktop, updateOrderStatusInSqlite, reopenOrderInSqlite, getSqliteActiveOrders, enqueuePrintJobInSqlite, markPrintJobInSqlite } from '@/lib/electronSqlite';
 
 interface ToastItem {
   id: string;
@@ -1128,6 +1128,24 @@ export default function OrdersClient({
     if (!order?.id) return;
     try {
       addToast('info', `Reopening order #${order.invoiceNo || order.id} to cart...`);
+      if (isElectronDesktop()) {
+        const sqliteRes = await reopenOrderInSqlite(order.id);
+        if (sqliteRes?.ok) {
+          const reopenedId = sqliteRes.orderId || order.id;
+          operationalStore.applyLocalCommit({
+            id: reopenedId,
+            status: 'New',
+            isSettled: false,
+            settledAt: undefined,
+            updatedAt: Date.now(),
+          });
+          void reopenOrderForEditing(reopenedId).catch(() => {});
+          addToast('success', `Order #${order.invoiceNo || reopenedId} reopened into active status!`);
+          const targetTable = order.tableNumber ? `&table=${encodeURIComponent(order.tableNumber)}` : '';
+          router.push(`/admin/pos?orderId=${reopenedId}&reopened=true${targetTable}`);
+          return;
+        }
+      }
       const res = await reopenOrderForEditing(order.id);
       if (res?.success) {
         addToast('success', res.message || 'Order reopened into active status!');

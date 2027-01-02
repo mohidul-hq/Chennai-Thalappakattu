@@ -1849,6 +1849,12 @@ app.whenReady().then(() => {
     return sqliteManager.request({ type: 'update-order', payload: payload?.payload });
   });
 
+  ipcMain.handle('sqlite:reopen-order', async (event, payload) => {
+    if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
+    assertBillingAllowed();
+    return sqliteManager.request({ type: 'reopen-order', payload: payload?.payload });
+  });
+
   ipcMain.handle('sqlite:cancel-order', async (event, payload) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
     assertBillingAllowed();

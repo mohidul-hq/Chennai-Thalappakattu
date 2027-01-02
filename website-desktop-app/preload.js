@@ -37,6 +37,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   sqliteGetActiveOrders: (options) => ipcRenderer.invoke('sqlite:get-active-orders', options),
   sqliteSettleOrder: (payload) => ipcRenderer.invoke('sqlite:settle-order', { payload }),
   sqliteUpdateOrder: (payload) => ipcRenderer.invoke('sqlite:update-order', { payload }),
+  sqliteReopenOrder: (payload) => ipcRenderer.invoke('sqlite:reopen-order', { payload }),
   sqliteCancelOrder: (payload) => ipcRenderer.invoke('sqlite:cancel-order', { payload }),
   sqliteTransferOrder: (payload) => ipcRenderer.invoke('sqlite:transfer-order', { payload }),
   sqliteRenameOrderCustomer: (payload) => ipcRenderer.invoke('sqlite:rename-order-customer', { payload }),
