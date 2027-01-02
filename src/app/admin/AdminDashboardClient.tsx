@@ -1314,25 +1314,22 @@ export default function AdminDashboardClient({
         {/* FOUR COMPACT KPI CARDS                                              */}
         {/* =================================================================== */}
         <section aria-label="Key performance indicators" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          {/* KPI 1: Net sales today (Distinct Money Card with Count-Up Animation) */}
-          <div className="bg-emerald-950 dark:bg-emerald-950/95 text-white rounded-xl p-3.5 sm:p-4 border border-emerald-700/80 dark:border-emerald-700/70 shadow-sm flex flex-col justify-between relative overflow-hidden">
+          {/* KPI 1: Net sales today (Unslopped Revenue Card — Neutral Surface, Emerald Accent, Count-Up) */}
+          <div className="bg-white dark:bg-[#131b2e] rounded-xl p-3.5 sm:p-4 border border-slate-200/90 dark:border-slate-800 border-l-[3px] border-l-emerald-600 dark:border-l-emerald-400 shadow-xs flex flex-col justify-between">
             <div className="flex items-center justify-between gap-2">
-              <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-emerald-200">
+              <span className="text-[11px] sm:text-xs font-medium text-slate-600 dark:text-slate-300">
                 Net sales today
               </span>
-              <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-emerald-800/80 border border-emerald-600/60 text-emerald-200 text-xs font-bold">
-                ₹
-              </span>
-            </div>
-            <div className="mt-2 sm:mt-2.5 flex items-baseline gap-1.5 sm:gap-2 flex-wrap">
-              <span className="text-xl sm:text-2xl font-bold tracking-tight text-white tabular-nums">
-                {formatInr(animatedNetSales)}
-              </span>
-              <span className={`text-[11px] sm:text-xs font-semibold px-1.5 py-0.5 rounded tabular-nums ${revenueComparison.isPositive ? 'bg-emerald-800/90 text-emerald-200' : 'bg-amber-900/80 text-amber-200'}`}>
+              <span className={`text-[11px] font-medium px-2 py-0.5 rounded-full tabular-nums ${revenueComparison.isPositive ? 'bg-emerald-50 text-emerald-700 border border-emerald-200/70 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800/50' : 'bg-amber-50 text-amber-700 border border-amber-200/70 dark:bg-amber-900/30 dark:text-amber-300 dark:border-amber-800/50'}`}>
                 {revenueComparison.pctText}
               </span>
             </div>
-            <p className="mt-1.5 sm:mt-2 text-[11px] text-emerald-200/80 tabular-nums truncate">
+            <div className="mt-2 sm:mt-2.5 flex items-baseline gap-1.5 flex-wrap">
+              <span className="text-2xl sm:text-[26px] font-semibold tracking-tight text-emerald-700 dark:text-emerald-400 tabular-nums leading-none">
+                {formatInr(animatedNetSales)}
+              </span>
+            </div>
+            <p className="mt-1.5 sm:mt-2 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
               {revenueComparison.subtext}
             </p>
           </div>
