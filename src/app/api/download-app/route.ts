@@ -21,6 +21,7 @@ function findLocalExecutable(): string | null {
   const candidates = [
     path.join(process.cwd(), 'FlowPOS.exe'),
     path.join(process.cwd(), 'public', 'downloads', 'FlowPOS.exe'),
+    path.join(process.cwd(), 'website-desktop-app', 'dist', 'FlowPOS Setup 3.0.3.exe'),
     path.join(process.cwd(), 'website-desktop-app', 'dist', 'FlowPOS Setup 3.0.2.exe'),
     path.join(process.cwd(), 'website-desktop-app', 'dist', 'FlowPOS Setup 3.0.1.exe'),
     path.join(process.cwd(), 'website-desktop-app', 'dist', 'FlowPOS Setup 3.0.0.exe'),

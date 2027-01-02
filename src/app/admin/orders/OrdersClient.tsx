@@ -719,6 +719,8 @@ export default function OrdersClient({
             ...(newStatus === 'Cancelled' ? { isSettled: true, cancelledAt: now, cancelReason: cleanReason } : {}),
             ...(newStatus === 'Completed' ? { isSettled: true, settledAt: now } : {}),
           });
+          // Notify cloud (MongoDB + Redis) asynchronously so online QR customers see status/cancellation immediately
+          void updateOrderStatus(id, newStatus, cleanReason).catch(() => {});
           addToast('info', `Order status updated to ${newStatus}`);
         } else {
           throw new Error('SQLite status update failed');

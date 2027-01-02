@@ -1780,9 +1780,11 @@ async function handleMessage(message) {
       ).run(outletId, eventId, Number(sequenceRow.next_sequence), orderId, payloadJson, now, now);
 
       database.exec('COMMIT');
-      return { ok: true, eventId, batchNumber: allocatedBatchNumber, kotBatch: allocatedKotBatch };
+      return { ok: true, eventId };
     } catch (error) {
-      database.exec('ROLLBACK');
+      try {
+        database.exec('ROLLBACK');
+      } catch {}
       throw error;
     }
   }
@@ -1831,9 +1833,11 @@ async function handleMessage(message) {
       ).run(outletId, eventId, Number(sequenceRow.next_sequence), orderId, payloadJson, now, now);
 
       database.exec('COMMIT');
-      return { ok: true, eventId, batchNumber: allocatedBatchNumber, kotBatch: allocatedKotBatch };
+      return { ok: true, eventId };
     } catch (error) {
-      database.exec('ROLLBACK');
+      try {
+        database.exec('ROLLBACK');
+      } catch {}
       throw error;
     }
   }
@@ -1893,9 +1897,11 @@ async function handleMessage(message) {
       ).run(outletId, eventId, Number(sequenceRow.next_sequence), orderId, payloadJson, now, now);
 
       database.exec('COMMIT');
-      return { ok: true, eventId, batchNumber: allocatedBatchNumber, kotBatch: allocatedKotBatch };
+      return { ok: true, eventId };
     } catch (error) {
-      database.exec('ROLLBACK');
+      try {
+        database.exec('ROLLBACK');
+      } catch {}
       throw error;
     }
   }

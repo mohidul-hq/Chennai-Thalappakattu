@@ -2368,6 +2368,8 @@ export default function POSClient({
         }
         offlineSyncEngine.broadcastQueueChange();
         void operationalStore.reconcile(false);
+        // Notify cloud (MongoDB + Redis) asynchronously so online QR customers see cancellation immediately
+        void updateOrderStatus(targetOrder.id, 'Cancelled', cleanReason).catch(() => {});
         savedToDb = true;
       } else if (offlineMatch) {
         offlineMatch.status = 'Cancelled';
