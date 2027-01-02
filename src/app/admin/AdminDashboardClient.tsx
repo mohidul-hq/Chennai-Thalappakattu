@@ -521,6 +521,37 @@ export default function AdminDashboardClient({
   const totalNetSales = Math.max(0, Math.round((todayRevenue - totalTaxCollected) * 100) / 100);
   const grossSales = Math.round((todayRevenue + totalDiscountGiven) * 100) / 100;
 
+  // Smooth count-up animation for Net Sales Today whenever the dashboard loads or revenue increases
+  const [animatedNetSales, setAnimatedNetSales] = useState<number>(0);
+  const prevNetSalesRef = useRef<number>(0);
+  useEffect(() => {
+    const target = Number.isFinite(totalNetSales) ? totalNetSales : 0;
+    const start = prevNetSalesRef.current;
+    if (start === target) return;
+    const duration = 750;
+    const startTime = performance.now();
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const elapsed = now - startTime;
+      const progress = Math.min(1, elapsed / duration);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      const current = start + (target - start) * eased;
+      setAnimatedNetSales(progress >= 1 ? target : Math.round(current * 100) / 100);
+      if (progress < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        prevNetSalesRef.current = target;
+      }
+    };
+
+    rafId = requestAnimationFrame(tick);
+    return () => {
+      cancelAnimationFrame(rafId);
+      prevNetSalesRef.current = target;
+    };
+  }, [totalNetSales]);
+
   // Comparison vs yesterday's actual shift revenue
   const yesterdayRevenue = Number(salesSummary?.yesterdayRevenue || 0);
   const revenueComparison = useMemo(() => {
@@ -1283,20 +1314,25 @@ export default function AdminDashboardClient({
         {/* FOUR COMPACT KPI CARDS                                              */}
         {/* =================================================================== */}
         <section aria-label="Key performance indicators" className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-          {/* KPI 1: Net sales today */}
-          <div className="bg-white dark:bg-[#131b2e] rounded-xl p-3.5 sm:p-4 border border-slate-200/90 dark:border-slate-800 shadow-xs flex flex-col justify-between">
-            <div className="flex items-center justify-between">
-              <span className="text-[11px] sm:text-xs font-medium text-slate-500 dark:text-slate-400">Net sales today</span>
+          {/* KPI 1: Net sales today (Distinct Money Card with Count-Up Animation) */}
+          <div className="bg-emerald-950 dark:bg-emerald-950/95 text-white rounded-xl p-3.5 sm:p-4 border border-emerald-700/80 dark:border-emerald-700/70 shadow-sm flex flex-col justify-between relative overflow-hidden">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wide text-emerald-200">
+                Net sales today
+              </span>
+              <span className="inline-flex items-center justify-center w-6 h-6 rounded-md bg-emerald-800/80 border border-emerald-600/60 text-emerald-200 text-xs font-bold">
+                ₹
+              </span>
             </div>
             <div className="mt-2 sm:mt-2.5 flex items-baseline gap-1.5 sm:gap-2 flex-wrap">
-              <span className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900 dark:text-white tabular-nums">
-                {formatInr(totalNetSales)}
+              <span className="text-xl sm:text-2xl font-bold tracking-tight text-white tabular-nums">
+                {formatInr(animatedNetSales)}
               </span>
-              <span className={`text-[11px] sm:text-xs font-semibold tabular-nums ${revenueComparison.isPositive ? 'text-emerald-700 dark:text-emerald-400' : 'text-amber-700 dark:text-amber-400'}`}>
+              <span className={`text-[11px] sm:text-xs font-semibold px-1.5 py-0.5 rounded tabular-nums ${revenueComparison.isPositive ? 'bg-emerald-800/90 text-emerald-200' : 'bg-amber-900/80 text-amber-200'}`}>
                 {revenueComparison.pctText}
               </span>
             </div>
-            <p className="mt-1.5 sm:mt-2 text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">
+            <p className="mt-1.5 sm:mt-2 text-[11px] text-emerald-200/80 tabular-nums truncate">
               {revenueComparison.subtext}
             </p>
           </div>
