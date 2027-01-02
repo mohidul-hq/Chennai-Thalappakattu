@@ -1227,7 +1227,41 @@ export async function loginAdmin(user: string, pass: string) {
       } else if (offlineCheck.reason === 'revoked') {
         return { success: false, error: 'Staff account has been revoked.' };
       } else if (!envUser && offlineCheck.reason === 'not_provisioned') {
-        return { success: false, error: 'Offline login not provisioned on this terminal yet. Connect once to provision.' };
+        // Fresh Electron terminal: verify once against cloud server when online, then provision SQLite
+        const cloudOrigin = (
+          process.env.CLOUD_POS_URL ||
+          process.env.NEXT_PUBLIC_APP_URL ||
+          'https://chennai-thala.vercel.app'
+        ).replace(/\/$/, '');
+        try {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 7000);
+          const verifyRes = await fetch(`${cloudOrigin}/api/auth/verify-terminal`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username: cleanInputUser, password: cleanInputPass }),
+            signal: controller.signal,
+            cache: 'no-store',
+          });
+          clearTimeout(timer);
+          if (verifyRes.ok) {
+            const vData = await verifyRes.json().catch(() => ({}));
+            if (vData?.ok) {
+              const { provisionOfflineCredential } = await import('@/lib/serverSqlite');
+              const role = vData.role === 'staff' ? 'staff' : 'admin';
+              provisionOfflineCredential(cleanInputUser, cleanInputPass, role);
+              isAuthenticated = true;
+              authenticatedRole = role;
+            }
+          } else if (verifyRes.status === 401) {
+            return { success: false, error: 'Invalid username or password' };
+          }
+        } catch {
+          // Network unreachable on first-ever login
+        }
+        if (!isAuthenticated) {
+          return { success: false, error: 'Offline login not provisioned on this terminal yet. Connect once to provision.' };
+        }
       }
     } catch {
       if (!envUser || !envPass) {

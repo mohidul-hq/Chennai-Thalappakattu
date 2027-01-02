@@ -59,6 +59,17 @@ if (!fs.existsSync(buildId)) {
 
 console.log('[PrepBuild] Next.js build ready for internal server');
 
+// Copy public/ assets (hero-img.webp, logo.png, etc.) so bundled Next.js serves images locally
+const publicSrc = path.join(actualProjectRoot, 'public');
+const publicDest = path.join(desktopAppDir, 'public');
+if (fs.existsSync(publicSrc)) {
+  if (fs.existsSync(publicDest)) {
+    fs.rmSync(publicDest, { recursive: true, force: true });
+  }
+  fs.cpSync(publicSrc, publicDest, { recursive: true, dereference: true });
+  console.log('[PrepBuild] Copied public/ assets to desktop app directory');
+}
+
 // Copy package.json dependencies if needed
 const desktopPkgJson = path.join(desktopAppDir, 'package.json');
 if (fs.existsSync(desktopPkgJson)) {

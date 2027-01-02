@@ -1,6 +1,6 @@
 {
   "name": "flowpos-desktop",
-  "version": "3.0.3",
+  "version": "3.0.4",
   "description": "FlowPOS Desktop Client with Silent Thermal Printing Support",
   "main": "main.js",
   "scripts": {
@@ -52,6 +52,10 @@
       {
         "from": ".next",
         "to": ".next"
+      },
+      {
+        "from": "public",
+        "to": "public"
       }
     ],
     "directories": {

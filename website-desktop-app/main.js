@@ -1222,6 +1222,9 @@ function createWindow() {
           return;
         }
 
+        // Show loading UI immediately so user never stares at a blank screen while Next.js boots
+        posView.webContents.loadFile(path.join(__dirname, 'loading.html')).catch(() => {});
+
         const spawned = await spawnInternalServer();
         const ready = await waitForLocalServer(localServerOrigin, spawned ? 25000 : 5000);
         if (ready && posView && !posView.webContents.isDestroyed()) {
@@ -1720,6 +1723,9 @@ app.whenReady().then(() => {
       if (dbRecoveryState.mode === 'db') {
         await sqliteManager.start();
       } else if (bundledAppPath) {
+        // Show loading UI immediately so user never stares at a blank screen while Next.js boots
+        posView.webContents.loadFile(path.join(__dirname, 'loading.html')).catch(() => {});
+
         const spawned = await spawnInternalServer();
         const ready = await waitForLocalServer(localServerOrigin, spawned ? 25000 : 5000);
         if (!ready) return { ok: false, error: 'Local server still not ready' };
