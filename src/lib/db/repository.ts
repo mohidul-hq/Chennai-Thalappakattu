@@ -386,17 +386,25 @@ export async function saveMongoActiveOrders(
     if (targetOrders.length > 0) {
       const ops = targetOrders
         .filter((o) => o?.id)
-        .map((o) => ({
-          replaceOne: {
-            filter: { outletId, id: o.id },
-            replacement: {
-              ...o,
-              outletId,
-              businessDateKey: o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now()),
+        .map((o) => {
+          const cleanOrder: Record<string, any> = {
+            ...o,
+            outletId,
+            businessDateKey: o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now()),
+          };
+          delete cleanOrder._id;
+          // MongoDB sparse unique index on trackingToken still indexes null/"" values — omit when empty
+          if (!cleanOrder.trackingToken) {
+            delete cleanOrder.trackingToken;
+          }
+          return {
+            replaceOne: {
+              filter: { outletId, id: o.id },
+              replacement: cleanOrder,
+              upsert: true,
             },
-            upsert: true,
-          },
-        }));
+          };
+        });
       if (ops.length > 0) {
         await db.collection('orders_active').bulkWrite(ops, { ordered: false });
       }
@@ -424,20 +432,27 @@ export async function appendMongoOrdersHistory(outletId: string, ordersToArchive
   const db = await ensureReadyStrict(outletId);
 
   try {
-    const operations = ordersToArchive.filter(o => o?.id).map(o => ({
-      updateOne: {
-        filter: { outletId, id: o.id },
-        update: {
-          $set: {
-            ...o,
-            outletId,
-            businessDateKey: o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now()),
-            settledAt: o.settledAt || Date.now(),
+    const operations = ordersToArchive.filter(o => o?.id).map(o => {
+      const cleanOrder: Record<string, any> = {
+        ...o,
+        outletId,
+        businessDateKey: o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now()),
+        settledAt: o.settledAt || Date.now(),
+      };
+      delete cleanOrder._id;
+      if (!cleanOrder.trackingToken) {
+        delete cleanOrder.trackingToken;
+      }
+      return {
+        updateOne: {
+          filter: { outletId, id: o.id },
+          update: {
+            $set: cleanOrder,
           },
+          upsert: true,
         },
-        upsert: true,
-      },
-    }));
+      };
+    });
 
     if (operations.length > 0) {
       await db.collection('orders_history').bulkWrite(operations, { ordered: false });
