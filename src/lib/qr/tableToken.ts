@@ -14,7 +14,7 @@ export function createTableQrToken(tableNumber: number | string): string {
 }
 
 export function verifyTableQrToken(tableNumber: number | string, token: string): boolean {
-  if (!token) return false;
+  if (!token || !/^[0-9a-f]{64}$/i.test(token)) return false;
   try {
     const expected = Buffer.from(createTableQrToken(tableNumber), 'hex');
     const provided = Buffer.from(token, 'hex');

@@ -11,7 +11,7 @@ import {
 } from '@/app/actions';
 import { getBusinessDateKey, type DailyReportSummary } from '@/lib/reports';
 import { PrinterService } from '@/lib/printer/PrinterService';
-import { getSqliteActiveOrders, getSqliteOrdersByDateClient, getSqliteHistoricalZReportsClient, isElectronDesktop } from '@/lib/electronSqlite';
+import { getSqliteActiveOrders, getSqliteDailySalesClient, getSqliteOrdersByDateClient, getSqliteHistoricalZReportsClient, isElectronDesktop } from '@/lib/electronSqlite';
 import { fetchBackupQueueStatus } from '@/lib/offline/manualBackup';
 
 interface ReportsClientProps {
@@ -52,6 +52,7 @@ export default function ReportsClient({
   const [paymentFilter, setPaymentFilter] = useState<'all' | 'cash' | 'upi' | 'card' | 'split'>('all');
   const [detailedPage, setDetailedPage] = useState<number>(1);
   const [detailedPageSize, setDetailedPageSize] = useState<number>(25);
+  const [sqliteAggregate, setSqliteAggregate] = useState<any | null>(null);
 
   // Z-Report & Cash Drawer Reconciliation State (Integrated Shift Close & Balancing)
   const [zReportsList, setZReportsList] = useState<DailyReportSummary[]>(initialZReports || []);
@@ -121,7 +122,16 @@ export default function ReportsClient({
             : getHistoricalZReports({ range: zPeriod, forceRefresh: force }))
         : Promise.resolve(null);
 
-      const [data, freshZReports] = await Promise.all([ordersPromise, zReportsPromise]);
+      const targetDateKey = activeRange === 'yesterday'
+        ? getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000)
+        : getBusinessDateKey();
+      const aggregatePromise =
+        (activeRange === 'today' || activeRange === 'yesterday') && isElectronDesktop()
+          ? getSqliteDailySalesClient(targetDateKey).catch(() => null)
+          : Promise.resolve(null);
+
+      const [data, freshZReports, freshAggregate] = await Promise.all([ordersPromise, zReportsPromise, aggregatePromise]);
+      setSqliteAggregate(freshAggregate || null);
       if (Array.isArray(data)) {
         setOrders(data);
       }
@@ -187,8 +197,12 @@ export default function ReportsClient({
     Promise.all([
       getSqliteOrdersByDateClient(todayBDate, 10000).catch(() => null),
       getSqliteHistoricalZReportsClient(7).catch(() => null),
-    ]).then(([sqliteOrders, sqliteZ]) => {
+      getSqliteDailySalesClient(todayBDate).catch(() => null),
+    ]).then(([sqliteOrders, sqliteZ, sqliteAgg]) => {
       if (!isMounted) return;
+      if (sqliteAgg) {
+        setSqliteAggregate(sqliteAgg);
+      }
       if (Array.isArray(sqliteOrders)) {
         setOrders(sqliteOrders);
       }
@@ -453,6 +467,40 @@ export default function ReportsClient({
     const sgst = Math.round((totalTax / 2) * 100) / 100;
     const totalCancelledValue = cancelledOrders.reduce((sum, o) => sum + Number(o.totalAmount || 0), 0);
 
+    if (
+      sqliteAggregate &&
+      isElectronDesktop() &&
+      (dateRange === 'today' || dateRange === 'yesterday') &&
+      orderTypeFilter === 'all' &&
+      paymentFilter === 'all'
+    ) {
+      const completedCount = Number(sqliteAggregate.completedOrders ?? sqliteAggregate.totalOrders ?? 0);
+      const totalCollected = Number(sqliteAggregate.totalRevenue || 0);
+      const totalTaxAgg = Number(sqliteAggregate.totalTax || 0);
+      const netSalesAgg = sqliteAggregate.netSales !== undefined
+        ? Number(sqliteAggregate.netSales)
+        : Math.max(0, Math.round((totalCollected - totalTaxAgg) * 100) / 100);
+      return {
+        grossSales: Number(sqliteAggregate.grossSales ?? totalCollected),
+        netSales: netSalesAgg,
+        totalCollected,
+        totalDiscount: Number(sqliteAggregate.totalDiscount || 0),
+        totalTax: totalTaxAgg,
+        cgst: Math.round((totalTaxAgg / 2) * 100) / 100,
+        sgst: Math.round((totalTaxAgg / 2) * 100) / 100,
+        totalPacking: Number(sqliteAggregate.totalPacking || 0),
+        dineInCount: Number(sqliteAggregate.dineInOrders || 0),
+        takeawayCount: Number(sqliteAggregate.takeawayOrders || 0),
+        qrCount: Number(sqliteAggregate.qrOrders || 0),
+        completedCount,
+        cancelledCount: Number(sqliteAggregate.cancelledOrders || 0),
+        runningCount: Number(sqliteAggregate.runningOrders || 0),
+        runningOrdersValue: Number(sqliteAggregate.runningOrdersValue || 0),
+        totalCancelledValue: Number(sqliteAggregate.totalCancelledValue || 0),
+        aov: completedCount > 0 ? totalCollected / completedCount : 0,
+      };
+    }
+
     return {
       grossSales: Math.round(grossSales * 100) / 100,
       netSales,
@@ -472,7 +520,7 @@ export default function ReportsClient({
       totalCancelledValue,
       aov,
     };
-  }, [validCompletedOrders, cancelledOrders, runningOrders, settings?.enableGst]);
+  }, [validCompletedOrders, cancelledOrders, runningOrders, settings?.enableGst, sqliteAggregate, dateRange, orderTypeFilter, paymentFilter]);
 
   // Product sales analysis
   const productMetrics = useMemo(() => {
@@ -582,6 +630,39 @@ export default function ReportsClient({
       }
     });
 
+    if (
+      sqliteAggregate &&
+      isElectronDesktop() &&
+      (dateRange === 'today' || dateRange === 'yesterday') &&
+      orderTypeFilter === 'all' &&
+      paymentFilter === 'all'
+    ) {
+      const totalCashCollected = Number(sqliteAggregate.cashRevenue || 0);
+      const totalUpiCollected = Number(sqliteAggregate.upiRevenue || 0);
+      const totalCardCollected = Number(sqliteAggregate.cardRevenue || 0);
+      const splitCashAgg = Number(sqliteAggregate.splitCashRevenue || 0);
+      const splitUpiAgg = Number(sqliteAggregate.splitUpiRevenue || 0);
+      const splitCardAgg = Number(sqliteAggregate.splitCardRevenue || 0);
+      const splitTotalAgg = splitCashAgg + splitUpiAgg + splitCardAgg;
+      const grandAgg = totalCashCollected + totalUpiCollected + totalCardCollected || 1;
+      return {
+        cashTotal: Math.max(0, totalCashCollected - splitCashAgg),
+        upiTotal: Math.max(0, totalUpiCollected - splitUpiAgg),
+        cardTotal: Math.max(0, totalCardCollected - splitCardAgg),
+        splitTotal: splitTotalAgg,
+        splitCash: splitCashAgg,
+        splitUpi: splitUpiAgg,
+        splitCard: splitCardAgg,
+        totalCashCollected,
+        totalUpiCollected,
+        totalCardCollected,
+        cashPercent: (totalCashCollected / grandAgg) * 100,
+        upiPercent: (totalUpiCollected / grandAgg) * 100,
+        cardPercent: (totalCardCollected / grandAgg) * 100,
+        splitPercent: (splitTotalAgg / grandAgg) * 100,
+      };
+    }
+
     const totalCashCollected = cashTotal + splitCash;
     const totalUpiCollected = upiTotal + splitUpi;
     const totalCardCollected = cardTotal + splitCard;
@@ -603,7 +684,7 @@ export default function ReportsClient({
       cardPercent: (totalCardCollected / grand) * 100,
       splitPercent: (splitTotal / grand) * 100,
     };
-  }, [validCompletedOrders]);
+  }, [validCompletedOrders, sqliteAggregate, dateRange, orderTypeFilter, paymentFilter]);
 
   // Filtered detailed orders list
   const filteredDetailedOrders = useMemo(() => {

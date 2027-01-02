@@ -2057,9 +2057,11 @@ async function handleMessage(message) {
     const orders = database.prepare(`
       SELECT
         order_id as id, table_number as tableNumber, order_type as orderType,
-        status, payment_mode as paymentMode, split_payment_json as splitPaymentJson,
+        status, source, payment_mode as paymentMode, split_payment_json as splitPaymentJson,
         is_settled as isSettled, cancelled_at as cancelledAt,
-        discount_paise as discountPaise, tax_paise as taxPaise, total_paise as totalPaise
+        subtotal_paise as subtotalPaise, discount_paise as discountPaise, tax_paise as taxPaise,
+        packing_paise as packingPaise, round_off_paise as roundOffPaise, total_paise as totalPaise,
+        invoice_no as invoiceNo
       FROM orders
       WHERE outlet_id = ? AND COALESCE(business_date_key, business_date) = ?
     `).all(outletId, dateKey);
@@ -2081,41 +2083,75 @@ async function handleMessage(message) {
     let cashRevenue = 0;
     let upiRevenue = 0;
     let cardRevenue = 0;
+    let splitCashRevenue = 0;
+    let splitUpiRevenue = 0;
+    let splitCardRevenue = 0;
+    let grossSales = 0;
+    let totalPacking = 0;
+    let roundOffTotal = 0;
     let totalDiscount = 0;
     let totalTax = 0;
     let completedOrders = 0;
     let cancelledOrders = 0;
+    let totalCancelledValue = 0;
+    let runningOrders = 0;
+    let runningOrdersValue = 0;
     let dineInOrders = 0;
     let takeawayOrders = 0;
+    let qrOrders = 0;
     const itemMap = new Map();
 
     for (const o of orders) {
       const s = String(o.status || '').toLowerCase().trim();
+      const total = Number(o.totalPaise || 0) / 100;
       if (s === 'cancelled' || s === 'canceled' || s === 'void' || Boolean(o.cancelledAt)) {
         cancelledOrders++;
+        totalCancelledValue += total;
         continue;
       }
+      const isSettled = Boolean(o.isSettled) || s === 'completed' || s === 'paid';
+      if (!isSettled) {
+        runningOrders++;
+        runningOrdersValue += total;
+        continue;
+      }
+
       const orderType = String(o.orderType || '').toLowerCase().trim();
       const tbl = String(o.tableNumber || '').toLowerCase().trim();
-      if (orderType === 'takeaway' || tbl.includes('takeaway') || tbl.includes('parcel')) {
+      const isTakeaway = orderType === 'takeaway' || tbl.includes('takeaway') || tbl.includes('parcel');
+      if (isTakeaway) {
         takeawayOrders++;
       } else {
         dineInOrders++;
+        if (o.source === 'customer' || o.source === 'qr-online') {
+          qrOrders++;
+        }
       }
-      const isSettled = Boolean(o.isSettled) || s === 'completed';
-      if (!isSettled) continue;
 
       completedOrders++;
-      const total = Number(o.totalPaise || 0) / 100;
-      totalDiscount += Number(o.discountPaise || 0) / 100;
+      const disc = Number(o.discountPaise || 0) / 100;
+      const pack = Number(o.packingPaise || 0) / 100;
+      const sub = Number(o.subtotalPaise || 0) > 0
+        ? Number(o.subtotalPaise || 0) / 100
+        : Math.max(0, total - pack + disc);
+      grossSales += sub;
+      totalPacking += pack;
+      roundOffTotal += Number(o.roundOffPaise || 0) / 100;
+      totalDiscount += disc;
       totalTax += Number(o.taxPaise || 0) / 100;
       const mode = String(o.paymentMode || '').toLowerCase().trim();
       const split = safeParseJson(o.splitPaymentJson, null);
 
       if (mode === 'split' && split) {
-        cashRevenue += Number(split.cashAmount || 0);
-        upiRevenue += Number(split.upiAmount || 0);
-        cardRevenue += Number(split.cardAmount || 0);
+        const sc = Number(split.cashAmount || 0);
+        const su = Number(split.upiAmount || 0);
+        const scard = Number(split.cardAmount || 0);
+        cashRevenue += sc;
+        upiRevenue += su;
+        cardRevenue += scard;
+        splitCashRevenue += sc;
+        splitUpiRevenue += su;
+        splitCardRevenue += scard;
       } else if (['upi', 'qr', 'online', 'gpay', 'phonepe', 'paytm'].includes(mode)) {
         upiRevenue += total;
       } else if (['card', 'pos', 'debit', 'credit'].includes(mode)) {
@@ -2137,18 +2173,32 @@ async function handleMessage(message) {
       .map(([name, data]) => ({ name, quantity: data.quantity, totalAmount: Math.round(data.totalAmount * 100) / 100 }))
       .sort((a, b) => b.quantity - a.quantity);
 
+    const totalRevenue = Math.round((cashRevenue + upiRevenue + cardRevenue) * 100) / 100;
+    const roundedTax = Math.round(totalTax * 100) / 100;
     return {
-      totalRevenue: Math.round((cashRevenue + upiRevenue + cardRevenue) * 100) / 100,
+      dateKey,
+      totalRevenue,
+      grossSales: Math.round(grossSales * 100) / 100,
+      netSales: Math.max(0, Math.round((totalRevenue - roundedTax) * 100) / 100),
       cashRevenue: Math.round(cashRevenue * 100) / 100,
       upiRevenue: Math.round(upiRevenue * 100) / 100,
       cardRevenue: Math.round(cardRevenue * 100) / 100,
+      splitCashRevenue: Math.round(splitCashRevenue * 100) / 100,
+      splitUpiRevenue: Math.round(splitUpiRevenue * 100) / 100,
+      splitCardRevenue: Math.round(splitCardRevenue * 100) / 100,
       totalOrders: completedOrders,
       completedOrders,
       cancelledOrders,
+      totalCancelledValue: Math.round(totalCancelledValue * 100) / 100,
+      runningOrders,
+      runningOrdersValue: Math.round(runningOrdersValue * 100) / 100,
       dineInOrders,
       takeawayOrders,
+      qrOrders,
+      totalPacking: Math.round(totalPacking * 100) / 100,
+      roundOffTotal: Math.round(roundOffTotal * 100) / 100,
       totalDiscount: Math.round(totalDiscount * 100) / 100,
-      totalTax: Math.round(totalTax * 100) / 100,
+      totalTax: roundedTax,
       itemsSold,
     };
   }
@@ -2465,8 +2515,9 @@ async function handleMessage(message) {
   }
 
   if (message.type === 'get-orders-by-date') {
-    const { dateKey, limit = 10000 } = message.payload || {};
+    const { dateKey, limit = 10000, offset = 0 } = message.payload || {};
     const safeLimit = Math.max(1, Math.min(50000, Number(limit) || 10000));
+    const safeOffset = Math.max(0, Number(offset) || 0);
     const outletId = 'desktop-pos';
 
     if (!dateKey) throw new Error('dateKey is required for get-orders-by-date');
@@ -2487,8 +2538,8 @@ async function handleMessage(message) {
       FROM orders
       WHERE outlet_id = ? AND COALESCE(business_date_key, business_date) = ?
       ORDER BY created_at DESC
-      LIMIT ?
-    `).all(outletId, dateKey, safeLimit);
+      LIMIT ? OFFSET ?
+    `).all(outletId, dateKey, safeLimit, safeOffset);
 
     const itemsByOrder = new Map();
     if (rows.length > 0) {

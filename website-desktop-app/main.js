@@ -679,6 +679,15 @@ function createViews() {
       event.preventDefault();
     }
   });
+  posView.webContents.on('did-finish-load', () => {
+    try {
+      const loadedUrl = posView.webContents.getURL() || '';
+      if (loadedUrl.startsWith('http://127.0.0.1:') || loadedUrl.startsWith('http://localhost:')) {
+        const preUpdateMetaPath = path.join(app.getPath('userData'), 'backups', 'pre-update-state.json');
+        if (fs.existsSync(preUpdateMetaPath)) fs.unlinkSync(preUpdateMetaPath);
+      }
+    } catch {}
+  });
   posView.webContents.on('did-fail-load', (event, errorCode, errorDescription, validatedURL, isMainFrame) => {
     if (!isMainFrame || errorCode === -3) return;
     console.warn('[POSView] Main frame failed to load:', errorCode, errorDescription, validatedURL);
@@ -1535,11 +1544,7 @@ app.whenReady().then(() => {
   } catch {}
 
   sqliteManager = new SqliteManager(app, path.join(__dirname, 'sqlite-worker.js'));
-  sqliteManager.start().then(() => {
-    try {
-      if (fs.existsSync(preUpdateMetaPath)) fs.unlinkSync(preUpdateMetaPath);
-    } catch {}
-  }).catch((error) => {
+  sqliteManager.start().catch((error) => {
     console.error('SQLite worker startup failed:', error);
     let parsed = { message: error?.message || String(error) };
     try { parsed = JSON.parse(error?.message || '{}'); } catch {}
