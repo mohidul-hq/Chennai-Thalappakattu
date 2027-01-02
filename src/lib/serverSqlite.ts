@@ -764,7 +764,7 @@ export function getSqliteActiveOrders(filePath?: string, limit = 500, includeSet
   return hydrateOrdersWithItems(db, rows);
 }
 
-export function getSqliteOrdersByDate(filePath: string | undefined, dateKey: string, limit = 500): SqliteOrder[] {
+export function getSqliteOrdersByDate(filePath: string | undefined, dateKey: string, limit = 10000): SqliteOrder[] {
   try {
     const db = getDatabase(filePath);
     const safeLimit = Math.max(1, Math.min(2000, Number(limit) || 500));
@@ -794,7 +794,7 @@ export function getSqliteAdminOrders(
   try {
     const db = getDatabase(filePath);
     const range = options?.dateRange || 'today';
-    const limit = Math.max(1, Math.min(5000, Number(options?.limit) || 1500));
+    const limit = Math.max(1, Math.min(50000, Number(options?.limit) || 10000));
     const todayKey = getSqliteBusinessDateKey();
 
     let rows: any[] = [];

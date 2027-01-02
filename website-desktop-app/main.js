@@ -1516,8 +1516,30 @@ function hideRecoveryScreenAndLoadPos() {
 }
 
 app.whenReady().then(() => {
+  const preUpdateMetaPath = path.join(app.getPath('userData'), 'backups', 'pre-update-state.json');
+  try {
+    if (fs.existsSync(preUpdateMetaPath)) {
+      const meta = JSON.parse(fs.readFileSync(preUpdateMetaPath, 'utf8'));
+      const attempts = Number(meta?.bootAttempts || 0) + 1;
+      if (attempts >= 3 && meta?.previousVersion) {
+        dialog.showMessageBox({
+          type: 'warning',
+          title: 'FlowPOS Update Rollback Recommended',
+          message: `Version ${app.getVersion()} failed to start cleanly (${attempts} attempts).`,
+          detail: `Your SQLite data was backed up before the update to:\n${meta.backupPath || 'userData/backups'}\n\nPlease reinstall previous stable version v${meta.previousVersion} to roll back safely.`,
+        }).catch(() => {});
+      } else {
+        fs.writeFileSync(preUpdateMetaPath, JSON.stringify({ ...meta, bootAttempts: attempts }), 'utf8');
+      }
+    }
+  } catch {}
+
   sqliteManager = new SqliteManager(app, path.join(__dirname, 'sqlite-worker.js'));
-  sqliteManager.start().catch((error) => {
+  sqliteManager.start().then(() => {
+    try {
+      if (fs.existsSync(preUpdateMetaPath)) fs.unlinkSync(preUpdateMetaPath);
+    } catch {}
+  }).catch((error) => {
     console.error('SQLite worker startup failed:', error);
     let parsed = { message: error?.message || String(error) };
     try { parsed = JSON.parse(error?.message || '{}'); } catch {}

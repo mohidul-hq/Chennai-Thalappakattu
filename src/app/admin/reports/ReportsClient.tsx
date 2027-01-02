@@ -104,10 +104,10 @@ export default function ReportsClient({
           });
         })()
         : (activeRange === 'today' && isElectronDesktop()
-            ? getSqliteOrdersByDateClient(getBusinessDateKey(), 1500)
+            ? getSqliteOrdersByDateClient(getBusinessDateKey(), 10000)
                 .catch(() => getAdminOrders({ dateRange: 'today' }))
             : activeRange === 'yesterday' && isElectronDesktop()
-            ? getSqliteOrdersByDateClient(getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000), 500)
+            ? getSqliteOrdersByDateClient(getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000), 10000)
                 .then((res) => (Array.isArray(res) && res.length > 0 ? res : getAdminOrders({ dateRange: 'yesterday' })))
                 .catch(() => getAdminOrders({ dateRange: 'yesterday' }))
             : getAdminOrders({ dateRange: rangeParam as any }));
@@ -185,7 +185,7 @@ export default function ReportsClient({
     let isMounted = true;
     const todayBDate = getBusinessDateKey();
     Promise.all([
-      getSqliteOrdersByDateClient(todayBDate, 1500).catch(() => null),
+      getSqliteOrdersByDateClient(todayBDate, 10000).catch(() => null),
       getSqliteHistoricalZReportsClient(7).catch(() => null),
     ]).then(([sqliteOrders, sqliteZ]) => {
       if (!isMounted) return;

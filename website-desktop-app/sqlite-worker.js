@@ -2465,7 +2465,8 @@ async function handleMessage(message) {
   }
 
   if (message.type === 'get-orders-by-date') {
-    const { dateKey, limit = 500 } = message.payload || {};
+    const { dateKey, limit = 10000 } = message.payload || {};
+    const safeLimit = Math.max(1, Math.min(50000, Number(limit) || 10000));
     const outletId = 'desktop-pos';
 
     if (!dateKey) throw new Error('dateKey is required for get-orders-by-date');
@@ -2487,7 +2488,7 @@ async function handleMessage(message) {
       WHERE outlet_id = ? AND COALESCE(business_date_key, business_date) = ?
       ORDER BY created_at DESC
       LIMIT ?
-    `).all(outletId, dateKey, limit);
+    `).all(outletId, dateKey, safeLimit);
 
     const itemsByOrder = new Map();
     if (rows.length > 0) {
