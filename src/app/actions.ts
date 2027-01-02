@@ -1192,9 +1192,10 @@ export async function loginAdmin(user: string, pass: string) {
   const envPass = String(process.env.ADMIN_PASS || '').trim();
 
   let isAuthenticated = false;
+  let authenticatedRole: 'admin' | 'staff' = 'admin';
 
   if (envUser && envPass) {
-    const userBufA = Buffer.from(cleanInputUser);
+    const userBufA = Buffer.from(cleanInputUser.toLowerCase());
     const userBufB = Buffer.from(envUser.toLowerCase());
     const passBufA = Buffer.from(cleanInputPass);
     const passBufB = Buffer.from(envPass);
@@ -1203,6 +1204,7 @@ export async function loginAdmin(user: string, pass: string) {
     const isPassMatch = passBufA.length === passBufB.length && crypto.timingSafeEqual(passBufA, passBufB);
     if (isUserMatch && isPassMatch) {
       isAuthenticated = true;
+      authenticatedRole = 'admin';
       try {
         const { provisionOfflineCredential } = await import('@/lib/serverSqlite');
         provisionOfflineCredential(cleanInputUser, cleanInputPass, 'admin');
@@ -1210,22 +1212,27 @@ export async function loginAdmin(user: string, pass: string) {
         // Non-fatal offline provisioning
       }
     }
-  } else {
-    // Electron offline mode (no plaintext ADMIN_PASS bundled): verify salted scrypt hash in SQLite
+  }
+
+  // Fallback to SQLite local_auth_users (supports offline Electron mode AND staff accounts)
+  if (!isAuthenticated) {
     try {
       const { verifyOfflineCredential } = await import('@/lib/serverSqlite');
       const offlineCheck = verifyOfflineCredential(cleanInputUser, cleanInputPass);
       if (offlineCheck.ok) {
         isAuthenticated = true;
+        authenticatedRole = offlineCheck.role === 'staff' ? 'staff' : 'admin';
       } else if (offlineCheck.reason === 'offline_grace_expired') {
         return { success: false, error: 'Offline session grace period expired. Connect to internet to revalidate.' };
       } else if (offlineCheck.reason === 'revoked') {
         return { success: false, error: 'Staff account has been revoked.' };
-      } else if (offlineCheck.reason === 'not_provisioned') {
+      } else if (!envUser && offlineCheck.reason === 'not_provisioned') {
         return { success: false, error: 'Offline login not provisioned on this terminal yet. Connect once to provision.' };
       }
     } catch {
-      return { success: false, error: 'Server authentication is not configured' };
+      if (!envUser || !envPass) {
+        return { success: false, error: 'Server authentication is not configured' };
+      }
     }
   }
 
@@ -1241,7 +1248,7 @@ export async function loginAdmin(user: string, pass: string) {
     }
 
     try {
-      const sessionToken = await createSessionToken();
+      const sessionToken = await createSessionToken(authenticatedRole);
       (await cookies()).set('admin_session', sessionToken, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production' && !process.env.FLOWPOS_DESKTOP,

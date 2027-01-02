@@ -42,56 +42,78 @@ function getRandomNonce(): string {
     .join('');
 }
 
-export async function createSessionToken(): Promise<string> {
+export type SessionRole = 'admin' | 'staff';
+
+export async function createSessionToken(role: SessionRole = 'admin'): Promise<string> {
   const timestamp = Date.now().toString();
   const nonce = getRandomNonce();
+  const safeRole: SessionRole = role === 'staff' ? 'staff' : 'admin';
   const key = await getHmacKey();
   const enc = new TextEncoder();
-  const data = enc.encode(`admin_session_payload:${timestamp}:${nonce}`);
+  const data = enc.encode(`admin_session_payload:${timestamp}:${nonce}:${safeRole}`);
   const sigBuffer = await crypto.subtle.sign('HMAC', key, data);
   const sigHex = Array.from(new Uint8Array(sigBuffer))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
-  return `${timestamp}.${nonce}.${sigHex}`;
+  return `${timestamp}.${nonce}.${safeRole}.${sigHex}`;
 }
 
-export async function verifySessionToken(token: string | undefined | null): Promise<boolean> {
-  if (!token || typeof token !== 'string') return false;
+export async function parseSessionToken(
+  token: string | undefined | null
+): Promise<{ valid: boolean; role: SessionRole | null }> {
+  if (!token || typeof token !== 'string') return { valid: false, role: null };
 
   const parts = token.split('.');
-  if (parts.length !== 2 && parts.length !== 3) return false;
+  if (parts.length !== 2 && parts.length !== 3 && parts.length !== 4) {
+    return { valid: false, role: null };
+  }
 
   const timestampStr = parts[0];
   const timestamp = parseInt(timestampStr, 10);
-  if (isNaN(timestamp)) return false;
+  if (isNaN(timestamp)) return { valid: false, role: null };
 
   const now = Date.now();
   // Reject future timestamp beyond 60s clock skew or expired sessions beyond 8 hours
   if (timestamp > now + 60000 || now - timestamp > SESSION_TTL_MS) {
-    return false;
+    return { valid: false, role: null };
   }
 
-  const sigHex = parts.length === 3 ? parts[2] : parts[1];
-  const nonce = parts.length === 3 ? parts[1] : '';
+  const sigHex = parts[parts.length - 1];
+  const nonce = parts.length >= 3 ? parts[1] : '';
+  const role: SessionRole = parts.length === 4 && parts[2] === 'staff' ? 'staff' : 'admin';
 
   if (sigHex.length !== 64 || !/^[0-9a-f]{64}$/i.test(sigHex)) {
-    return false;
+    return { valid: false, role: null };
   }
 
   try {
     const key = await getHmacKey();
     const enc = new TextEncoder();
-    const payloadStr = nonce
-      ? `admin_session_payload:${timestampStr}:${nonce}`
-      : `admin_session_payload:${timestampStr}`;
+    const payloadStr =
+      parts.length === 4
+        ? `admin_session_payload:${timestampStr}:${nonce}:${role}`
+        : nonce
+          ? `admin_session_payload:${timestampStr}:${nonce}`
+          : `admin_session_payload:${timestampStr}`;
     const data = enc.encode(payloadStr);
 
     const sigBytes = new Uint8Array(
       sigHex.match(/.{1,2}/g)!.map((byte) => parseInt(byte, 16))
     );
 
-    return await crypto.subtle.verify('HMAC', key, sigBytes, data);
+    const valid = await crypto.subtle.verify('HMAC', key, sigBytes, data);
+    return { valid, role: valid ? role : null };
   } catch {
-    return false;
+    return { valid: false, role: null };
   }
+}
+
+export async function verifySessionToken(token: string | undefined | null): Promise<boolean> {
+  const parsed = await parseSessionToken(token);
+  return parsed.valid;
+}
+
+export async function getSessionRole(token: string | undefined | null): Promise<SessionRole | null> {
+  const parsed = await parseSessionToken(token);
+  return parsed.valid ? parsed.role : null;
 }

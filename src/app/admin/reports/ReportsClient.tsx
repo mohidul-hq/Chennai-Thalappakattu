@@ -104,7 +104,7 @@ export default function ReportsClient({
           });
         })()
         : (activeRange === 'today' && isElectronDesktop()
-            ? getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: getBusinessDateKey() })
+            ? getSqliteOrdersByDateClient(getBusinessDateKey(), 1500)
                 .catch(() => getAdminOrders({ dateRange: 'today' }))
             : activeRange === 'yesterday' && isElectronDesktop()
             ? getSqliteOrdersByDateClient(getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000), 500)
@@ -185,11 +185,11 @@ export default function ReportsClient({
     let isMounted = true;
     const todayBDate = getBusinessDateKey();
     Promise.all([
-      getSqliteActiveOrders({ limit: 500, includeSettled: true, businessDateKey: todayBDate }).catch(() => null),
+      getSqliteOrdersByDateClient(todayBDate, 1500).catch(() => null),
       getSqliteHistoricalZReportsClient(7).catch(() => null),
     ]).then(([sqliteOrders, sqliteZ]) => {
       if (!isMounted) return;
-      if (Array.isArray(sqliteOrders) && sqliteOrders.length > 0) {
+      if (Array.isArray(sqliteOrders)) {
         setOrders(sqliteOrders);
       }
       if (Array.isArray(sqliteZ) && sqliteZ.length > 0) {
@@ -313,10 +313,19 @@ export default function ReportsClient({
     }
   };
 
-  // Base list of orders matching channel & custom date filter
+  // Base list of orders matching channel & business-day boundary
   const effectiveOrders = useMemo(() => {
+    const activeTodayKey = getBusinessDateKey();
+    const activeYesterdayKey = getBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000);
     return orders.filter(o => {
       if (!o) return false;
+      if (dateRange === 'today') {
+        const orderBDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+        if (orderBDate !== activeTodayKey) return false;
+      } else if (dateRange === 'yesterday') {
+        const orderBDate = o.businessDateKey || getBusinessDateKey(o.createdAt || Date.now());
+        if (orderBDate !== activeYesterdayKey) return false;
+      }
       const tbl = String(o.tableNumber || '').toLowerCase().trim();
       const orderType = String(o.orderType || '').toLowerCase().trim();
       const isTakeaway =
@@ -338,7 +347,7 @@ export default function ReportsClient({
       }
       return true;
     });
-  }, [orders, orderTypeFilter, paymentFilter]);
+  }, [orders, dateRange, orderTypeFilter, paymentFilter]);
 
   // Helper to determine if an order is truly completed with payment received
   const isOrderSettled = (o: any): boolean => {

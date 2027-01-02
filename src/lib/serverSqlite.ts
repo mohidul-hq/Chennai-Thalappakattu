@@ -799,18 +799,14 @@ export function getSqliteAdminOrders(
 
     let rows: any[] = [];
     if (range === 'today') {
-      const recentCutoff = Date.now() - 16 * 60 * 60 * 1000;
       rows = db.prepare(`
         SELECT ${ORDER_SELECT_COLUMNS}
         FROM orders
         WHERE outlet_id = ?
-          AND (
-            COALESCE(business_date_key, business_date) = ?
-            OR (is_settled = 0 AND LOWER(status) NOT IN ('cancelled','canceled','completed') AND created_at >= ?)
-          )
+          AND COALESCE(business_date_key, business_date) = ?
         ORDER BY created_at DESC
         LIMIT ?
-      `).all(OUTLET_ID, todayKey, recentCutoff, limit) as any[];
+      `).all(OUTLET_ID, todayKey, limit) as any[];
     } else if (range === 'yesterday') {
       const yKey = getSqliteBusinessDateKey(Date.now() - 24 * 60 * 60 * 1000);
       rows = db.prepare(`

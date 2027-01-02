@@ -1,6 +1,21 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
-import { verifySessionToken } from '@/lib/session';
+import { parseSessionToken } from '@/lib/session';
+
+const STAFF_ALLOWED_ADMIN_PREFIXES = [
+  '/admin/pos',
+  '/admin/orders',
+  '/admin/floor',
+  '/admin/qrs',
+  '/admin/table-qrs',
+  '/admin/login',
+];
+
+const ADMIN_ONLY_API_PREFIXES = [
+  '/api/admin/manual-backup',
+  '/api/admin/reports',
+  '/api/admin/table-qr-tokens',
+];
 
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
@@ -8,9 +23,9 @@ export async function middleware(request: NextRequest) {
   // Protect /admin routes except /admin/login and static assets
   if (pathname.startsWith('/admin') && !pathname.startsWith('/admin/login')) {
     const authCookie = request.cookies.get('admin_session');
-    const isValid = await verifySessionToken(authCookie?.value);
+    const session = await parseSessionToken(authCookie?.value);
 
-    if (!isValid) {
+    if (!session.valid) {
       const loginUrl = new URL('/admin/login', request.url);
       loginUrl.searchParams.set('from', pathname);
       loginUrl.searchParams.set('reason', authCookie ? 'expired' : 'required');
@@ -25,6 +40,13 @@ export async function middleware(request: NextRequest) {
       });
       return res;
     }
+
+    if (session.role === 'staff') {
+      const allowedForStaff = STAFF_ALLOWED_ADMIN_PREFIXES.some((prefix) => pathname.startsWith(prefix));
+      if (!allowedForStaff) {
+        return NextResponse.redirect(new URL('/admin/pos?denied=admin_only', request.url));
+      }
+    }
   }
 
   // Protect /api/admin routes (except maintenance password endpoints and logout)
@@ -36,12 +58,19 @@ export async function middleware(request: NextRequest) {
     !pathname.startsWith('/api/admin/logout')
   ) {
     const authCookie = request.cookies.get('admin_session');
-    const isValid = await verifySessionToken(authCookie?.value);
+    const session = await parseSessionToken(authCookie?.value);
 
-    if (!isValid) {
+    if (!session.valid) {
       return NextResponse.json(
         { error: 'Unauthorized: Admin authentication required' },
         { status: 401 }
+      );
+    }
+
+    if (session.role === 'staff' && ADMIN_ONLY_API_PREFIXES.some((p) => pathname.startsWith(p))) {
+      return NextResponse.json(
+        { error: 'Forbidden: Administrator role required' },
+        { status: 403 }
       );
     }
   }

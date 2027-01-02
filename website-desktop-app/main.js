@@ -1343,21 +1343,21 @@ async function buildMenu() {
           label: 'Admin Dashboard',
           click: () => {
             setActiveTab('pos');
-            if (posView) loadBundledOrRemote('/admin');
+            if (posView) loadBundledOrRemote(posView, '/admin');
           },
         },
         {
           label: 'Live Orders View',
           click: () => {
             setActiveTab('pos');
-            if (posView) loadBundledOrRemote('/admin/orders');
+            if (posView) loadBundledOrRemote(posView, '/admin/orders');
           },
         },
         {
           label: 'Printer & POS Settings',
           click: () => {
             setActiveTab('pos');
-            if (posView) loadBundledOrRemote('/admin/settings');
+            if (posView) loadBundledOrRemote(posView, '/admin/settings');
           },
         },
         { type: 'separator' },
@@ -2038,16 +2038,30 @@ app.whenReady().then(() => {
       }
     });
 
-    // IPC handler for installing updates (backup + quitAndInstall)
-    // No sender restriction - this is triggered from the UI settings page
-    ipcMain.handle('updates:install', async (event, skipBackup = false) => {
+    // IPC handler for installing updates (mandatory pre-update SQLite backup + quitAndInstall)
+    ipcMain.handle('updates:install', async (event) => {
       if (!app.isPackaged) return { status: 'error', message: 'Updates only available in packaged app' };
       try {
-        // Backup SQLite database before install (unless skipped)
-        if (!skipBackup && sqliteManager) {
-          try { await sqliteManager.backup(); } catch (backupErr) {
-            console.warn('Pre-update backup failed, continuing with install:', backupErr);
+        if (sqliteManager) {
+          const backupPath = await sqliteManager.backup('pre-update');
+          if (!backupPath) {
+            return {
+              status: 'error',
+              message: 'Pre-update SQLite backup failed; update aborted to protect restaurant data.',
+            };
           }
+          try {
+            const metaPath = path.join(path.dirname(backupPath), 'pre-update-state.json');
+            fs.writeFileSync(
+              metaPath,
+              JSON.stringify({
+                previousVersion: app.getVersion(),
+                backupPath,
+                timestamp: Date.now(),
+              }),
+              'utf8'
+            );
+          } catch {}
         }
         autoUpdater.quitAndInstall();
         return { status: 'installing', message: 'App will restart to install update' };
