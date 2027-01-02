@@ -1731,6 +1731,16 @@ app.whenReady().then(() => {
     }
   });
 
+  ipcMain.handle('recovery:open-server-config', async (event) => {
+    if (!isRecoverySender(event)) throw new Error('Unauthorized recovery IPC sender');
+    dbRecoveryState = { blocked: false, mode: null, reason: null, message: null, damagedBackupPath: null };
+    setActiveTab('pos');
+    if (posView && !posView.webContents.isDestroyed()) {
+      await posView.webContents.loadFile(path.join(__dirname, 'loading.html'));
+    }
+    return { ok: true };
+  });
+
   ipcMain.handle('sqlite:health', async (event) => {
     if (!isAllowedSqlSender(event) || !sqliteManager) throw new Error('Unauthorized SQLite IPC sender');
     return sqliteManager.request({ type: 'health' });

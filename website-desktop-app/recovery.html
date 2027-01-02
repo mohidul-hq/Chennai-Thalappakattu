@@ -80,6 +80,7 @@
     <div class="actions" id="actions">
       <button class="btn-primary" id="btn-pick">Restore from .sqlite3 Snapshot File</button>
       <button class="btn-secondary" id="btn-retry">Retry Startup</button>
+      <button class="btn-secondary" id="btn-config" style="display: none;">Open Server Configuration (Manual URL)</button>
       <button class="btn-danger" id="btn-fresh">Initialize Fresh Empty Database</button>
     </div>
     <div class="status" id="status"></div>
@@ -94,6 +95,7 @@
     const statusEl = document.getElementById('status');
     const btnPick = document.getElementById('btn-pick');
     const btnRetry = document.getElementById('btn-retry');
+    const btnConfig = document.getElementById('btn-config');
     const btnFresh = document.getElementById('btn-fresh');
 
     async function load() {
@@ -103,6 +105,7 @@
         descEl.textContent = 'The local FlowPOS Next.js server did not respond. Your SQLite database and orders are safe.';
         btnPick.style.display = 'none';
         btnFresh.style.display = 'none';
+        if (btnConfig) btnConfig.style.display = 'block';
       }
       if (!window.electronRecovery) {
         detailEl.textContent = 'Recovery bridge unavailable.';
@@ -135,6 +138,13 @@
         statusEl.textContent = res.error || 'Retry failed.';
       }
     });
+
+    if (btnConfig) {
+      btnConfig.addEventListener('click', async () => {
+        if (!window.electronRecovery || !window.electronRecovery.openServerConfig) return;
+        await window.electronRecovery.openServerConfig();
+      });
+    }
 
     btnFresh.addEventListener('click', async () => {
       if (!window.electronRecovery) return;

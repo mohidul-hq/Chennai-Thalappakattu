@@ -1,6 +1,6 @@
 {
   "name": "flowpos-desktop",
-  "version": "3.0.1",
+  "version": "3.0.2",
   "description": "FlowPOS Desktop Client with Silent Thermal Printing Support",
   "main": "main.js",
   "scripts": {
@@ -26,10 +26,17 @@
     "electron-builder": "^26.15.3"
   },
   "dependencies": {
+    "@dnd-kit/core": "^6.3.1",
+    "@dnd-kit/sortable": "^10.0.0",
+    "@dnd-kit/utilities": "^3.2.2",
     "electron-updater": "^6.1.9",
     "ioredis": "^6.2.0",
+    "lucide-react": "^1.48.0",
     "mongodb": "^8.0.0",
-    "next": "16.3.7"
+    "next": "16.3.7",
+    "qrcode": "^1.5.4",
+    "react": "19.2.8",
+    "react-dom": "19.2.8"
   },
   "build": {
     "appId": "com.flowpos.posdesktop",
